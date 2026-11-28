@@ -594,6 +594,8 @@ const STOREFRONT_PAY_ORIGIN = "https://pay.expanpress.com";
 /** The root site host and its https origin. The B2C landing, download origin and logo URLs derive from them. */
 const SITE_ROOT_HOST = "expanpress.com";
 const SITE_ORIGIN = `https://${SITE_ROOT_HOST}`;
+/** Supabase project ref for the test/staging database where preview sandbox sales may be written. */
+export const TEST_SUPABASE_PROJECT_REF = "wmagphohfsbjolssqctf";
 
 export const VOICE_NARRATION_LIMITS = {
   sample_rate_hz: { min: 16000, max: 48000 },
@@ -2049,6 +2051,8 @@ export function jwtSkewRetryDelayMs(): number {
 // It is anchored, so the bare production alias and look-alike names are refused, and no expanpress.com host is accepted:
 // a preview must never mint links on a production host (apex, www, pay, go, mail, ...).
 const DOWNLOAD_ORIGIN_ALLOWED_HOST = /^hex-expan-press-git-[a-z0-9-]+-techhypexps-projects\.vercel\.app$/i;
+// The one expanpress.com exception: the test host, accepted only on a Vercel preview build (never on production or development).
+const DOWNLOAD_ORIGIN_PREVIEW_TEST_HOST = "pay-test.expanpress.com";
 /** Extracts the address from `Name <addr>` or a bare address, lower-cased. One rule for config load and for send. */
 export const mailboxAddress = (from: string): string => (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
 
@@ -2067,7 +2071,23 @@ export const isSingleMailbox = (from: string): boolean =>
 const DOMAIN_UNDER_OUR_ZONE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+expanpress\.com$/;
 
 // Empty or whitespace-only VERCEL_ENV counts as unset, so the gate and the production check read the same value.
-const deployVercelEnv = (env: NodeJS.ProcessEnv = process.env): string | undefined => env.VERCEL_ENV?.trim() || undefined;
+export const deployVercelEnv = (env: NodeJS.ProcessEnv = process.env): string | undefined => env.VERCEL_ENV?.trim() || undefined;
+
+/**
+ * True only when running on a Vercel preview deployment connected to the designated test Supabase project.
+ * Prevents a preview deployment wired to the production database from recording sandbox sales.
+ */
+export function sandboxSalesAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (deployVercelEnv(env) !== "preview") return false;
+  const rawUrl = env.SUPABASE_URL?.trim();
+  if (!rawUrl) return false;
+  try {
+    const firstLabel = new URL(rawUrl).hostname.split(".")[0];
+    return firstLabel === TEST_SUPABASE_PROJECT_REF;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * True for a non-production runtime: a Vercel preview or development deploy, or, outside Vercel, a local dev or test process.
@@ -2103,7 +2123,8 @@ export function downloadOriginOverride(rawOrigin: string): string | null {
   if (url.protocol !== "https:" || url.pathname !== "/" || url.search !== "" || url.hash !== "") return null;
   // Standard HTTPS origins only: no explicit port and no user:pass@ credentials.
   if (url.port !== "" || url.username !== "" || url.password !== "") return null;
-  if (!DOWNLOAD_ORIGIN_ALLOWED_HOST.test(url.hostname)) return null;
+  const previewTestHost = vercelEnv === "preview" && url.hostname === DOWNLOAD_ORIGIN_PREVIEW_TEST_HOST;
+  if (!previewTestHost && !DOWNLOAD_ORIGIN_ALLOWED_HOST.test(url.hostname)) return null;
   return url.origin;
 }
 

@@ -1,7 +1,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName } from "../provider.ts";
 import { hashEmail, hmacSha256Hex, safeEqualHex, strictAmount } from "../provider.ts";
-import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
+import { getPath, isAllowedCurrency, paymentProviderSetting, sandboxSalesAllowed } from "../settings_registry.ts";
 
 const NAME: ProviderName = "fungies";
 
@@ -101,7 +101,12 @@ export const fungiesProvider: CheckoutProvider = {
 
     const eventName = body?.type;
     const eventId = typeof body?.id === "string" && body.id !== "" ? body.id : "<none>";
-    if (body?.testMode === true) {
+    // Sandbox SALE events are recorded only on a Vercel preview deploy connected to the test Supabase project,
+    // tagged provider_mode "sandbox" (founder decision, option B). Production, non-test DBs, and unset VERCEL_ENV keep the refusal.
+    // Refunds with testMode:true stay refused on every env: the refund output carries no provider mode, so a sandbox refund would have no mode gate.
+    const sandboxSaleOnPreview =
+      body?.testMode === true && sandboxSalesAllowed() && SALE_EVENTS.includes(eventName as string);
+    if (body?.testMode === true && !sandboxSaleOnPreview) {
       return {
         ok: false,
         status: 202,
@@ -151,6 +156,8 @@ export const fungiesProvider: CheckoutProvider = {
     const email = getPath(body, FM.email) ?? user?.email ?? customer?.email;
     const decimals = currencyDecimalsOf(payment?.currencyDecimals, order?.currencyDecimals);
     const attributionId = resolveAttributionId(items);
+    // Only an explicit testMode:false is a live sale; a preview-recorded testMode:true sale is a sandbox sale; an absent flag stays unset (refused by the engine).
+    const providerMode = body?.testMode === false ? ("live" as const) : sandboxSaleOnPreview ? ("sandbox" as const) : undefined;
 
     if (!productId) return { ok: false, status: 400, error: "missing product identity (items[].customFields / product.internalId / product.id)" };
     if (!saleId) return { ok: false, status: 400, error: "missing data.payment.id (sale identity)" };
@@ -171,8 +178,7 @@ export const fungiesProvider: CheckoutProvider = {
         email_hash: hashEmail(email),
         buyer_email: email,
         ...(attributionId ? { attribution_id: attributionId } : {}),
-        // Only an explicit testMode:false is a live sale. testMode:true was refused above; an absent flag stays unset (refused).
-        ...(body?.testMode === false ? { provider_mode: "live" as const } : {}),
+        ...(providerMode ? { provider_mode: providerMode } : {}),
       },
     };
   },

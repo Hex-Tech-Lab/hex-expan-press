@@ -8,7 +8,7 @@
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
-import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
+import { persistSale, persistSaleContact, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -728,12 +728,21 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           );
         }
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have
-        // failed after the ledger write, so re-attempt delivery; it is idempotent per sale, and a
-        // failure rethrows (500) so the provider retries.
+        // failed after the ledger write, so ensure the buyer contact is stored and re-attempt delivery;
+        // delivery is idempotent per sale, and a failure rethrows (500) so the provider retries.
         const existing = await withBudgetRead(deadlineAt, saleEvent.saleId, () =>
           findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal),
         );
         if (existing) {
+          // Store buyer contact before delivery: no receipt is sent unless the contact is stored first.
+          if (saleEvent.buyerEmail) {
+            await persistSaleContact({
+              provider: saleEvent.providerName,
+              saleId: saleEvent.saleId,
+              buyerEmail: saleEvent.buyerEmail,
+              emailHash: saleEvent.buyerEmailHash,
+            });
+          }
           // Deliver first: a local-file fault must never block the buyer's email. Delivery is idempotent per sale.
           await deliverWithinBudget({
             provider: saleEvent.providerName,
@@ -787,6 +796,17 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         const amountUsd = saleEvent.totalCents / 100; // Ledger still stores USD float — convert from canonical cents
         const split = computeSplit(amountUsd, creatorPct);
 
+        // Buyer email kept against the sale (ADR-0067 option A). Written before persistSale and delivery:
+        // no sale is recorded and no receipt is sent unless the contact is stored first, so a failure
+        // leaves no sale row and the provider retries cleanly.
+        if (saleEvent.buyerEmail) {
+          await persistSaleContact({
+            provider: saleEvent.providerName,
+            saleId: saleEvent.saleId,
+            buyerEmail: saleEvent.buyerEmail,
+            emailHash: saleEvent.buyerEmailHash,
+          });
+        }
         // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,

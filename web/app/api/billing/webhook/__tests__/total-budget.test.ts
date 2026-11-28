@@ -21,7 +21,8 @@ vi.mock("@supabase/supabase-js", () => ({
       });
       return {
         upsert: async (row: unknown) => {
-          db.upserts.push(row);
+          // Only the orders ledger write is counted here; sale_contacts is a separate table (ADR-0067).
+          if (table === "orders") db.upserts.push(row);
           return { error: null };
         },
         update: () => makeUpdate(),
@@ -84,7 +85,7 @@ const signedFixtureAdapter = {
     const p = JSON.parse(body) as { id: string; totalCents: number };
     return {
       isValid: true,
-      event: { eventType: "sale_completed", providerName: "polar", saleId: p.id, productId: "p1", totalCents: p.totalCents, currency: "USD", buyerEmailHash: "0xabc", buyerEmail: "buyer@example.com", occurredAt: "2026-11-18T00:00:00.000Z", providerMode: "live", rawPayload: null },
+      event: { eventType: "sale_completed", providerName: "polar", saleId: p.id, productId: "p1", totalCents: p.totalCents, currency: "USD", buyerEmailHash: "a".repeat(64), buyerEmail: "buyer@example.com", occurredAt: "2026-11-18T00:00:00.000Z", providerMode: "live", rawPayload: null },
     };
   },
 };

@@ -690,6 +690,60 @@ export function mirrorToLocalLedger(record: SaleRecord, salesFile: string = SALE
   return appendRecord(record, salesFile);
 }
 
+/**
+ * Write contract for public.sale_contacts, enforced immediately before the upsert.
+ * A violation throws OrderSchemaError, which the webhook handler treats as a terminal 400.
+ */
+export const SaleContactUpsertSchema = z.strictObject({
+  provider: z.string().min(1),
+  sale_id: z.string().min(1).max(128),
+  buyer_email: z
+    .string()
+    .min(1)
+    .refine((v) => v === v.trim().toLowerCase() && v.indexOf("@") > 0, {
+      message: "buyer_email must be trimmed, lowercase, and contain '@'",
+    }),
+  email_hash: z.string().length(64),
+});
+
+/**
+ * Buyer email kept against a sale, beside the sale's email_hash, in public.sale_contacts (ADR-0067 option A; founder decision
+ * 2026-11-28). Service role only. Fails loud: in a money-path runtime with no store, or on a failed write, the error reaches the
+ * webhook and the provider retries it, so no sale is recorded and no receipt is sent unless the contact is stored first.
+ */
+export async function persistSaleContact(input: { provider: string; saleId: string; buyerEmail: string; emailHash: string }): Promise<void> {
+  const email = input.buyerEmail.trim().toLowerCase();
+  const parsed = SaleContactUpsertSchema.safeParse({
+    provider: input.provider,
+    sale_id: input.saleId,
+    buyer_email: email,
+    email_hash: input.emailHash,
+  });
+  if (!parsed.success) {
+    throw new OrderSchemaError(
+      `ledger: sale_contacts row failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  }
+  let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
+  try {
+    supabase = await getSupabaseAdmin();
+  } catch (err) {
+    console.error("ledger: sale contact client failed:", err);
+    throw new Error(`ledger: sale contact write failed: ${(err as Error).message}`, { cause: err });
+  }
+  if (!supabase) {
+    if (isMoneyPath()) throw new Error("ledger: sale contact store unavailable in a money-path runtime");
+    return;
+  }
+  const { error } = await supabase
+    .from("sale_contacts")
+    .upsert(parsed.data, { onConflict: "provider,sale_id" });
+  if (error) {
+    console.error("ledger: sale_contacts upsert failed:", error.message);
+    throw Object.assign(new Error(`ledger: sale_contacts upsert failed: ${error.message}`), { code: error.code });
+  }
+}
+
 /** Durable Supabase write of a sale, and nothing else. The first-sale webhook path calls this, delivers the receipt, and only
  *  then mirrors the sale locally, so a local-file fault can never block the buyer's email. appendSale composes the two for
  *  every other caller. */

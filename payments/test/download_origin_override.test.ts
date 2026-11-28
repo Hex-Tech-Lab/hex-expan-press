@@ -28,6 +28,13 @@ describe("DELIVERY_DOWNLOAD_ORIGIN override (fail closed)", () => {
     expect(loadDeliverySection(undefined).download_origin).toBe(PREVIEW);
   });
 
+  it("accepts the test host https://pay-test.expanpress.com on a Vercel preview build only", () => {
+    process.env.VERCEL_ENV = "preview";
+    expect(downloadOriginOverride("https://pay-test.expanpress.com")).toBe("https://pay-test.expanpress.com");
+    process.env.VERCEL_ENV = "production";
+    expect(downloadOriginOverride("https://pay-test.expanpress.com")).toBeNull();
+  });
+
   it("env value beats a file value, on a preview build", () => {
     process.env.VERCEL_ENV = "preview";
     process.env.DELIVERY_DOWNLOAD_ORIGIN = PREVIEW;
