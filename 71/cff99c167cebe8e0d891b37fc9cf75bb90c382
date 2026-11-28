@@ -1,0 +1,83 @@
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_ba48d86cafa20b 738-745,799-809
+  s_0c865bbd36aa90::t_cb2c6e3eb698fe 11
+  s_0c865bbd36aa90::t_fca69411a8cfe3 737
+  s_0c865bbd36aa90::t_95a6efd96c5f4d 731-732
+payments/test/sale_contacts.test.ts
+  s_0c865bbd36aa90::t_ecc57cd7c6fafd 42-45
+  s_0c865bbd36aa90::t_7062534a7b5562 134-135,139
+  s_0c865bbd36aa90::t_2e7e0f35ba7a5c 136-138
+  s_0c865bbd36aa90::t_6bcd28a11e00f9 39-41
+  s_0c865bbd36aa90::t_08c90b8b91bee5 46-48,131-133
+  s_0c865bbd36aa90::t_d8ebf4ca704c97 140-142
+  s_0c865bbd36aa90::t_7bf090e83a5ee3 1-38,49-130,143-223
+supabase/migrations/20261128120000_sale_contacts.sql
+  s_0c865bbd36aa90::t_eb9d39c325fc99 1-19
+docs/adr/proposed/0067-per-sale-watermark-anchor.md
+  s_0c865bbd36aa90::t_3f28158f44d65b 58-67
+  s_0c865bbd36aa90::t_40bd174c5b32d3 84-91
+  s_0c865bbd36aa90::t_8b1bd28c116db0 3-4
+  s_0c865bbd36aa90::t_2e62299bf520ba 26-31
+  s_0c865bbd36aa90::t_e95456b0ae6244 1-2,5-25,32-42,68-83,92-97
+  s_0c865bbd36aa90::t_8f52cd53cd67bd 43-57
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_0c865bbd36aa90::t_90f54057dbede5 452
+payments/src/providers/fungies.ts
+  s_0c865bbd36aa90::t_6b3dfc8d259a3d 159-160
+  s_0c865bbd36aa90::t_676c69c06eab68 181
+  s_0c865bbd36aa90::t_d557ca767bd3d8 107,109
+  s_0c865bbd36aa90::t_ffca11611d48b9 104-106
+  s_0c865bbd36aa90::t_fb069e09db973e 108
+  s_0c865bbd36aa90::t_2fcdeff0901ebd 4
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_9c887d72cc2f32 2074
+  s_0c865bbd36aa90::t_085173067f3629 2126-2127
+  s_0c865bbd36aa90::t_c4bcead47a70ac 2054-2055
+  s_0c865bbd36aa90::t_df92c22c92ae4a 2075-2077
+  s_0c865bbd36aa90::t_ef4dd6f34cc09d 597-598,2078-2090
+web/app/api/billing/webhook/__tests__/total-budget.test.ts
+  s_0c865bbd36aa90::t_7c1a7650ac838f 24-25
+  s_0c865bbd36aa90::t_f3b39352a59fb2 88
+payments/test/fungies_refund.test.ts
+  s_0c865bbd36aa90::t_f14a26ca875455 154
+  s_0c865bbd36aa90::t_1c221c7f9aec64 115-152,155-168
+  s_0c865bbd36aa90::t_8b244379062907 32
+  s_0c865bbd36aa90::t_cb87cfee0243fb 31
+  s_0c865bbd36aa90::t_1fea900943f481 33
+  s_0c865bbd36aa90::t_e33f99454f64dc 153
+  s_0c865bbd36aa90::t_108587a41801b4 4
+payments/test/download_origin_override.test.ts
+  s_0c865bbd36aa90::t_d2a892fce9636e 31-37
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_0c865bbd36aa90::t_043535fba1db19 21-22
+  s_0c865bbd36aa90::t_754f4d615889a0 82
+payments/src/ledger.ts
+  s_0c865bbd36aa90::t_2792a366843555 693,696,709-711,713-739,741-746
+  s_0c865bbd36aa90::t_a4e929c0fc2a9f 694-695
+  s_0c865bbd36aa90::t_d5cc1225b21f81 697-699,706-708
+  s_0c865bbd36aa90::t_aa005439858df9 712
+  s_0c865bbd36aa90::t_0c72abd47f5947 740
+  s_0c865bbd36aa90::t_43909a0393abad 700-705
+docs/agent_ledger.jsonl
+  s_0c865bbd36aa90::t_643923a5fba125 995-998
+payments/test/sandbox_sales_guard.test.ts
+  s_0c865bbd36aa90::t_f36733042534d7 1-114
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_aeb21e27f37424 63,2268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71cff99c167cebe8e0d891b37fc9cf75bb90c382",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
