@@ -1,0 +1,45 @@
+scripts/watermark_pdf.py
+  s_0c865bbd36aa90::t_9a9c8f1110fc6a 352
+  s_0c865bbd36aa90::t_1718a62d0a591a 327-328
+supabase/tests/sale_artifacts_contract.sql
+  s_0c865bbd36aa90::t_30a9b0a49541d6 1-71
+scripts/__tests__/test_watermark_api.py
+  s_0c865bbd36aa90::t_00acbf4d802cf6 152-153
+  s_0c865bbd36aa90::t_3d9f20cebf8df1 1-151,154-248
+scripts/watermark_api.py
+  s_0c865bbd36aa90::t_51f82f898fd9aa 1-167,169-315
+  s_0c865bbd36aa90::t_79f9cabe4d79f5 168
+supabase/migrations/20261129120000_sale_artifacts.sql
+  s_0c865bbd36aa90::t_c317898fb9453b 1-37
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_6af2076ee814e8 292-300
+  s_0c865bbd36aa90::t_bb919294d6e966 1547
+  s_0c865bbd36aa90::t_f4c7936d8a312c 1833
+  s_0c865bbd36aa90::t_d1a8eeeeee1841 1840
+  s_0c865bbd36aa90::t_bfa357a3b13b95 1810-1823,1829-1832,1834,1842-1843
+  s_0c865bbd36aa90::t_4207c1e9eaf914 779-784
+  s_0c865bbd36aa90::t_03adeae69fa209 1824-1827,1835-1839,1841
+  s_0c865bbd36aa90::t_9550a35f003f46 1828
+payments/test/watermark_registry.test.ts
+  s_0c865bbd36aa90::t_c8f5ad13dad715 1-54
+scripts/pyproject.toml
+  s_0c865bbd36aa90::t_a42406f66be0f4 1-17
+scripts/uv.lock
+  s_0c865bbd36aa90::t_1fdbeeae11ce6b 1-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c36cf552c031f8b65d5fcd5d77b892c0f6e3d18",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
