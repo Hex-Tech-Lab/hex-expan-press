@@ -222,6 +222,7 @@ describe("PolarAdapter sale provider mode (POLAR_ENVIRONMENT)", () => {
   it("refuses to guess: POLAR_ENVIRONMENT unset gives providerMode undefined", async () => {
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     vi.stubEnv("POLAR_ENVIRONMENT", "");
+    vi.stubEnv("VERCEL_ENV", "");
     const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
     expect(res.isValid).toBe(true);
     expect((res as { event: { providerMode?: string } }).event.providerMode).toBeUndefined();
@@ -230,6 +231,7 @@ describe("PolarAdapter sale provider mode (POLAR_ENVIRONMENT)", () => {
   it("sandbox environment sets providerMode sandbox", async () => {
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     vi.stubEnv("POLAR_ENVIRONMENT", "sandbox");
+    vi.stubEnv("VERCEL_ENV", "");
     const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
     expect((res as { event: { providerMode?: string } }).event.providerMode).toBe("sandbox");
   });
@@ -253,9 +255,13 @@ describe("PolarAdapter sale provider mode (POLAR_ENVIRONMENT)", () => {
 
 describe("polarServerEnvironment", () => {
   it("is null for unset, unknown, or empty values", () => {
-    expect(polarServerEnvironment(undefined, undefined)).toBeNull();
+    // Read the real environment defaults, with both variables stubbed, so the result never depends on the host machine.
+    vi.stubEnv("POLAR_ENVIRONMENT", "");
+    vi.stubEnv("VERCEL_ENV", "");
+    expect(polarServerEnvironment()).toBeNull();
     expect(polarServerEnvironment("staging", undefined)).toBeNull();
     expect(polarServerEnvironment("", undefined)).toBeNull();
+    vi.unstubAllEnvs();
   });
   it("returns sandbox and production on a non-production deploy", () => {
     expect(polarServerEnvironment("sandbox", "preview")).toBe("sandbox");
@@ -263,5 +269,28 @@ describe("polarServerEnvironment", () => {
   });
   it("refuses sandbox on a production deploy", () => {
     expect(polarServerEnvironment("sandbox", "production")).toBeNull();
+  });
+});
+
+// Silent-failure audit (2026-11-29): the verification split must be pinned end to end, and a missing secret must be logged.
+describe("PolarAdapter verification split (audit 2026-11-29)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a validly signed delivery of an unknown event type is a terminal 400, not a 500 retry", async () => {
+    const body = JSON.stringify({ type: "subscription.updated", data: { id: "sub_1" } });
+    const res = await parse(body);
+    expect(res.isValid).toBe(false);
+    expect((res as { httpStatus?: number }).httpStatus).toBe(400);
+  });
+
+  it("a missing POLAR_WEBHOOK_SECRET is a 500 (retryable) and is logged, not silent", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", "");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = refund({});
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+    expect(res.isValid).toBe(false);
+    expect((res as { httpStatus?: number }).httpStatus).toBe(500);
+    expect(errorSpy.mock.calls.some((c: unknown[]) => /POLAR_WEBHOOK_SECRET is not set/.test(String(c[0])))).toBe(true);
+    errorSpy.mockRestore();
   });
 });

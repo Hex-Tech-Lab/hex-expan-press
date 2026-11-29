@@ -126,7 +126,11 @@ export class PaddleAdapter implements PaymentProviderPort {
     options?: { deadlineAt?: number },
   ): Promise<WebhookParseResult> {
     const secret = process.env.PADDLE_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "PADDLE_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    if (!secret) {
+      // A missing secret refuses every Paddle delivery: log it so the operator sees the cause, not just a 500.
+      console.error("[paddle-adapter] PADDLE_WEBHOOK_SECRET is not set; refusing the delivery (500, the provider retries)");
+      return { isValid: false, error: "PADDLE_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    }
 
     const serverEnv = paddleServerEnvironment();
     if (!serverEnv) {

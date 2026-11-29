@@ -108,7 +108,11 @@ export class PolarAdapter implements PaymentProviderPort {
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
     const secret = process.env.POLAR_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "POLAR_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    if (!secret) {
+      // A missing secret refuses every Polar delivery: log it so the operator sees the cause, not just a 500.
+      console.error("[polar-adapter] POLAR_WEBHOOK_SECRET is not set; refusing the delivery (500, the provider retries)");
+      return { isValid: false, error: "POLAR_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    }
 
     // Standard Webhooks headers are single values. A repeated header arrives as an array: treat it as missing (401),
     // instead of letting a string method throw on it.
@@ -119,6 +123,13 @@ export class PolarAdapter implements PaymentProviderPort {
 
     if (!signatureStr || !id || !ts) {
       return { isValid: false, error: "Missing Polar Standard Webhook headers (webhook-id, webhook-timestamp, webhook-signature)", httpStatus: 401 };
+    }
+
+    // The SDK's replay bound is fixed. A registry tolerance above it would be rejected as a bad signature, which hides the
+    // real cause: refuse loudly here, naming the setting, instead of answering 401 for every delivery.
+    if (POLAR_WEBHOOK_TOLERANCE_SECONDS > GLOBAL.payments.polar_sdk_max_webhook_tolerance_seconds) {
+      console.error(`[polar-adapter] webhook_tolerance_seconds=${POLAR_WEBHOOK_TOLERANCE_SECONDS} is above the Polar SDK bound ${GLOBAL.payments.polar_sdk_max_webhook_tolerance_seconds}; refusing the delivery (500, the provider retries)`);
+      return { isValid: false, error: "Polar replay tolerance above the SDK bound", httpStatus: 500 };
     }
 
     // Replay window: Standard Webhooks stamps `webhook-timestamp` in SECONDS.

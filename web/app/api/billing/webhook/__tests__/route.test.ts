@@ -17,9 +17,20 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 // oversized streamed bodies are rejected 413 mid-read (no Content-Length
 // trust), and multi-byte UTF-8 survives byte-exactly through Buffer.concat.
 import { describe, it, expect, afterEach, vi } from "vitest";
+import crypto from "node:crypto";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
 import { POST as billingPost } from "../route";
+
+// A terminal 400 is answered only after its audit row is written; the refund-without-amount case needs a successful audit.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: () => ({
+      insert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
+      upsert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
+    }),
+  }),
+}));
 
 // The handler only consumes .body/.headers at runtime — the NextRequest
 // wrapper fields are unused, so plain Requests are cast for type-checking.
@@ -28,7 +39,7 @@ const asNextRequest = (req: Request): NextRequest => req as unknown as NextReque
 const HMAC_TEST_KEY = "wave6-unit-test-hmac-key";
 const WEBHOOK_URL = "http://localhost:3000/api/billing/webhook";
 
-function signedHeaders(payload: string, key = HMAC_TEST_KEY) {
+function signedHeaders(payload: string, key: string | Buffer = HMAC_TEST_KEY) {
   return {
     ...standardWebhookHeaders(key, "whid_test_0001", payload),
     "content-type": "application/json",
@@ -70,11 +81,25 @@ describe("billing webhook native route (Wave 6)", () => {
   it("rejects a signed Polar refund with no amount → 400 (real adapter, no ledger write)", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     const payload = JSON.stringify({ type: "refund.created", data: { id: "rf_x", order_id: "ord_x", tax_amount: 0 } });
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
     expect(res.status).toBe(400);
+  });
+
+  // Production Polar secrets are `whsec_<base64>`: the signing key is the base64-decoded bytes, not the UTF-8 text.
+  // The SDK accepts that derivation (and the raw UTF-8 one, covered above). This pins the production format end to end.
+  it("verifies a whsec_ secret (base64 key bytes, the production Polar format) → 200", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const keyBytes = crypto.randomBytes(32);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", `whsec_${keyBytes.toString("base64")}`);
+    const res = await billingPost(
+      asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(IGNORED_PAYLOAD, keyBytes), body: IGNORED_PAYLOAD })),
+    );
+    expect(res.status).toBe(200);
   });
 
   it("rejects a tampered body with 401 when signatures are enforced", async () => {

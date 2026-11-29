@@ -3,9 +3,27 @@
 //    retries) — never 200, the holder may still fail and the sale would be lost;
 //  - mismatched refund (flagged to the audit log) → 400 "Bad Request";
 //  - dead-letter/infra failure → 500 (retryable).
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
+
+// A terminal 400 is answered only after its audit row is written. These cases need a Supabase env and a client whose
+// audit insert succeeds; otherwise the answer is the 503 the handler gives for an unrecorded rejection.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: () => ({
+      insert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
+      upsert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
+    }),
+  }),
+}));
+beforeAll(() => {
+  vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const useCase = vi.hoisted(() => ({ error: null as Error | null, outcome: undefined as unknown }));
 vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () => ({

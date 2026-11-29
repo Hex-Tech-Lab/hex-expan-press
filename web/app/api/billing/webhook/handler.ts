@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billing/process_billing_webhook";
-import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
+import { WebhookValidationError, isUnclaimed } from "../../../../../src/domain/webhook/webhook_errors";
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
@@ -146,7 +146,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // No switched-on rail claimed this signature. If a switched-off rail does, the delivery is a real sale for a
     // rail we are not taking: record it for manual review rather than let it vanish. Unclaimed traffic falls
     // through to the generic 400 below and writes no row.
-    if (err instanceof WebhookValidationError && (err as { senderVerified?: boolean }).senderVerified === false) {
+    if (err instanceof WebhookValidationError && isUnclaimed(err)) {
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
       if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer);
     }
@@ -156,7 +156,10 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // the raw event is quarantined durably (sha256 + provider + sale id — the raw body
     // itself is NOT stored: webhook bodies carry buyer PII and audit_log must not).
     if (err instanceof OrderSchemaError) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err.name);
+      // A terminal 400 is only safe once the rejected payload is durably recorded. If the audit row is not written,
+      // the provider must redeliver, so the answer is a 503 with Retry-After, never a 400 with no trace.
+      const retry = await quarantineOrRetry(headers, bodyBuffer, err.name);
+      if (retry) return retry;
       return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
     }
     // Typed classification only. Message text is never inspected: a transient failure can mention
@@ -171,9 +174,13 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     const httpStatus = typeof rawStatus === "number" && rawStatus >= 400 && rawStatus < 600 ? rawStatus : undefined;
     // httpStatus is a number or undefined here, so a validation error without an adapter hint maps to 400 and anything else to 500.
     const status = httpStatus ?? (isValidationErr ? 400 : 500);
-    // Server faults make the provider retry, so they must alert. Expected 4xx noise (bad signatures, validation) does not.
+    const unclaimed = isUnclaimed(err);
+    // Server faults make the provider retry, so they must alert. Refusals of a claimed delivery (a provider recognised the
+    // signature headers) also alert, because a rejected real sale is invisible otherwise (for example a rotated webhook
+    // secret answers 401 on every delivery, or a missing POLAR_ENVIRONMENT answers 422 on every sale). Unclaimed traffic
+    // (senderVerified === false, no provider owns the headers) is expected noise and does not alert.
     // Error name only: the message can carry buyer data (for example an email lookup failure).
-    if (status >= 500) {
+    if (status >= 500 || !unclaimed) {
       Sentry.captureException(new Error(`billing webhook ${status}: ${err instanceof Error ? err.name : "unknown"}`), {
         tags: { surface: "billing_webhook", status: String(status) },
       });
@@ -191,8 +198,10 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // signature headers) — unauthenticated traffic must not force service-role
     // audit_log inserts per request (external review PR #78). 503s are already
     // audited via auditBounded above.
-    if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err instanceof Error ? err.name : "unknown");
+    if (status < 500 && status !== 401 && !unclaimed) {
+      // Same rule as the schema path: an unrecorded terminal rejection is answered 503 so the provider redelivers.
+      const retry = await quarantineOrRetry(headers, bodyBuffer, err instanceof Error ? err.name : "unknown");
+      if (retry) return retry;
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
@@ -209,7 +218,6 @@ async function refuseSwitchedOffDelivery(
   body: string,
   bodyBuffer: Buffer,
 ): Promise<NextResponse> {
-  const unavailable = () => NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   // The verifier's status decides the answer. 401 (bad signature or stale timestamp) and anything unclassified are
   // unverified: a 400 and no row. A 5xx is a server-side fault (missing secret, internal error): retry, never a
   // terminal 400. A 400 is signed but malformed: it is recorded like any verified delivery, then refused.
@@ -220,7 +228,7 @@ async function refuseSwitchedOffDelivery(
       return { ok: false as const };
     },
   );
-  if (!outcome.ok) return unavailable();
+  if (!outcome.ok) return unavailableRetry();
   const result = outcome.r;
   // The answer the adapter gives a verified, refused delivery: 400 for a malformed one, 422 for a validly signed money event
   // it does not map (Creem refund/dispute). Both are audited before the answer goes out, so the answer never drops the row.
@@ -228,32 +236,44 @@ async function refuseSwitchedOffDelivery(
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
       console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}) — retrying, nothing recorded`);
-      return unavailable();
+      return unavailableRetry();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
-  if (!recorded) return unavailable();
+  if (!recorded) return unavailableRetry();
   return refusalStatus === 422
     ? NextResponse.json({ ok: false, error: "Unprocessable Entity" }, { status: 422 })
     : NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
 }
 
-/** Terminal-reject quarantine: the provider stops retrying on this response, so the
- *  rejected event must live somewhere besides the provider's redelivery queue. Durable
- *  audit row keyed by the payload sha256 of the RAW BYTES (NOT the body itself — buyer
- *  PII; and not the decoded string — distinct invalid-UTF-8 payloads must not collapse
- *  to one digest). Best-effort: a quarantine write failure must never change the
- *  already-computed response. */
-async function quarantineTerminalEvent(
+/** Terminal-reject quarantine: the provider stops retrying on a terminal 4xx, so the rejected event must be durably
+ *  recorded first. Audit row keyed by the payload sha256 of the RAW BYTES (NOT the body itself — buyer PII; and not the
+ *  decoded string — distinct invalid-UTF-8 payloads must not collapse to one digest). Resolves true only when the row
+ *  was written. The caller answers 503 (provider redelivers) when it resolves false: a 400 with no row is a silent loss. */
+function quarantineTerminalEvent(
   headers: Record<string, string | string[] | undefined>,
   bodyBuffer: Buffer,
   reason: string,
-): Promise<void> {
-  // Bounded write; the quarantine outcome is not reported to the provider.
-  await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT");
+): Promise<boolean> {
+  return auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT");
+}
+
+/** Records a terminal rejection before its 4xx is sent. Returns the 503 to send instead when the row is not written, so
+ *  the provider redelivers; returns null when the row is written and the caller may answer its terminal 4xx. */
+async function quarantineOrRetry(
+  headers: Record<string, string | string[] | undefined>,
+  bodyBuffer: Buffer,
+  reason: string,
+): Promise<NextResponse | null> {
+  return (await quarantineTerminalEvent(headers, bodyBuffer, reason)) ? null : unavailableRetry();
+}
+
+/** A 503 that asks the provider to redeliver, with the registry Retry-After. */
+function unavailableRetry(): NextResponse {
+  return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
 }
 
 /** Same bounded write as the quarantine, but reports whether the audit row was actually written. A switched-off

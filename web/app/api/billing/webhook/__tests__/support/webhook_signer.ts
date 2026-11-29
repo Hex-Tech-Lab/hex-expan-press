@@ -5,14 +5,16 @@ import crypto from "node:crypto";
 /** Current unix time in whole seconds, as the Standard Webhooks timestamp header expects. */
 export const nowTimestamp = (): string => Math.floor(Date.now() / 1000).toString();
 
-/** Standard Webhooks signature value: `v1,<base64 HMAC-SHA256 over "${id}.${ts}.${payload}">`. */
-export function standardWebhookSignature(key: string, id: string, ts: string, payload: string): string {
-  const sig = crypto.createHmac("sha256", Buffer.from(key, "utf8")).update(`${id}.${ts}.${payload}`).digest("base64");
+/** Standard Webhooks signature value: `v1,<base64 HMAC-SHA256 over "${id}.${ts}.${payload}">`. A string key is
+ *  used as UTF-8 bytes; a Buffer key is used as the raw key bytes (the `whsec_` format decodes to raw bytes). */
+export function standardWebhookSignature(key: string | Buffer, id: string, ts: string, payload: string): string {
+  const keyBytes = typeof key === "string" ? Buffer.from(key, "utf8") : key;
+  const sig = crypto.createHmac("sha256", keyBytes).update(`${id}.${ts}.${payload}`).digest("base64");
   return `v1,${sig}`;
 }
 
 /** Standard Webhooks headers (webhook-id, webhook-timestamp, webhook-signature), as a Polar delivery sends them. */
-export function standardWebhookHeaders(key: string, id: string, payload: string, ts: string = nowTimestamp()) {
+export function standardWebhookHeaders(key: string | Buffer, id: string, payload: string, ts: string = nowTimestamp()) {
   return {
     "webhook-id": id,
     "webhook-timestamp": ts,

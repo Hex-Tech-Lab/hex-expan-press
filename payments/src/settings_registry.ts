@@ -231,6 +231,9 @@ export interface GlobalSettings {
   payments: {
     allowed_currencies: string[];
     webhook_tolerance_seconds: number;
+    /** Ceiling of the replay window the Polar SDK accepts (its webhook verifier fixes it at 300 s). The Polar adapter
+     *  refuses, loudly, any higher webhook_tolerance_seconds: a larger value would be rejected as a bad signature. */
+    polar_sdk_max_webhook_tolerance_seconds: number;
     webhook_lock_ttl_seconds: number;
     webhook_lock_fence_ttl_seconds: number;
     webhook_lock_sale_prefix: string;
@@ -690,6 +693,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   payments: {
     allowed_currencies: ["USD"],
     webhook_tolerance_seconds: 300,
+    polar_sdk_max_webhook_tolerance_seconds: 300,
     webhook_lock_ttl_seconds: 300,
     // Lock/fence defaults live in DEFAULT_GLOBAL because data/ is gitignored and absent in production.
     webhook_lock_fence_ttl_seconds: 604800,
@@ -1078,6 +1082,7 @@ export const AUTH_REDIRECT_HOSTS = {
 // clear of Node's 2147483647 timer limit.
 export const PAYMENTS_LIMITS = {
   webhook_tolerance_seconds: { min: 60, max: 900 },
+  polar_sdk_max_webhook_tolerance_seconds: { min: 60, max: 900 },
   webhook_lock_ttl_seconds: { min: 60, max: 3600 },
   webhook_lock_fence_ttl_seconds: { min: 300, max: 2592000 },
   http_timeout_ms: { min: 1000, max: 30000 },
@@ -1178,6 +1183,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     return defaults[key];
   };
   const webhookTolerance = num("webhook_tolerance_seconds");
+  const polarSdkMaxTolerance = num("polar_sdk_max_webhook_tolerance_seconds");
   const webhookLockTtl = num("webhook_lock_ttl_seconds");
   const webhookLockFenceTtl = num("webhook_lock_fence_ttl_seconds");
   const keyToken = (key: "webhook_lock_sale_prefix" | "webhook_lock_refund_prefix" | "webhook_lock_fence_suffix"): string => {
@@ -1291,6 +1297,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   return {
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
+    polar_sdk_max_webhook_tolerance_seconds: polarSdkMaxTolerance,
     webhook_lock_ttl_seconds: webhookLockTtl,
     webhook_lock_fence_ttl_seconds: webhookLockFenceTtl,
     webhook_lock_sale_prefix: webhookLockSalePrefix,
