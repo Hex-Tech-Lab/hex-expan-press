@@ -1,0 +1,25 @@
+web/app/books/d/[token]/route.ts
+  s_0c865bbd36aa90::t_01c52009fc26d6 159-162
+src/adapters/storage/r2.adapter.ts
+  s_0c865bbd36aa90::t_b24b1dd91f202a 664-665,676
+  s_0c865bbd36aa90::t_979b8692b09bde 715
+  s_0c865bbd36aa90::t_4661e5961b8188 695
+src/adapters/storage/__tests__/composite_fallback_report.test.ts
+  s_0c865bbd36aa90::t_645e798c5e63d9 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a344a2a615bad20b677bc083bde33aa4c913a0cb",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
