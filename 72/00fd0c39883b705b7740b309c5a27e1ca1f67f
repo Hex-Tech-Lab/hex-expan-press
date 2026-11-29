@@ -1,0 +1,76 @@
+src/adapters/payments/paddle.adapter.ts
+  s_0c865bbd36aa90::t_2bdd8e716c2dea 129-133
+scripts/ops/set_polar_sandbox_env.sh
+  s_0c865bbd36aa90::t_ba6aed8ef7e1bb 13-20
+  s_0c865bbd36aa90::t_99da332c3ebc0c 29-32,34-39,42-44
+  s_0c865bbd36aa90::t_69fd4c0a2d77be 1-12,21-28,33,40-41,45-49
+web/app/api/billing/webhook/__tests__/transient_classification.test.ts
+  s_0c865bbd36aa90::t_e62304416df3a1 3
+  s_0c865bbd36aa90::t_3c5266124e0ec9 55-64
+src/adapters/payments/creem.adapter.ts
+  s_0c865bbd36aa90::t_73cbd216434c02 81-85
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_60db3f07d36a0a 177
+  s_0c865bbd36aa90::t_689011f4d1761a 161-162
+  s_0c865bbd36aa90::t_a21d264e3ac292 246
+  s_0c865bbd36aa90::t_cb112880c24514 231
+  s_0c865bbd36aa90::t_204630920b1614 202
+  s_0c865bbd36aa90::t_289eec33160f6c 264-270,272-273
+  s_0c865bbd36aa90::t_9695dac48f8fdb 239
+  s_0c865bbd36aa90::t_1f034ccc878b1e 271
+  s_0c865bbd36aa90::t_f6e8110ae594a3 201
+  s_0c865bbd36aa90::t_f51fd9f18cacf1 159-160
+  s_0c865bbd36aa90::t_08cb676b79efb2 252-256,260-263,274-276
+  s_0c865bbd36aa90::t_81bac370b250a9 183
+  s_0c865bbd36aa90::t_23077d84518e9c 5
+  s_0c865bbd36aa90::t_768444c75e1799 178-181
+  s_0c865bbd36aa90::t_aaae7a17bc3e6b 203-204
+  s_0c865bbd36aa90::t_cc4ec0258acad2 149
+web/app/api/billing/webhook/__tests__/in-flight.test.ts
+  s_0c865bbd36aa90::t_ec97b1147a9437 6,10-26
+  s_0c865bbd36aa90::t_83e6c143f64d23 27
+web/app/api/billing/webhook/__tests__/unrecorded_rejection_and_sentry.test.ts
+  s_0c865bbd36aa90::t_ecbcf3ebc426bc 1-108
+web/app/api/billing/webhook/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_29e4d472cb6ff5 20,25-33
+  s_0c865bbd36aa90::t_28d7d437ff02ef 42
+  s_0c865bbd36aa90::t_779441d6761927 84-85
+  s_0c865bbd36aa90::t_6e8515c57e307d 93-104
+  s_0c865bbd36aa90::t_4b0b8dfed5d798 34
+src/adapters/payments/polar.adapter.ts
+  s_0c865bbd36aa90::t_4f6802e00c32bf 111-115
+  s_0c865bbd36aa90::t_020b4714c95f02 128-134
+src/adapters/payments/__tests__/polar.adapter.test.ts
+  s_0c865bbd36aa90::t_15482f3a842721 225
+  s_0c865bbd36aa90::t_c78a6eb0d68352 258-261,264
+  s_0c865bbd36aa90::t_57c4f9cf098135 234
+  s_0c865bbd36aa90::t_f85ab1ce85171e 274-296
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_31b732d73d8485 1186
+  s_0c865bbd36aa90::t_49cc818a1e2383 234-236
+  s_0c865bbd36aa90::t_8179e615ed1859 696
+  s_0c865bbd36aa90::t_dc9082e6a452a5 1085
+  s_0c865bbd36aa90::t_4e8c32a831be61 1300
+src/domain/webhook/webhook_errors.ts
+  s_0c865bbd36aa90::t_b57c7a22c2a211 27-32
+web/app/api/billing/webhook/__tests__/support/webhook_signer.ts
+  s_0c865bbd36aa90::t_9eb283eac5350b 8-12,17
+src/adapters/payments/__tests__/missing_secret_and_tolerance_logs.test.ts
+  s_0c865bbd36aa90::t_69c9001d0db31d 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7200fd0c39883b705b7740b309c5a27e1ca1f67f",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
