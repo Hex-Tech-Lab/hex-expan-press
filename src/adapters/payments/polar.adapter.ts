@@ -14,7 +14,7 @@
  * Product ID path: data.product_id OR data.product.id
  * Attribution ID path: data.metadata.reference_id
  */
-import { webhooks } from "@polar-sh/sdk/2027-01";
+import { webhooks } from "@polar-sh/sdk/2026-10";
 import { z } from "zod";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
@@ -130,7 +130,7 @@ export class PolarAdapter implements PaymentProviderPort {
       return { isValid: false, error: `Webhook timestamp outside the ${POLAR_WEBHOOK_TOLERANCE_SECONDS}-second tolerance`, httpStatus: 401 };
     }
 
-    // Signature: the official SDK (@polar-sh/sdk/2027-01, webhooks.validateEvent, per ADR 0086). Its HMAC keys cover both Polar
+    // Signature: the official SDK (@polar-sh/sdk/2026-10, webhooks.validateEvent; 2027-01 failed the Vercel build, see ADR 0088). Its HMAC keys cover both Polar
     // derivations (the whsec_ base64 key and the raw UTF-8 key) and compare in constant time. Its own replay bound is
     // fixed at 300 s, so the registry tolerance checked above stays authoritative and must not exceed 300.
     // Failure split: a bad signature is 401; a verified delivery whose type the SDK does not know is 400 (the same
