@@ -4,7 +4,7 @@
 // amount-less event the ledger would treat as a full reversal.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
-import { PolarAdapter, POLAR_WEBHOOK_TOLERANCE_SECONDS } from "../polar.adapter.ts";
+import { PolarAdapter, POLAR_WEBHOOK_TOLERANCE_SECONDS, polarServerEnvironment } from "../polar.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import type { RefundIssuedEvent } from "../../../domain/payments/payments.port.ts";
 
@@ -206,5 +206,62 @@ describe("PolarAdapter internal errors stay retryable", () => {
     const parsed = new URL(out.checkoutUrl);
     expect(parsed.searchParams.get("email")).toBe("buyer@example.com");
     expect(parsed.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
+  });
+});
+
+// Sale mode: Polar's payload carries no live/test flag, so the adapter takes the sale's provider mode from
+// POLAR_ENVIRONMENT. An unset value must refuse the sale (providerMode undefined), never guess a mode.
+describe("PolarAdapter sale provider mode (POLAR_ENVIRONMENT)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const sale = JSON.stringify({
+    type: "order.paid",
+    data: { id: "ord_mode_1", product_id: "prod_1", total_amount: 980, currency: "usd", created_at: "2026-11-29T00:00:00.000Z", customer: { email: "buyer@example.com" }, paid: true },
+  });
+
+  it("refuses to guess: POLAR_ENVIRONMENT unset gives providerMode undefined", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_ENVIRONMENT", "");
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
+    expect(res.isValid).toBe(true);
+    expect((res as { event: { providerMode?: string } }).event.providerMode).toBeUndefined();
+  });
+
+  it("sandbox environment sets providerMode sandbox", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_ENVIRONMENT", "sandbox");
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
+    expect((res as { event: { providerMode?: string } }).event.providerMode).toBe("sandbox");
+  });
+
+  it("production environment on a production deploy sets providerMode live", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_ENVIRONMENT", "production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
+    expect((res as { event: { providerMode?: string } }).event.providerMode).toBe("live");
+  });
+
+  it("a sandbox setting on a production deploy is refused (fails closed, like Paddle)", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_ENVIRONMENT", "sandbox");
+    vi.stubEnv("VERCEL_ENV", "production");
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(sale), sale);
+    expect((res as { event: { providerMode?: string } }).event.providerMode).toBeUndefined();
+  });
+});
+
+describe("polarServerEnvironment", () => {
+  it("is null for unset, unknown, or empty values", () => {
+    expect(polarServerEnvironment(undefined, undefined)).toBeNull();
+    expect(polarServerEnvironment("staging", undefined)).toBeNull();
+    expect(polarServerEnvironment("", undefined)).toBeNull();
+  });
+  it("returns sandbox and production on a non-production deploy", () => {
+    expect(polarServerEnvironment("sandbox", "preview")).toBe("sandbox");
+    expect(polarServerEnvironment("production", "preview")).toBe("production");
+  });
+  it("refuses sandbox on a production deploy", () => {
+    expect(polarServerEnvironment("sandbox", "production")).toBeNull();
   });
 });

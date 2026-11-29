@@ -77,6 +77,28 @@ const PolarWebhookSchema = z.union([PolarSaleSchema, PolarRefundSchema]);
 // is a captured-then-replayed delivery and fails closed with 401.
 export const POLAR_WEBHOOK_TOLERANCE_SECONDS = GLOBAL.payments.webhook_tolerance_seconds;
 
+/**
+ * Sandbox or live, from POLAR_ENVIRONMENT. Mirrors paddleServerEnvironment: a production deploy must say
+ * "production", and an unset or unknown value returns null, so the sale is refused (SALE_MODE_UNKNOWN) rather than
+ * guessed. Polar's webhook payload carries no live/test flag, so the environment comes from configuration.
+ */
+export function polarServerEnvironment(
+  raw: string | undefined = process.env.POLAR_ENVIRONMENT,
+  vercelEnv: string | undefined = process.env.VERCEL_ENV
+): "sandbox" | "production" | null {
+  if (raw !== "sandbox" && raw !== "production") return null;
+  if (vercelEnv === "production" && raw !== "production") return null;
+  return raw;
+}
+
+/** Maps the environment onto the sale's provider mode. Unset means undefined, and the use case refuses the sale. */
+export function polarProviderMode(): "live" | "sandbox" | undefined {
+  const env = polarServerEnvironment();
+  if (env === "production") return "live";
+  if (env === "sandbox") return "sandbox";
+  return undefined;
+}
+
 export class PolarAdapter implements PaymentProviderPort {
   readonly providerName = "polar";
 
@@ -165,6 +187,7 @@ export class PolarAdapter implements PaymentProviderPort {
         buyerEmail: validated.data.customer.email,
         occurredAt: validated.data.created_at,
         attributionId: cleanAttributionId(validated.data.metadata?.reference_id),
+        providerMode: polarProviderMode(),
         rawPayload: parsedJson
       };
       return { isValid: true, event };
