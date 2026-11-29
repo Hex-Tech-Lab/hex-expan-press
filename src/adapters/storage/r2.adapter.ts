@@ -661,6 +661,8 @@ export class CompositeStorageAdapter implements StoragePort {
   constructor(
     private readonly primary: StoragePort,
     private readonly fallback: StoragePort,
+    /** Called once per fallback to the secondary store. Supabase egress is billed, so the caller reports each one (Sentry). */
+    private readonly onFallback?: (path: string) => void,
   ) {}
 
   async createSignedDownloadUrl(
@@ -671,6 +673,7 @@ export class CompositeStorageAdapter implements StoragePort {
     const url = await this.primary.createSignedDownloadUrl(path, expiresInSeconds, options);
     if (url) return url;
     console.warn("[delivery-storage] Primary storage returned null; falling back to secondary storage");
+    this.onFallback?.(path);
     return this.fallback.createSignedDownloadUrl(path, expiresInSeconds, options);
   }
 }
@@ -689,6 +692,7 @@ export interface DeliveryStorageOptions {
 export function getDeliveryStorageAdapter(
   sbAdmin: SupabaseStorageAdmin,
   bucket: string = GLOBAL.delivery.bucket,
+  onFallback?: (path: string) => void,
 ): StoragePort {
   const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
@@ -708,7 +712,7 @@ export function getDeliveryStorageAdapter(
       resolveSourceEtag: (p) => resolveSupabaseSourceEtag(sbAdmin, bucket, p),
     });
 
-    return new CompositeStorageAdapter(r2Adapter, fallback);
+    return new CompositeStorageAdapter(r2Adapter, fallback, onFallback);
   }
 
   // R2 credentials or bucket unset: fallback to Supabase Storage

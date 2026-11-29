@@ -156,7 +156,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     reportDownloadFailure("release_filename_incomplete", `product ${link.product_id as string}; served under the storage key name`);
   }
 
-  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
+  // Every fallback to Supabase Storage is billed egress: report each one to Sentry so the cost is visible.
+  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket, (path) =>
+    reportDownloadFailure("supabase_fallback", `R2 returned no signed URL; served from Supabase Storage (object ${path})`),
+  );
   const signedUrl = await storage.createSignedDownloadUrl(
     product.release_path as string,
     GLOBAL.delivery.signed_url_seconds,
