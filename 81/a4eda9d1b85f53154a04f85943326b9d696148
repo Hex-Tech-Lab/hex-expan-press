@@ -1,0 +1,23 @@
+src/adapters/payments/polar.adapter.ts
+  s_0c865bbd36aa90::t_b2f9a301460cfe 190
+  s_0c865bbd36aa90::t_015710665334ef 80-93
+  s_0c865bbd36aa90::t_cc84f0eeccbb79 94-101
+src/adapters/payments/__tests__/polar.adapter.test.ts
+  s_0c865bbd36aa90::t_e28b331cbecc3e 7,211-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81a4eda9d1b85f53154a04f85943326b9d696148",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
