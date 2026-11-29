@@ -109,6 +109,9 @@ importers:
 
   .:
     dependencies:
+      '@polar-sh/sdk':
+        specifier: 1.3.3
+        version: 1.3.3(@opentelemetry/api@1.9.1)
       '@supabase/supabase-js':
         specifier: 2.117.1
         version: 2.117.1(@opentelemetry/api@1.9.1)
@@ -185,9 +188,6 @@ importers:
       '@paddle/paddle-js':
         specifier: ^1.6.5
         version: 1.6.5
-      '@polar-sh/sdk':
-        specifier: 1.3.3
-        version: 1.3.3(@opentelemetry/api@1.9.1)
       '@sentry/nextjs':
         specifier: ^11.0.0
         version: 11.0.0(next@16.4.5(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.19.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)
