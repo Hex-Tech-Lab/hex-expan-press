@@ -14,9 +14,9 @@
  * Product ID path: data.product_id OR data.product.id
  * Attribution ID path: data.metadata.reference_id
  */
-import crypto from "node:crypto";
+import { webhooks } from "@polar-sh/sdk/2026-10";
 import { z } from "zod";
-import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
+import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { applyCheckoutUrlTheme } from "../../../payments/src/checkout_branding.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent } from "../../domain/payments/payments.port.ts";
@@ -130,22 +130,26 @@ export class PolarAdapter implements PaymentProviderPort {
       return { isValid: false, error: `Webhook timestamp outside the ${POLAR_WEBHOOK_TOLERANCE_SECONDS}-second tolerance`, httpStatus: 401 };
     }
 
-    // Polar supports two concurrent key derivations
-    const b64part = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret;
-    const swKey = Buffer.from(b64part, "base64");
-    const keys = swKey.length > 0 ? [swKey, Buffer.from(secret, "utf8")] : [Buffer.from(secret, "utf8")];
-    const signedContent = `${id}.${ts}.${body}`;
-    const expectedSigs = keys.map((key) => crypto.createHmac("sha256", key).update(signedContent).digest());
-    const providedSigs = signatureStr.split(" ").map(s => s.trim().replace(/^v1,/, "")).filter(Boolean).map(s => Buffer.from(s, "base64"));
-
-    let valid = false;
-    for (const got of providedSigs) {
-      for (const exp of expectedSigs) {
-        if (safeEqualBytes(got, exp)) { valid = true; break; }
+    // Signature: the official SDK (@polar-sh/sdk/2026-10, webhooks.validateEvent). Its HMAC keys cover both Polar
+    // derivations (the whsec_ base64 key and the raw UTF-8 key) and compare in constant time. Its own replay bound is
+    // fixed at 300 s, so the registry tolerance checked above stays authoritative and must not exceed 300.
+    // Failure split: a bad signature is 401; a verified delivery whose type the SDK does not know is 400 (the same
+    // answer the Zod union gave before the switch to the SDK).
+    try {
+      await webhooks.validateEvent(body, { "webhook-id": id, "webhook-timestamp": ts, "webhook-signature": signatureStr }, secret);
+    } catch (e: unknown) {
+      // Split by cause, as before the SDK switch: a failed signature is 401; a malformed body or an event type the SDK
+      // does not know is a terminal 400; anything else is a transient internal fault and stays retryable (500).
+      if (e instanceof webhooks.PolarWebhookVerificationError) {
+        return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
       }
-    }
-    if (!valid) {
-      return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
+      // The SDK wraps a JSON parse failure as PolarWebhookError with the SyntaxError as its cause; other causes are internal.
+      const malformedBody = e instanceof SyntaxError || (e instanceof webhooks.PolarWebhookError && e.cause instanceof SyntaxError);
+      if (e instanceof webhooks.PolarWebhookUnknownTypeError || malformedBody) {
+        return { isValid: false, error: "Unsupported or malformed Polar event", httpStatus: 400 };
+      }
+      console.error("[polar-adapter] transient fault while verifying a delivery:", e);
+      return { isValid: false, error: "Internal error verifying Polar delivery", httpStatus: 500 };
     }
 
     try {
