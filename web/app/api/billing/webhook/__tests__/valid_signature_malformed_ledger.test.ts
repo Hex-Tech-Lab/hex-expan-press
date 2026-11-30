@@ -9,6 +9,9 @@ import type { NextRequest } from "next/server";
 const db = vi.hoisted(() => ({ upserts: [] as unknown[], audits: [] as unknown[], terminalRejects: [] as { event?: string; details?: Record<string, unknown> }[] }));
 const ledgerDir = vi.hoisted(() => `/tmp/d6-ledger-${Date.now()}-${crypto.randomUUID()}`);
 
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: (table: string) => {
@@ -18,7 +21,8 @@ vi.mock("@supabase/supabase-js", () => ({
         select: async () => ({ data: [] as unknown[], error: null }),
       });
       return {
-        upsert: async (row: unknown) => { db.upserts.push(row); return { error: null }; },
+        // Only the orders ledger write is counted here; sale_contacts is a separate table (ADR-0067).
+        upsert: async (row: unknown) => { if (table === "orders") db.upserts.push(row); return { error: null }; },
         update: () => makeUpdate(),
         insert: (row: unknown) => {
           const r = row as { event?: string; details?: Record<string, unknown> };
@@ -47,7 +51,7 @@ vi.mock("../../../../../../payments/src/terms.ts", () => ({
   effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
 }));
 // Delivery is stubbed: this file asserts ledger recording and the webhook status, not mail or Dub.
-vi.mock("../../../../../../payments/src/delivery.ts", () => ({ deliverSaleForWebhook: async () => undefined, saleDeliveryConfirmed: async () => false }));
+vi.mock("../../../../../../payments/src/delivery.ts", () => ({ deliverSaleForWebhook: async () => undefined, saleDeliveryConfirmed: async () => false, setDeliveryFailureReporter: () => undefined }));
 vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
   return {
@@ -78,7 +82,7 @@ const signedFixtureAdapter = {
     const p = JSON.parse(body) as { id: string; totalCents: number };
     return {
       isValid: true,
-      event: { eventType: "sale_completed", providerName: "polar", saleId: p.id, productId: "p1", totalCents: p.totalCents, currency: "USD", buyerEmailHash: "0xabc", buyerEmail: "buyer@example.com", occurredAt: "2026-10-04T00:00:00.000Z", providerMode: "live", rawPayload: null },
+      event: { eventType: "sale_completed", providerName: "polar", saleId: p.id, productId: "p1", totalCents: p.totalCents, currency: "USD", buyerEmailHash: "a".repeat(64), buyerEmail: "buyer@example.com", occurredAt: "2026-10-04T00:00:00.000Z", providerMode: "live", rawPayload: null },
     };
   },
 };
@@ -90,6 +94,7 @@ const call = (body: string, signature: string) =>
 describe("billing webhook: valid signature + malformed ledger payload", () => {
   beforeEach(() => {
     db.upserts = []; db.audits = []; db.terminalRejects = [];
+    sentry.captureException.mockClear();
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
@@ -111,6 +116,11 @@ describe("billing webhook: valid signature + malformed ledger payload", () => {
     expect(db.terminalRejects).toHaveLength(1);
     expect(db.terminalRejects[0]).toMatchObject({ event: "WEBHOOK_TERMINAL_REJECT", details: { reason: "OrderSchemaError" } });
     expect(db.terminalRejects[0]?.details?.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
+    // A rejected real sale must alert (project rule: failures reach Sentry). Error name only, no buyer data.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException.mock.calls[0]![0]).toBeInstanceOf(Error);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 400: OrderSchemaError");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "400" } });
   });
 
   it("tampered signature on the same payload → 401 before any ledger work, NO quarantine row", async () => {

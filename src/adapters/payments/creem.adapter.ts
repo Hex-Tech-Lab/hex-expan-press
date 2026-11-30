@@ -78,7 +78,11 @@ export class CreemAdapter implements PaymentProviderPort {
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
     const secret = process.env.CREEM_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "CREEM_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    if (!secret) {
+      // A missing secret refuses every Creem delivery: log it so the operator sees the cause, not just a 500.
+      console.error("[creem-adapter] CREEM_WEBHOOK_SECRET is not set; refusing the delivery (500, the provider retries)");
+      return { isValid: false, error: "CREEM_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    }
 
     let verified: Awaited<ReturnType<typeof constructWebhookEvent>>;
     try {

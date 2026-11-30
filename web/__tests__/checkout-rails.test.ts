@@ -135,6 +135,16 @@ describe("checkoutRailView", () => {
   it("is not purchasable with zero rails", () => {
     expect(checkoutRailView(live, [])).toEqual({ purchasable: false, merchantOfRecordProvider: null });
   });
+
+  it("allows a sandbox product with one usable rail only when sandboxAllowed is true", () => {
+    const sandbox = { checkout_mode: "sandbox", price_usd: "9" };
+    const one = usableRailsOf(resolveCheckoutRails([rail("creem")], ALL_ON));
+    expect(checkoutRailView(sandbox, one, true)).toEqual({ purchasable: true, merchantOfRecordProvider: "creem" });
+
+    // Negative control: the default (sandboxAllowed = false) must stay false.
+    expect(checkoutRailView(sandbox, one)).toEqual({ purchasable: false, merchantOfRecordProvider: null });
+    expect(checkoutRailView(sandbox, one, false)).toEqual({ purchasable: false, merchantOfRecordProvider: null });
+  });
 });
 
 describe("isPurchasableProduct", () => {
@@ -143,5 +153,17 @@ describe("isPurchasableProduct", () => {
     expect(isPurchasableProduct({ checkout_mode: "live", price_usd: "9" }, 0)).toBe(false);
     expect(isPurchasableProduct({ checkout_mode: "live", price_usd: null }, 2)).toBe(false);
     expect(isPurchasableProduct({ checkout_mode: "gated", price_usd: "9" }, 1)).toBe(false);
+  });
+
+  it("a sandbox product is purchasable only when the route allows sandbox", () => {
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: "9" }, 1)).toBe(false);
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: "9" }, 1, false)).toBe(false);
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: "9" }, 1, true)).toBe(true);
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: "9" }, 0, true)).toBe(false);
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: null }, 1, true)).toBe(false);
+  });
+
+  it("the sandbox flag never makes a gated product purchasable", () => {
+    expect(isPurchasableProduct({ checkout_mode: "gated", price_usd: "9" }, 1, true)).toBe(false);
   });
 });

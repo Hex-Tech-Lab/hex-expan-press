@@ -48,7 +48,20 @@ import { bounded, budgetLeftMs, requestSignal, webhookDeadlineAt } from "./webho
 
 export { StaleFenceError, DeliveryPendingError, type DeliverySendClaim };
 
+/**
+ * Receives delivery failures that need an operator. Payments has no monitoring dependency of its own: the web app
+ * registers its Sentry reporter once at load (setDeliveryFailureReporter). Messages carry ids and reasons only.
+ */
+export type DeliveryFailureReporter = (message: string, tags: Record<string, string>) => void;
+let deliveryFailureReporter: DeliveryFailureReporter = () => {};
+export function setDeliveryFailureReporter(reporter: DeliveryFailureReporter): void {
+  deliveryFailureReporter = reporter;
+}
+
 export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** download_events.event_type values. The database column holds these strings; every reader and writer uses this map. */
+export const DOWNLOAD_EVENT = { linkIssued: "link_issued", downloadCompleted: "download_completed" } as const;
 
 /** audit_log event written once a link's send is accepted. Its absence marks a sale as not yet delivered. */
 const DELIVERY_CONFIRMED_EVENT = "DELIVERY_LINK_SENT";
@@ -224,6 +237,13 @@ function flagForManualReconciliation(provider: string, saleId: string, sendKind:
     `[delivery] MANUAL RECONCILE sale=${saleId} provider=${provider} send_kind=${sendKind}: ${reason}. ` +
       "The sale stays unresolved until an operator reconciles it.",
   );
+  deliveryFailureReporter("delivery needs manual reconciliation", {
+    surface: "delivery",
+    provider,
+    send_kind: sendKind,
+    sale_id: saleId,
+    reason,
+  });
 }
 
 /**
@@ -329,18 +349,19 @@ function buildBuyerMessage(args: {
     `<a href="${safeLink}" style="color:${colors.charcoal};text-decoration:underline;">${safeLink}</a>` +
     `</td></tr>` +
     `<tr><td style="border-top:1px solid ${colors.border};padding-top:16px;font-size:12px;line-height:1.5;color:${colors.subtle};">` +
-    `Questions? Reply to this email or write to ${safeReplyTo}${billingHtml}.<br>` +
+    `Questions? Write to ${safeReplyTo}${billingHtml}.<br>` +
     `&copy; ${year} ${safeBrand}` +
     `</td></tr>` +
     `</table>` +
     `</td></tr></table></body></html>`;
   return {
     to,
-    subject: `Your download: ${title}`,
+    // Per-link reference (token hash prefix): Gmail threads identical subjects, so each link needs its own.
+    subject: `Your download: ${title} (ref ${hash.slice(0, GLOBAL.delivery.subject_ref_chars).toUpperCase()})`,
     text:
       `Thank you for your purchase of ${title}.\n\n` +
       `Download your copy here (the link is valid for ${days} days):\n${link}\n\n` +
-      `Questions? Reply to this email or write to ${replyTo}${billingNote}.\n`,
+      `Questions? Write to ${replyTo}${billingNote}.\n`,
     html,
     replyTo,
     tokenHash: hash,
@@ -678,7 +699,7 @@ export async function createDubShortLink(
   const key = process.env.DUB_API_KEY;
   if (!key) throw new Error("DUB_API_KEY is missing — cannot create the download short link");
   // Bounded by the webhook-internal budget: this call runs while the sale's idempotency lock is held.
-  const res = await fetchImpl("https://api.dub.co/links", {
+  const res = await fetchImpl(`${GLOBAL.endpoints.dub_api_base}/links`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ url: targetUrl, domain: GLOBAL.delivery.short_domain }),
@@ -812,7 +833,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         sale_id: row.saleId,
         product_id: row.productId,
         token_hash: row.tokenHash,
-        event_type: "link_issued",
+        event_type: DOWNLOAD_EVENT.linkIssued,
         expires_at: row.expiresAt.toISOString(),
       };
       if (row.linkGeneration !== undefined) {
@@ -831,7 +852,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .delete()
         .eq("sale_id", row.saleId)
         .eq("token_hash", row.tokenHash)
-        .eq("event_type", "link_issued"), signal);
+        .eq("event_type", DOWNLOAD_EVENT.linkIssued), signal);
       if (error) throw new Error(`link release failed: ${error.message}`);
     },
     async linkStillIssued(row) {
@@ -843,7 +864,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .select("token_hash")
         .eq("sale_id", row.saleId)
         .eq("token_hash", row.tokenHash)
-        .eq("event_type", "link_issued")
+        .eq("event_type", DOWNLOAD_EVENT.linkIssued)
         .gt("expires_at", row.now.toISOString())
         .limit(1), signal);
       if (error) throw new Error(`link lookup failed: ${error.message}`);

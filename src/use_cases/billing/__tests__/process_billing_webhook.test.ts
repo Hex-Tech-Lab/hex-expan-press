@@ -11,6 +11,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../../../adapters/payments/legacy.adapter.ts";
 import { CreemAdapter } from "../../../adapters/payments/creem.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
+import { DeliveryBlockedError } from "../../../../payments/src/delivery_errors.ts";
 import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
 import { fastspringProvider } from "../../../../payments/src/providers/fastspring.ts";
 import type { PaymentProviderPort, SaleCompletedEvent, RefundIssuedEvent } from "../../../../src/domain/payments/payments.port.ts";
@@ -60,7 +61,7 @@ const SALE: SaleCompletedEvent = {
   productId: "p1",
   totalCents: 3900,
   currency: "USD",
-  buyerEmailHash: "0xabc",
+  buyerEmailHash: "a".repeat(64),
   buyerEmail: "buyer@example.com",
   occurredAt: "2026-09-28T00:00:00.000Z",
   providerMode: "live",
@@ -113,10 +114,18 @@ const supa = vi.hoisted(() => ({
   collisionKeys: new Set<string>(),
   auditError: null as unknown,
   upsertError: null as unknown,
+  // When set, upsertError applies only to orders rows of these event types (a batch can then fail refunds and not sales).
+  upsertErrorEventTypes: null as string[] | null,
   // record_webhook_conflict RPC emulation (public.webhook_conflicts): dedupe key -> row.
   conflicts: new Map<string, { id: number; delivery_count: number; args: Record<string, unknown> }>(),
   rpcError: null as unknown,
 }));
+/** Forced write error for a table: orders rows only, narrowed to upsertErrorEventTypes when that is set. */
+function ordersWriteError(table: string, row?: Record<string, unknown>): unknown {
+  if (table !== "orders" || !supa.upsertError) return null;
+  if (supa.upsertErrorEventTypes && !supa.upsertErrorEventTypes.includes(String(row?.event_type))) return null;
+  return supa.upsertError;
+}
 function insertAudit(row: Record<string, unknown>): { error: unknown } {
   // Mirror the audit_log_collision_flag_uniq partial unique index.
   const d = (row.details ?? {}) as Record<string, unknown>;
@@ -161,6 +170,8 @@ vi.mock("@supabase/supabase-js", () => ({
         return { eq, in: eq, maybeSingle };
       };
       const maybeSingle = async () => {
+        // No buyer contact row exists unless a test stores one; the orders fixture must not answer a sale_contacts read.
+        if (table === "sale_contacts") return { data: null, error: null };
         if (supa.trackOrdersByKey && table === "orders") {
           const hit = supa.orderInserts.find(
             (r) => r.provider === filters.provider && r.sale_id === filters.sale_id && (filters.event_type === undefined || r.event_type === filters.event_type),
@@ -178,14 +189,16 @@ vi.mock("@supabase/supabase-js", () => ({
       return {
         select: () => ({ eq }),
         upsert: async (row?: Record<string, unknown>) => {
-          if (table === "orders" && row && !supa.upsertError) supa.orderInserts.push(row);
-          return { error: supa.upsertError };
+          const error = ordersWriteError(table, row);
+          if (table === "orders" && row && !error) supa.orderInserts.push(row);
+          return { error };
         },
         update: () => makeUpdateChain(),
         insert: async (row: Record<string, unknown>) => {
           if (table === "orders") {
-            if (!supa.upsertError) supa.orderInserts.push(row);
-            return { error: supa.upsertError };
+            const error = ordersWriteError(table, row);
+            if (!error) supa.orderInserts.push(row);
+            return { error };
           }
           return insertAudit(row);
         },
@@ -306,6 +319,8 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     creator_split_usd: 19.5,
     our_split_usd: 19.5,
     currency: "USD",
+    // The same hash as SALE.buyerEmailHash: a replay must match the recorded sale (sale_contacts equality).
+    email_hash: "a".repeat(64),
   };
 
   // Wave 7 in-flight contract: a held lock is NOT success — the holder may still
@@ -583,27 +598,29 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     expect(revRow.our_split_usd).toBe(19.5);
   });
 
-  // A sale event with no buyer email cannot be sent a download link. Delivery would throw on every retry,
-  // a 500 loop. A non-Paddle sale without an email is refused with a final 422 instead.
-  it("a non-Paddle sale with no buyer email is refused (422) before any write, not retried into a 500 loop", async () => {
+  // A sale without a buyer email is recorded (the legal record). Only its delivery is blocked: DeliveryBlockedError
+  // "no_email" (422, terminal), so no link is sent and the provider does not retry into a loop. The mirror is never reached.
+  it("a non-Paddle sale with no buyer email is recorded and its delivery is blocked (422 no_email)", async () => {
     delivery.deliverSaleForWebhook.mockClear();
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError("no_email", "sale_fungies_1"));
     setnx.mockResolvedValue(1);
     const fungies: SaleCompletedEvent = { ...SALE, providerName: "fungies", saleId: "sale_fungies_1", buyerEmail: undefined };
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(fungies)])).rejects.toMatchObject({
       message: expect.stringMatching(/no buyer email/),
       httpStatus: 422,
     });
-    expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // nothing written
-    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith(expect.objectContaining({ saleId: "sale_fungies_1", buyerEmail: undefined }));
   });
 
-  it("a recorded non-Paddle sale with no buyer email is also refused (422), not acknowledged or looped", async () => {
+  it("a recorded non-Paddle sale with no buyer email re-attempts delivery, which is blocked (422), not acknowledged", async () => {
     delivery.deliverSaleForWebhook.mockClear();
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError("no_email", "sale_fungies_2"));
     setnx.mockResolvedValue(1);
     await appendSale({ ...BASE_SALE, provider: "fungies", sale_id: "sale_fungies_2" }, salesFilePath);
     const fungies: SaleCompletedEvent = { ...SALE, providerName: "fungies", saleId: "sale_fungies_2", buyerEmail: undefined };
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(fungies)])).rejects.toMatchObject({ httpStatus: 422 });
-    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
   });
 
   it("a USD sale for a EUR product is rejected by the use case (422)", async () => {
@@ -1157,7 +1174,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
       data: {
         provider: "polar", sale_id: "sale_dup_1", product_id: "p1", amount_usd: 39, creator_id: "c1",
         creator_split_pct: 50, creator_split_usd: 19.5, our_split_usd: 19.5, currency: "USD", event_type: "sale",
-        occurred_at: "2026-09-27T00:00:00.000Z", email_hash: null, attribution_id: null, provider_adjustment_id: null,
+        occurred_at: "2026-09-27T00:00:00.000Z", email_hash: "a".repeat(64), attribution_id: null, provider_adjustment_id: null,
       },
       error: null,
     };
@@ -1360,12 +1377,16 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
 
     it("batch [no-email sale (422), conflicting refund] → the conflict is still stored, the delivery answers 422", async () => {
       race23505();
+      // The collision is for refunds only: the no-email sale is recorded, and its delivery is blocked (no_email, 422).
+      supa.upsertErrorEventTypes = ["refund", "refund_reversal"];
       supa.adjLookupResult = conflicts("sale_OTHER");
+      delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError("no_email", "sale_no_email"));
       try {
         const run = processBillingWebhookUseCase({ headers: {}, body: "" }, [batch([noEmailSale, cbRefund("adj_batch_t")])]);
-        await expect(run).rejects.toMatchObject({ name: "WebhookValidationError", httpStatus: 422 });
+        await expect(run).rejects.toMatchObject({ name: "DeliveryBlockedError", httpStatus: 422 });
         expect(supa.conflicts.size).toBe(1);
       } finally {
+        supa.upsertErrorEventTypes = null;
         cleanup23505();
       }
     });
@@ -1918,7 +1939,7 @@ describe("sale mirror order: delivery runs before the local mirror (mirror-order
   const SALE_ROW = {
     provider: "polar", sale_id: "sale_dup_1", product_id: "p1", amount_usd: 39, creator_id: "c1",
     creator_split_pct: 50, creator_split_usd: 19.5, our_split_usd: 19.5, currency: "USD", event_type: "sale",
-    occurred_at: "2026-09-27T00:00:00.000Z", email_hash: null, attribution_id: null, provider_adjustment_id: null,
+    occurred_at: "2026-09-27T00:00:00.000Z", email_hash: "a".repeat(64), attribution_id: null, provider_adjustment_id: null,
   };
   // Send-once model of delivery's per-sale idempotency: the first call sends, later calls are no-ops ("duplicate").
   const sentSaleIds = new Set<string>();
@@ -2265,7 +2286,7 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
           productId: "p1",
           totalCents: 3900,
           currency: "USD",
-          buyerEmailHash: "h",
+          buyerEmailHash: "a".repeat(64),
           buyerEmail: "buyer@example.com",
           ...(consent !== undefined ? { buyerEmailConsent: consent } : {}),
           occurredAt: "2026-11-19T12:00:00Z",
@@ -2287,26 +2308,18 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
     }
   });
 
-  it("honours allows_deferred_buyer_email capability flag instead of hard-coding paddle (B-07)", async () => {
+  // F3: a sale without a buyer email is recorded for every provider; delivery is blocked (no_email, 422). The former
+  // deferred-email flag no longer refuses the sale before the write, so the flag cannot change this outcome.
+  it("a no-email sale is recorded and blocked at delivery (422) for every provider, whatever the deferred-email flag says (F3)", async () => {
     deferredEmailOverride.map = { polar: true, paddle: false };
     try {
-      await expect(
-        processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({
-          ...SALE,
-          providerName: "polar",
-          saleId: "sale_deferred_polar_1",
-          buyerEmail: undefined,
-        })]),
-      ).resolves.toBeUndefined();
-
-      const paddleErr = await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({
-        ...SALE,
-        providerName: "paddle",
-        saleId: "sale_no_deferred_paddle_1",
-        buyerEmail: undefined,
-      })]).catch((e: unknown) => e);
-      expect(paddleErr).toBeInstanceOf(WebhookValidationError);
-      expect((paddleErr as WebhookValidationError).httpStatus).toBe(422);
+      for (const providerName of ["polar", "paddle"]) {
+        const saleId = `sale_noemail_${providerName}_1`;
+        delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError("no_email", saleId));
+        const err = await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, providerName, saleId, buyerEmail: undefined })]).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(DeliveryBlockedError);
+        expect((err as DeliveryBlockedError).httpStatus).toBe(422);
+      }
     } finally {
       deferredEmailOverride.map = {};
     }

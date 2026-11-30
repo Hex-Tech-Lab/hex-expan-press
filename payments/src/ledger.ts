@@ -690,6 +690,107 @@ export function mirrorToLocalLedger(record: SaleRecord, salesFile: string = SALE
   return appendRecord(record, salesFile);
 }
 
+/**
+ * A sale_contacts write that contradicts the recorded sale (its email_hash differs from orders.email_hash) or the stored
+ * contact (a replay that changes the buyer email or hash). Extends OrderSchemaError, so the webhook quarantines the
+ * payload and answers a terminal 400: a changed contact on a recorded sale is rejected, never overwritten.
+ */
+export class SaleContactConflictError extends OrderSchemaError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SaleContactConflictError";
+  }
+}
+
+/**
+ * Write contract for public.sale_contacts, enforced immediately before the upsert.
+ * A violation throws OrderSchemaError, which the webhook handler treats as a terminal 400.
+ * email_hash is a lowercase hex SHA-256 digest (64 hex characters), the same shape as orders.email_hash.
+ */
+export const SaleContactUpsertSchema = z.strictObject({
+  provider: z.string().min(1),
+  sale_id: z.string().min(1).max(128),
+  buyer_email: z
+    .string()
+    .min(1)
+    .refine((v) => v === v.trim().toLowerCase() && v.indexOf("@") > 0, {
+      message: "buyer_email must be trimmed, lowercase, and contain '@'",
+    }),
+  email_hash: z.string().regex(/^[0-9a-f]{64}$/, { message: "email_hash must be 64 lowercase hex characters" }),
+});
+
+/**
+ * Buyer email kept against a sale, beside the sale's email_hash, in public.sale_contacts (ADR-0067 option A). Service role only.
+ * Ordering contract: the caller persists the sale first; this write requires that sale (anchor) and rejects a hash that differs
+ * from orders.email_hash (SaleContactConflictError). A replay may not change a stored contact. Fails loud: a failed write throws,
+ * the webhook answers a retryable 500, and the provider retries; a conflict is terminal (400, quarantined).
+ */
+/**
+ * Validates a buyer contact against the sale_contacts write contract without writing anything. The webhook calls it
+ * before the sale is persisted, so a malformed contact is refused (terminal 400) before any sale is booked.
+ */
+export function parseSaleContact(input: { provider: string; saleId: string; buyerEmail: string; emailHash: string }): z.infer<typeof SaleContactUpsertSchema> {
+  const parsed = SaleContactUpsertSchema.safeParse({
+    provider: input.provider,
+    sale_id: input.saleId,
+    buyer_email: input.buyerEmail.trim().toLowerCase(),
+    email_hash: input.emailHash,
+  });
+  if (!parsed.success) {
+    throw new OrderSchemaError(
+      `ledger: sale_contacts row failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  }
+  return parsed.data;
+}
+
+export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: string; emailHash: string }): Promise<void> {
+  const contact = parseSaleContact({ provider: input.sale.provider, saleId: input.sale.sale_id, buyerEmail: input.buyerEmail, emailHash: input.emailHash });
+  const saleId = input.sale.sale_id;
+  let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
+  try {
+    supabase = await getSupabaseAdmin();
+  } catch (err) {
+    console.error("ledger: sale contact client failed:", err);
+    throw new Error(`ledger: sale contact write failed: ${(err as Error).message}`, { cause: err });
+  }
+  if (!supabase) {
+    if (isMoneyPath()) throw new Error("ledger: sale contact store unavailable in a money-path runtime");
+    return;
+  }
+  // The contact follows the sale (F4): the caller passes the sale it has just made durable (persistSale), so the anchor
+  // exists. Its hash is the sale's hash: a contact whose hash differs is a conflicting payload, rejected with no write (F1).
+  if ((input.sale.email_hash ?? "") !== contact.email_hash) {
+    console.error(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}; rejected`);
+    throw new SaleContactConflictError(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}`);
+  }
+  // F1: a replay may not change a stored contact. An identical replay is a no-op; a different email or hash is rejected.
+  const { data: existing, error: readErr } = await supabase
+    .from("sale_contacts")
+    .select("buyer_email, email_hash")
+    .eq("provider", contact.provider)
+    .eq("sale_id", contact.sale_id)
+    .maybeSingle();
+  if (readErr) {
+    console.error("ledger: sale_contacts read failed:", readErr.message);
+    throw Object.assign(new Error(`ledger: sale_contacts read failed: ${readErr.message}`), { code: readErr.code });
+  }
+  if (existing) {
+    if (existing.buyer_email !== contact.buyer_email || existing.email_hash !== contact.email_hash) {
+      console.error(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
+      throw new SaleContactConflictError(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
+    }
+    return;
+  }
+  const { error } = await supabase
+    .from("sale_contacts")
+    .upsert(contact, { onConflict: "provider,sale_id" });
+  if (error) {
+    console.error("ledger: sale_contacts upsert failed:", error.message);
+    throw Object.assign(new Error(`ledger: sale_contacts upsert failed: ${error.message}`), { code: error.code });
+  }
+}
+
 /** Durable Supabase write of a sale, and nothing else. The first-sale webhook path calls this, delivers the receipt, and only
  *  then mirrors the sale locally, so a local-file fault can never block the buyer's email. appendSale composes the two for
  *  every other caller. */

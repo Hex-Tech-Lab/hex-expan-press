@@ -24,3 +24,9 @@ export class WebhookValidationError extends Error {
     this.name = "WebhookValidationError";
   }
 }
+
+/** True when the rejection was raised before any sender verification succeeded (senderVerified === false). The single
+ *  reader of that flag: routes call this instead of casting the error. */
+export function isUnclaimed(err: unknown): boolean {
+  return (err as { senderVerified?: boolean } | null | undefined)?.senderVerified === false;
+}

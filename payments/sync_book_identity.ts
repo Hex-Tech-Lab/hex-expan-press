@@ -11,7 +11,8 @@ import { GLOBAL } from "./src/settings_registry.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 
 export const loadDotenvForCli = (): void => {
-  dotenv.config({ path: join(here, "..", ".env") });
+  // override: true makes the repo .env the source of truth for this script; an inherited shell value must not win silently.
+  dotenv.config({ path: join(here, "..", ".env"), override: true });
 };
 
 export interface SyncConfig {
@@ -32,7 +33,7 @@ const loadSyncConfigFromDb = async (): Promise<SyncConfig> => {
   if (!supabase) {
     throw new Error("sync_book_identity: SUPABASE_URL/SUPABASE_SECRET_KEY not configured — the DB is the only source of the sync target (fail closed)");
   }
-  const PRODUCTS_QUERY_LIMIT = 500;
+  const PRODUCTS_QUERY_LIMIT = GLOBAL.limits.sync_products_query_limit;
   const { data, error } = await supabase
     .from("products")
     .select("id, store_product_id, book_registry, paddle_product_ref")

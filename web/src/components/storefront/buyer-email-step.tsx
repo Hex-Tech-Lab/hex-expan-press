@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowIcon, BrandButton, BrandField } from "../brand/brand";
 import { ATTRIBUTION_KEYS } from "../../lib/attribution";
-import { buyerEmailState, storedAttributionParams } from "../../lib/buyer-email";
+import { buyerEmailBlocker, buyerEmailState, storedAttributionParams } from "../../lib/buyer-email";
 import { openPaddleOverlay, type PaddleOverlayClient, type PaddleOverlayPayload } from "../../lib/paddle-overlay";
 import { AttributionCapture } from "./buy-link";
 
@@ -91,11 +91,14 @@ export function BuyerEmailStep({
   const state = buyerEmailState(email, confirm, { domains, maxLength: maxEmailLength });
   const showInvalid = email.trim() !== "" && !state.valid;
   const showMismatch = confirm.trim() !== "" && !state.matches;
+  const blocker = buyerEmailBlocker(email, confirm, maxEmailLength);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     // Enter in a field can submit even when the button is disabled; the guard keeps an incomplete form from navigating.
     if (!state.canBuy) {
       event.preventDefault();
+      // Move focus to the first field that needs attention, so a blocked Enter is never silent (WCAG 3.3.1).
+      document.getElementById(state.valid ? "buyer-email-confirm" : "buyer-email")?.focus();
       return;
     }
     if (!paddleClient) return;
@@ -116,8 +119,13 @@ export function BuyerEmailStep({
           ...attribution,
         }),
       });
-      const data = (await res.json().catch(() => null)) as CheckoutJsonResponse | null;
+      const data = (await res.json().catch((err: unknown) => {
+        console.error("[buyer-email-step] checkout response was not JSON:", err instanceof Error ? err.message : String(err));
+        return null;
+      })) as CheckoutJsonResponse | null;
       if (!res.ok || !data || !data.ok) {
+        // Every failed checkout is logged with its status and name (for example 422 Unprocessable Entity), never only shown.
+        console.error(`[buyer-email-step] checkout refused: ${res.status} ${res.statusText || "(no status text)"}`);
         setErrorMessage((data && !data.ok && data.error) || "Checkout could not be started. Please try again.");
         return;
       }
@@ -164,7 +172,8 @@ export function BuyerEmailStep({
             aria-invalid={showInvalid}
             aria-describedby="buyer-email-help"
           />
-          <p id="buyer-email-help" className="text-xs text-gray-600" role={showInvalid ? "alert" : undefined}>
+          {/* No role here: the blocker region (role=status) already announces the same reason, so a second live region would read it twice. */}
+          <p id="buyer-email-help" className="text-xs text-gray-600">
             {showInvalid ? "Enter a complete email address, such as name@example.com." : "The download link is sent to this address."}
           </p>
           {state.suggestion && (
@@ -216,9 +225,15 @@ export function BuyerEmailStep({
           </p>
         )}
 
+        {/* Always mounted: a live region must exist before its text changes, or screen readers miss the announcement (WCAG 4.1.3). */}
+        <p id="buyer-email-blocker" role="status" className="text-sm text-gray-800">
+          {hydrated && blocker && !submitting ? blocker : null}
+        </p>
+
         <BrandButton
           type="submit"
           disabled={(hydrated && !state.canBuy) || submitting}
+          aria-describedby={hydrated && blocker && !submitting ? "buyer-email-blocker" : undefined}
           data-checkout-slot="primary"
           data-checkout-mode="live"
         >

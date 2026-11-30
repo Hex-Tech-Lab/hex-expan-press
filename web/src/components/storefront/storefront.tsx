@@ -8,7 +8,8 @@ import { GLOBAL, isEnabledPaymentProvider } from "../../../../payments/src/setti
 import { guidSchema, productSlugSchema } from "../../lib/zod-rules";
 import { resolveProductBookAssets } from "../../lib/book-assets";
 import { isHouseCreator } from "../../lib/house";
-import { isPurchasableProduct, productPriceUsd } from "../../lib/product-purchasable";
+import { isLaunchOpen, isPurchasableProduct, productPriceUsd } from "../../lib/product-purchasable";
+import { sandboxAllowed } from "../../lib/sandbox-checkout";
 import { resolveCheckoutRails, usableRailsOf, type RailResolution, type UsableRail } from "../../lib/checkout-rails";
 import { verifiedProviderNames } from "../../../app/api/billing/webhook/verifiers";
 import { checkoutUrlProblem } from "../../../app/api/billing/checkout/checkout-helpers";
@@ -167,7 +168,7 @@ export function commercialProducts<T extends { store_product_id: string | null }
 async function fetchSiteOrigin(supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>): Promise<string> {
   const { data, error } = await supabase.from("system_config").select("value").eq("key", "site.origin").maybeSingle();
   if (error) throw new Error(`storefront: site.origin lookup failed: ${error.message}`);
-  const origin = String((data as { value?: unknown } | null)?.value ?? "https://expanpress.com").replace(/\/$/, "");
+  const origin = String((data as { value?: unknown } | null)?.value ?? GLOBAL.site.origin).replace(/\/$/, "");
   return origin;
 }
 
@@ -197,11 +198,14 @@ function withResolvedAssets<T extends { id?: string | null; slug: string | null;
 /** Storefront checkout modes queried on /books: always "live", plus registry-allowed non-live modes when sample listing is enabled. */
 export function allowedStorefrontCheckoutModes(
   storefront: Pick<typeof GLOBAL.storefront, "show_non_live_samples" | "allowed_non_live_sample_modes"> = GLOBAL.storefront,
+  sandboxOpen = false,
 ): string[] {
+  // "sandbox" is fetched only when the sandbox launch gate is open, so the SQL filter and isVisibleStorefrontProduct agree.
+  const sandbox = sandboxOpen ? ["sandbox"] : [];
   if (!storefront.show_non_live_samples || storefront.allowed_non_live_sample_modes.length === 0) {
-    return ["live"];
+    return Array.from(new Set(["live", ...sandbox]));
   }
-  return Array.from(new Set(["live", ...storefront.allowed_non_live_sample_modes]));
+  return Array.from(new Set(["live", ...storefront.allowed_non_live_sample_modes, ...sandbox]));
 }
 
 /** Shared storefront shelf visibility rule for /books and /books/[handle]: live products are always listed;
@@ -210,8 +214,10 @@ export function allowedStorefrontCheckoutModes(
 export function isVisibleStorefrontProduct(
   product: Pick<StoreProduct, "checkout_mode" | "is_sample">,
   storefront: Pick<typeof GLOBAL.storefront, "show_non_live_samples" | "allowed_non_live_sample_modes"> = GLOBAL.storefront,
+  sandboxOpen = false,
 ): boolean {
-  if (product.checkout_mode === "live") return true;
+  // A launch-open product (live, or sandbox where the route accepts sandbox) is listed like any live product.
+  if (isLaunchOpen(product, sandboxOpen)) return true;
   return (
     storefront.show_non_live_samples === true &&
     product.is_sample === true &&
@@ -226,7 +232,7 @@ export function isVisibleStorefrontProduct(
 export function isPublishedCreatorHub(hub: { creator: Pick<HubCreator, "is_house" | "products"> }): boolean {
   if (!GLOBAL.storefront.hide_empty_creator_hubs) return true;
   if (isHouseCreator(hub.creator)) return true;
-  return hub.creator.products.some((storeProduct) => isVisibleStorefrontProduct(storeProduct));
+  return hub.creator.products.some((storeProduct) => isVisibleStorefrontProduct(storeProduct, GLOBAL.storefront, sandboxAllowed()));
 }
 
 // cache(): generateMetadata and the page share one query set per request.
@@ -236,23 +242,26 @@ export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: stri
   if (!supabase) {
     throw new Error("storefront: Supabase admin client unavailable — hub cannot render (fail closed)");
   }
-  const { data, error } = await supabase
-    .from("creators")
-    .select(
-      "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, product_rails(provider, weight, checkout_url, active))",
-    )
-    .eq("handle", handle)
-    .maybeSingle();
+  // The hub row and the site origin do not depend on each other, so they run in parallel (was two sequential round trips).
+  const [{ data, error }, origin] = await Promise.all([
+    supabase
+      .from("creators")
+      .select(
+        "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, product_rails(provider, weight, checkout_url, active))",
+      )
+      .eq("handle", handle)
+      .maybeSingle(),
+    fetchSiteOrigin(supabase),
+  ]);
   if (error) throw new Error(`storefront: creator hub query failed for '${handle}': ${error.message}`);
   const creator = data as HubCreator | null;
   const commercial = commercialProducts(creator?.products);
   if (!creator || commercial.length === 0) return null;
-  const origin = await fetchSiteOrigin(supabase);
   // Keep creator hubs consistent with /books: live products plus allowed non-live SAMPLE products only.
   // storefrontRobots depends only on whether a live product exists, so its result stays NOINDEX for sample-only hubs.
   const products = commercial
     .map((storeProduct) => withResolvedAssets(withRailCount(storeProduct), creator.is_house))
-    .filter((storeProduct) => isVisibleStorefrontProduct(storeProduct));
+    .filter((storeProduct) => isVisibleStorefrontProduct(storeProduct, GLOBAL.storefront, sandboxAllowed()));
   return { creator: { ...creator, products }, origin };
 });
 
@@ -276,7 +285,7 @@ export const fetchB2cLanding = cache(async function fetchB2cLanding(): Promise<L
   if (!supabase) {
     throw new Error("storefront: Supabase admin client unavailable — B2C landing cannot render (fail closed)");
   }
-  const modes = allowedStorefrontCheckoutModes();
+  const modes = allowedStorefrontCheckoutModes(GLOBAL.storefront, sandboxAllowed());
   const baseQuery = supabase
     .from("creators")
     .select(
@@ -296,7 +305,7 @@ export const fetchB2cLanding = cache(async function fetchB2cLanding(): Promise<L
       ...c,
       products: commercialProducts(c.products)
         .map((storeProduct) => withResolvedAssets(withRailCount(storeProduct), c.is_house))
-        .filter((storeProduct) => isVisibleStorefrontProduct(storeProduct)),
+        .filter((storeProduct) => isVisibleStorefrontProduct(storeProduct, GLOBAL.storefront, sandboxAllowed())),
     }))
     .filter((c) => c.products.length > 0);
 });
@@ -327,7 +336,7 @@ export const fetchStoreProduct = cache(async function fetchStoreProduct(
 });
 
 /** The single provider-agnostic checkout origin (ADR 0061). Buy links and the checkout page live here. */
-export const PAY_ORIGIN = "https://pay.expanpress.com";
+export const PAY_ORIGIN = GLOBAL.storefront.pay_origin;
 
 
 /** Checkout page lookup by product UUID (ADR 0061). Commercial products only, same rule as the storefront. */
@@ -348,13 +357,21 @@ export const fetchCheckoutProduct = cache(async function fetchCheckoutProduct(
   if (!supabase) {
     throw new Error("storefront: Supabase admin client unavailable — checkout page cannot render (fail closed)");
   }
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, paddle_price_id, inside, creators(handle, display_name, is_house)",
-    )
-    .eq("id", productId)
-    .maybeSingle();
+  // The product and its rails both key on productId, so they run in parallel (was two sequential round trips).
+  const [{ data, error }, { data: railRows, error: railErr }] = await Promise.all([
+    supabase
+      .from("products")
+      .select(
+        "id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, paddle_price_id, inside, creators(handle, display_name, is_house)",
+      )
+      .eq("id", productId)
+      .maybeSingle(),
+    supabase
+      .from("product_rails")
+      .select("provider, weight, checkout_url, active")
+      .eq("product_id", productId)
+      .order("weight", { ascending: false }),
+  ]);
   if (error) throw new Error(`storefront: checkout product query failed for '${productId}': ${error.message}`);
   if (!data) return null;
   const row = data as unknown as StoreProduct & {
@@ -362,11 +379,6 @@ export const fetchCheckoutProduct = cache(async function fetchCheckoutProduct(
   };
   const creator = Array.isArray(row.creators) ? row.creators[0] : row.creators;
   if (!creator || commercialProducts([row]).length === 0) return null;
-  const { data: railRows, error: railErr } = await supabase
-    .from("product_rails")
-    .select("provider, weight, checkout_url, active")
-    .eq("product_id", productId)
-    .order("weight", { ascending: false });
   if (railErr) throw new Error(`storefront: checkout rails query failed for '${productId}': ${railErr.message}`);
   // The same usable rails the checkout route counts (shared resolver). The first is the highest-weight usable rail (the page names it only when exactly one is usable); the count
   // drives the rail-aware rule: none is "Coming soon", more than one is no merchant of record and no overlay.
@@ -563,9 +575,10 @@ export function BookCard({
   const price = priceOf(product);
   const { formatted, currency } = formatProductPrice(price, product.currency);
   const Heading = headingLevel === 3 ? "h3" : "h2";
-  const isNonLive = typeof product.checkout_mode === "string" && product.checkout_mode !== "live";
-  // Same rule as the product and checkout pages: live, priced, and at least one usable rail. Otherwise "Coming soon".
-  const purchasable = isPurchasableProduct(product, product.usable_rail_count ?? 0);
+  // Same launch gate as the product and checkout pages (isLaunchOpen, sandbox only when the route allows it).
+  const isNonLive = typeof product.checkout_mode === "string" && !isLaunchOpen(product, sandboxAllowed());
+  // Same rule as the product and checkout pages: priced, at least one usable rail, and launch-open.
+  const purchasable = isPurchasableProduct(product, product.usable_rail_count ?? 0, sandboxAllowed());
   const productHref = `/books/${creatorHandle}/${slug}`;
   return (
     <article className="glass-card card-shadow rounded-[32px] border-[1.5px] border-[#fff2e4] p-5 sm:p-6 h-full flex flex-col gap-5">

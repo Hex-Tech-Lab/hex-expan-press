@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
-import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
+import { DOWNLOAD_EVENT, TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
+import { releaseDownloadFilename } from "../../../../../payments/src/release_filename";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
 
 export const runtime = "nodejs";
+
+/**
+ * Every buyer-facing failure is logged and sent to Sentry, so a broken download is seen before a buyer reports it.
+ * Detail must never carry the raw token; callers pass ids and error messages only.
+ */
+function reportDownloadFailure(reason: string, detail: string): void {
+  console.error(`[delivery] ${reason}: ${detail}`);
+  Sentry.captureException(new Error(`download: ${reason}: ${detail}`), { tags: { surface: "download_route", reason } });
+}
 
 /**
  * Every response this route sends (HTML and plain-text error pages, the 302 redirect, and the HEAD probe)
@@ -19,7 +30,9 @@ function downloadHeaders(extra: Record<string, string> = {}): Record<string, str
 function downloadErrorResponse(
   request: NextRequest,
   opts: {
-    status: 404 | 410 | 500;
+    status: 404 | 410 | 500 | 503;
+    /** Retry-After seconds, set on a 503 so the client knows when to retry. */
+    retryAfterSeconds?: number;
     kicker: string;
     title: string;
     heading: string;
@@ -42,12 +55,16 @@ function downloadErrorResponse(
       headers: downloadHeaders({
         "content-type": "text/html; charset=utf-8",
         "x-robots-tag": "noindex, nofollow",
+        ...(opts.retryAfterSeconds !== undefined ? { "retry-after": String(opts.retryAfterSeconds) } : {}),
       }),
     });
   }
   return new NextResponse(opts.plainText, {
     status: opts.status,
-    headers: downloadHeaders({ "content-type": "text/plain; charset=utf-8" }),
+    headers: downloadHeaders({
+      "content-type": "text/plain; charset=utf-8",
+      ...(opts.retryAfterSeconds !== undefined ? { "retry-after": String(opts.retryAfterSeconds) } : {}),
+    }),
   });
 }
 
@@ -73,6 +90,23 @@ function expiredDownload(request: NextRequest): NextResponse {
   });
 }
 
+/**
+ * 503 Service Unavailable with Retry-After. Used when the download completion log cannot be read or written (a database
+ * outage). Download limits are contractual, so the download is not served without its log row: fail closed, and the
+ * outage is transient, so the answer tells the client when to retry. The caller reports the fault to Sentry.
+ */
+function serviceUnavailableDownload(request: NextRequest): NextResponse {
+  return downloadErrorResponse(request, {
+    status: 503,
+    title: "503 Service Unavailable · Download temporarily unavailable",
+    kicker: "503 Service Unavailable",
+    heading: "Download temporarily unavailable",
+    body: "We could not record your download right now. Please try again shortly or contact support.",
+    plainText: "Download temporarily unavailable. Please try again shortly.",
+    retryAfterSeconds: GLOBAL.delivery.download_unavailable_retry_after_seconds,
+  });
+}
+
 function unavailableDownload(request: NextRequest, errorId?: string): NextResponse {
   return downloadErrorResponse(request, {
     status: 500,
@@ -89,31 +123,34 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
  * GET /books/d/{token} (buyer delivery, ADR 0061 origin expanpress.com). Validates the hash and expiry of an
  * issued link, logs download_completed, and 302s to a short-lived signed URL for the release file.
  * Fail closed: the redirect happens only after the server-side log row is written, so an unlogged
- * download is never served. The token is never logged.
+ * download is never served. A completion-log database outage (lookup or insert) answers 503 Service Unavailable with
+ * Retry-After and is reported to Sentry; download limits are contractual, so the outage is never bypassed. The token is never logged.
  */
 export async function GET(request: NextRequest, ctx: { params: Promise<{ token: string }> }): Promise<NextResponse> {
   const { token } = await ctx.params;
   if (!TOKEN_RE.test(token)) return notFoundDownload(request);
 
   const sb = await getSupabaseAdmin();
-  if (!sb) return unavailableDownload(request);
+  if (!sb) {
+    reportDownloadFailure("admin_client_missing", "Supabase admin client unavailable (SUPABASE_URL or SUPABASE_SECRET_KEY unset)");
+    return unavailableDownload(request);
+  }
 
   const hash = tokenHash(token);
   const { data: link, error: linkErr } = await sb
     .from("download_events")
-    .select("sale_id, product_id, expires_at")
+    .select("sale_id, product_id, expires_at, link_generation")
     .eq("token_hash", hash)
-    .eq("event_type", "link_issued")
+    .eq("event_type", DOWNLOAD_EVENT.linkIssued)
     .maybeSingle();
   if (linkErr) {
-    console.error(`[delivery] link lookup failed: ${linkErr.message}`);
+    reportDownloadFailure("link_lookup_failed", linkErr.message);
     return unavailableDownload(request);
   }
   if (!link) return notFoundDownload(request);
   // Every issued link carries an expiry. A row without one is a data fault: fail closed, never serve it.
-  // (Before this guard, new Date(null) read as epoch and the row was refused only as "expired".)
   if (!link.expires_at) {
-    console.error(`[delivery] link row for sale ${link.sale_id as string} has no expiry`);
+    reportDownloadFailure("link_without_expiry", `sale ${link.sale_id as string}`);
     return unavailableDownload(request);
   }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
@@ -122,36 +159,70 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
 
   const { data: product, error: prodErr } = await sb
     .from("products")
-    .select("release_path")
+    .select("release_path, slug, release_year, creators(display_name)")
     .eq("id", link.product_id as string)
     .maybeSingle();
   if (prodErr || !product?.release_path) {
-    console.error(`[delivery] release file missing for sale ${link.sale_id as string}`);
+    reportDownloadFailure("release_file_missing", `sale ${link.sale_id as string}${prodErr ? `: ${prodErr.message}` : ""}`);
     return unavailableDownload(request);
   }
 
+  // The buyer's saved filename follows the release convention, never the storage key (a UUID path).
+  // A product missing a part is still served (the buyer is not blocked), and the gap is logged for follow-up.
+  const creator = Array.isArray(product.creators) ? product.creators[0] : product.creators;
+  const downloadName = releaseDownloadFilename(GLOBAL.storefront.brand_name, {
+    slug: product.slug as string | null,
+    creatorDisplayName: (creator as { display_name?: string } | null | undefined)?.display_name,
+    releaseYear: product.release_year as number | null,
+  });
+  if (!downloadName) {
+    // The buyer is still served (under the storage key name), so this is a data gap to fix, not a blocked download; it still reaches Sentry.
+    reportDownloadFailure("release_filename_incomplete", `product ${link.product_id as string}; served under the storage key name`);
+  }
+
+  // Storage faults are reported once, by the R2 adapter's registered reporter (web/sentry.server.config.ts): every R2 fault
+  // that falls through to Supabase Storage is already in Sentry. The route does not report the fallback again.
   const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
   const signedUrl = await storage.createSignedDownloadUrl(
     product.release_path as string,
     GLOBAL.delivery.signed_url_seconds,
+    { downloadName: downloadName ?? undefined },
   );
   if (!signedUrl) {
     // The id is quoted in the server log so a buyer report can be matched to this failure.
     const errorId = globalThis.crypto.randomUUID().slice(0, 8);
-    console.error(`[delivery] error=${errorId} signed URL failed for sale ${link.sale_id as string}`);
+    // The per-failure id lives in detail, not reason: reason is a Sentry tag, and a per-request value there splits alert grouping.
+    reportDownloadFailure("signed_url_failed", `sale ${link.sale_id as string} error=${errorId}`);
     return unavailableDownload(request, errorId);
   }
 
-  const { error: logErr } = await sb.from("download_events").insert({
-    sale_id: link.sale_id,
-    product_id: link.product_id,
-    token_hash: hash,
-    event_type: "download_completed",
-    expires_at: link.expires_at,
-  });
-  if (logErr) {
-    console.error(`[delivery] download log failed: ${logErr.message}`);
-    return unavailableDownload(request);
+  // One download_completed row per link: the first successful redirect for this token is the one logged.
+  // limit(1), not maybeSingle(): earlier per-request rows already exist, and maybeSingle would error on more than one.
+  const { data: priorRows, error: priorErr } = await sb
+    .from("download_events")
+    .select("id")
+    .eq("token_hash", hash)
+    .eq("event_type", DOWNLOAD_EVENT.downloadCompleted)
+    .limit(1);
+  // Completion-log outage: 503 Service Unavailable with Retry-After, never a redirect. The signed URL created above is not used.
+  if (priorErr) {
+    reportDownloadFailure("download_log_lookup_failed", priorErr.message);
+    return serviceUnavailableDownload(request);
+  }
+  if (!priorRows?.length) {
+    const { error: logErr } = await sb.from("download_events").insert({
+      sale_id: link.sale_id,
+      product_id: link.product_id,
+      token_hash: hash,
+      event_type: DOWNLOAD_EVENT.downloadCompleted,
+      expires_at: link.expires_at,
+      // The issued link's generation, so each download is attributable to the link it used (not a sequence value).
+      link_generation: link.link_generation,
+    });
+    if (logErr) {
+      reportDownloadFailure("download_log_failed", logErr.message);
+      return serviceUnavailableDownload(request);
+    }
   }
 
   const res = NextResponse.redirect(signedUrl, 302);
@@ -169,16 +240,25 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   const bare = (status: number) => new NextResponse(null, { status, headers: downloadHeaders() });
   if (!TOKEN_RE.test(token)) return bare(404);
   const sb = await getSupabaseAdmin();
-  if (!sb) return bare(500);
+  if (!sb) {
+    reportDownloadFailure("admin_client_missing", "HEAD probe: Supabase admin client unavailable");
+    return bare(500);
+  }
   const { data: link, error } = await sb
     .from("download_events")
     .select("sale_id, product_id, expires_at")
     .eq("token_hash", tokenHash(token))
-    .eq("event_type", "link_issued")
+    .eq("event_type", DOWNLOAD_EVENT.linkIssued)
     .maybeSingle();
-  if (error) return bare(500);
+  if (error) {
+    reportDownloadFailure("link_lookup_failed", `HEAD probe: ${error.message}`);
+    return bare(500);
+  }
   if (!link) return bare(404);
-  if (!link.expires_at) return bare(500);
+  if (!link.expires_at) {
+    reportDownloadFailure("link_without_expiry", `HEAD probe: sale ${link.sale_id as string}`);
+    return bare(500);
+  }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
   return bare(200);
 }

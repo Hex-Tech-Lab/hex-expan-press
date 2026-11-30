@@ -62,11 +62,7 @@ export function jsonError(status: number, error: string, code?: string): NextRes
 export function buyerCountryError(request: NextRequest): NextResponse | null {
   const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
   if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
-  return jsonError(
-    403,
-    "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.",
-    "country_not_supported",
-  );
+  return jsonError(403, COUNTRY_RESTRICTION_MESSAGE, "country_not_supported");
 }
 
 export function creatorHandleOf(product: ProductRow, productRef: string): string | undefined {
@@ -80,17 +76,10 @@ export function creatorHandleOf(product: ProductRow, productRef: string): string
   return undefined;
 }
 
-function isNonProductionRuntime(): boolean {
-  const v = process.env.VERCEL_ENV;
-  if (v === "preview" || v === "development") return true;
-  if (v) return false;
-  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
-}
+import { sandboxAllowed } from "../../../../src/lib/sandbox-checkout";
+import { COUNTRY_RESTRICTION_MESSAGE } from "../../../../src/lib/sales-scope";
 
-export function sandboxAllowed(): boolean {
-  if (!isNonProductionRuntime()) return false;
-  return GLOBAL.payments?.sandbox_checkout_enabled === true;
-}
+export { sandboxAllowed };
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;

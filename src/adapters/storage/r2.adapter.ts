@@ -1,6 +1,17 @@
 import { createHash, createHmac } from "node:crypto";
-import type { StoragePort } from "../../domain/storage/storage.port";
+import type { SignedDownloadOptions, StoragePort } from "../../domain/storage/storage.port";
 import { GLOBAL } from "../../../payments/src/settings_registry";
+
+/**
+ * Receives every R2 tier fault that makes a download fall through to the next tier. Sentry is registered at server
+ * boot (web/sentry.server.config.ts). The default is a loud console line, so an unregistered caller is never silent.
+ * Messages are constant (grouping), and carry no buyer data.
+ */
+export type StorageFailureReporter = (message: string, tags: Record<string, string>) => void;
+let storageFailureReporter: StorageFailureReporter = (message, tags) => console.error(message, tags);
+export function setStorageFailureReporter(reporter: StorageFailureReporter): void {
+  storageFailureReporter = reporter;
+}
 
 export interface R2Config {
   accountId: string;
@@ -101,6 +112,13 @@ export interface GeneratePresignedUrlOptions {
   method?: string;
   /** Headers the caller will send unchanged; they are signed so R2 authenticates them. */
   signHeaders?: Record<string, string>;
+  /** Value of the response-content-disposition query parameter, signed into the URL (sets the saved filename). */
+  responseContentDisposition?: string;
+}
+
+/** Content-Disposition for a saved filename. Quotes, backslashes and line breaks are replaced so the header stays well-formed. */
+export function attachmentDisposition(filename: string): string {
+  return `attachment; filename="${filename.replace(/["\\\r\n]/g, "_")}"`;
 }
 
 /**
@@ -116,10 +134,11 @@ export function generateR2PresignedUrl(options: GeneratePresignedUrlOptions): st
     accessKeyId,
     secretAccessKey,
     region = "auto",
-    expiresInSeconds = 300,
+    expiresInSeconds = GLOBAL.limits.r2_presign_seconds,
     date = new Date(),
     method = "GET",
     signHeaders = {},
+    responseContentDisposition,
   } = options;
 
   const url = new URL(endpoint);
@@ -151,6 +170,8 @@ export function generateR2PresignedUrl(options: GeneratePresignedUrlOptions): st
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": expiresInSeconds.toString(),
     "X-Amz-SignedHeaders": canonicalHeaderBlock(host, signHeaders).signedHeaders,
+    // Signed with the rest of the query, so the saved filename cannot be changed without invalidating the URL.
+    ...(responseContentDisposition ? { "response-content-disposition": responseContentDisposition } : {}),
   };
 
   const sortedParamKeys = Object.keys(queryParams).sort();
@@ -216,7 +237,7 @@ export async function statR2Object(options: HeadR2ObjectOptions): Promise<StatR2
     secretAccessKey,
     region = "auto",
     fetchImpl = fetch,
-    timeoutMs = 5000,
+    timeoutMs = GLOBAL.limits.r2_head_timeout_ms,
   } = options;
 
   const parsedUrl = new URL(endpoint);
@@ -231,7 +252,7 @@ export async function statR2Object(options: HeadR2ObjectOptions): Promise<StatR2
     accessKeyId,
     secretAccessKey,
     region,
-    expiresInSeconds: 60,
+    expiresInSeconds: GLOBAL.limits.r2_head_presign_seconds,
     method: "HEAD",
   });
 
@@ -290,7 +311,7 @@ export async function putR2Object(options: PutR2ObjectOptions): Promise<boolean>
     body,
     contentType = "application/octet-stream",
     fetchImpl = fetch,
-    timeoutMs = 30000,
+    timeoutMs = GLOBAL.limits.r2_request_timeout_ms,
   } = options;
 
   let parsedUrl: URL;
@@ -312,7 +333,7 @@ export async function putR2Object(options: PutR2ObjectOptions): Promise<boolean>
       accessKeyId,
       secretAccessKey,
       region,
-      expiresInSeconds: 300,
+      expiresInSeconds: GLOBAL.limits.r2_presign_seconds,
       method: "PUT",
     });
 
@@ -369,7 +390,7 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
     body,
     contentType = "application/octet-stream",
     fetchImpl = fetch,
-    timeoutMs = 30000,
+    timeoutMs = GLOBAL.limits.r2_request_timeout_ms,
     metadata = {},
     ifMatch,
     ifNoneMatch,
@@ -405,7 +426,7 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
       accessKeyId,
       secretAccessKey,
       region,
-      expiresInSeconds: 300,
+      expiresInSeconds: GLOBAL.limits.r2_presign_seconds,
       method: "PUT",
       signHeaders: conditionalHeaders,
     });
@@ -451,7 +472,7 @@ export class R2StorageAdapter implements StoragePort {
     this.accessKeyId = config.accessKeyId;
     this.secretAccessKey = config.secretAccessKey;
     this.bucket = config.bucket;
-    this.endpoint = config.endpoint || `https://${this.accountId}.r2.cloudflarestorage.com`;
+    this.endpoint = config.endpoint || `https://${this.accountId}.${GLOBAL.endpoints.r2_s3_host_suffix}`;
     this.region = config.region || "auto";
     this.fetchImpl = config.fetchImpl || fetch;
     this.resolveSourceEtag = config.resolveSourceEtag;
@@ -472,6 +493,7 @@ export class R2StorageAdapter implements StoragePort {
   async createSignedDownloadUrl(
     path: string,
     expiresInSeconds: number,
+    options: SignedDownloadOptions = {},
     now: Date = new Date(),
   ): Promise<string | null> {
     try {
@@ -485,6 +507,8 @@ export class R2StorageAdapter implements StoragePort {
         fetchImpl: this.fetchImpl,
       });
       if (!stat.exists) {
+        // Configured but not seeded: the buyer is served from the next tier, and the gap must reach Sentry.
+        storageFailureReporter("R2 copy not served (fell through to the next tier)", { surface: "r2_storage", reason: "not_seeded" });
         return null;
       }
 
@@ -493,14 +517,19 @@ export class R2StorageAdapter implements StoragePort {
       const sourceEtag = await this.resolveSourceEtag(path);
       if (!sourceEtag || !stat.sourceEtag || stat.sourceEtag !== sourceEtag) {
         let reason: string;
+        let tag: string;
         if (!sourceEtag) {
           reason = "source ETag unknown";
+          tag = "source_unknown";
         } else if (!stat.sourceEtag) {
           reason = "R2 object has no source ETag marker (legacy write)";
+          tag = "no_marker";
         } else {
           reason = "R2 copy is stale: stored marker differs from the source";
+          tag = "stale";
         }
         console.warn(`[r2-storage] Not serving R2 copy of ${path}: ${reason}`);
+        storageFailureReporter("R2 copy not served (fell through to the next tier)", { surface: "r2_storage", reason: tag });
         return null;
       }
 
@@ -513,10 +542,18 @@ export class R2StorageAdapter implements StoragePort {
         region: this.region,
         expiresInSeconds,
         date: now,
+        responseContentDisposition: options.downloadName ? attachmentDisposition(options.downloadName) : undefined,
       });
     } catch (err) {
       // Serving falls back to Supabase, so the buyer is not blocked. The id is local to this log line: the route's buyer ref is not passed here.
-      console.error(`[r2-storage] error=${globalThis.crypto.randomUUID().slice(0, 8)} presigned URL failed; serving the Supabase copy:`, err instanceof Error ? err.message : err);
+      const errorId = globalThis.crypto.randomUUID().slice(0, 8);
+      console.error(`[r2-storage] error=${errorId} presigned URL failed; serving the Supabase copy:`, err instanceof Error ? err.message : err);
+      // The error id stays in the console line: a per-request value in the message would split Sentry grouping.
+      storageFailureReporter("R2 presigned URL failed (fell through to the next tier)", {
+        surface: "r2_storage",
+        reason: "unavailable",
+        error_name: err instanceof Error ? err.name : "unknown",
+      });
       return null;
     }
   }
@@ -525,7 +562,7 @@ export class R2StorageAdapter implements StoragePort {
 export interface SupabaseStorageAdmin {
   storage: {
     from: (bucket: string) => {
-      createSignedUrl: (path: string, expiresIn: number) => Promise<{
+      createSignedUrl: (path: string, expiresIn: number, options?: { download?: string | boolean }) => Promise<{
         data: { signedUrl: string } | null;
         error: { message?: string } | null;
       }>;
@@ -542,7 +579,7 @@ export interface SupabaseStorageAdmin {
 }
 
 /** Bound on the source listing. The buyer download path awaits it, so a hung listing must not hold the request. */
-export const SOURCE_LISTING_TIMEOUT_MS = 5000;
+export const SOURCE_LISTING_TIMEOUT_MS = GLOBAL.limits.r2_source_listing_timeout_ms;
 
 /**
  * Reads the current source ETag of a Supabase Storage object from its listing metadata.
@@ -593,9 +630,17 @@ export class SupabaseStorageAdapter implements StoragePort {
     private readonly bucket: string,
   ) {}
 
-  async createSignedDownloadUrl(path: string, expiresInSeconds: number): Promise<string | null> {
+  async createSignedDownloadUrl(
+    path: string,
+    expiresInSeconds: number,
+    options: SignedDownloadOptions = {},
+  ): Promise<string | null> {
     try {
-      const { data, error } = await this.sbAdmin.storage.from(this.bucket).createSignedUrl(path, expiresInSeconds);
+      const storage = this.sbAdmin.storage.from(this.bucket);
+      // Supabase appends the saved filename as the download query parameter. Without a name, the call stays the two-argument form.
+      const { data, error } = options.downloadName
+        ? await storage.createSignedUrl(path, expiresInSeconds, { download: options.downloadName })
+        : await storage.createSignedUrl(path, expiresInSeconds);
       if (error || !data?.signedUrl) {
         console.error("[supabase-storage] createSignedUrl failed:", error?.message ?? "no signedUrl");
         return null;
@@ -616,13 +661,20 @@ export class CompositeStorageAdapter implements StoragePort {
   constructor(
     private readonly primary: StoragePort,
     private readonly fallback: StoragePort,
+    /** Called once per fallback to the secondary store. Supabase egress is billed, so the caller reports each one (Sentry). */
+    private readonly onFallback?: (path: string) => void,
   ) {}
 
-  async createSignedDownloadUrl(path: string, expiresInSeconds: number): Promise<string | null> {
-    const url = await this.primary.createSignedDownloadUrl(path, expiresInSeconds);
+  async createSignedDownloadUrl(
+    path: string,
+    expiresInSeconds: number,
+    options: SignedDownloadOptions = {},
+  ): Promise<string | null> {
+    const url = await this.primary.createSignedDownloadUrl(path, expiresInSeconds, options);
     if (url) return url;
     console.warn("[delivery-storage] Primary storage returned null; falling back to secondary storage");
-    return this.fallback.createSignedDownloadUrl(path, expiresInSeconds);
+    this.onFallback?.(path);
+    return this.fallback.createSignedDownloadUrl(path, expiresInSeconds, options);
   }
 }
 
@@ -640,6 +692,7 @@ export interface DeliveryStorageOptions {
 export function getDeliveryStorageAdapter(
   sbAdmin: SupabaseStorageAdmin,
   bucket: string = GLOBAL.delivery.bucket,
+  onFallback?: (path: string) => void,
 ): StoragePort {
   const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
@@ -659,7 +712,7 @@ export function getDeliveryStorageAdapter(
       resolveSourceEtag: (p) => resolveSupabaseSourceEtag(sbAdmin, bucket, p),
     });
 
-    return new CompositeStorageAdapter(r2Adapter, fallback);
+    return new CompositeStorageAdapter(r2Adapter, fallback, onFallback);
   }
 
   // R2 credentials or bucket unset: fallback to Supabase Storage

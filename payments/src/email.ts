@@ -1,5 +1,5 @@
 import { Resend } from "resend";
-import { GLOBAL } from "./settings_registry.ts";
+import { GLOBAL, isSingleMailbox, mailboxAddress } from "./settings_registry.ts";
 
 export interface SendEmailInput {
   to: string;
@@ -8,6 +8,8 @@ export interface SendEmailInput {
   /** Plain-text part — required: HTML-only mail scores worse with spam filters. */
   text: string;
   replyTo?: string;
+  /** Which outbound stream sends it (`GLOBAL.email.streams`). Defaults to buyer delivery. */
+  stream?: "buyer_delivery" | "ops_alerts";
   /** Sent as Resend's Idempotency-Key: a retry with the same key and payload is not a second email (Resend keeps keys for 24 hours). */
   idempotencyKey?: string;
 }
@@ -52,17 +54,20 @@ export const isRetryableError = (
   return false;
 };
 
-/** Extracts the address from `Name <addr>` or a bare address. */
-const addressOf = (from: string): string => (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
+// The From parser and the single-mailbox rule live in the registry, so config load and send share one rule.
+const addressOf = mailboxAddress;
 
-/** True when `from` is on the configured sending domain or one of its subdomains. */
-export const isOnSendingDomain = (from: string, domain: string = GLOBAL.email.sending_domain): boolean => {
-  const host = addressOf(from).split("@")[1] ?? "";
-  const d = domain.toLowerCase();
+/** True when `from` is on the configured sending domain or one of its subdomains. The host is taken after the last `@`. */
+export const isOnSendingDomain = (from: string, domain: string = GLOBAL.email.streams.buyer_delivery.domain): boolean => {
+  if (!isSingleMailbox(from)) return false;
+  const host = addressOf(from).split("@").pop() ?? "";
+  const d = domain.trim().toLowerCase();
+  // An empty domain matches nothing, and a trailing dot names a different (rooted) form: both are refused, never matched.
+  if (d === "" || d.endsWith(".") || host.endsWith(".")) return false;
   return host === d || host.endsWith(`.${d}`);
 };
 
-export async function sendEmail({ to, subject, html, text, replyTo, idempotencyKey }: SendEmailInput): Promise<{ id: string }> {
+export async function sendEmail({ to, subject, html, text, replyTo, stream, idempotencyKey }: SendEmailInput): Promise<{ id: string }> {
   const apiKey = process.env.RESEND_API_KEY;
   // The checks below run before any request, so nothing can have been sent.
   if (!apiKey) {
@@ -71,9 +76,17 @@ export async function sendEmail({ to, subject, html, text, replyTo, idempotencyK
   if (!text.trim()) {
     throw new EmailSendError("Email text part is empty — send multipart (html + text)", false, undefined, true);
   }
-  const from = process.env.EMAIL_FROM || GLOBAL.email.sender;
-  if (!isOnSendingDomain(from)) {
-    throw new EmailSendError(`From address ${addressOf(from)} is not on ${GLOBAL.email.sending_domain}`, false, undefined, true);
+  const streamKey = stream ?? "buyer_delivery";
+  // hasOwn, not a plain index: "toString" or "__proto__" must not reach a prototype value.
+  const streamSettings = Object.hasOwn(GLOBAL.email.streams, streamKey) ? GLOBAL.email.streams[streamKey] : undefined;
+  if (!streamSettings) {
+    throw new EmailSendError(`Unknown email stream "${String(streamKey)}"`, false, undefined, true);
+  }
+  // EMAIL_FROM overrides only the buyer stream; a blank value counts as unset. The ops stream always uses its registry address.
+  const envFrom = process.env.EMAIL_FROM?.trim();
+  const from = streamKey === "buyer_delivery" ? envFrom || streamSettings.from : streamSettings.from;
+  if (!isOnSendingDomain(from, streamSettings.domain)) {
+    throw new EmailSendError(`From address ${addressOf(from)} is not on ${streamSettings.domain}`, false, undefined, true);
   }
 
   const resend = new Resend(apiKey);

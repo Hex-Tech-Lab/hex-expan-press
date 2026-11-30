@@ -8,6 +8,8 @@ import { standardWebhookHeaders } from "./support/webhook_signer";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const insertFails = vi.hoisted(() => ({ on: false }));
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
 
 // Capture audit_log inserts without a database. The route only reaches Supabase on the quarantine path.
 vi.mock("@supabase/supabase-js", () => ({
@@ -42,6 +44,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
   beforeEach(() => {
     inserts.length = 0;
     insertFails.on = false;
+    sentry.captureException.mockClear();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
@@ -59,6 +62,10 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
       details: { provider: "polar", reason: "provider_switched_off", sale_id: "ord_off_mr_0001" },
     });
     expect(String((inserts[0].details as { payload_sha256?: unknown }).payload_sha256)).toMatch(/^[0-9a-f]{64}$/);
+    // A signed sale refused for a switched-off rail is a claimed refusal: it alerts with the status answered (400).
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 400: SwitchedOffRefused");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "400" } });
   });
 
   it("the row is keyed by rail and payload hash, so a redelivery cannot duplicate it", async () => {
@@ -74,6 +81,16 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(JSON.stringify(inserts[0])).not.toContain("buyer@example.com");
   });
 
+  // A bad signature on the off rail (the verifier's 401): a 400, no row, and an alert with that 400. A rotated secret looks
+  // exactly like this, so silence would hide it. Rate-limiting claimed-refusal alerts is debt, not a reason to go quiet.
+  it("a bad signature on the off rail: 400, no row, one Sentry report with the 400 it answered", async () => {
+    const res = await post(standardWebhookHeaders("not-the-polar-key", "whid_off_mr_0009", PAYLOAD), PAYLOAD);
+    expect(res.status).toBe(400);
+    expect(inserts).toHaveLength(0);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 400: SwitchedOffRefused");
+  });
+
   // F1: a genuine delivery whose audit row cannot be written is the only trace of a real sale. Telling the
   // provider to stop (400) would lose it, so the answer is a retryable 503.
   it("a genuine delivery whose audit row FAILS to write: 503 with Retry-After, not a terminal 400", async () => {
@@ -83,6 +100,9 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(res.headers.get("Retry-After")).not.toBeNull();
     expect(await res.json()).toEqual({ ok: false, error: "Temporarily unavailable — retry" });
     expect(inserts).toHaveLength(1); // the write was attempted, and it is the write that failed
+    // The unrecorded real sale is a server-side fault for the provider's retry: it alerts with the 503 it answered.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: SwitchedOffAuditNotWritten");
   });
 
   // Signed by the provider but malformed (the verifier answers 400): it is authenticated, so it is recorded, then refused.
@@ -116,5 +136,8 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).not.toBeNull();
     expect(inserts).toHaveLength(0);
+    // The verifier's server fault reaches Sentry with the 503 it answered.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: SwitchedOffVerifierServerFault");
   });
 });

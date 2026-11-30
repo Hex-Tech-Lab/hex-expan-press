@@ -13,6 +13,9 @@ const state = vi.hoisted(() => ({
   }),
 }));
 
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: () => ({
@@ -56,6 +59,7 @@ function makeAdapter(overrides: Partial<{
 
 describe("billing webhook handler: edge branches", () => {
   beforeEach(() => {
+    sentry.captureException.mockClear();
     state.inserts = [];
     state.signals = [];
     state.insertImpl = async () => ({ error: null });
@@ -205,6 +209,10 @@ describe("billing webhook handler: edge branches", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe(String(GLOBAL.payments.retry_after_seconds));
     expect(state.inserts).toHaveLength(0);
+    // A server fault on a claimed delivery reaches Sentry with the 503 it answered.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: SwitchedOffVerifierThrew");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "503" } });
   });
 
   it("returns 503 Retry-After when the switched-off audit write throws an exception", async () => {

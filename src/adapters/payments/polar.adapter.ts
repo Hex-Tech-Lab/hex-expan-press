@@ -14,9 +14,9 @@
  * Product ID path: data.product_id OR data.product.id
  * Attribution ID path: data.metadata.reference_id
  */
-import crypto from "node:crypto";
+import { webhooks } from "@polar-sh/sdk/2026-10";
 import { z } from "zod";
-import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
+import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { applyCheckoutUrlTheme } from "../../../payments/src/checkout_branding.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent } from "../../domain/payments/payments.port.ts";
@@ -77,6 +77,28 @@ const PolarWebhookSchema = z.union([PolarSaleSchema, PolarRefundSchema]);
 // is a captured-then-replayed delivery and fails closed with 401.
 export const POLAR_WEBHOOK_TOLERANCE_SECONDS = GLOBAL.payments.webhook_tolerance_seconds;
 
+/**
+ * Sandbox or live, from POLAR_ENVIRONMENT. Mirrors paddleServerEnvironment: a production deploy must say
+ * "production", and an unset or unknown value returns null, so the sale is refused (SALE_MODE_UNKNOWN) rather than
+ * guessed. Polar's webhook payload carries no live/test flag, so the environment comes from configuration.
+ */
+export function polarServerEnvironment(
+  raw: string | undefined = process.env.POLAR_ENVIRONMENT,
+  vercelEnv: string | undefined = process.env.VERCEL_ENV
+): "sandbox" | "production" | null {
+  if (raw !== "sandbox" && raw !== "production") return null;
+  if (vercelEnv === "production" && raw !== "production") return null;
+  return raw;
+}
+
+/** Maps the environment onto the sale's provider mode. Unset means undefined, and the use case refuses the sale. */
+export function polarProviderMode(): "live" | "sandbox" | undefined {
+  const env = polarServerEnvironment();
+  if (env === "production") return "live";
+  if (env === "sandbox") return "sandbox";
+  return undefined;
+}
+
 export class PolarAdapter implements PaymentProviderPort {
   readonly providerName = "polar";
 
@@ -86,7 +108,11 @@ export class PolarAdapter implements PaymentProviderPort {
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
     const secret = process.env.POLAR_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "POLAR_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    if (!secret) {
+      // A missing secret refuses every Polar delivery: log it so the operator sees the cause, not just a 500.
+      console.error("[polar-adapter] POLAR_WEBHOOK_SECRET is not set; refusing the delivery (500, the provider retries)");
+      return { isValid: false, error: "POLAR_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    }
 
     // Standard Webhooks headers are single values. A repeated header arrives as an array: treat it as missing (401),
     // instead of letting a string method throw on it.
@@ -99,6 +125,13 @@ export class PolarAdapter implements PaymentProviderPort {
       return { isValid: false, error: "Missing Polar Standard Webhook headers (webhook-id, webhook-timestamp, webhook-signature)", httpStatus: 401 };
     }
 
+    // The SDK's replay bound is fixed. A registry tolerance above it would be rejected as a bad signature, which hides the
+    // real cause: refuse loudly here, naming the setting, instead of answering 401 for every delivery.
+    if (POLAR_WEBHOOK_TOLERANCE_SECONDS > GLOBAL.payments.polar_sdk_max_webhook_tolerance_seconds) {
+      console.error(`[polar-adapter] webhook_tolerance_seconds=${POLAR_WEBHOOK_TOLERANCE_SECONDS} is above the Polar SDK bound ${GLOBAL.payments.polar_sdk_max_webhook_tolerance_seconds}; refusing the delivery (500, the provider retries)`);
+      return { isValid: false, error: "Polar replay tolerance above the SDK bound", httpStatus: 500 };
+    }
+
     // Replay window: Standard Webhooks stamps `webhook-timestamp` in SECONDS.
     // Reject non-integer stamps and anything outside the tolerance BEFORE
     // signature verification so a captured (validly signed) delivery cannot be
@@ -108,22 +141,26 @@ export class PolarAdapter implements PaymentProviderPort {
       return { isValid: false, error: `Webhook timestamp outside the ${POLAR_WEBHOOK_TOLERANCE_SECONDS}-second tolerance`, httpStatus: 401 };
     }
 
-    // Polar supports two concurrent key derivations
-    const b64part = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret;
-    const swKey = Buffer.from(b64part, "base64");
-    const keys = swKey.length > 0 ? [swKey, Buffer.from(secret, "utf8")] : [Buffer.from(secret, "utf8")];
-    const signedContent = `${id}.${ts}.${body}`;
-    const expectedSigs = keys.map((key) => crypto.createHmac("sha256", key).update(signedContent).digest());
-    const providedSigs = signatureStr.split(" ").map(s => s.trim().replace(/^v1,/, "")).filter(Boolean).map(s => Buffer.from(s, "base64"));
-
-    let valid = false;
-    for (const got of providedSigs) {
-      for (const exp of expectedSigs) {
-        if (safeEqualBytes(got, exp)) { valid = true; break; }
+    // Signature: the official SDK (@polar-sh/sdk/2026-10, webhooks.validateEvent; 2027-01 failed the Vercel build, see ADR 0088). Its HMAC keys cover both Polar
+    // derivations (the whsec_ base64 key and the raw UTF-8 key) and compare in constant time. Its own replay bound is
+    // fixed at 300 s, so the registry tolerance checked above stays authoritative and must not exceed 300.
+    // Failure split: a bad signature is 401; a verified delivery whose type the SDK does not know is 400 (the same
+    // answer the Zod union gave before the switch to the SDK).
+    try {
+      await webhooks.validateEvent(body, { "webhook-id": id, "webhook-timestamp": ts, "webhook-signature": signatureStr }, secret);
+    } catch (e: unknown) {
+      // Split by cause, as before the SDK switch: a failed signature is 401; a malformed body or an event type the SDK
+      // does not know is a terminal 400; anything else is a transient internal fault and stays retryable (500).
+      if (e instanceof webhooks.PolarWebhookVerificationError) {
+        return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
       }
-    }
-    if (!valid) {
-      return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
+      // The SDK wraps a JSON parse failure as PolarWebhookError with the SyntaxError as its cause; other causes are internal.
+      const malformedBody = e instanceof SyntaxError || (e instanceof webhooks.PolarWebhookError && e.cause instanceof SyntaxError);
+      if (e instanceof webhooks.PolarWebhookUnknownTypeError || malformedBody) {
+        return { isValid: false, error: "Unsupported or malformed Polar event", httpStatus: 400 };
+      }
+      console.error("[polar-adapter] transient fault while verifying a delivery:", e);
+      return { isValid: false, error: "Internal error verifying Polar delivery", httpStatus: 500 };
     }
 
     try {
@@ -165,6 +202,7 @@ export class PolarAdapter implements PaymentProviderPort {
         buyerEmail: validated.data.customer.email,
         occurredAt: validated.data.created_at,
         attributionId: cleanAttributionId(validated.data.metadata?.reference_id),
+        providerMode: polarProviderMode(),
         rawPayload: parsedJson
       };
       return { isValid: true, event };
@@ -186,7 +224,7 @@ export class PolarAdapter implements PaymentProviderPort {
   }
 
   async createCheckout(command: CheckoutCommand): Promise<CheckoutResult> {
-    const url = new URL(`https://polar.sh/checkout/${command.productId}`);
+    const url = new URL(`${GLOBAL.endpoints.polar_checkout_base}/${command.productId}`);
     url.searchParams.set("email", command.buyerEmail);
     applyCheckoutUrlTheme(url, paymentProviderSetting(this.providerName)?.theme_param ?? "theme", GLOBAL.branding);
     return {

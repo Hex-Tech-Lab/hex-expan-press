@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHmac, randomBytes } from "node:crypto";
 import { fungiesProvider } from "../src/providers/fungies.ts";
+import { TEST_SUPABASE_PROJECT_REF } from "../src/settings_registry.ts";
 
 const SECRET = "unit-test-hmac-key-not-a-real-secret";
 
@@ -27,6 +28,9 @@ function refundBody(saleId: string | undefined) {
 // Scoped env stub (restored after each test) — never leaks into other suites.
 beforeEach(() => {
   vi.stubEnv("FUNGIES_WEBHOOK_SECRET", SECRET);
+  // Pin VERCEL_ENV and SUPABASE_URL to unset so the default path never depends on the host build environment.
+  vi.stubEnv("VERCEL_ENV", "");
+  vi.stubEnv("SUPABASE_URL", "");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -107,5 +111,59 @@ describe("fungies provider_mode (F-09)", () => {
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected refusal");
     expect(r.status).toBe(202);
+  });
+
+  it("preview + testMode=true records the sale with provider_mode 'sandbox' (never 'live')", () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", `https://${TEST_SUPABASE_PROJECT_REF}.supabase.co`);
+    const r = parse(saleBody(true));
+    expect(r.ok).toBe(true);
+    if (!r.ok || !("sale" in r)) throw new Error("expected sale");
+    expect(r.sale.provider_mode).toBe("sandbox");
+    expect(r.sale.sale_id).toBe("pay_mode_1");
+  });
+
+  it("preview with surrounding whitespace (' preview ') still counts as preview", () => {
+    vi.stubEnv("VERCEL_ENV", " preview ");
+    vi.stubEnv("SUPABASE_URL", `https://${TEST_SUPABASE_PROJECT_REF}.supabase.co`);
+    const r = parse(saleBody(true));
+    expect(r.ok).toBe(true);
+    if (!r.ok || !("sale" in r)) throw new Error("expected sale");
+    expect(r.sale.provider_mode).toBe("sandbox");
+  });
+
+  it.each(["production", "development", "preview-ish"])("VERCEL_ENV=%j + testMode=true is refused 202", (env) => {
+    vi.stubEnv("VERCEL_ENV", env);
+    const r = parse(saleBody(true));
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected refusal");
+    expect(r.status).toBe(202);
+  });
+
+  it("unset VERCEL_ENV + testMode=true is refused 202", () => {
+    vi.stubEnv("VERCEL_ENV", "");
+    const r = parse(saleBody(true));
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected refusal");
+    expect(r.status).toBe(202);
+  });
+
+  it("preview + testMode=true refund is still refused 202 (refunds carry no provider mode)", () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", `https://${TEST_SUPABASE_PROJECT_REF}.supabase.co`);
+    const r = parse({ ...refundBody("pay_sandbox_refund"), testMode: true });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected refusal");
+    expect(r.status).toBe(202);
+  });
+
+  it("explicit testMode=false stays 'live' on preview and production alike", () => {
+    for (const env of ["preview", "production", ""]) {
+      vi.stubEnv("VERCEL_ENV", env);
+      const r = parse(saleBody(false));
+      expect(r.ok).toBe(true);
+      if (!r.ok || !("sale" in r)) throw new Error("expected sale");
+      expect(r.sale.provider_mode).toBe("live");
+    }
   });
 });

@@ -1,9 +1,20 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const mockPort = Number(process.env.E2E_MOCK_PORT || 54399);
-const firmaTlsPort = Number(process.env.E2E_FIRMA_TLS_PORT || 54400);
-const appPort = Number(process.env.E2E_APP_PORT || 3100);
+/** A port from the environment. Unset or empty uses the fallback; a set but invalid value fails loudly, never NaN. */
+function portFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  // Decimal digits only: Number() would otherwise coerce "0x1F", "1e3" and " 80" silently.
+  const port = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`${name} must be a TCP port, got "${raw}"`);
+  return port;
+}
+
+const mockPort = portFromEnv("E2E_MOCK_PORT", 54399);
+const firmaTlsPort = portFromEnv("E2E_FIRMA_TLS_PORT", 54400);
+const DEFAULT_APP_PORT = 3100;
+const appPort = portFromEnv("E2E_APP_PORT", DEFAULT_APP_PORT);
 
 /** Single source for every E2E port, id and timeout (no scattered magic numbers). */
 export const E2E = {
@@ -12,7 +23,7 @@ export const E2E = {
   firmaTlsPort,
   /** Throwaway self-signed cert, regenerated per run; trusted only by the test processes via NODE_EXTRA_CA_CERTS.
    *  Outside test-results/: Playwright wipes that directory at the start of every run. */
-  tlsDir: join(tmpdir(), appPort === 3100 ? "expan-e2e-tls" : `expan-e2e-tls-${appPort}`),
+  tlsDir: join(tmpdir(), appPort === DEFAULT_APP_PORT ? "expan-e2e-tls" : `expan-e2e-tls-${appPort}`),
   appPort,
   userId: "00000000-0000-4000-8000-0000000000e2",
   /** Creator that owns the E2E test product (products.creator_id, consents.creator_id). */

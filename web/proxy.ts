@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
+import { COUNTRY_RESTRICTION_MESSAGE } from "./src/lib/sales-scope";
 
 /**
  * Session-refresh boundary (Wave 5.1, P1): the ONLY place in Next.js where a
@@ -22,11 +23,13 @@ import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
  * serves checkout pages, the checkout API, the legal pages and its own robots
  * file, and nothing else. expanpress.com sends checkout paths to pay.
  */
-const PAY_HOST = "pay.expanpress.com";
-const MAIN_HOST = "expanpress.com";
-// www is the B2B host (founder, 2026-11-15). It must not serve checkout either: ADR 0061 makes pay the only checkout origin.
-const WWW_HOST = "www.expanpress.com";
-const PAY_ORIGIN = "https://pay.expanpress.com";
+// The pay origin comes from the settings registry (ADR 0061), so the host guard and the redirect target cannot drift apart.
+const PAY_ORIGIN = GLOBAL.storefront.pay_origin;
+const PAY_HOST = new URL(PAY_ORIGIN).host;
+// Apex and www hosts come from the registry (site.root_host, site.www_host). www is the B2B host (founder, 2026-11-15).
+// It must not serve checkout either: ADR 0061 makes pay the only checkout origin.
+const MAIN_HOST = GLOBAL.site.root_host;
+const WWW_HOST = GLOBAL.site.www_host;
 const PAY_ALLOWED_PREFIXES = ["/checkout/", "/api/billing/checkout/", "/_next/", "/assets/"];
 const PAY_ALLOWED_EXACT_API = ["/api/billing/checkout"];
 // Buyer legal set only (B2C). The creator (B2B) set at /terms.html, /privacy.html, /refund-policy.html and
@@ -58,7 +61,7 @@ function buyerCountryBlocked(request: NextRequest, path: string): NextResponse |
   if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
   // 403 Forbidden: HEAD stays bodyless, API stays JSON, browser HTML requests get the branded 403 Forbidden page.
   if (request.method === "HEAD") return new NextResponse(null, { status: 403 });
-  const msg = "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.";
+  const msg = COUNTRY_RESTRICTION_MESSAGE;
   if (isPayCheckoutApi(path)) {
     return NextResponse.json({ ok: false, error: msg, code: "country_not_supported" }, { status: 403 });
   }
@@ -121,7 +124,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       const headers = {
         "content-type": "text/html; charset=utf-8",
         "x-robots-tag": "noindex, nofollow",
-        "cache-control": "public, max-age=300",
+        "cache-control": `public, max-age=${GLOBAL.limits.pay_root_max_age_seconds}`,
       };
       return new NextResponse(request.method === "HEAD" ? null : payRootHtml(), { status: 200, headers });
     }

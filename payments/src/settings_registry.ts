@@ -53,6 +53,17 @@ function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
 }
 
+/**
+ * A section that is absent (undefined) takes the defaults by design. A section that is present but not a plain object
+ * (null, a scalar, an array) is refused LOUDLY with a named warning, then the defaults apply. Never a silent fallback.
+ */
+function sectionIsPlainObject(name: string, raw: unknown): raw is Record<string, unknown> {
+  if (raw === undefined) return false;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) return true;
+  warnFallback("global.json", `invalid ${name} section (expected a JSON object)`);
+  return false;
+}
+
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
  *  environment variables, never values. The client token and the environment are read on the server with these names, because
  *  a NEXT_PUBLIC_* value is only inlined into the client bundle when it is referenced by its literal name. */
@@ -100,6 +111,12 @@ export interface BrandCheckoutSettings {
   button_border_radius_px: number;
 }
 
+/** One outbound mail stream: its From header and the subdomain Resend verifies for it. */
+export interface EmailStreamSettings {
+  from: string;
+  domain: string;
+}
+
 export interface EmailRolesSettings {
   /** General customer support and creator portal assistance. */
   support: string;
@@ -109,11 +126,21 @@ export interface EmailRolesSettings {
   privacy: string;
   /** Terms of service, DMCA, contract, and IP compliance. */
   legal: string;
-  /** Outbound transactional sender display name and address. */
+  /**
+   * Outbound streams. Each stream has its own subdomain so sender reputation stays separate.
+   * The root domain never sends mail. `esign.expanpress.com` is reserved for creator, publisher and
+   * agreement email and is not a stream here until it is verified in Resend.
+   */
+  streams: {
+    buyer_delivery: EmailStreamSettings;
+    ops_alerts: EmailStreamSettings;
+  };
+  /** Alias of `streams.buyer_delivery.from`, kept for existing callers. */
   sender: string;
-  /** Alias kept in sync with `sender` for existing callers/tests. */
+  /** Alias of `streams.buyer_delivery.from`, kept for existing callers and tests. */
   from: string;
   reply_to: string;
+  /** Alias of `streams.buyer_delivery.domain`, kept for existing callers. */
   sending_domain: string;
   retryable_error_names: string[];
   /** Resend HTTP status for a concurrent request with the same idempotency key: the original may still be accepted, so the outcome is unconfirmed. */
@@ -125,12 +152,78 @@ export interface EmailRolesSettings {
   address_rejected_status: number;
 }
 
+/** Runtime limits (milliseconds, bytes, seconds, hours, rows, attempts). Units are in each key name. */
+export interface RuntimeLimitsSettings {
+  /** How long a rail stays skipped after a provider is marked down (matrix router and provider router). */
+  rail_skip_ms: number;
+  /** Per-request budget for the Upstash Redis REST client. */
+  redis_timeout_ms: number;
+  /** Largest webhook request body accepted before it is refused (billing and e-sign webhooks). */
+  webhook_max_body_bytes: number;
+  /** Attempts the delivery sends store makes to claim a sale's send row before it gives up. */
+  delivery_max_claim_attempts: number;
+  /** Rows per page when reading creator consents. */
+  consent_page_size: number;
+  /** Upper bound on consent rows read in one request (a runaway loop guard). */
+  consent_safety_cap: number;
+  /** Lifetime of a presigned R2 GET or PUT URL (download and upload). */
+  r2_presign_seconds: number;
+  /** Lifetime of a presigned R2 HEAD probe URL. */
+  r2_head_presign_seconds: number;
+  /** Timeout of an R2 HEAD probe. */
+  r2_head_timeout_ms: number;
+  /** Timeout of an R2 request that moves object bytes. */
+  r2_request_timeout_ms: number;
+  /** Bound on the source listing the buyer download path awaits. */
+  r2_source_listing_timeout_ms: number;
+  /** Timeout of a Firma API call (lookup and envelope requests). */
+  esign_request_timeout_ms: number;
+  /** Timeout of a Firma evidence and signed-document download. */
+  esign_evidence_timeout_ms: number;
+  /** Largest evidence document accepted from Firma, in bytes. */
+  esign_max_evidence_bytes: number;
+  /** Hours a Firma signing request stays open before it expires. */
+  esign_signing_expiration_hours: number;
+  /** Rows the book identity sync reads from products. Reaching it fails closed (possible truncation). */
+  sync_products_query_limit: number;
+  /** Browser cache lifetime (seconds) of hashed static assets under /assets (next.config.ts headers). */
+  static_asset_max_age_seconds: number;
+  /** stale-while-revalidate window (seconds) for the static asset cache header. */
+  static_asset_stale_seconds: number;
+  /** Browser cache lifetime (seconds) of the pay host root page (proxy.ts). */
+  pay_root_max_age_seconds: number;
+}
+
 // ---------------------------------------------------------------------------
 // global.json — paths, endpoints, tool paths, server, shared defaults
 // ---------------------------------------------------------------------------
 export interface GlobalSettings {
   paths: { sales_ledger: string; reports_dir: string; cache_dir: string; env_file: string };
-  endpoints: { openrouter_chat: string; openrouter_stt: string; voicecreator_api: string };
+  endpoints: {
+    openrouter_chat: string;
+    openrouter_stt: string;
+    voicecreator_api: string;
+    /** Firma e-sign API base (the FIRMA_API_BASE env var overrides it). https, no query. */
+    firma_api_base: string;
+    /** Firma signing page base; the recipient id is appended as one path segment. */
+    firma_signing_base: string;
+    /** Dub API base for the buyer download short link (POST {base}/links). */
+    dub_api_base: string;
+    /** Paddle checkout page base used by the legacy Paddle adapter (product id appended). */
+    paddle_checkout_base: string;
+    /** Polar checkout page base used by the legacy Polar adapter (product id appended). */
+    polar_checkout_base: string;
+    /** Host suffix of the Cloudflare R2 S3 API endpoint: https://{account_id}.{suffix}. A bare DNS name, no scheme. */
+    r2_s3_host_suffix: string;
+  };
+  /** Public hosts and origins of the ExpanPress sites. Read by the host guard (web/proxy.ts), the page metadata, the sign-in
+   *  origin allow-list and the server-side origin fallbacks. The checkout origin is NOT here: storefront.pay_origin is a fixed
+   *  trust value (ADR 0061) that global.json cannot change. */
+  site: { origin: string; root_host: string; www_host: string; local_dev_origin: string };
+  /** Project identifiers used by operator scripts and error reporting (GitHub repo, Sentry organisation and project). */
+  project: { github_repo: string; sentry_org: string; sentry_project: string; redis_key_prefix: string };
+  /** Runtime timeouts, byte caps and counts used by server code. Each is validated by loadLimitsSection; out-of-range values fall back. */
+  limits: RuntimeLimitsSettings;
   tool_paths: { ffmpeg: string; ffprobe: string; typst_font_dirs: string[] };
   server: { bind_host: string; bind_port: number; max_body_bytes: number };
   user_agent: string;
@@ -138,6 +231,9 @@ export interface GlobalSettings {
   payments: {
     allowed_currencies: string[];
     webhook_tolerance_seconds: number;
+    /** Ceiling of the replay window the Polar SDK accepts (its webhook verifier fixes it at 300 s). The Polar adapter
+     *  refuses, loudly, any higher webhook_tolerance_seconds: a larger value would be rejected as a bad signature. */
+    polar_sdk_max_webhook_tolerance_seconds: number;
     webhook_lock_ttl_seconds: number;
     webhook_lock_fence_ttl_seconds: number;
     webhook_lock_sale_prefix: string;
@@ -188,6 +284,8 @@ export interface GlobalSettings {
   storefront: {
     b2c_landing_url: string;
     brand_name: string;
+    /** Provider-agnostic checkout origin (ADR 0061). Buy links and the checkout page are built from it. */
+    pay_origin: string;
     publisher_label: string;
     thanks_path_template: string;
     house_title_note: string;
@@ -248,10 +346,33 @@ product_slug: { min_length: number; max_length: number; separator: string };
     audit_log_page_size: number;
   };
   /** Buyer delivery: download_events links, Dub short links, signed release URLs, delivery_sends kind. */
+  /** Buyer contact retention and erasure (payments/src/retention.ts). Data-retention periods are counsel-reviewed. */
+  retention: {
+    /** Days a buyer's contact row is kept after capture: the transaction-record period (IRS Publication 583 default, 3 years). */
+    buyer_contact_days: number;
+    /** Hours an erasure request stays confirmable. A confirmed request is executed at once. */
+    erasure_confirm_ttl_hours: number;
+    /** Days within which an erasure request must be executed (GDPR Art. 12(3)); pending requests past it expire. */
+    erasure_deadline_days: number;
+    /** QStash cron for the retention purge. QStash evaluates cron in UTC: "0 1 * * *" runs daily at 03:00 Cairo in winter. */
+    purge_cron: string;
+    /** IANA zone used for every date shown to a buyer (the founder's rule: times in Cairo time). */
+    display_timezone: string;
+    /** Retry-After seconds on a 503 privacy response when the retention store is unavailable. */
+    unavailable_retry_after_seconds: number;
+    /** Erasure requests are accepted only when true. Stays false until the confirmation email is wired and counsel approves the copy. */
+    erasure_requests_open: boolean;
+    /** Erasure requests one client may make per window (rate limit, sliding window). */
+    erasure_request_limit: number;
+    /** Length of the erasure request rate-limit window, in seconds. */
+    erasure_request_window_seconds: number;
+  };
   delivery: {
     bucket: string;
     link_ttl_days: number;
     signed_url_seconds: number;
+    /** Retry-After seconds on a 503 download response when the download completion log is unavailable (fail closed). */
+    download_unavailable_retry_after_seconds: number;
     short_domain: string;
     send_kind: string;
     /** Age in seconds an operator's listStuckDeliveryClaims query uses by default. The webhook does not age-gate held claims: a held claim with no stored message is flagged at once. */
@@ -286,6 +407,10 @@ product_slug: { min_length: number; max_length: number; separator: string };
      * the support address (email.reply_to), and support sends it by hand. Replaces the retired six-hour delivery promise.
      */
     buyer_support_after_hours: number;
+    /** Hex characters of the link's token hash shown as the buyer email subject reference (Gmail threads identical subjects). */
+    subject_ref_chars: number;
+    /** Oldest release year (inclusive) a release download filename may carry (payments/src/release_filename.ts). */
+    release_filename_min_year: number;
     /** Checkout metadata key that carries the buyer's consent (true or false) on a provider whose checkout link documents metadata. */
     buyer_consent_metadata_key: string;
   };
@@ -490,6 +615,13 @@ export interface UsageWatchSettings {
 
 /** The publisher name, one literal. storefront.brand_name and storefront.publisher_label both read it. */
 const STOREFRONT_BRAND = "ExpanPress";
+/** The one provider-agnostic checkout origin (ADR 0061). Every checkout URL is built from this value. */
+const STOREFRONT_PAY_ORIGIN = "https://pay.expanpress.com";
+/** The root site host and its https origin. The B2C landing, download origin and logo URLs derive from them. */
+const SITE_ROOT_HOST = "expanpress.com";
+const SITE_ORIGIN = `https://${SITE_ROOT_HOST}`;
+/** Supabase project ref for the test/staging database where preview sandbox sales may be written. */
+export const TEST_SUPABASE_PROJECT_REF = "wmagphohfsbjolssqctf";
 
 export const VOICE_NARRATION_LIMITS = {
   sample_rate_hz: { min: 16000, max: 48000 },
@@ -530,6 +662,47 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     openrouter_chat: "https://openrouter.ai/api/v1/chat/completions",
     openrouter_stt: "https://openrouter.ai/api/v1/audio/transcriptions",
     voicecreator_api: "https://api.vcp.name",
+    firma_api_base: "https://api.firma.dev/functions/v1/signing-request-api",
+    firma_signing_base: "https://app.firma.dev/signing",
+    dub_api_base: "https://api.dub.co",
+    paddle_checkout_base: "https://paddle.com/checkout",
+    polar_checkout_base: "https://polar.sh/checkout",
+    r2_s3_host_suffix: "r2.cloudflarestorage.com",
+  },
+  site: {
+    origin: SITE_ORIGIN,
+    root_host: SITE_ROOT_HOST,
+    www_host: `www.${SITE_ROOT_HOST}`,
+    // Local `next dev` origin used only when no request host is known (the sign-in origin fallback).
+    local_dev_origin: "http://localhost:3000",
+  },
+  project: {
+    github_repo: "Hex-Tech-Lab/hex-expan-press",
+    sentry_org: "hex-org",
+    sentry_project: "hex-expan-press",
+    // Every Upstash key the app writes starts with this prefix, so the app's keys never collide with another project's.
+    redis_key_prefix: "expan:",
+  },
+  limits: {
+    rail_skip_ms: 15 * 60 * 1000,
+    redis_timeout_ms: 3000,
+    webhook_max_body_bytes: 1_048_576,
+    delivery_max_claim_attempts: 2,
+    consent_page_size: 500,
+    consent_safety_cap: 5000,
+    r2_presign_seconds: 300,
+    r2_head_presign_seconds: 60,
+    r2_head_timeout_ms: 5000,
+    r2_request_timeout_ms: 30000,
+    r2_source_listing_timeout_ms: 5000,
+    esign_request_timeout_ms: 15000,
+    esign_evidence_timeout_ms: 30000,
+    esign_max_evidence_bytes: 20 * 1024 * 1024,
+    esign_signing_expiration_hours: 168,
+    sync_products_query_limit: 500,
+    static_asset_max_age_seconds: 86_400,
+    static_asset_stale_seconds: 604_800,
+    pay_root_max_age_seconds: 300,
   },
   tool_paths: {
     ffmpeg: "~/.local/bin/ffmpeg",
@@ -543,6 +716,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   payments: {
     allowed_currencies: ["USD"],
     webhook_tolerance_seconds: 300,
+    polar_sdk_max_webhook_tolerance_seconds: 300,
     webhook_lock_ttl_seconds: 300,
     // Lock/fence defaults live in DEFAULT_GLOBAL because data/ is gitignored and absent in production.
     webhook_lock_fence_ttl_seconds: 604800,
@@ -583,8 +757,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   // Home target for every buyer-side logo and home link (thank-you page, checkout). Absolute, so a buyer on
   // pay.expanpress.com also lands on the B2C landing, never on the B2B root. The B2C landing is /books on the main site.
   storefront: {
-    b2c_landing_url: "https://expanpress.com/books",
+    b2c_landing_url: `${SITE_ORIGIN}/books`,
     brand_name: STOREFRONT_BRAND,
+    pay_origin: STOREFRONT_PAY_ORIGIN,
     publisher_label: STOREFRONT_BRAND,
     thanks_path_template: "/books/{handle}/thanks",
     house_title_note: `House title. Published by ${STOREFRONT_BRAND}. No creator revenue split.`,
@@ -768,10 +943,22 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     disclaimer_required_terms: ["financial", "legal", "medical", "tax"],
   },
   // Buyer delivery (download_events, delivery_sends). The bucket holds release files only, never review copies.
+  retention: {
+    buyer_contact_days: 1095,
+    erasure_confirm_ttl_hours: 72,
+    erasure_deadline_days: 30,
+    purge_cron: "0 1 * * *",
+    display_timezone: "Africa/Cairo",
+    unavailable_retry_after_seconds: 30,
+    erasure_requests_open: false,
+    erasure_request_limit: 5,
+    erasure_request_window_seconds: 3600,
+  },
   delivery: {
     bucket: "release-files",
     link_ttl_days: 7,
     signed_url_seconds: 300,
+    download_unavailable_retry_after_seconds: 30,
     short_domain: "go.expanpress.com",
     // Default send_kind lives in DEFAULT_GLOBAL because data/ is gitignored and absent in production.
     send_kind: "buyer_receipt",
@@ -788,7 +975,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     link_key_env: "DELIVERY_LINK_KEY",
     // Key id for new encrypted claim messages. Bump it together with the key in link_key_env when the key is rotated.
     link_key_id: "k1",
-    download_origin: "https://expanpress.com",
+    download_origin: SITE_ORIGIN,
     // Cutover timestamp for migration 20261118120000_delivery_claim_link.sql.
     // NOTE: CCT must stamp the exact UTC deploy time at merge/deploy so pre-deploy held claims cannot be misclassified as post-cutover and resent twice.
     stored_message_since: "2026-11-19T05:00:00Z",
@@ -797,6 +984,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     // The buyer consent line promises a usual delay of 2 minutes, and a support route after 1 hour without the e-book.
     buyer_typical_minutes: 2,
     buyer_support_after_hours: 1,
+    subject_ref_chars: 8,
+    // Oldest release year a download filename may carry (the year is checked against it, not the clock).
+    release_filename_min_year: 1900,
     buyer_consent_metadata_key: "buyer_email_consent",
   },
   email: {
@@ -804,10 +994,14 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     billing: "billing@expanpress.com",
     privacy: "privacy@expanpress.com",
     legal: "legal@expanpress.com",
-    sender: "ExpanPress <delivery@expanpress.com>",
-    from: "ExpanPress <delivery@expanpress.com>",
-    reply_to: "support@expanpress.com", // has MX (registrar forwarding); the esign/ops subdomains do not
-    sending_domain: "expanpress.com",
+    streams: {
+      buyer_delivery: { from: "ExpanPress <delivery@mail.expanpress.com>", domain: "mail.expanpress.com" },
+      ops_alerts: { from: "ExpanPress Ops <alerts@ops.expanpress.com>", domain: "ops.expanpress.com" },
+    },
+    sender: "ExpanPress <delivery@mail.expanpress.com>",
+    from: "ExpanPress <delivery@mail.expanpress.com>",
+    reply_to: "support@expanpress.com", // has MX (registrar forwarding); the mail/ops/esign subdomains do not
+    sending_domain: "mail.expanpress.com",
     retryable_error_names: [
       "rate_limit_exceeded",
       "application_error",
@@ -823,8 +1017,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     theme_mode: "light",
     font_family: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     email_font_stack: "ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
-    logo_url: "https://expanpress.com/assets/expanpress-logo.svg",
-    logo_square_url: "https://expanpress.com/assets/expanpress-logo.webp",
+    logo_url: `${SITE_ORIGIN}/assets/expanpress-logo.svg`,
+    logo_square_url: `${SITE_ORIGIN}/assets/expanpress-logo.webp`,
     colors: {
       canvas: "#F9F6F0",
       charcoal: "#181818",
@@ -923,6 +1117,7 @@ export const AUTH_REDIRECT_HOSTS = {
 // clear of Node's 2147483647 timer limit.
 export const PAYMENTS_LIMITS = {
   webhook_tolerance_seconds: { min: 60, max: 900 },
+  polar_sdk_max_webhook_tolerance_seconds: { min: 60, max: 900 },
   webhook_lock_ttl_seconds: { min: 60, max: 3600 },
   webhook_lock_fence_ttl_seconds: { min: 300, max: 2592000 },
   http_timeout_ms: { min: 1000, max: 30000 },
@@ -947,15 +1142,9 @@ function intInRange(value: unknown, min: number, max: number): value is number {
 function isCanonicalPaddleApiUrl(value: unknown, expected: string): value is string {
   if (typeof value !== "string") return false;
   const s = value.replace(/\/+$/, "");
-  if (s !== expected) return false;
-  try {
-    const u = new URL(s);
-    if (u.username || u.password || u.port || u.search || u.hash) return false;
-    if (u.pathname !== "/" && u.pathname !== "") return false;
-    return true;
-  } catch {
-    return false;
-  }
+  // `expected` is always a canonical literal (both callers pass one), so an exact match already rules out
+  // credentials, ports, paths, queries and fragments.
+  return s === expected;
 }
 
 function isPaddleJsCdnUrl(value: unknown): value is string {
@@ -984,10 +1173,12 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("paddle_overlay", raw)) return defaults;
+  // Captured as a const: the narrowing from the guard does not survive into the closure below for a parameter.
+  const section: Record<string, unknown> = raw;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
-    if (!(key in raw)) return defaults[key];
-    const candidate = raw[key];
+    if (!(key in section)) return defaults[key];
+    const candidate = section[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
     fallbacks.push(`paddle.overlay.${key}`);
     return defaults[key];
@@ -1006,7 +1197,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("payments", raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1021,6 +1212,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     return defaults[key];
   };
   const webhookTolerance = num("webhook_tolerance_seconds");
+  const polarSdkMaxTolerance = num("polar_sdk_max_webhook_tolerance_seconds");
   const webhookLockTtl = num("webhook_lock_ttl_seconds");
   const webhookLockFenceTtl = num("webhook_lock_fence_ttl_seconds");
   const keyToken = (key: "webhook_lock_sale_prefix" | "webhook_lock_refund_prefix" | "webhook_lock_fence_suffix"): string => {
@@ -1134,6 +1326,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   return {
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
+    polar_sdk_max_webhook_tolerance_seconds: polarSdkMaxTolerance,
     webhook_lock_ttl_seconds: webhookLockTtl,
     webhook_lock_fence_ttl_seconds: webhookLockFenceTtl,
     webhook_lock_sale_prefix: webhookLockSalePrefix,
@@ -1150,8 +1343,10 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     rail_label_log_max_chars: railLabelLogMaxChars,
     paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
     routing,
-    creem_accept_test_mode: p.creem_accept_test_mode === true,
-    creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
+    // A preview test ref turns test-mode acceptance on for that build only; the gate still checks SUPABASE_URL exactly.
+    creem_accept_test_mode: p.creem_accept_test_mode === true || readPreviewOverrides().creemTestDatabaseRef !== "",
+    creem_test_database_ref:
+      readPreviewOverrides().creemTestDatabaseRef || (typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : ""),
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
     allowed_buyer_countries: allowedBuyerCountries,
   };
@@ -1228,7 +1423,9 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("storefront", raw)) return defaults;
+  // Explicit narrowing for the `in` checks below. The warning above already covered a scalar, so this adds no second report.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1351,6 +1548,8 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   return {
     b2c_landing_url: b2cLanding,
     brand_name: brandName,
+    // Not read from global.json: the checkout origin is a trust boundary (ADR 0061), so a config value must not redirect buyers.
+    pay_origin: STOREFRONT_PAY_ORIGIN,
     publisher_label: brandName,
     thanks_path_template: thanksTpl,
     house_title_note: houseNote,
@@ -1383,6 +1582,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
  *  text and names every required category; otherwise the default set wins, with a warning. */
 export function loadLandingSection(raw: Record<string, unknown> | undefined): GlobalSettings["landing"] {
   const defaults = DEFAULT_GLOBAL.landing;
+  if (!sectionIsPlainObject("landing", raw)) return defaults;
   const required = defaults.disclaimer_required_terms;
   const candidate = raw?.disclaimers;
   const hasStrings =
@@ -1406,7 +1606,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("branding", raw)) return defaults;
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1486,7 +1686,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
   }
   const rec = raw as Record<string, unknown>;
   const fallbacks: string[] = [];
-  const httpsEndpoint = (key: "openrouter_chat" | "openrouter_stt"): string => {
+  const httpsEndpoint = (key: HttpsEndpointKey): string => {
     if (!(key in rec)) return defaults[key];
     if (isHttpsUrl(rec[key])) return (rec[key] as string).trim();
     fallbacks.push(key);
@@ -1498,22 +1698,187 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
+  // A bare DNS name (no scheme, path or port): the R2 account id is prepended to it, so anything else would make a malformed host.
+  let r2Suffix = defaults.r2_s3_host_suffix;
+  if ("r2_s3_host_suffix" in rec) {
+    const v = rec.r2_s3_host_suffix;
+    if (typeof v === "string" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v)) r2Suffix = v;
+    else fallbacks.push("r2_s3_host_suffix");
+  }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
     openrouter_chat: httpsEndpoint("openrouter_chat"),
     openrouter_stt: httpsEndpoint("openrouter_stt"),
     voicecreator_api: voicecreatorApi,
+    firma_api_base: httpsEndpoint("firma_api_base"),
+    firma_signing_base: httpsEndpoint("firma_signing_base"),
+    dub_api_base: httpsEndpoint("dub_api_base"),
+    paddle_checkout_base: httpsEndpoint("paddle_checkout_base"),
+    polar_checkout_base: httpsEndpoint("polar_checkout_base"),
+    r2_s3_host_suffix: r2Suffix,
   };
+}
+
+type HttpsEndpointKey =
+  | "openrouter_chat"
+  | "openrouter_stt"
+  | "firma_api_base"
+  | "firma_signing_base"
+  | "dub_api_base"
+  | "paddle_checkout_base"
+  | "polar_checkout_base";
+
+/** site: each host is a bare hostname, the origin is a bare https origin on root_host, www_host is under root_host, and
+ *  local_dev_origin is an http(s) origin on localhost or 127.0.0.1. Any invalid field falls back to its default (and warns). */
+export function loadSiteSection(raw: unknown): GlobalSettings["site"] {
+  const defaults = DEFAULT_GLOBAL.site;
+  if (raw === undefined) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    warnFallback("global.json", "invalid site section (expected object)");
+    return defaults;
+  }
+  const rec = raw as Record<string, unknown>;
+  const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+  const fallbacks: string[] = [];
+  const rootHost = typeof rec.root_host === "string" && HOSTNAME.test(rec.root_host) ? rec.root_host : null;
+  if (!rootHost && "root_host" in rec) fallbacks.push("root_host");
+  const root = rootHost ?? defaults.root_host;
+  // The origin is always https on root_host. An explicit origin is accepted only when it names exactly that bare origin.
+  let origin = `https://${root}`;
+  if ("origin" in rec) {
+    const parsed = typeof rec.origin === "string" && URL.canParse(rec.origin) ? new URL(rec.origin) : null;
+    const ok =
+      parsed !== null &&
+      parsed.protocol === "https:" &&
+      parsed.host === root &&
+      parsed.pathname === "/" &&
+      parsed.search === "" &&
+      parsed.hash === "" &&
+      parsed.username === "";
+    if (ok) origin = parsed.origin;
+    else fallbacks.push("origin");
+  }
+  let www = `www.${root}`;
+  if ("www_host" in rec) {
+    if (typeof rec.www_host === "string" && HOSTNAME.test(rec.www_host) && rec.www_host.endsWith(`.${root}`)) www = rec.www_host;
+    else fallbacks.push("www_host");
+  }
+  let localDev = defaults.local_dev_origin;
+  if ("local_dev_origin" in rec) {
+    const v = rec.local_dev_origin;
+    const parsed = typeof v === "string" && URL.canParse(v) ? new URL(v) : null;
+    const ok =
+      parsed !== null &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
+      parsed.pathname === "/" && parsed.search === "" && parsed.hash === "" && !parsed.username;
+    if (ok) localDev = parsed.origin;
+    else fallbacks.push("local_dev_origin");
+  }
+  if (fallbacks.length > 0) warnFallback("global.json", `invalid site values for ${fallbacks.join(", ")}`);
+  return { origin, root_host: root, www_host: www, local_dev_origin: localDev };
+}
+
+/** limits: each value is an integer inside its own bounds. Anything else falls back to the default (and warns). */
+export function loadLimitsSection(raw: unknown): RuntimeLimitsSettings {
+  const defaults = DEFAULT_GLOBAL.limits;
+  if (raw === undefined) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    warnFallback("global.json", "invalid limits section (expected object)");
+    return defaults;
+  }
+  const rec = raw as Record<string, unknown>;
+  const BOUNDS: Record<keyof RuntimeLimitsSettings, [number, number]> = {
+    rail_skip_ms: [1000, 86_400_000],
+    redis_timeout_ms: [100, 60_000],
+    webhook_max_body_bytes: [1024, 10_485_760],
+    delivery_max_claim_attempts: [1, 10],
+    consent_page_size: [1, 1000],
+    consent_safety_cap: [1, 100_000],
+    r2_presign_seconds: [1, 604_800],
+    r2_head_presign_seconds: [1, 604_800],
+    r2_head_timeout_ms: [100, 300_000],
+    r2_request_timeout_ms: [1000, 300_000],
+    r2_source_listing_timeout_ms: [100, 300_000],
+    esign_request_timeout_ms: [1000, 300_000],
+    esign_evidence_timeout_ms: [1000, 300_000],
+    esign_max_evidence_bytes: [1024, 104_857_600],
+    esign_signing_expiration_hours: [1, 8760],
+    sync_products_query_limit: [1, 1000],
+    static_asset_max_age_seconds: [0, 31_536_000],
+    static_asset_stale_seconds: [0, 31_536_000],
+    pay_root_max_age_seconds: [0, 31_536_000],
+  };
+  const fallbacks: string[] = [];
+  const out = { ...defaults };
+  for (const key of Object.keys(BOUNDS) as Array<keyof RuntimeLimitsSettings>) {
+    if (!(key in rec)) continue;
+    const [min, max] = BOUNDS[key];
+    const candidate = rec[key];
+    if (intInRange(candidate, min, max)) out[key] = candidate;
+    else fallbacks.push(key);
+  }
+  if (fallbacks.length > 0) warnFallback("global.json", `invalid limits values for ${fallbacks.join(", ")}`);
+  return out;
+}
+
+/** project: the GitHub repo is owner/name; the Sentry org and project are lowercase slugs. Invalid fields fall back (and warn). */
+export function loadProjectSection(raw: unknown): GlobalSettings["project"] {
+  const defaults = DEFAULT_GLOBAL.project;
+  if (raw === undefined) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    warnFallback("global.json", "invalid project section (expected object)");
+    return defaults;
+  }
+  const rec = raw as Record<string, unknown>;
+  const fallbacks: string[] = [];
+  const pick = (key: keyof GlobalSettings["project"], re: RegExp): string => {
+    if (!(key in rec)) return defaults[key];
+    const v = rec[key];
+    if (typeof v === "string" && re.test(v)) return v;
+    fallbacks.push(key);
+    return defaults[key];
+  };
+  const out = {
+    github_repo: pick("github_repo", /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/),
+    sentry_org: pick("sentry_org", /^[a-z0-9][a-z0-9-]{0,63}$/),
+    sentry_project: pick("sentry_project", /^[a-z0-9][a-z0-9-]{0,63}$/),
+    redis_key_prefix: pick("redis_key_prefix", /^[a-z][a-z0-9-]{0,31}:$/),
+  };
+  if (fallbacks.length > 0) warnFallback("global.json", `invalid project values for ${fallbacks.join(", ")}`);
+  return out;
+}
+
+/** Env name that overrides payments.sandbox_checkout_enabled. Only the values "true" and "false" count. */
+const SANDBOX_CHECKOUT_ENV = "SANDBOX_CHECKOUT_ENABLED";
+
+/**
+ * Env override for sandbox_checkout_enabled, applied after the file value. It is set per preview deployment and never in
+ * production; sandboxAllowed() still refuses sandbox outside preview and development, so a stray value cannot open production.
+ */
+function withSandboxCheckoutEnv(payments: GlobalSettings["payments"]): GlobalSettings["payments"] {
+  const v = process.env[SANDBOX_CHECKOUT_ENV]?.trim().toLowerCase();
+  if (v === undefined || v === "") return payments;
+  if (v !== "true" && v !== "false") {
+    // An unrecognised value is refused loudly; the file value (or the default) stays in effect.
+    console.error(`[settings-registry] ${SANDBOX_CHECKOUT_ENV}="${v}" is not true or false; ignored, file value in effect`);
+    return payments;
+  }
+  return { ...payments, sandbox_checkout_enabled: v === "true" };
 }
 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
-  if (!raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     warnFallback("global.json", "missing/unreadable");
     // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
     return {
       ...DEFAULT_GLOBAL,
-      payments: loadPaymentsSection(undefined),
+      payments: withSandboxCheckoutEnv(loadPaymentsSection(undefined)),
+      // Without this, DELIVERY_DOWNLOAD_ORIGIN is ignored on every deploy that has no global.json (all of them): the buyer's
+      // link and the thank-you redirect would then point at the production origin, not the test preview.
+      delivery: loadDeliverySection(undefined),
+      retention: loadRetentionSection(undefined),
       branding: loadBrandingSection(undefined),
       admin: loadAdminSection(undefined),
     };
@@ -1524,11 +1889,15 @@ function loadGlobal(): GlobalSettings {
     ...g,
     paths: { ...DEFAULT_GLOBAL.paths, ...(g.paths ?? {}) },
     endpoints: loadEndpointsSection(g.endpoints),
+    site: loadSiteSection(g.site),
+    project: loadProjectSection(g.project),
+    limits: loadLimitsSection(g.limits),
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
     server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
-    payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
+    payments: withSandboxCheckoutEnv(loadPaymentsSection(g.payments as Record<string, unknown> | undefined)),
     delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
+    retention: loadRetentionSection(g.retention as Record<string, unknown> | undefined),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
@@ -1573,7 +1942,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("usage_watch", raw)) return defaults;
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1667,7 +2036,9 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
  *  ADMIN_USER_IDS (comma-separated), ADMIN_AUDIT_LOG_PAGE_SIZE. */
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
-  const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // A present but non-object section is named in a warning; the env override below still applies (production has no file).
+  if (raw !== undefined) sectionIsPlainObject("admin", raw);
+  const r = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).
@@ -1707,10 +2078,157 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
+/**
+ * DELIVERY_DOWNLOAD_ORIGIN override for a test deployment, so a test link validates against the test database and never production.
+ * Returns the origin when allowed, otherwise null. Refused on Vercel production, on non-Vercel production (NODE_ENV=production
+ * without VERCEL_ENV), for anything but a bare https origin, and for any host other than this project's branch preview alias.
+ * Vercel preview builds run with NODE_ENV=production, so the guard keys on VERCEL_ENV, not NODE_ENV alone.
+ */
+
+// Only this project's Vercel branch alias (hex-expan-press-git-<branch>-techhypexps-projects.vercel.app) is a preview host.
+// It is anchored, so the bare production alias and look-alike names are refused, and no expanpress.com host is accepted:
+// a preview must never mint links on a production host (apex, www, pay, go, mail, ...).
+const DOWNLOAD_ORIGIN_ALLOWED_HOST = /^hex-expan-press-git-[a-z0-9-]+-techhypexps-projects\.vercel\.app$/i;
+// The one expanpress.com exception: the test host, accepted only on a Vercel preview build (never on production or development).
+const DOWNLOAD_ORIGIN_PREVIEW_TEST_HOST = "pay-test.expanpress.com";
+/** Extracts the address from `Name <addr>` or a bare address, lower-cased. One rule for config load and for send. */
+export const mailboxAddress = (from: string): string => (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
+
+/**
+ * True when `from` is exactly one mailbox: `addr` or `Display Name <addr>`, nothing after the closing `>`.
+ * No comma, semicolon, quote, angle bracket or line break outside the address form, and no whitespace in the address.
+ * Resend receives the whole header, so anything smuggled beside the mailbox would be sent.
+ */
+const SINGLE_MAILBOX = /^(?:[^<>,;"@\x00-\x1f]*<[^<>,;"\s@\x00-\x1f]+@[^<>,;"\s@\x00-\x1f]+>|[^<>,;"\s@\x00-\x1f]+@[^<>,;"\s@\x00-\x1f]+)$/;
+// Refused anywhere in the address, before trimming: C0 controls and DEL, the C1 NEL, the Unicode line and paragraph separators
+// (a trailing "\r\n" or U+2028 cannot pass), and the ":", "(" and ")" that start group or comment syntax in a From header.
+export const isSingleMailbox = (from: string): boolean =>
+  !/[\x00-\x1f\x7f\u0085\u2028\u2029:()]/.test(from) && SINGLE_MAILBOX.test(from.trim());
+
+// A stream domain is one or more DNS labels under expanpress.com. An empty or malformed label (".expanpress.com") is refused.
+const DOMAIN_UNDER_OUR_ZONE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+expanpress\.com$/;
+
+// Empty or whitespace-only VERCEL_ENV counts as unset, so the gate and the production check read the same value.
+export const deployVercelEnv = (env: NodeJS.ProcessEnv = process.env): string | undefined => env.VERCEL_ENV?.trim() || undefined;
+
+/**
+ * True only when running on a Vercel preview deployment connected to the designated test Supabase project.
+ * Prevents a preview deployment wired to the production database from recording sandbox sales.
+ */
+export function sandboxSalesAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (deployVercelEnv(env) !== "preview") return false;
+  const rawUrl = env.SUPABASE_URL?.trim();
+  if (!rawUrl) return false;
+  try {
+    // Exact host, as the Creem gate does: a first-label match would accept "<ref>.attacker.example".
+    return new URL(rawUrl).hostname === `${TEST_SUPABASE_PROJECT_REF}.supabase.co`;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True for a non-production runtime: a Vercel preview or development deploy, or, outside Vercel, a local dev or test process.
+ * Shared by the sandbox checkout rule (web/src/lib/sandbox-checkout.ts) so the runtime gate is defined once.
+ */
+export function isNonProductionRuntime(): boolean {
+  const v = deployVercelEnv();
+  if (v === "preview" || v === "development") return true;
+  if (v) return false;
+  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+}
+
+// The root never sends mail: only the exact root is refused, so the buyer and ops subdomains (mail., ops.) stay valid.
+// The esign zone is reserved with everything under it: a stream may not sit on esign.expanpress.com or any subdomain of it.
+const RESERVED_ROOT_DOMAIN = "expanpress.com";
+const RESERVED_ZONE_DOMAIN = "esign.expanpress.com";
+const isReservedStreamDomain = (domain: string): boolean =>
+  domain === RESERVED_ROOT_DOMAIN || domain === RESERVED_ZONE_DOMAIN || domain.endsWith(`.${RESERVED_ZONE_DOMAIN}`);
+export function downloadOriginOverride(rawOrigin: string): string | null {
+  // Fail closed: allowed only on a Vercel preview or development build, or a local test/development run with no Vercel env.
+  const vercelEnv = deployVercelEnv();
+  const allowedEnv =
+    vercelEnv === "preview" ||
+    vercelEnv === "development" ||
+    (vercelEnv === undefined && (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "development"));
+  if (!allowedEnv) return null;
+  const candidate = rawOrigin.trim();
+  if (!URL.canParse(candidate)) return null;
+  const url = new URL(candidate);
+  if (url.protocol !== "https:" || url.pathname !== "/" || url.search !== "" || url.hash !== "") return null;
+  // Standard HTTPS origins only: no explicit port and no user:pass@ credentials.
+  if (url.port !== "" || url.username !== "" || url.password !== "") return null;
+  const previewTestHost = vercelEnv === "preview" && url.hostname === DOWNLOAD_ORIGIN_PREVIEW_TEST_HOST;
+  if (!previewTestHost && !DOWNLOAD_ORIGIN_ALLOWED_HOST.test(url.hostname)) return null;
+  return url.origin;
+}
+
+/** The erasure-requests gate must be a boolean; anything else is named on stderr and the closed default applies. */
+function loadErasureRequestsOpen(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (value !== undefined) console.error("[settings-registry] retention.erasure_requests_open must be true or false; the closed default applies");
+  return fallback;
+}
+
+/** Retention and erasure settings. An invalid value is named on stderr and the default applies, so a typo never goes silent. */
+export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
+  const defaults = DEFAULT_GLOBAL.retention;
+  const record: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const positiveInt = (key: "buyer_contact_days" | "erasure_confirm_ttl_hours" | "erasure_deadline_days" | "unavailable_retry_after_seconds" | "erasure_request_limit" | "erasure_request_window_seconds"): number => {
+    const value = record[key];
+    if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+    if (value !== undefined) console.error(`[settings-registry] retention.${key} must be a positive integer; the default applies`);
+    return defaults[key];
+  };
+  const cron = record.purge_cron;
+  const purge_cron = typeof cron === "string" && cron.trim() !== "" ? cron.trim() : defaults.purge_cron;
+  const zone = record.display_timezone;
+  let display_timezone = typeof zone === "string" && zone.trim() !== "" ? zone.trim() : defaults.display_timezone;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: display_timezone });
+  } catch {
+    console.error(`[settings-registry] retention.display_timezone "${display_timezone}" is not a valid IANA zone; the default applies`);
+    display_timezone = defaults.display_timezone;
+  }
+  return {
+    display_timezone,
+    unavailable_retry_after_seconds: positiveInt("unavailable_retry_after_seconds"),
+    erasure_requests_open: loadErasureRequestsOpen(record.erasure_requests_open, defaults.erasure_requests_open),
+    erasure_request_limit: positiveInt("erasure_request_limit"),
+    erasure_request_window_seconds: positiveInt("erasure_request_window_seconds"),
+    buyer_contact_days: positiveInt("buyer_contact_days"),
+    erasure_confirm_ttl_hours: positiveInt("erasure_confirm_ttl_hours"),
+    erasure_deadline_days: positiveInt("erasure_deadline_days"),
+    purge_cron,
+  };
+}
+
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
-  const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
+  // An empty or whitespace-only value counts as unset.
+  const envOrigin = process.env.DELIVERY_DOWNLOAD_ORIGIN?.trim() || undefined;
+  // Only a plain object is a section. A scalar or array in global.json would make `key in record` throw, so it falls back to the defaults.
+  if (raw !== undefined) sectionIsPlainObject("delivery", raw); // warns by name on a present non-object section
+  const isSection = !!raw && typeof raw === "object" && !Array.isArray(raw);
+  if (!isSection && envOrigin === undefined) return defaults;
+  const record = { ...(isSection ? raw : {}) } as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
+  if (envOrigin !== undefined) {
+    const allowed = downloadOriginOverride(envOrigin);
+    if (allowed) {
+      record.download_origin = allowed;
+    } else {
+      // On a production build a bad override is ignored (the production origin is correct there).
+      // On any other build it was meant to apply, so it fails loudly instead of silently linking buyers to production.
+      const vercelEnv = deployVercelEnv();
+      const onProduction = vercelEnv === "production" || (vercelEnv === undefined && process.env.NODE_ENV === "production");
+      if (!onProduction) {
+        throw new Error(
+          "DELIVERY_DOWNLOAD_ORIGIN refused on a non-production build: must be the team-scoped hex-expan-press branch preview host (https, no port, path, query or credentials)",
+        );
+      }
+      warnFallback("env", "DELIVERY_DOWNLOAD_ORIGIN refused on production; the registry origin is used");
+    }
+  }
   const fallbacks: string[] = [];
   const str = (
     key:
@@ -1733,13 +2251,16 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     key:
       | "link_ttl_days"
       | "signed_url_seconds"
+      | "download_unavailable_retry_after_seconds"
       | "stuck_claim_after_seconds"
       | "stuck_claim_list_limit"
       | "stored_message_resend_max_age_hours"
       | "buyer_typical_minutes"
       | "buyer_support_after_hours"
+      | "subject_ref_chars"
       | "terminal_reject_lookback_hours"
-      | "terminal_reject_list_limit",
+      | "terminal_reject_list_limit"
+      | "release_filename_min_year",
     min: number,
     max: number,
   ): number => {
@@ -1768,6 +2289,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     bucket: str("bucket"),
     link_ttl_days: posInt("link_ttl_days", 1, 365),
     signed_url_seconds: posInt("signed_url_seconds", 30, 3600),
+    download_unavailable_retry_after_seconds: posInt("download_unavailable_retry_after_seconds", 1, 3600),
     short_domain: str("short_domain"),
     send_kind: str("send_kind"),
     stuck_claim_after_seconds: posInt("stuck_claim_after_seconds", 60, 86400),
@@ -1781,6 +2303,8 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
     buyer_support_after_hours: posInt("buyer_support_after_hours", 1, 24),
+    subject_ref_chars: posInt("subject_ref_chars", 4, 32),
+    release_filename_min_year: posInt("release_filename_min_year", 1000, 9999),
     // A metadata key name, not a value: the charset keeps it a plain key in a checkout link query. Invalid falls back.
     buyer_consent_metadata_key: /^[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
       ? str("buyer_consent_metadata_key")
@@ -1793,7 +2317,8 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw) return base;
+  if (raw !== undefined) sectionIsPlainObject("email_address", raw); // warns by name on a present non-object section
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1807,7 +2332,9 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
  *  `.includes` a substring match; a number would throw inside sendEmail's error path). */
 export function loadEmailSection(raw: Record<string, unknown> | undefined): GlobalSettings["email"] {
   const defaults = DEFAULT_GLOBAL.email;
-  const rawEmail = raw ?? {};
+  // Only a plain object is a section; a scalar or array falls back to the defaults, as in the other loaders.
+  if (raw !== undefined) sectionIsPlainObject("email", raw); // warns by name on a present non-object section
+  const rawEmail: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const merged = { ...defaults, ...rawEmail } as GlobalSettings["email"];
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
@@ -1829,11 +2356,62 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
     warnFallback("global.json", "invalid email values for from");
     merged.from = defaults.from;
   }
-  if (rawSender !== undefined && rawFrom === undefined && isAddr(merged.sender)) {
+  // A valid sender is used when `from` is unset or invalid (the invalid `from` already fell back to its default above).
+  if (rawSender !== undefined && (rawFrom === undefined || !isAddr(rawFrom)) && isAddr(merged.sender)) {
     merged.from = merged.sender;
-  } else if (rawFrom !== undefined && rawSender === undefined && isAddr(merged.from)) {
-    merged.sender = merged.from;
   }
+  // When both are set and differ, `from` wins; say so instead of dropping `sender` silently.
+  if (isAddr(rawSender) && isAddr(rawFrom) && rawSender.trim() !== rawFrom.trim()) {
+    warnFallback("global.json", "email.sender and email.from differ; from is used");
+  }
+  // Each outbound stream needs a valid From address and its verified subdomain. A partial override keeps the default for the other stream.
+  // The older sending_domain alias must be a string; anything else is refused loudly, never ignored silently.
+  if (rawEmail.sending_domain !== undefined && typeof rawEmail.sending_domain !== "string") {
+    warnFallback("global.json", "invalid email values for sending_domain");
+  }
+  const streamsRaw = rawEmail.streams;
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+  if (streamsRaw !== undefined && !isPlainObject(streamsRaw)) {
+    warnFallback("global.json", "invalid email values for streams");
+  }
+  const rawStreams = (isPlainObject(streamsRaw) ? streamsRaw : {}) as Partial<Record<"buyer_delivery" | "ops_alerts", unknown>>;
+  const streamKeys = ["buyer_delivery", "ops_alerts"] as const;
+  merged.streams = { ...defaults.streams };
+  for (const key of streamKeys) {
+    // A `sender`/`from` override (already aligned above) still sets the buyer stream's From address, so existing overrides keep working.
+    const senderOverride = key === "buyer_delivery" && (rawStreams.buyer_delivery as Partial<EmailStreamSettings> | undefined)?.from === undefined ? { from: merged.from } : {};
+    const keyRaw = rawStreams[key];
+    if (keyRaw !== undefined && !isPlainObject(keyRaw)) {
+      warnFallback("global.json", `invalid email values for ${key}`);
+    }
+    const perKey = (isPlainObject(keyRaw) ? keyRaw : {}) as Partial<EmailStreamSettings>;
+    // A `sending_domain` override (the older alias) still sets the buyer stream's domain when the stream does not set one.
+    const domainOverride = key === "buyer_delivery" && perKey.domain === undefined && typeof rawEmail.sending_domain === "string" ? { domain: rawEmail.sending_domain } : {};
+    const candidate = { ...defaults.streams[key], ...perKey, ...senderOverride, ...domainOverride };
+    // A stream domain must be a subdomain (never the root or the reserved esign domain), and its From address must sit on that domain.
+    // A trailing dot names the same zone (`expanpress.com.`), so it is stripped before the reserved check and the match.
+    const domainText = typeof candidate.domain === "string" ? candidate.domain.trim().toLowerCase().replace(/\.+$/, "") : "";
+    const fromHost = isAddr(candidate.from) ? (mailboxAddress(candidate.from).split("@").pop() ?? "") : "";
+    const reserved = isReservedStreamDomain(domainText);
+    const fromOnDomain = fromHost === domainText || fromHost.endsWith(`.${domainText}`);
+    // A stream lives under our own zone: a subdomain of expanpress.com, never another domain.
+    const valid =
+      isAddr(candidate.from) &&
+      isSingleMailbox(candidate.from) &&
+      DOMAIN_UNDER_OUR_ZONE.test(domainText) &&
+      !reserved &&
+      fromOnDomain;
+    if (!valid) {
+      warnFallback("global.json", `invalid email stream values for ${key}`);
+      merged.streams[key] = defaults.streams[key];
+    } else {
+      merged.streams[key] = { from: candidate.from.trim(), domain: domainText };
+    }
+  }
+  // The buyer stream is the default sender; its aliases follow it.
+  merged.sender = merged.streams.buyer_delivery.from;
+  merged.from = merged.streams.buyer_delivery.from;
+  merged.sending_domain = merged.streams.buyer_delivery.domain;
   const names = rawEmail.retryable_error_names;
   if (names !== undefined && !(Array.isArray(names) && names.length > 0 && names.every((entry) => typeof entry === "string" && entry !== "" && entry === entry.trim()))) {
     warnFallback("global.json", "invalid email values for retryable_error_names");
@@ -1936,7 +2514,9 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!sectionIsPlainObject("book_preview", raw)) return defaults;
+  // Explicit narrowing for the `in` checks below. The warning above already covered a scalar, so this adds no second report.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -2661,7 +3241,41 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   return out;
 }
 
-function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
+/** Preview-only overrides for the test host. Read only when VERCEL_ENV is "preview", so production never sees them.
+ *  PREVIEW_ENABLED_PROVIDERS: comma list of registered providers to switch on for that preview build.
+ *  PREVIEW_CREEM_TEST_DATABASE_REF: the test branch ref that Creem test-mode events may write to. The gate in
+ *  creem.adapter.ts still requires SUPABASE_URL's host to equal `${ref}.supabase.co`, so a wrong URL fails closed. */
+export interface PreviewOverrides {
+  enabledProviders: string[];
+  creemTestDatabaseRef: string;
+}
+
+export function readPreviewOverrides(env: NodeJS.ProcessEnv = process.env): PreviewOverrides {
+  if (deployVercelEnv(env) !== "preview") return { enabledProviders: [], creemTestDatabaseRef: "" };
+  return {
+    enabledProviders: (env.PREVIEW_ENABLED_PROVIDERS ?? "").split(",").map((s) => s.trim()).filter((s) => s.length > 0),
+    creemTestDatabaseRef: (env.PREVIEW_CREEM_TEST_DATABASE_REF ?? "").trim(),
+  };
+}
+
+/** Returns a copy with the named registered providers switched on. An unregistered name is logged and ignored. */
+export function applyPreviewProviderOverrides(
+  providers: Record<string, PaymentProviderSetting>,
+  names: string[],
+): Record<string, PaymentProviderSetting> {
+  const out: Record<string, PaymentProviderSetting> = { ...providers };
+  for (const name of names) {
+    if (!Object.prototype.hasOwnProperty.call(out, name)) {
+      console.error(`[settings-registry] PREVIEW_ENABLED_PROVIDERS names '${name}', which is not a registered provider; ignored`);
+      continue;
+    }
+    out[name] = { ...out[name], enabled: true };
+    console.warn(`[settings-registry] preview override: provider '${name}' is ON for this preview deployment only`);
+  }
+  return out;
+}
+
+function loadPaymentProvidersFromFile(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
     warnFallback("providers.json", "missing");
@@ -2677,6 +3291,10 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
     return allProvidersOff();
   }
   return parsePaymentProviders(payments as Record<string, unknown>);
+}
+
+function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
+  return applyPreviewProviderOverrides(loadPaymentProvidersFromFile(), readPreviewOverrides().enabledProviders);
 }
 
 export const PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> = loadPaymentProviders();
