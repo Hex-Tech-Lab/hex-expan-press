@@ -1,0 +1,25 @@
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_0c865bbd36aa90::t_04d942fd44aabb 23
+scripts/qa-intel/engine/infra/PosixPath.ts
+  s_0c865bbd36aa90::t_159b7bd9623538 1-8
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_0c865bbd36aa90::t_a6b45e244dfd37 5
+scripts/qa-intel.ts
+  s_0c865bbd36aa90::t_6a2785d757231c 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dec4ba8977b5fb105db79456022ff317ab4203c9",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
