@@ -94,6 +94,12 @@ describe('SchemaContractRule: refinement on required fields', () => {
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
 
+  test('does not flag a refine after an or() of two non-absent types (zod rejects absent input before the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().or(z.string()).refine((v) => typeof v === 'number' || v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
   test('flags a refine after an or(undefined) on a strict required base (zod runs the refine with undefined)', () => {
     const findings = check(SchemaContractRule, 'payments/src/x.ts',
       schema("z.string().or(z.undefined()).refine((v) => v === undefined || v.length > 0, { message: 'set' })"));
