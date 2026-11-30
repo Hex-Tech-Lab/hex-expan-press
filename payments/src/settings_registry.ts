@@ -981,12 +981,18 @@ function isHttpsUrl(value: unknown): value is string {
   }
 }
 
+/** A section must be a plain JSON object. A scalar (string, number, boolean) or an array is not a section: the loader uses
+ *  its defaults. This is the single entry check for every section loader. */
+function isSectionObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
-    if (!(key in raw)) return defaults[key];
+    if (!Object.hasOwn(raw, key)) return defaults[key];
     const candidate = raw[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
     fallbacks.push(`paddle.overlay.${key}`);
@@ -1006,14 +1012,14 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
   const fallbacks: string[] = [];
   // Warn ONLY for keys explicitly present and invalid; omitted keys default silently.
   const num = (key: keyof typeof PAYMENTS_LIMITS): number => {
-    if (!(key in p)) return defaults[key];
+    if (!Object.hasOwn(p, key)) return defaults[key];
     const v = p[key];
     const { min, max } = PAYMENTS_LIMITS[key];
     if (intInRange(v, min, max)) return v;
@@ -1024,7 +1030,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const webhookLockTtl = num("webhook_lock_ttl_seconds");
   const webhookLockFenceTtl = num("webhook_lock_fence_ttl_seconds");
   const keyToken = (key: "webhook_lock_sale_prefix" | "webhook_lock_refund_prefix" | "webhook_lock_fence_suffix"): string => {
-    if (!(key in p)) return defaults[key];
+    if (!Object.hasOwn(p, key)) return defaults[key];
     const v = p[key];
     if (typeof v === "string" && v.length > 0 && !/\s/.test(v)) return v;
     fallbacks.push(key);
@@ -1071,7 +1077,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     }
   }
   let sandboxCheckoutEnabled = defaults.sandbox_checkout_enabled;
-  if ("sandbox_checkout_enabled" in p) {
+  if (Object.hasOwn(p, "sandbox_checkout_enabled")) {
     if (typeof p.sandbox_checkout_enabled === "boolean") {
       sandboxCheckoutEnabled = p.sandbox_checkout_enabled;
     } else {
@@ -1181,14 +1187,14 @@ function loadStorefrontProductLayout(
   const intField = (
     key: "cover_max_width_px" | "cover_max_width_pct" | "gap_mobile_px" | "gap_desktop_px" | "cue_bounce_distance_px",
   ): number => {
-    if (!(key in layoutRaw)) return defaults[key];
+    if (!Object.hasOwn(layoutRaw, key)) return defaults[key];
     const { min, max } = STOREFRONT_PRODUCT_LAYOUT_LIMITS[key];
     if (intInRange(layoutRaw[key], min, max)) return layoutRaw[key];
     fallbacks.push(`product_layout.${key}`);
     return defaults[key];
   };
   const floatField = (key: "cue_bounce_duration_s" | "cue_bounce_repeat_delay_s"): number => {
-    if (!(key in layoutRaw)) return defaults[key];
+    if (!Object.hasOwn(layoutRaw, key)) return defaults[key];
     const candidate = layoutRaw[key];
     const { min, max } = STOREFRONT_PRODUCT_LAYOUT_LIMITS[key];
     if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= min && candidate <= max) return candidate;
@@ -1196,7 +1202,7 @@ function loadStorefrontProductLayout(
     return defaults[key];
   };
   let previewSectionId = defaults.preview_section_id;
-  if ("preview_section_id" in layoutRaw) {
+  if (Object.hasOwn(layoutRaw, "preview_section_id")) {
     if (typeof layoutRaw.preview_section_id === "string" && /^[a-z][a-z0-9_-]{1,63}$/.test(layoutRaw.preview_section_id)) {
       previewSectionId = layoutRaw.preview_section_id;
     } else {
@@ -1204,7 +1210,7 @@ function loadStorefrontProductLayout(
     }
   }
   let previewCueLabel = defaults.preview_cue_label;
-  if ("preview_cue_label" in layoutRaw) {
+  if (Object.hasOwn(layoutRaw, "preview_cue_label")) {
     if (typeof layoutRaw.preview_cue_label === "string" && layoutRaw.preview_cue_label.trim() !== "") {
       previewCueLabel = layoutRaw.preview_cue_label.trim();
     } else {
@@ -1228,7 +1234,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1250,7 +1256,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     return defaults[key];
   };
   let browseBooksPath = defaults.browse_books_path;
-  if ("browse_books_path" in raw) {
+  if (Object.hasOwn(raw, "browse_books_path")) {
     if (raw.browse_books_path === "/books" || isSafeBooksPrefix(raw.browse_books_path)) {
       browseBooksPath = raw.browse_books_path;
     } else {
@@ -1258,28 +1264,28 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     }
   }
   let browseBooksEnabled = defaults.browse_books_enabled;
-  if ("browse_books_enabled" in raw) {
+  if (Object.hasOwn(raw, "browse_books_enabled")) {
     if (typeof raw.browse_books_enabled === "boolean") browseBooksEnabled = raw.browse_books_enabled;
     else fallbacks.push("browse_books_enabled");
   }
   let hideEmptyCreatorHubs = defaults.hide_empty_creator_hubs;
-  if ("hide_empty_creator_hubs" in raw) {
+  if (Object.hasOwn(raw, "hide_empty_creator_hubs")) {
     if (typeof raw.hide_empty_creator_hubs === "boolean") hideEmptyCreatorHubs = raw.hide_empty_creator_hubs;
     else fallbacks.push("hide_empty_creator_hubs");
   }
   let alwaysShowBuyerLegal = defaults.always_show_buyer_legal;
-  if ("always_show_buyer_legal" in raw) {
+  if (Object.hasOwn(raw, "always_show_buyer_legal")) {
     if (typeof raw.always_show_buyer_legal === "boolean") alwaysShowBuyerLegal = raw.always_show_buyer_legal;
     else fallbacks.push("always_show_buyer_legal");
   }
   let showNonLiveSamples = defaults.show_non_live_samples;
-  if ("show_non_live_samples" in raw) {
+  if (Object.hasOwn(raw, "show_non_live_samples")) {
     if (typeof raw.show_non_live_samples === "boolean") showNonLiveSamples = raw.show_non_live_samples;
     else fallbacks.push("show_non_live_samples");
   }
   const NON_LIVE_MODES = new Set(["gated", "sandbox", "paddle"]);
   let allowedNonLiveSampleModes = defaults.allowed_non_live_sample_modes;
-  if ("allowed_non_live_sample_modes" in raw) {
+  if (Object.hasOwn(raw, "allowed_non_live_sample_modes")) {
     const rawModes = raw.allowed_non_live_sample_modes;
     if (
       Array.isArray(rawModes) &&
@@ -1306,22 +1312,22 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   const thanksTpl = tplOk ? (raw.thanks_path_template as string) : defaults.thanks_path_template;
   if (raw.thanks_path_template !== undefined && !tplOk) fallbacks.push("thanks_path_template");
   let coversBasePath = defaults.covers_base_path;
-  if ("covers_base_path" in raw) {
+  if (Object.hasOwn(raw, "covers_base_path")) {
     if (isSafeBooksPrefix(raw.covers_base_path)) coversBasePath = raw.covers_base_path;
     else fallbacks.push("covers_base_path");
   }
   let previewsBasePath = defaults.previews_base_path;
-  if ("previews_base_path" in raw) {
+  if (Object.hasOwn(raw, "previews_base_path")) {
     if (isSafeBooksPrefix(raw.previews_base_path)) previewsBasePath = raw.previews_base_path;
     else fallbacks.push("previews_base_path");
   }
   let audioBasePath = defaults.audio_base_path;
-  if ("audio_base_path" in raw) {
+  if (Object.hasOwn(raw, "audio_base_path")) {
     if (isSafeBooksPrefix(raw.audio_base_path)) audioBasePath = raw.audio_base_path;
     else fallbacks.push("audio_base_path");
   }
   let bookAssets = defaults.book_assets;
-  if ("book_assets" in raw) {
+  if (Object.hasOwn(raw, "book_assets")) {
     if (raw.book_assets && typeof raw.book_assets === "object" && !Array.isArray(raw.book_assets)) {
       const merged: GlobalSettings["storefront"]["book_assets"] = { ...defaults.book_assets };
       for (const [slug, entry] of Object.entries(raw.book_assets as Record<string, unknown>)) {
@@ -1406,7 +1412,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1487,13 +1493,13 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
   const rec = raw as Record<string, unknown>;
   const fallbacks: string[] = [];
   const httpsEndpoint = (key: "openrouter_chat" | "openrouter_stt"): string => {
-    if (!(key in rec)) return defaults[key];
+    if (!Object.hasOwn(rec, key)) return defaults[key];
     if (isHttpsUrl(rec[key])) return (rec[key] as string).trim();
     fallbacks.push(key);
     return defaults[key];
   };
   let voicecreatorApi = defaults.voicecreator_api;
-  if ("voicecreator_api" in rec) {
+  if (Object.hasOwn(rec, "voicecreator_api")) {
     const approved = parseApprovedHttpsOrigin(rec.voicecreator_api, VOICE_CREATOR_ALLOWED_ORIGINS);
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
@@ -1508,7 +1514,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
-  if (!raw) {
+  if (!isSectionObject(raw)) {
     warnFallback("global.json", "missing/unreadable");
     // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
     return {
@@ -1573,7 +1579,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1667,7 +1673,7 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
  *  ADMIN_USER_IDS (comma-separated), ADMIN_AUDIT_LOG_PAGE_SIZE. */
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
-  const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  const r = (isSectionObject(raw) ? raw : {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).
@@ -1709,7 +1715,7 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1723,7 +1729,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
       | "stored_message_since"
       | "buyer_consent_metadata_key",
   ): string => {
-    if (!(key in record)) return defaults[key];
+    if (!Object.hasOwn(record, key)) return defaults[key];
     const candidate = record[key];
     if (typeof candidate === "string" && candidate.trim() !== "" && candidate === candidate.trim()) return candidate;
     fallbacks.push(key);
@@ -1743,7 +1749,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     min: number,
     max: number,
   ): number => {
-    if (!(key in record)) return defaults[key];
+    if (!Object.hasOwn(record, key)) return defaults[key];
     const candidate = record[key];
     if (intInRange(candidate, min, max)) return candidate;
     fallbacks.push(key);
@@ -1793,7 +1799,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw) return base;
+  if (!isSectionObject(raw)) return base;
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1807,7 +1813,7 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
  *  `.includes` a substring match; a number would throw inside sendEmail's error path). */
 export function loadEmailSection(raw: Record<string, unknown> | undefined): GlobalSettings["email"] {
   const defaults = DEFAULT_GLOBAL.email;
-  const rawEmail = raw ?? {};
+  const rawEmail = isSectionObject(raw) ? raw : {};
   const merged = { ...defaults, ...rawEmail } as GlobalSettings["email"];
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
@@ -1903,7 +1909,7 @@ function parseReadAloudVoice(
   }
   const rec = raw as Record<string, unknown>;
   const pick = <T>(key: string, parse: (value: unknown) => T | null, fallback: T): T => {
-    if (!(key in rec)) return fallback;
+    if (!Object.hasOwn(rec, key)) return fallback;
     const parsed = parse(rec[key]);
     if (parsed !== null) return parsed;
     fallbacks.push(`read_aloud.voice.${key}`);
@@ -1936,7 +1942,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!isSectionObject(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -1952,7 +1958,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       | "visibility_margin_px"
       | "resize_min_delta_px",
   ): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!Object.hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (intInRange(rawValue, min, max)) return rawValue;
@@ -1960,7 +1966,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const floatField = (key: "render_scale" | "max_shadow_opacity"): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!Object.hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (typeof rawValue === "number" && Number.isFinite(rawValue) && rawValue >= min && rawValue <= max) return rawValue;
@@ -1968,21 +1974,21 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const boolField = (key: "show_cover" | "use_portrait"): boolean => {
-    if (!(key in raw)) return defaults[key];
+    if (!Object.hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "boolean") return rawValue;
     fallbacks.push(key);
     return defaults[key];
   };
   const strField = (key: "heading" | "subheading"): string => {
-    if (!(key in raw)) return defaults[key];
+    if (!Object.hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "string" && rawValue.trim() !== "") return rawValue.trim();
     fallbacks.push(key);
     return defaults[key];
   };
   let pdfWorkerSrc = defaults.pdf_worker_src;
-  if ("pdf_worker_src" in raw) {
+  if (Object.hasOwn(raw, "pdf_worker_src")) {
     if (typeof raw.pdf_worker_src === "string" && /^\/[a-z0-9/_.-]+\.mjs$/.test(raw.pdf_worker_src) && !raw.pdf_worker_src.includes("..")) {
       pdfWorkerSrc = raw.pdf_worker_src;
     } else {
@@ -1995,7 +2001,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   const maxH = Math.max(minH, intField("max_height_px"));
 
   let zoomLevels: ReadonlyArray<number> = defaults.zoom_levels;
-  if ("zoom_levels" in raw) {
+  if (Object.hasOwn(raw, "zoom_levels")) {
     const candidate = raw.zoom_levels;
     const validZoomArray =
       Array.isArray(candidate) &&
@@ -2014,12 +2020,12 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let toolbarLabels: BookPreviewToolbarLabels = defaults.toolbar_labels;
-  if ("toolbar_labels" in raw) {
+  if (Object.hasOwn(raw, "toolbar_labels")) {
     const tlRaw = raw.toolbar_labels;
     if (tlRaw && typeof tlRaw === "object" && !Array.isArray(tlRaw)) {
       const rec = tlRaw as Record<string, unknown>;
       const labelField = (labelKey: keyof BookPreviewToolbarLabels): string => {
-        if (!(labelKey in rec)) return defaults.toolbar_labels[labelKey];
+        if (!Object.hasOwn(rec, labelKey)) return defaults.toolbar_labels[labelKey];
         if (typeof rec[labelKey] === "string" && rec[labelKey].trim() !== "") return rec[labelKey].trim();
         fallbacks.push(`toolbar_labels.${labelKey}`);
         return defaults.toolbar_labels[labelKey];
@@ -2042,18 +2048,18 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let readAloud: BookPreviewReadAloudSettings = defaults.read_aloud;
-  if ("read_aloud" in raw) {
+  if (Object.hasOwn(raw, "read_aloud")) {
     const raRaw = raw.read_aloud;
     if (raRaw && typeof raRaw === "object" && !Array.isArray(raRaw)) {
       const rec = raRaw as Record<string, unknown>;
       let enabled = defaults.read_aloud.enabled;
-      if ("enabled" in rec) {
+      if (Object.hasOwn(rec, "enabled")) {
         if (typeof rec.enabled === "boolean") enabled = rec.enabled;
         else fallbacks.push("read_aloud.enabled");
       }
 
       let rates: ReadonlyArray<number> = defaults.read_aloud.rates;
-      if ("rates" in rec) {
+      if (Object.hasOwn(rec, "rates")) {
         const candidate = rec.rates;
         const validRates =
           Array.isArray(candidate) &&
@@ -2074,7 +2080,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       let defaultRate = rates.includes(defaults.read_aloud.default_rate)
         ? defaults.read_aloud.default_rate
         : (rates.at(0) ?? defaults.read_aloud.default_rate);
-      if ("default_rate" in rec) {
+      if (Object.hasOwn(rec, "default_rate")) {
         const dr = rec.default_rate;
         if (typeof dr === "number" && Number.isFinite(dr) && rates.includes(dr)) {
           defaultRate = dr;
@@ -2084,7 +2090,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let maxChunkChars = defaults.read_aloud.max_chunk_chars;
-      if ("max_chunk_chars" in rec) {
+      if (Object.hasOwn(rec, "max_chunk_chars")) {
         if (
           intInRange(
             rec.max_chunk_chars,
@@ -2099,19 +2105,19 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let raLabels: BookPreviewReadAloudLabels = defaults.read_aloud.labels;
-      if ("labels" in rec) {
+      if (Object.hasOwn(rec, "labels")) {
         const lRaw = rec.labels;
         if (lRaw && typeof lRaw === "object" && !Array.isArray(lRaw)) {
           const lRec = lRaw as Record<string, unknown>;
           const raLabelField = (labelKey: keyof BookPreviewReadAloudLabels): string => {
-            if (!(labelKey in lRec)) return defaults.read_aloud.labels[labelKey];
+            if (!Object.hasOwn(lRec, labelKey)) return defaults.read_aloud.labels[labelKey];
             const rawLabel = lRec[labelKey];
             if (typeof rawLabel === "string" && rawLabel.trim() !== "") return rawLabel.trim();
             fallbacks.push(`read_aloud.labels.${labelKey}`);
             return defaults.read_aloud.labels[labelKey];
           };
           const raUrlField = (labelKey: "fallback_advisory_link_url"): string => {
-            if (!(labelKey in lRec)) return defaults.read_aloud.labels[labelKey];
+            if (!Object.hasOwn(lRec, labelKey)) return defaults.read_aloud.labels[labelKey];
             const rawUrl = lRec[labelKey];
             if (typeof rawUrl === "string") {
               const trimmed = rawUrl.trim();
@@ -2151,18 +2157,18 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let highlightWords = defaults.read_aloud.highlight_words;
-      if ("highlight_words" in rec) {
+      if (Object.hasOwn(rec, "highlight_words")) {
         if (typeof rec.highlight_words === "boolean") highlightWords = rec.highlight_words;
         else fallbacks.push("read_aloud.highlight_words");
       }
 
       let continueOnPageTurn = defaults.read_aloud.continue_on_page_turn;
-      if ("continue_on_page_turn" in rec) {
+      if (Object.hasOwn(rec, "continue_on_page_turn")) {
         if (typeof rec.continue_on_page_turn === "boolean") continueOnPageTurn = rec.continue_on_page_turn;
         else fallbacks.push("read_aloud.continue_on_page_turn");
       }
 
-      const voice = "voice" in rec
+      const voice = Object.hasOwn(rec, "voice")
         ? parseReadAloudVoice(rec.voice, defaults.read_aloud.voice, fallbacks)
         : defaults.read_aloud.voice;
 
@@ -2182,7 +2188,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let textStructure: BookPreviewTextStructureSettings = defaults.text_structure;
-  if ("text_structure" in raw) {
+  if (Object.hasOwn(raw, "text_structure")) {
     const tsRaw = raw.text_structure;
     if (tsRaw && typeof tsRaw === "object" && !Array.isArray(tsRaw)) {
       const rec = tsRaw as Record<string, unknown>;
@@ -2204,7 +2210,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
           | "text_fallback_page_height_pt"
           | "text_folio_max_scale_ratio",
       ): number => {
-        if (!(fieldKey in rec)) return defaults.text_structure[fieldKey];
+        if (!Object.hasOwn(rec, fieldKey)) return defaults.text_structure[fieldKey];
         const rawValue = rec[fieldKey];
         const { min, max } = BOOK_PREVIEW_LIMITS[limitKey];
         if (typeof rawValue === "number" && Number.isFinite(rawValue) && rawValue >= min && rawValue <= max) return rawValue;
@@ -2212,7 +2218,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
         return defaults.text_structure[fieldKey];
       };
       const tsStr = (fieldKey: "toggle_single" | "toggle_plural" | "page_label_prefix"): string => {
-        if (!(fieldKey in rec)) return defaults.text_structure[fieldKey];
+        if (!Object.hasOwn(rec, fieldKey)) return defaults.text_structure[fieldKey];
         const rawLabel = rec[fieldKey];
         if (typeof rawLabel === "string" && rawLabel.trim() !== "") return rawLabel.trim();
         fallbacks.push(`text_structure.${fieldKey}`);
@@ -2224,7 +2230,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       if (majorRatioRaw < headingRatio) fallbacks.push("text_structure.major_heading_scale_ratio");
 
       let maxHeadingChars = defaults.text_structure.max_heading_chars;
-      if ("max_heading_chars" in rec) {
+      if (Object.hasOwn(rec, "max_heading_chars")) {
         if (intInRange(rec.max_heading_chars, BOOK_PREVIEW_LIMITS.text_max_heading_chars.min, BOOK_PREVIEW_LIMITS.text_max_heading_chars.max)) {
           maxHeadingChars = rec.max_heading_chars;
         } else {
@@ -2233,13 +2239,13 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let stripMarginFolios = defaults.text_structure.strip_margin_folios;
-      if ("strip_margin_folios" in rec) {
+      if (Object.hasOwn(rec, "strip_margin_folios")) {
         if (typeof rec.strip_margin_folios === "boolean") stripMarginFolios = rec.strip_margin_folios;
         else fallbacks.push("text_structure.strip_margin_folios");
       }
 
       let folioMaxDigits = defaults.text_structure.folio_max_digits;
-      if ("folio_max_digits" in rec) {
+      if (Object.hasOwn(rec, "folio_max_digits")) {
         if (
           intInRange(
             rec.folio_max_digits,
@@ -2254,13 +2260,13 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let allowRomanFolios = defaults.text_structure.allow_roman_folios;
-      if ("allow_roman_folios" in rec) {
+      if (Object.hasOwn(rec, "allow_roman_folios")) {
         if (typeof rec.allow_roman_folios === "boolean") allowRomanFolios = rec.allow_roman_folios;
         else fallbacks.push("text_structure.allow_roman_folios");
       }
 
       let folioRomanMaxLength = defaults.text_structure.folio_roman_max_length;
-      if ("folio_roman_max_length" in rec) {
+      if (Object.hasOwn(rec, "folio_roman_max_length")) {
         if (
           intInRange(
             rec.folio_roman_max_length,
@@ -2275,12 +2281,12 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       }
 
       let pageLandmarks: BookPreviewPageLandmarkLabels = defaults.text_structure.page_landmarks;
-      if ("page_landmarks" in rec) {
+      if (Object.hasOwn(rec, "page_landmarks")) {
         const plRaw = rec.page_landmarks;
         if (plRaw && typeof plRaw === "object" && !Array.isArray(plRaw)) {
           const plRec = plRaw as Record<string, unknown>;
           const plField = (landmarkKey: keyof BookPreviewPageLandmarkLabels): string => {
-            if (!(landmarkKey in plRec)) return defaults.text_structure.page_landmarks[landmarkKey];
+            if (!Object.hasOwn(plRec, landmarkKey)) return defaults.text_structure.page_landmarks[landmarkKey];
             const rawLandmark = plRec[landmarkKey];
             if (typeof rawLandmark === "string" && rawLandmark.trim() !== "") return rawLandmark.trim();
             fallbacks.push(`text_structure.page_landmarks.${landmarkKey}`);
@@ -2849,7 +2855,7 @@ function parseVoiceNarrationLexicon(
     if (typeof entry.pattern !== "string" || entry.pattern.trim() === "" || typeof entry.replacement !== "string") {
       return { entries: fallback, valid: false };
     }
-    if ("flags" in entry && entry.flags !== undefined) {
+    if (Object.hasOwn(entry, "flags") && entry.flags !== undefined) {
       if (typeof entry.flags !== "string" || !/^[gi]*$/i.test(entry.flags)) {
         return { entries: fallback, valid: false };
       }
@@ -2880,14 +2886,14 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
       | "fallback_female_voice_name"
       | "opus_codec",
   ): string => {
-    if (!(key in rec)) return defaults[key];
+    if (!Object.hasOwn(rec, key)) return defaults[key];
     const v = rec[key];
     if (typeof v === "string" && v.trim() !== "") return v.trim();
     fallbacks.push(key);
     return defaults[key];
   };
   let opusVbr: VoiceNarrationSettings["opus_vbr"] = defaults.opus_vbr;
-  if ("opus_vbr" in rec) {
+  if (Object.hasOwn(rec, "opus_vbr")) {
     if (rec.opus_vbr === "on" || rec.opus_vbr === "off" || rec.opus_vbr === "constrained") {
       opusVbr = rec.opus_vbr;
     } else {
@@ -2895,7 +2901,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     }
   }
   let masterFilter = defaults.master_filter;
-  if ("master_filter" in rec) {
+  if (Object.hasOwn(rec, "master_filter")) {
     const rawFilter = rec.master_filter;
     if (typeof rawFilter === "string" && !/[\r\n\0]/.test(rawFilter)) {
       masterFilter = rawFilter.trim();
@@ -2904,7 +2910,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     }
   }
   let lexicon = defaults.lexicon;
-  if ("lexicon" in rec) {
+  if (Object.hasOwn(rec, "lexicon")) {
     const parsedLexicon = parseVoiceNarrationLexicon(rec.lexicon, defaults.lexicon);
     if (parsedLexicon.valid) {
       lexicon = parsedLexicon.entries;
@@ -2913,7 +2919,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     }
   }
   let voiceTempos = defaults.voice_tempos;
-  if ("voice_tempos" in rec) {
+  if (Object.hasOwn(rec, "voice_tempos")) {
     const parsedTempos = parseVoiceTempos(rec.voice_tempos, defaults.voice_tempos);
     if (parsedTempos.valid) {
       voiceTempos = parsedTempos.entries;
@@ -2922,7 +2928,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     }
   }
   const numField = (key: VoiceNarrationNumericKey, intOnly: boolean): number => {
-    if (!(key in rec)) return defaults[key];
+    if (!Object.hasOwn(rec, key)) return defaults[key];
     const v = rec[key];
     const { min, max } = VOICE_NARRATION_LIMITS[key];
     const ok = intOnly ? intInRange(v, min, max) : typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
