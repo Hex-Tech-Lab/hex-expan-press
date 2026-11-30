@@ -383,6 +383,16 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.marker.exists())
 
+    def test_install_in_one_worktree_does_not_guard_a_worktree_without_the_guard(self):
+        repo = self._guarded_repo()
+        wt = self.tmp / "older-wt"
+        r = _sh(["git", "worktree", "add", "-q", "-b", "older-wt", str(wt)], cwd=repo, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (wt / "scripts" / "commit_guard.py").unlink()  # this branch predates the guard
+        r = _commit(wt, self.env_guard)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.marker.exists())
+
     def test_install_refuses_without_guard_file_and_writes_no_hook(self):
         repo = _new_repo(self.tmp, "noguard", self.env)
         _seed(repo, self.env_guard, guard=False)
@@ -400,6 +410,21 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         mv = shim_dir / "mv"
         mv.write_text("#!/bin/sh\nexit 1\n")
         mv.chmod(0o755)
+        env = {**self.env_guard, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
+        r = _install(repo, env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(hook.read_bytes(), before)
+        self.assertEqual(list(hook.parent.glob(".pre-commit.*")), [])
+
+    def test_failed_chmod_keeps_previous_hook_and_leaves_no_temp_file(self):
+        repo = self._guarded_repo()
+        hook = self._hook(repo)
+        before = hook.read_bytes()
+        shim_dir = self.tmp / "failing-chmod-bin"
+        shim_dir.mkdir()
+        chmod = shim_dir / "chmod"
+        chmod.write_text("#!/bin/sh\nexit 1\n")
+        chmod.chmod(0o755)
         env = {**self.env_guard, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
         r = _install(repo, env)
         self.assertNotEqual(r.returncode, 0)

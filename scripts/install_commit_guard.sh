@@ -5,7 +5,7 @@
 # The generated hook bakes in no paths: it resolves the repository at commit time, so a
 # checkout path containing quotes, spaces or shell syntax cannot inject commands.
 # Scope (opt-out): a repo is guarded when it contains scripts/commit_guard.py or when
-# commitguard.enabled=true is set in its git config (written by --install). core.hooksPath
+# a commit-guard install marker exists in its git dir (written by --install, per worktree). core.hooksPath
 # may be shared across repos, so a repo that is neither passes through untouched.
 # Fail closed: a failure to identify the repo, or a missing guard file in a guarded repo,
 # exits nonzero with a stderr reason.
@@ -36,20 +36,20 @@ TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "cannot identify the 
 [ -n "$TOP" ] || fail "cannot identify the repository (git rev-parse --show-toplevel returned an empty path)"
 GUARD="$TOP/scripts/commit_guard.py"
 
-# Opt-in marker written by install_commit_guard.sh --install. Lives in the shared git config,
-# so linked worktrees see it too. git config exits 1 when the key is unset; any other failure is a lookup error.
-MARKED="$(git config --bool --get commitguard.enabled 2>/dev/null)"; MRC=$?
-case "$MRC" in
-  0) ;;
-  1) MARKED=false ;;
-  *) fail "cannot read commitguard.enabled (git config exited $MRC)" ;;
-esac
+# Opt-in marker written by install_commit_guard.sh --install. It lives in this checkout's git dir
+# (per worktree), so installing in one linked worktree does not guard the others.
+GD="$(git rev-parse --absolute-git-dir 2>/dev/null)" || fail "cannot identify the git dir (git rev-parse --absolute-git-dir failed)"
+[ -n "$GD" ] || fail "cannot identify the git dir (git rev-parse --absolute-git-dir returned an empty path)"
+MARKER="$GD/commit-guard-enabled"
 
-# Out of scope: no guard file and not marked. Pass through.
-if [ ! -f "$GUARD" ] && [ "$MARKED" != true ]; then
+# A dangling symlink counts as present, so it is reported as a missing guard, not skipped.
+if [ -e "$GUARD" ] || [ -L "$GUARD" ]; then PRESENT=1; else PRESENT=0; fi
+
+# Out of scope: no guard file and no marker in this checkout. Pass through.
+if [ "$PRESENT" = 0 ] && [ ! -f "$MARKER" ]; then
   exit 0
 fi
-[ -f "$GUARD" ] || fail "guard file missing: $GUARD (this repo is guarded by commitguard.enabled=true)"
+[ -f "$GUARD" ] || fail "guard file missing: $GUARD (this checkout is guarded: it has the guard or the install marker)"
 command -v python3 >/dev/null 2>&1 || fail "python3 not found on PATH"
 
 python3 "$GUARD" "$@"
@@ -68,13 +68,18 @@ if [ "${1:-}" = "--install" ]; then
   fi
   mkdir -p "$(dirname "$HOOK")"
   # Atomic install: write a temp file in the hook directory, make it executable, then rename over the old hook.
+  # Signals (130 for INT, 143 for TERM, 129 for HUP) exit through the EXIT trap, so the temp file is removed.
   TMP="$(mktemp "$(dirname "$HOOK")/.pre-commit.XXXXXX")"
   trap 'rm -f "$TMP"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   emit_hook > "$TMP"
   chmod 0755 "$TMP"
   mv -f "$TMP" "$HOOK"
-  trap - EXIT
-  git -C "$TOP" config --local commitguard.enabled true
+  trap - EXIT HUP INT TERM
+  GD="$(git -C "$TOP" rev-parse --absolute-git-dir)"
+  : > "$GD/commit-guard-enabled"
   echo "installed: $HOOK"
 else
   emit_hook
