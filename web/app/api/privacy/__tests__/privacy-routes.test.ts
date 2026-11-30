@@ -126,7 +126,7 @@ describe("POST /api/privacy/erasure/request", () => {
     const res = await requestPOST(jsonReq(`${ORIGIN}/api/privacy/erasure/request`, { email: "buyer@example.com" }));
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe(String(GLOBAL.retention.unavailable_retry_after_seconds));
-    await expect(res.json()).resolves.toMatchObject({ message: ERASURE_COPY.requestsClosed, copy_status: "draft: counsel review required" });
+    await expect(res.json()).resolves.toMatchObject({ message: ERASURE_COPY.requestsClosed });
     expect(h.createRequest).not.toHaveBeenCalled();
     expect(h.limit).not.toHaveBeenCalled();
   });

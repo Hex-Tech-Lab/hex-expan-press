@@ -123,11 +123,10 @@ export async function eraseBuyerContact(emailHash: string): Promise<ErasureResul
   for (const sale of (sales ?? []) as Array<{ provider: string; sale_id: string; occurred_at: string }>) {
     const { data: adjustments, error: adjErr } = await supabase
       .from("orders")
-      .select("event_type")
+      .select("occurred_at")
       .eq("provider", sale.provider)
       .eq("sale_id", sale.sale_id)
-      .in("event_type", ["refund", "refund_reversal"])
-      .limit(1);
+      .in("event_type", ["refund", "refund_reversal"]);
     if (adjErr) fail("refund lookup", adjErr.message);
 
     if (adjustments && adjustments.length > 0) {
@@ -138,8 +137,14 @@ export async function eraseBuyerContact(emailHash: string): Promise<ErasureResul
         .eq("sale_id", sale.sale_id)
         .maybeSingle();
       if (contactReadErr) fail("contact lookup", contactReadErr.message);
-      const anchor = (contact as { captured_at: string } | null)?.captured_at ?? sale.occurred_at;
-      result.retained.push({ reason: "refund_or_adjustment_on_record", until: addDaysIso(anchor, days) });
+      // The purge clears the contact by captured_at and each identity-linked order row by its own occurred_at. The sale is
+      // fully released only when the latest of those dates has passed the window, so that date is the one reported.
+      const anchors = [
+        (contact as { captured_at: string } | null)?.captured_at ?? sale.occurred_at,
+        ...(adjustments as Array<{ occurred_at: string }>).map((row) => row.occurred_at),
+      ];
+      const latest = anchors.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+      result.retained.push({ reason: "refund_or_adjustment_on_record", until: addDaysIso(latest, days) });
       continue;
     }
 

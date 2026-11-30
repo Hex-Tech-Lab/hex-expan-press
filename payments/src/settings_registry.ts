@@ -2163,6 +2163,13 @@ export function downloadOriginOverride(rawOrigin: string): string | null {
   return url.origin;
 }
 
+/** The erasure-requests gate must be a boolean; anything else is named on stderr and the closed default applies. */
+function loadErasureRequestsOpen(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (value !== undefined) console.error("[settings-registry] retention.erasure_requests_open must be true or false; the closed default applies");
+  return fallback;
+}
+
 /** Retention and erasure settings. An invalid value is named on stderr and the default applies, so a typo never goes silent. */
 export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
   const defaults = DEFAULT_GLOBAL.retention;
@@ -2186,7 +2193,7 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
   return {
     display_timezone,
     unavailable_retry_after_seconds: positiveInt("unavailable_retry_after_seconds"),
-    erasure_requests_open: typeof record.erasure_requests_open === "boolean" ? record.erasure_requests_open : defaults.erasure_requests_open,
+    erasure_requests_open: loadErasureRequestsOpen(record.erasure_requests_open, defaults.erasure_requests_open),
     erasure_request_limit: positiveInt("erasure_request_limit"),
     erasure_request_window_seconds: positiveInt("erasure_request_window_seconds"),
     buyer_contact_days: positiveInt("buyer_contact_days"),

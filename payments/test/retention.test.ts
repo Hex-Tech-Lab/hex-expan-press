@@ -172,7 +172,8 @@ describe("buyer contact retention and erasure (retention.ts)", () => {
     const captured = ago(100);
     db.tables.orders = [sale("s3", EMAIL_HASH, ago(100)), refund("s3", EMAIL_HASH)];
     db.tables.sale_contacts = [contact("s3", EMAIL_HASH, captured)];
-    const until = new Date(Date.parse(captured) + GLOBAL.retention.buyer_contact_days * DAY_MS).toISOString();
+    // The refund row is dated NOW, later than the capture: the reported date follows the later identity row.
+    const until = new Date(NOW.getTime() + GLOBAL.retention.buyer_contact_days * DAY_MS).toISOString();
 
     await expect(eraseBuyerContact(EMAIL_HASH)).resolves.toEqual({
       erased_sales: 0,

@@ -6,7 +6,7 @@ import { hashEmail } from "../../../../../../payments/src/provider";
 import { tokenHash } from "../../../../../../payments/src/delivery";
 import { createErasureRequest } from "../../../../../../payments/src/retention";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
-import { ERASURE_COPY, ERASURE_COPY_STATUS } from "../../../../../src/lib/privacy/erasure-copy";
+import { ERASURE_COPY } from "../../../../../src/lib/privacy/erasure-copy";
 import { checkErasureRequestLimit, clientKey } from "../../../../../src/lib/privacy/request-limit";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const retryAfter = { "retry-after": String(GLOBAL.retention.unavailable_retry_after_seconds) };
   if (!GLOBAL.retention.erasure_requests_open) {
     return NextResponse.json(
-      { ok: false, message: ERASURE_COPY.requestsClosed, copy_status: ERASURE_COPY_STATUS },
+      { ok: false, message: ERASURE_COPY.requestsClosed },
       { status: 503, headers: retryAfter },
     );
   }
