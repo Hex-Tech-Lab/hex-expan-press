@@ -2877,5 +2877,37 @@
     "why": "Using 'type' as a variable/test name causes parse errors. JavaScript reserves this keyword.",
     "fix": "Rename to a non-reserved alternative: 'typetest', 'testType', etc.",
     "reason": "false positive: 'type' is a contextual keyword, not reserved; flagged identifier is the callback parameter (type: string) at line 79, not the 'import type' modifier"
+  },
+  {
+    "file": ".claude/hooks/skill-gates.sh",
+    "severity": "high",
+    "title": "Shell: git lookup failure suppressed, then exit 0",
+    "why": "Reviewed 2026-12-01: the flagged exits are the hook's non-hex and no-repo branches. A hex PR command from an unrecognised checkout is denied (fail closed) in the same case statement.",
+    "fix": "Keep. Revisit if the hook gains a shared code path for non-hex repos.",
+    "reason": "Intentional branch with an explicit deny for hex PR commands; reviewed, not a fail-open gap for the protected repo."
+  },
+  {
+    "file": ".claude/hooks/skill-gates.sh",
+    "severity": "high",
+    "title": "Shell: git lookup failure suppressed, then exit 0",
+    "why": "Second flagged exit in the same hook (see the entry above).",
+    "fix": "Keep (see the entry above).",
+    "reason": "Same reviewed branch as the entry above."
+  },
+  {
+    "file": "supabase/migrations/20260926000200_profiles_marketing.sql",
+    "severity": "high",
+    "title": "Personal email column without a retention or erasure mechanism",
+    "why": "Marketing profile email stored with no deletion path in the migration. Debt class V11 (buyer data retention).",
+    "fix": "Add the retention and erasure mechanism with the PR #167 retention work, or record the consent-based retention decision.",
+    "reason": "Known debt V11, tracked with the PR #167 retention decision (3-year minimum, erasure on request). Remove this entry when the mechanism lands."
+  },
+  {
+    "file": "payments/sync_book_identity.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv default lets an existing process environment variable win over .env.",
+    "fix": "Decision recorded: keep the dotenv default. The process environment wins, which matches 12-factor configuration. Revisit if a stale shell variable is ever found.",
+    "reason": "Deliberate decision, not an omission: the process environment wins by design (open item 'sync_book_identity dotenv precedence')."
   }
 ]

@@ -1,0 +1,29 @@
+import { describe, expect, test } from "vitest";
+import { Project } from "ts-morph";
+import { HttpSchemeAcceptRule } from "../lessons-20261130";
+import type { Rule } from "../../domain/Rule";
+
+function run(rule: Rule, code: string, filePath = "src/adapters/storage/example.ts") {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const ast = project.createSourceFile(filePath, code);
+  return rule.check({ filePath, ast });
+}
+
+describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
+  test("exempts an http: check guarded by a named opt-in flag", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP !== "true") {
+        throw new Error("plaintext endpoint refused");
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("still flags a bare http: accept with no opt-in", () => {
+    const code = `
+      const ok = parsedUrl.protocol === "http:";
+      if (ok) { send(secret); }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+});

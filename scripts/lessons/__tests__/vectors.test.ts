@@ -20,7 +20,7 @@ describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");
     expect(Object.keys(scores).sort()).toEqual(
-      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10"].sort(),
+      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14"].sort(),
     );
     expect(Object.values(scores).every((n) => n === 0)).toBe(true);
   });

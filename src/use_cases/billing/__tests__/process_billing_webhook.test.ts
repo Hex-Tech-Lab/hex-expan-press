@@ -1814,8 +1814,10 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
         .split(/\r?\n/)
         .filter(Boolean)
         .map((line) => (JSON.parse(line) as { sale_id: string }).sale_id);
-    } catch {
-      return []; // no ledger file: nothing booked
+    } catch (err) {
+      // Only a missing ledger file means nothing is booked. Any other read error must fail the test.
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return []; // no ledger file: nothing booked
+      throw err instanceof Error ? err : new Error(String(err));
     }
   };
   const RECORD: SaleRecord = {
@@ -1926,8 +1928,9 @@ describe("sale mirror order: delivery runs before the local mirror (mirror-order
   const localRows = () => {
     try {
       return readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean);
-    } catch {
-      return [];
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw err instanceof Error ? err : new Error(String(err));
     }
   };
 

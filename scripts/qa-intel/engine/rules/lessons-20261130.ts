@@ -1,0 +1,163 @@
+import { Node } from "ts-morph";
+import type { SourceFile } from "ts-morph";
+import type { Finding } from "../domain/Finding";
+import type { Rule, RuleContext } from "../domain/Rule";
+
+function normalizePosixPath(p: string): string {
+  return p.replace(/\\/g, "/").replace(/\/+/g, "/");
+}
+
+/**
+ * Lessons from the 2026-11-30 classification pass (JEV choice + noul over the
+ * PR #128-#131 and #162-#166 bot reviews and the 25-29 Nov THOS entries).
+ *
+ * Each rule is a precise, syntactic detector with a documented known gap.
+ * Precision is the priority: a rule that cries wolf gets ignored.
+ */
+
+/**
+ * PR #129 (cubic P2, sourcery): a regex built at runtime from a value that
+ * is not a literal throws `SyntaxError` on a malformed pattern. When the
+ * pattern comes from config (e.g. `storeSignalRegex`), one bad entry aborts
+ * the whole scan. Flags `new RegExp(<non-literal>)` that is not inside a
+ * `try` block. Gap: does not follow the value into a helper that wraps it.
+ */
+export const RegExpCtorUnguardedRule: Rule = {
+  name: "regexp-ctor-unguarded",
+  scope: "file",
+  check: (ctx: RuleContext) => {
+    const source = ctx.ast as SourceFile;
+    const findings: Finding[] = [];
+    const filePath = normalizePosixPath(ctx.filePath);
+
+    source.forEachDescendant((node) => {
+      if (!Node.isNewExpression(node)) return;
+      if (node.getExpression().getText() !== "RegExp") return;
+      const arg = node.getArguments()[0];
+      if (!arg) return;
+      // Narrowed to config-sourced values (property access such as settings.storeSignalRegex).
+      // Plain identifiers were 49 repo hits, mostly safe escaped patterns: precision first.
+      if (!Node.isPropertyAccessExpression(arg)) return;
+      if (arg.getName() === "source") return; // RegExp.source is always a valid pattern
+      const tryAncestor = node
+        .getAncestors()
+        .find((a): a is import("ts-morph").TryStatement => Node.isTryStatement(a));
+      if (tryAncestor) {
+        const block = tryAncestor.getTryBlock();
+        if (block.getPos() <= node.getPos() && node.getEnd() <= block.getEnd()) return;
+      }
+      findings.push({
+        file: filePath,
+        severity: "medium",
+        title: "RegExp built from a non-literal outside try/catch",
+        why: "A malformed runtime pattern throws SyntaxError and aborts the caller. When the pattern is config-supplied, one bad entry stops the whole run (PR #129, PR #130).",
+        fix: "Wrap the constructor in try/catch and record the bad pattern as a finding, or validate it once at config load.",
+      });
+    });
+    return findings;
+  },
+};
+
+/**
+ * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that
+ * accepts `"http:"` lets a secret-bearing request go out in plaintext.
+ * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
+ * Exempt: a comparison whose enclosing expression is guarded to loopback
+ * (localhost / 127.0.0.1), which is a valid dev exception (upload_sample_release.ts).
+ * The other operand must be an identifier or property access, so a rule that
+ * merely contains the literal in a comparison against a call is not flagged.
+ * A rejection (`!== "https:"`) is correct and is not flagged. Gap: does not
+ * judge whether the request carries credentials; a bare `=== "http:"` in a
+ * non-network helper is still reported and must be reviewed.
+ */
+export const HttpSchemeAcceptRule: Rule = {
+  name: "http-scheme-accepted",
+  scope: "file",
+  check: (ctx: RuleContext) => {
+    const source = ctx.ast as SourceFile;
+    const findings: Finding[] = [];
+    const filePath = normalizePosixPath(ctx.filePath);
+
+    const isHttpLiteral = (n: Node) =>
+      (Node.isStringLiteral(n) || Node.isNoSubstitutionTemplateLiteral(n)) &&
+      n.getLiteralText() === "http:";
+
+    source.forEachDescendant((node) => {
+      if (Node.isBinaryExpression(node)) {
+        const op = node.getOperatorToken().getText();
+        if (op !== "===" && op !== "==") return;
+        const other = isHttpLiteral(node.getLeft()) ? node.getRight() : node.getLeft();
+        const protocolLike = Node.isIdentifier(other) || Node.isPropertyAccessExpression(other);
+        // An explicit, named insecure opt-in (for example R2_ALLOW_INSECURE_HTTP) is a deliberate exception and is exempt
+        // (2026-12-01): the check rejects http: unless the operator sets the flag.
+        const loopbackGuarded = /localhost|127\.0\.0\.1|loopback|ALLOW_INSECURE|allowInsecure/i.test(node.getParentOrThrow().getText());
+        if (protocolLike && !loopbackGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
+          findings.push({
+            file: filePath,
+            severity: "high",
+            title: "Plaintext http: accepted by a protocol check",
+            why: "Accepting http: lets a request that carries credentials or tokens travel unencrypted (PR #130 cubic P2, sourcery High).",
+            fix: "Allow only https: for endpoints that carry secrets. Reject http: with !== and fail closed.",
+          });
+        }
+        return;
+      }
+      if (Node.isCallExpression(node)) {
+        const expr = node.getExpression();
+        if (!Node.isPropertyAccessExpression(expr)) return;
+        if (expr.getName() !== "includes") return;
+        const first = node.getArguments()[0];
+        const receiver = expr.getExpression();
+        const arrayHasHttp =
+          Node.isArrayLiteralExpression(receiver) &&
+          receiver.getElements().some((el) => isHttpLiteral(el));
+        if ((first && isHttpLiteral(first)) || arrayHasHttp) {
+          findings.push({
+            file: filePath,
+            severity: "high",
+            title: "Plaintext http: accepted by an allowlist includes()",
+            why: "An allowlist that contains http: accepts plaintext endpoints (PR #130).",
+            fix: "Remove http: from the allowlist. Keep https: only for secret-bearing endpoints.",
+          });
+        }
+      }
+    });
+    return findings;
+  },
+};
+
+/**
+ * PR #129 (cubic P2): a catch block whose only statement is `return []`
+ * turns a failure into a clean empty result, so a crashed check looks like a
+ * pass. Flags a catch clause whose entire body is a bare `return []`.
+ * Gap: a catch that logs and then returns [] is not flagged (it is observable).
+ */
+export const CatchReturnsEmptyRule: Rule = {
+  name: "catch-returns-empty",
+  scope: "file",
+  check: (ctx: RuleContext) => {
+    const source = ctx.ast as SourceFile;
+    const findings: Finding[] = [];
+    const filePath = normalizePosixPath(ctx.filePath);
+
+    source.forEachDescendant((node) => {
+      if (!Node.isTryStatement(node)) return;
+      const clause = node.getCatchClause();
+      if (!clause) return;
+      const stmts = clause.getBlock().getStatements();
+      if (stmts.length !== 1) return;
+      const only = stmts[0];
+      if (!Node.isReturnStatement(only)) return;
+      const value = only.getExpression();
+      if (!value || !Node.isArrayLiteralExpression(value) || value.getElements().length !== 0) return;
+      findings.push({
+        file: filePath,
+        severity: "medium",
+        title: "catch swallows the error and returns an empty array",
+        why: "The failure becomes a clean empty result, so a crashed check reads as a pass (PR #129 cubic P2).",
+        fix: "Record the failure (log plus counted error) before returning, or rethrow.",
+      });
+    });
+    return findings;
+  },
+};

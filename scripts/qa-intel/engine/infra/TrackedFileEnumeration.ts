@@ -19,7 +19,8 @@ import { execFileSync } from "child_process";
  *     ~huge, zero conflict-marker value).
  */
 
-export const TEXT_FILE_EXT = /\.(md|mdx|sql|json|ya?ml|sh|txt)$/;
+// .py joined on 2026-12-01: shell and Python installers carry the same defect classes (PR #165).
+export const TEXT_FILE_EXT = /\.(md|mdx|sql|json|ya?ml|sh|txt|py)$/;
 
 export const isSqlMigration = (filePath: string): boolean =>
   filePath.startsWith("supabase/migrations/") && filePath.endsWith(".sql");
