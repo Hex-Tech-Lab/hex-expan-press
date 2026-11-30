@@ -29,6 +29,28 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
+  test("does not exempt an || chain that mentions localhost (audit F1)", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" || parsedUrl.hostname !== "localhost") { send(secret); }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("does not exempt an || chain that contains the opt-in flag (the flag cannot gate it)", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" || process.env.R2_ALLOW_INSECURE_HTTP === "true") { send(secret); }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("does not exempt a loopback text check: loopback exceptions are baseline entries with a reason", () => {
+    const code = `
+      const isLoopback = u.hostname === "localhost";
+      if (u.protocol === "http:" && isLoopback) { send(secret); }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
   test("still flags a bare http: accept with no opt-in", () => {
     const code = `
       const ok = parsedUrl.protocol === "http:";

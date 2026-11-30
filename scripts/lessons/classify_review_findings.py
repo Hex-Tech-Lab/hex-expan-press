@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 
 VECTORS = {
     "V1": "documentation, ledger or count drift",
@@ -86,12 +87,28 @@ def _field(answers, question, key):
     return block.get(key)
 
 
+UNCHECKED_FIELDS = {"vector": None, "family": None, "defect": None, "reusable": None, "detectable": None}
+
+
+def _valid(fields):
+    """True only when every field holds a declared value: a known vector or family, and real booleans."""
+    if fields["vector"] not in VECTORS or fields["family"] not in FAMILIES:
+        return False
+    return all(isinstance(fields[k], bool) for k in ("defect", "reusable", "detectable"))
+
+
 def classify(items, decide):
     out = []
     for item in items:
         state = {k: item.get(k) for k in ("id", "pr", "sev", "location", "finding", "root_cause", "remedy")}
-        answers = decide(state, questions(), timeout=15.0)
         row = dict(item)
+        try:
+            answers = decide(state, questions(), timeout=15.0)
+        except Exception as exc:  # one failed call must not lose the batch; it is recorded, not passed
+            row.update({"classifier": "UNCHECKED", **UNCHECKED_FIELDS,
+                        "error": f"{type(exc).__name__}: {exc}"})
+            out.append(row)
+            continue
         fields = {
             "vector": _field(answers, "vector", "choice"),
             "family": _field(answers, "family", "choice"),
@@ -99,23 +116,33 @@ def classify(items, decide):
             "reusable": _field(answers, "reusable", "noul"),
             "detectable": _field(answers, "detectable", "noul"),
         }
-        # Every field must carry a value. A partial answer is UNCHECKED, never JEV.
-        if any(v is None for v in fields.values()):
-            row.update({"classifier": "UNCHECKED", "vector": None, "family": None,
-                        "defect": None, "reusable": None, "detectable": None})
-        else:
+        # Every field must be present and declared. A partial or invalid answer is UNCHECKED, never JEV.
+        if _valid(fields):
             row["classifier"] = "JEV"
             row.update(fields)
+        else:
+            row.update({"classifier": "UNCHECKED", **UNCHECKED_FIELDS})
         out.append(row)
     return out
 
 
 def write_atomic(path, payload):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=1, ensure_ascii=False)
-        fh.write("\n")
-    os.replace(tmp, path)
+    """Write to a unique staging file in the destination directory, then rename it into place.
+
+    A fixed "<path>.tmp" name is shared by concurrent runs, so one run could replace or remove
+    another run's staging file. mkstemp gives each run its own name.
+    """
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=1, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def main():

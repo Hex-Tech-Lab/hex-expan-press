@@ -16,6 +16,24 @@ describe("classifyVector", () => {
   });
 });
 
+describe("classifyVector: representative findings for the 2026-12-01 vectors (audit: behaviour, not keys)", () => {
+  test("V11: a buyer email stored with no retention or erasure path", () => {
+    expect(classifyVector("buyer email is stored with no retention or erasure path")).toBe("V11");
+  });
+
+  test("V12: a multi-step write that can be left half-written", () => {
+    expect(classifyVector("two writes are not atomic: a failure between them leaves a partial write")).toBe("V12");
+  });
+
+  test("V13: the same failure is reported twice to Sentry", () => {
+    expect(classifyVector("the same failure is reported twice: duplicate Sentry report")).toBe("V13");
+  });
+
+  test("V14: a migration is applied after the deploy that needs it, so rollout order is wrong", () => {
+    expect(classifyVector("migration order: apply before deploy, rollout order is wrong")).toBe("V14");
+  });
+});
+
 describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");

@@ -34,6 +34,10 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
     expect(run(RegExpCtorUnguardedRule, `export function m(p: string) { return new RegExp(p); }`)).toHaveLength(0);
   });
 
+  test("flags a .source read from a config object: only a RegExp receiver is known-valid (audit F6)", () => {
+    expect(run(RegExpCtorUnguardedRule, `export function m(cfg: { x: string }) { return new RegExp(cfg.x.source); }`)).toHaveLength(1);
+  });
+
   test("passes a RegExp.source argument (always a valid pattern)", () => {
     expect(run(RegExpCtorUnguardedRule, `const re = /a/; export const r = new RegExp(re.source, "gi");`)).toHaveLength(0);
   });
@@ -63,9 +67,9 @@ describe("HttpSchemeAcceptRule (PR #130)", () => {
     expect(f).toHaveLength(1);
   });
 
-  test("passes a loopback-guarded http: exception (dev only)", () => {
+  test("flags a loopback-guarded http: check: the dev exception is recorded in the baseline with a reason, not exempted by text", () => {
     const code = `export function ok(u: URL) { const isLoopback = u.hostname === "localhost"; return u.protocol !== "https:" && !(u.protocol === "http:" && isLoopback); }`;
-    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
   test("passes a rejection of http: (fail closed)", () => {

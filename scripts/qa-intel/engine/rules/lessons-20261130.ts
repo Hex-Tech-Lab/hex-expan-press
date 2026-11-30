@@ -13,6 +13,23 @@ import { normalizePosixPath } from "../infra/PosixPath";
  */
 
 /**
+ * True when the expression is a regex literal, or an identifier whose declaration
+ * is initialised with a regex literal. Only these receivers make `.source` valid.
+ */
+function isKnownRegExp(expr: Node): boolean {
+  if (Node.isParenthesizedExpression(expr)) return isKnownRegExp(expr.getExpression());
+  if (Node.isRegularExpressionLiteral(expr)) return true;
+  if (Node.isIdentifier(expr)) {
+    return (expr.getSymbol()?.getDeclarations() ?? []).some(
+      (decl) =>
+        Node.isVariableDeclaration(decl) &&
+        (decl.getInitializer() ? Node.isRegularExpressionLiteral(decl.getInitializer()!) : false),
+    );
+  }
+  return false;
+}
+
+/**
  * PR #129 (cubic P2, sourcery): a regex built at runtime from a value that
  * is not a literal throws `SyntaxError` on a malformed pattern. When the
  * pattern comes from config (e.g. `storeSignalRegex`), one bad entry aborts
@@ -35,7 +52,9 @@ export const RegExpCtorUnguardedRule: Rule = {
       // Narrowed to config-sourced values (property access such as settings.storeSignalRegex).
       // Plain identifiers were 49 repo hits, mostly safe escaped patterns: precision first.
       if (!Node.isPropertyAccessExpression(arg)) return;
-      if (arg.getName() === "source") return; // RegExp.source is always a valid pattern
+      // RegExp.source is a valid pattern only when the receiver is a RegExp. A .source read
+      // from a config object is not, so it is checked like any other value (audit F6).
+      if (arg.getName() === "source" && isKnownRegExp(arg.getExpression())) return;
       const tryAncestor = node
         .getAncestors()
         .find((a): a is import("ts-morph").TryStatement => Node.isTryStatement(a));
@@ -56,19 +75,19 @@ export const RegExpCtorUnguardedRule: Rule = {
 };
 
 /**
- * The text that can exempt a comparison: the comparison plus any enclosing
- * `&&` / `||` chain or parentheses. Not the enclosing statement. A statement
- * body that mentions localhost must not exempt a protocol check (2026-12-01).
+ * The text that can exempt a comparison: the comparison plus its enclosing `&&`
+ * chain and parentheses. An `||` ends the walk: `a || FLAG` does not gate `a`, so
+ * the flag cannot exempt it. The enclosing statement is never read, so a body that
+ * mentions localhost cannot exempt a protocol check (2026-12-01, audit F1).
  */
 function guardText(node: Node): string {
   let cur: Node = node;
   for (;;) {
     const parent = cur.getParent();
     if (!parent) break;
-    const chained =
-      Node.isBinaryExpression(parent) &&
-      ["&&", "||"].includes(parent.getOperatorToken().getText());
-    if (chained || Node.isParenthesizedExpression(parent)) {
+    const andChain =
+      Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() === "&&";
+    if (andChain || Node.isParenthesizedExpression(parent)) {
       cur = parent;
       continue;
     }
@@ -76,6 +95,14 @@ function guardText(node: Node): string {
   }
   return cur.getText();
 }
+
+/**
+ * The only exemption is a named, explicit insecure opt-in (for example
+ * R2_ALLOW_INSECURE_HTTP), and only inside an && chain. A loopback check is not an
+ * exemption: a text match cannot prove it restricts the scheme. Loopback dev
+ * exceptions are recorded in .qa-intel/baseline.json with a reason.
+ */
+const OPT_IN_FLAG = /ALLOW_INSECURE|allowInsecure/;
 
 /**
  * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that
@@ -107,10 +134,8 @@ export const HttpSchemeAcceptRule: Rule = {
         if (op !== "===" && op !== "==") return;
         const other = isHttpLiteral(node.getLeft()) ? node.getRight() : node.getLeft();
         const protocolLike = Node.isIdentifier(other) || Node.isPropertyAccessExpression(other);
-        // An explicit, named insecure opt-in (for example R2_ALLOW_INSECURE_HTTP) is a deliberate exception and is exempt
-        // (2026-12-01): the check rejects http: unless the operator sets the flag.
-        const loopbackGuarded = /localhost|127\.0\.0\.1|loopback|ALLOW_INSECURE|allowInsecure/i.test(guardText(node));
-        if (protocolLike && !loopbackGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
+        const optInGuarded = OPT_IN_FLAG.test(guardText(node));
+        if (protocolLike && !optInGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
           findings.push({
             file: filePath,
             severity: "high",

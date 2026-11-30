@@ -53,6 +53,38 @@ class ClassifyTests(unittest.TestCase):
         rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
         self.assertEqual(rows[0]["classifier"], "UNCHECKED")
 
+    def test_unknown_vector_is_unchecked(self):
+        bad = dict(FULL, vector={"choice": "V99"})
+        rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
+        self.assertEqual(rows[0]["classifier"], "UNCHECKED")
+
+    def test_unknown_family_is_unchecked(self):
+        bad = dict(FULL, family={"choice": "bogus"})
+        rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
+        self.assertEqual(rows[0]["classifier"], "UNCHECKED")
+
+    def test_non_boolean_noul_is_unchecked(self):
+        # A string "yes" is not a boolean answer; it must not be stored as JEV.
+        bad = dict(FULL, defect={"noul": "yes"})
+        rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
+        self.assertEqual(rows[0]["classifier"], "UNCHECKED")
+
+    def test_raised_jev_error_is_unchecked_and_the_batch_continues(self):
+        calls = []
+
+        def flaky(state, qs, timeout):
+            calls.append(state["id"])
+            if state["id"] == "X1":
+                raise RuntimeError("provider timeout")
+            return FULL
+
+        items = [ITEM, dict(ITEM, id="X2")]
+        rows = crf.classify(items, flaky)
+        self.assertEqual(calls, ["X1", "X2"])
+        self.assertEqual(rows[0]["classifier"], "UNCHECKED")
+        self.assertIn("provider timeout", rows[0]["error"])
+        self.assertEqual(rows[1]["classifier"], "JEV")
+
     def test_questions_cover_every_field_the_rows_read(self):
         self.assertEqual(set(crf.questions()), {"vector", "family", "defect", "reusable", "detectable"})
 
@@ -65,6 +97,17 @@ class WriteAtomicTests(unittest.TestCase):
             with open(out, encoding="utf-8") as fh:
                 self.assertEqual(json.load(fh), [{"id": "X1"}])
             self.assertFalse(os.path.exists(out + ".tmp"))
+
+    def test_does_not_touch_another_runs_fixed_staging_name(self):
+        # A fixed "<out>.tmp" name is shared by concurrent runs. Another run's file there must survive.
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out.json")
+            other = out + ".tmp"
+            with open(other, "w", encoding="utf-8") as fh:
+                fh.write("other run")
+            crf.write_atomic(out, [{"id": "X1"}])
+            with open(other, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "other run")
 
 
 if __name__ == "__main__":

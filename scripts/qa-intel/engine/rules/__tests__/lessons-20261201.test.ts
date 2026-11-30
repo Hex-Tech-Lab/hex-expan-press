@@ -78,6 +78,16 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
   });
 
+  it("still flags when the only delete targets an unrelated table (audit: PII suppression scope)", () => {
+    const sql = [
+      "create table public.sale_contacts (id uuid primary key, buyer_email text not null);",
+      "create function public.purge_old_sessions() returns void language sql as $$",
+      "  delete from public.sessions where created_at < now() - interval '30 days';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
   it("still flags when retention appears only in a comment", () => {
     const sql = [
       "-- retention: purge after 3 years (not implemented)",

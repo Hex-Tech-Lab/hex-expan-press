@@ -109,10 +109,12 @@ export const CommonDirParentAsCheckoutRule: Rule = {
 };
 
 /**
- * PiiColumnWithoutRetentionRule. Gap (known, accepted): any `delete from` or
- * `retention` word anywhere in the same migration silences it, even when it does
- * not target this table. Precision over recall for the PR #167 class; tighten
- * to the table name if a migration ever carries an unrelated delete.
+ * PiiColumnWithoutRetentionRule. An email column is accepted only when the same
+ * migration deletes from the table that holds it and names a purge, erasure or
+ * retention mechanism. An unrelated delete does not satisfy it. Comments are stripped,
+ * so a comment cannot satisfy it. A migration with no identifiable table fails closed.
+ * Known limit: the check confirms that a delete exists for this table, not that its
+ * window or predicate is correct; that is a review item.
  */
 export const PiiColumnWithoutRetentionRule: Rule = {
   name: "lessons-20261201-pii-column-without-retention",
@@ -121,8 +123,14 @@ export const PiiColumnWithoutRetentionRule: Rule = {
     if (!/\.sql$/.test(ctx.filePath)) return [];
     const code = stripSqlComments(textOf(ctx));
     if (!/\b(buyer_email|email)\s+(text|citext|varchar)\b/i.test(code)) return [];
-    // A retention or erasure mechanism must be code in the same migration, not a comment.
-    if (/\bdelete\s+from\b|\bpurge|\berasur|\bretention|cron\.schedule|\bpg_cron\b/i.test(code)) return [];
+    // The mechanism must delete from the same table that holds the column, and must be code
+    // in the migration (not a comment). A migration that does not name its table fails closed.
+    const table = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/i.exec(code)?.[1];
+    if (table) {
+      const deletesTable = new RegExp(`\\bdelete\\s+from\\s+(?:public\\.)?${table}\\b`, "i").test(code);
+      const keyword = /\bpurge|\berasur|\bretention/i.test(code);
+      if (deletesTable && keyword) return [];
+    }
     return [{
       file: posix(ctx.filePath),
       severity: "high",

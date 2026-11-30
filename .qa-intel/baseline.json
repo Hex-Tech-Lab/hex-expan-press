@@ -2901,5 +2901,13 @@
     "why": "dotenv default lets an existing process environment variable win over .env.",
     "fix": "Decision recorded: keep the dotenv default. The process environment wins, which matches 12-factor configuration. Revisit if a stale shell variable is ever found.",
     "reason": "Deliberate decision, not an omission: the process environment wins by design (open item 'sync_book_identity dotenv precedence')."
+  },
+  {
+    "file": "src/infrastructure/redis/redis.client.ts",
+    "severity": "high",
+    "title": "Plaintext http: accepted by a protocol check",
+    "why": "The check accepts http: when the host is localhost or 127.0.0.1.",
+    "fix": "Keep the loopback exception for local development only. Production hosts must be https.",
+    "reason": "Reviewed loopback dev exception: the http: accept applies only when the URL host is localhost or 127.0.0.1, so a request never leaves the machine in plaintext. The rule no longer exempts loopback by text (audit F1), so the exception is recorded here instead."
   }
 ]
