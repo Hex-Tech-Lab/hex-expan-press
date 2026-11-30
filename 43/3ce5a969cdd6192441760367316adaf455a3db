@@ -1,0 +1,23 @@
+web/app/api/privacy/erasure/confirm/route.ts
+  s_0c865bbd36aa90::t_9b0ccf27d6717c 28,58-59,61-62
+web/app/api/privacy/erasure/request/route.ts
+  s_0c865bbd36aa90::t_f24d56668b445d 28,39-41
+web/app/api/privacy/retention-purge/route.ts
+  s_0c865bbd36aa90::t_62763041bf04b3 32,38-39,49-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "433ce5a969cdd6192441760367316adaf455a3db",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
