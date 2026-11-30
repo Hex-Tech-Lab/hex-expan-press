@@ -312,6 +312,7 @@ describe("FirmaAdapter.fetchCompletedDocument (F1, LIVE-VERIFIED 2026-10-05)", (
     ["https://[::ffff:169.254.169.254]/latest/meta-data", "IPv4-mapped metadata endpoint"],
     ["https://[::ffff:8.8.8.8]/object/sign/a.pdf", "IPv4-mapped public (whole class rejected)"],
     ["https://[fe80::1]/object/sign/a.pdf", "IPv6 link-local"],
+    ["https://[febf::1]/object/sign/a.pdf", "IPv6 link-local upper bound (fe80::/10 ends at febf)"],
     ["https://[fd00::1]/object/sign/a.pdf", "IPv6 unique-local (fc00::/7)"],
     ["https://[::]/object/sign/a.pdf", "unspecified address"],
   ])("rejects unsafe download URL (%s — %s)", async (badUrl) => {
