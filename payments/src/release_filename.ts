@@ -22,7 +22,6 @@ const TRANSLITERATIONS: Record<string, string> = {
   ø: "o", Ø: "O", ß: "ss", ẞ: "SS", æ: "ae", Æ: "AE", œ: "oe", Œ: "OE", ł: "l", Ł: "L",
   đ: "d", Đ: "D", ð: "d", Ð: "D", þ: "th", Þ: "Th", ı: "i", ŋ: "ng", Ŋ: "NG", ħ: "h", Ħ: "H", ŧ: "t", Ŧ: "T", ƒ: "f",
 };
-const TRANSLITERATION_PATTERN = new RegExp(`[${Object.keys(TRANSLITERATIONS).join("")}]`, "gu");
 
 /**
  * Transliterates, folds accents to ASCII, splits on anything that is not a letter or digit, and capitalises each word.
@@ -30,8 +29,9 @@ const TRANSLITERATION_PATTERN = new RegExp(`[${Object.keys(TRANSLITERATIONS).joi
  * "Søren Kierkegaard" -> "SorenKierkegaard"; "Straße" -> "Strasse"; "Łukasz" -> "Lukasz".
  */
 export function toCamelSegment(text: string): string {
-  return text
-    .replace(TRANSLITERATION_PATTERN, (ch) => TRANSLITERATIONS[ch] ?? ch)
+  // Code-point map over a fixed table: no RegExp is built from data (Codacy Semgrep dos/non-literal-regexp).
+  return Array.from(text, (ch) => TRANSLITERATIONS[ch] ?? ch)
+    .join("")
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .split(WORD_BREAK)
