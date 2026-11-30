@@ -1,0 +1,23 @@
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_1cd4de6cbfa0db 349-363,368-369,940-947,952,1872,1891,2157-2180,2229,2267
+web/app/books/d/[token]/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_fc2a9a02af9df5 5-10,14,160-162,164,428-491
+web/app/books/d/[token]/route.ts
+  s_0c865bbd36aa90::t_754009ce63b914 33-35,58,64-67,93-109,126-127,183-185,207,210,224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb06194e4771252cbf423f1803e5bf0cf6fc4c97",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
