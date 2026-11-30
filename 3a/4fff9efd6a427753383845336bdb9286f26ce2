@@ -1,0 +1,35 @@
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_b1dbaf713e5b14 601-603,605,612-613,616,618,623
+  s_0c865bbd36aa90::t_00cec503a71a7c 14
+  s_0c865bbd36aa90::t_fa397c660a074a 117-118,123-128,173-174,192-194,199-201,322-323,1177,1380-1381,1383,1386,1389,1942,2311-2313,2316-2322
+payments/src/ledger.ts
+  s_0c865bbd36aa90::t_871297c53c2413 723-726
+  s_0c865bbd36aa90::t_2056084960cc73 728,730,732-733
+  s_0c865bbd36aa90::t_e7a1c9308854fa 758-776
+  s_0c865bbd36aa90::t_4eeddc6e0e25b0 753-757
+  s_0c865bbd36aa90::t_21a7bc3066030a 694-704,708,719
+  s_0c865bbd36aa90::t_9fb811a050d731 693
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_c673259f57d1cf 721-722
+  s_0c865bbd36aa90::t_49a4b9504eb7a2 791-792
+  s_0c865bbd36aa90::t_ba8c3a76f0ef05 808-815
+  s_0c865bbd36aa90::t_11ee20b1947953 18,733
+payments/test/sale_contacts.test.ts
+  s_0c865bbd36aa90::t_723bcae4102f28 2,6-18,22-23,25,33-36,38,53,55-61,66,99-102,106,134-170,175-176,179-180,182,184,196,199-201,212-214,223-237,241,249-312,314-315,319,323,339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a4fff9efd6a427753383845336bdb9286f26ce2",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
