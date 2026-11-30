@@ -1,0 +1,25 @@
+payments/src/settings_registry.ts
+  s_a4402300259845::t_51097695886ed1 987,1009,1231,1409,1576,1712,1796,1939
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_a4402300259845::t_4b25fc745b8d8f 1817-1818,1929-1930
+web/src/components/storefront/book-preview-toolbar.tsx
+  s_a4402300259845::t_ec5b001d1c0bff 139
+web/src/components/storefront/book-previewer.tsx
+  s_a4402300259845::t_4ab2875dde1322 449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ab269da8b541faf1e5a6adee2f4cd46e2665eb4",
+  "prompts": {},
+  "sessions": {
+    "s_a4402300259845": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae4b5dd726f72f2a6",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
