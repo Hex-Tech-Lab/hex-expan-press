@@ -150,7 +150,8 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
       if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer);
     }
-    console.error("Billing webhook error:", err);
+    // Error name only: the message can carry buyer data (the handler's rule everywhere else).
+    console.error("Billing webhook error:", err instanceof Error ? err.name : "unknown");
     // Ledger schema violations are permanent for the payload (e.g. sub-cent amounts):
     // a 500 would make Paddle/Polar retry forever. Terminal 400 halts the retry loop;
     // the raw event is quarantined durably (sha256 + provider + sale id — the raw body
@@ -226,12 +227,13 @@ async function refuseSwitchedOffDelivery(
   const outcome = await rail.parseAndValidateWebhook(headers, body).then(
     (r) => ({ ok: true as const, r }),
     (err: unknown) => {
-      console.error(`[billing-webhook] switched-off verifier ${rail.providerName} threw:`, err);
+      // Error name only: the message can carry buyer data (the handler's rule everywhere else).
+      console.error(`[billing-webhook] switched-off verifier ${rail.providerName} threw:`, err instanceof Error ? err.name : "unknown");
       return { ok: false as const };
     },
   );
-  // A throw or a 5xx is a server fault that makes the provider retry, so it alerts. A 401 is unverified traffic and does
-  // not alert (the generic path's !unclaimed rule), so a bad-signature flood cannot exhaust the Sentry quota.
+  // A throw or a 5xx is a server fault that makes the provider retry, so it alerts. A 401 on a rail that claimed the headers
+  // alerts too, matching every active rail's claimed-401 path.
   if (!outcome.ok) return alertAnswer(unavailableRetry(), "SwitchedOffVerifierThrew", true);
   const result = outcome.r;
   // The answer the adapter gives a verified, refused delivery: 400 for a malformed one, 422 for a validly signed money event
@@ -243,8 +245,9 @@ async function refuseSwitchedOffDelivery(
       return alertAnswer(unavailableRetry(), "SwitchedOffVerifierServerFault", true);
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    // Unverified (401 or unclassified): a 400 and no row, and no alert: unauthenticated traffic is not reported.
-    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    // Unverified (401 or unclassified): a 400 and no row. It still alerts, as a claimed 401 does on every active rail: a
+    // rotated secret looks exactly like this, and silence would hide it. Rate-limiting all claimed-refusal alerts is debt.
+    else if (result.httpStatus !== 400) return alertAnswer(NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 }), "SwitchedOffRefused", true);
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);

@@ -81,13 +81,14 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(JSON.stringify(inserts[0])).not.toContain("buyer@example.com");
   });
 
-  // Unverified traffic for the off rail (bad signature, 401 from the verifier): a 400, no row, and no Sentry report.
-  // An alert per unauthenticated request would flood the quota and bury real sale alerts.
-  it("an unverified delivery (wrong signing key) for the off rail: 400, no row, no Sentry report", async () => {
+  // A bad signature on the off rail (the verifier's 401): a 400, no row, and an alert with that 400. A rotated secret looks
+  // exactly like this, so silence would hide it. Rate-limiting claimed-refusal alerts is debt, not a reason to go quiet.
+  it("a bad signature on the off rail: 400, no row, one Sentry report with the 400 it answered", async () => {
     const res = await post(standardWebhookHeaders("not-the-polar-key", "whid_off_mr_0009", PAYLOAD), PAYLOAD);
     expect(res.status).toBe(400);
     expect(inserts).toHaveLength(0);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 400: SwitchedOffRefused");
   });
 
   // F1: a genuine delivery whose audit row cannot be written is the only trace of a real sale. Telling the

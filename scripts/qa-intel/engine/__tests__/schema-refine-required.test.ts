@@ -74,4 +74,23 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.number().nullable().refine((n) => n === null || n > 0, { message: 'pos' })"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
+
+  // Zod short-circuits: a nullish wrapper AFTER the refine never lets an absent value reach it, so these stay clean.
+  test('does not flag a refine followed by .nullish() (zod short-circuits; refine never sees an absent value)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().refine((v) => v.length > 0, { message: 'set' }).nullish()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine after a transform on a strict required base', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().transform((v) => v.trim()).refine((v) => v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine after a catch on a strict required base (the refine sees the fallback, never absent)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().catch('').refine((v) => v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
 });

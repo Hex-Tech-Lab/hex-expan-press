@@ -244,6 +244,21 @@ export const SchemaContractRule: Rule = {
       'number', 'string', 'boolean', 'bigint', 'date', 'literal', 'enum', 'nativeEnum', 'array', 'object',
     ]);
     // The schema constructor at the root of a chain, e.g. 'number' for z.number().finite().refine(...).
+    // Methods that run before .refine(): the inner chain only, e.g. ['refine', 'nullish', 'string'] for z.string().nullish().refine(...).
+    const preRefineMethods = (callExpr: import("ts-morph").CallExpression): string[] => {
+      const methods: string[] = [];
+      let expr = callExpr.getExpression();
+      let depth = 0;
+      while (Node.isPropertyAccessExpression(expr) && depth < 15) {
+        methods.push(expr.getName());
+        const obj = expr.getExpression();
+        if (!Node.isCallExpression(obj)) break;
+        expr = obj.getExpression();
+        depth++;
+      }
+      return methods;
+    };
+
     const chainBaseName = (callExpr: import("ts-morph").CallExpression): string | null => {
       const MAX_CHAIN_DEPTH = 15;
       let expr: import("ts-morph").Node = callExpr.getExpression();
@@ -276,9 +291,10 @@ export const SchemaContractRule: Rule = {
           // has a default, missing input is handled without rejecting the request.
           const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
           const base = chainBaseName(node);
-          // A chain that accepts an absent value (nullish, nullable, a fallback or a transform) lets the refine see null or
-          // undefined, so the strict-base exemption does not hold for it.
-          const acceptsAbsent = chainMethods.some((m) => ['nullish', 'nullable', 'catch', 'transform', 'pipe', 'or'].includes(m));
+          // Only the methods BEFORE .refine() decide what the refine receives. A nullish or nullable step there lets null or
+          // undefined reach the refine, so the strict-base exemption does not hold. Wrappers after .refine() (zod short-circuits)
+          // and transform, catch or pipe (the refine never sees an absent value through them) keep the exemption.
+          const acceptsAbsent = preRefineMethods(node).some((m) => m === 'nullish' || m === 'nullable');
           const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent;
           if (!hasGuarantee && !strictRequired) {
             findings.push({

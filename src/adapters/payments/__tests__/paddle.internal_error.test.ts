@@ -60,7 +60,10 @@ describe("PaddleAdapter: internal fault versus malformed body", () => {
     const res = await parse(validBody);
     expect(res.isValid).toBe(false);
     expect(res).toMatchObject({ httpStatus: 500, error: "Internal Paddle adapter error" });
-    expect(errorSpy.mock.calls.some((c: unknown[]) => /internal error while parsing/.test(String(c[0])))).toBe(true);
+    const logged = errorSpy.mock.calls.find((c: unknown[]) => /internal error while parsing/.test(String(c[0])));
+    expect(logged).toBeDefined();
+    // Error name only: the logged argument must not be the error object (its message can carry buyer data).
+    expect(logged![1]).toBe("Error");
   });
 
   // A shape failure (currency_code is not three characters) throws a ZodError, which is a permanent 400, not a 500:
