@@ -1,0 +1,22 @@
+scripts/qa-intel/engine/__tests__/schema-refine-required.test.ts
+  s_0c865bbd36aa90::t_6b8326c11e0c94 97-102
+scripts/qa-intel/engine/rules/architecture.ts
+  s_0c865bbd36aa90::t_ce4c6e5af1b6fa 303-306
+  s_0c865bbd36aa90::t_f37a5c35a00e9a 248-251,255,258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a548cd91463c392f9601e19b6fc5dd4d75d79a03",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
