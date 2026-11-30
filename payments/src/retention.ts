@@ -140,7 +140,8 @@ export async function eraseBuyerContact(emailHash: string): Promise<ErasureResul
       // The purge clears the contact by captured_at and each identity-linked order row by its own occurred_at. The sale is
       // fully released only when the latest of those dates has passed the window, so that date is the one reported.
       const anchors = [
-        (contact as { captured_at: string } | null)?.captured_at ?? sale.occurred_at,
+        sale.occurred_at,
+        ...((contact as { captured_at: string } | null) ? [(contact as { captured_at: string }).captured_at] : []),
         ...(adjustments as Array<{ occurred_at: string }>).map((row) => row.occurred_at),
       ];
       const latest = anchors.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
