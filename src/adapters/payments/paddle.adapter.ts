@@ -367,8 +367,17 @@ export class PaddleAdapter implements PaymentProviderPort {
       return { isValid: true, event };
 
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : String(e);
-      return { isValid: false, error: `Schema validation failed: ${message}`, httpStatus: 400 };
+      // Only a schema or shape failure is permanent (400). Anything else is an internal error and must stay retryable
+      // (500), or a transient bug would become a terminal reject Paddle never retries. Mirrors the Polar adapter.
+      if (e instanceof SyntaxError) {
+        // Never echo the parser message: V8 quotes a slice of the signed body.
+        return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
+      }
+      if (e instanceof z.ZodError) {
+        return { isValid: false, error: `Schema validation failed: ${e.message}`, httpStatus: 400 };
+      }
+      console.error("[paddle-adapter] internal error while parsing a verified delivery:", e);
+      return { isValid: false, error: "Internal Paddle adapter error", httpStatus: 500 };
     }
   }
 

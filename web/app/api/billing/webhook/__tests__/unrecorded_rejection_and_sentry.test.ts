@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
+import { OrderSchemaError } from "../../../../../../payments/src/ledger";
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => sentry);
@@ -80,6 +81,28 @@ describe("billing webhook: an unrecorded rejection is never a silent 400", () =>
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
     expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: WebhookValidationError");
     expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "503" } });
+  });
+
+  // Ledger schema rejection (the OrderSchemaError branch) with no audit row: answered 503, and the alert carries 503.
+  it("a schema rejection whose audit row cannot be written: 503 with Retry-After, alerted as 503", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    const res = await call(handlerThrowing(new OrderSchemaError("sub-cent total")));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("30");
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: OrderSchemaError");
+  });
+
+  // A server fault (plain Error, no httpStatus) is a 500 the provider retries, and it reaches Sentry.
+  it("an internal server fault answers 500 and reaches Sentry with the 500 it answered", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    const res = await call(handlerThrowing(new Error("transient bug")));
+    expect(res.status).toBe(500);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 500: Error");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "500" } });
   });
 
   it("the same rejection with the audit row written stays a terminal 400", async () => {

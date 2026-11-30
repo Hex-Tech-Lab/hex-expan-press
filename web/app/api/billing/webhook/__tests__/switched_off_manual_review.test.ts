@@ -8,6 +8,8 @@ import { standardWebhookHeaders } from "./support/webhook_signer";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const insertFails = vi.hoisted(() => ({ on: false }));
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
 
 // Capture audit_log inserts without a database. The route only reaches Supabase on the quarantine path.
 vi.mock("@supabase/supabase-js", () => ({
@@ -42,6 +44,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
   beforeEach(() => {
     inserts.length = 0;
     insertFails.on = false;
+    sentry.captureException.mockClear();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
@@ -59,6 +62,10 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
       details: { provider: "polar", reason: "provider_switched_off", sale_id: "ord_off_mr_0001" },
     });
     expect(String((inserts[0].details as { payload_sha256?: unknown }).payload_sha256)).toMatch(/^[0-9a-f]{64}$/);
+    // A signed sale refused for a switched-off rail is a claimed refusal: it alerts with the status answered (400).
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 400: SwitchedOffRefused");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "400" } });
   });
 
   it("the row is keyed by rail and payload hash, so a redelivery cannot duplicate it", async () => {
@@ -83,6 +90,9 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(res.headers.get("Retry-After")).not.toBeNull();
     expect(await res.json()).toEqual({ ok: false, error: "Temporarily unavailable — retry" });
     expect(inserts).toHaveLength(1); // the write was attempted, and it is the write that failed
+    // The unrecorded real sale is a server-side fault for the provider's retry: it alerts with the 503 it answered.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: SwitchedOffAuditNotWritten");
   });
 
   // Signed by the provider but malformed (the verifier answers 400): it is authenticated, so it is recorded, then refused.

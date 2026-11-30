@@ -230,7 +230,8 @@ async function refuseSwitchedOffDelivery(
       return { ok: false as const };
     },
   );
-  if (!outcome.ok) return unavailableRetry();
+  // Every answer below is a claimed delivery (the rail's canHandleWebhook matched), so each one alerts, as the generic path does.
+  if (!outcome.ok) return alertAnswer(unavailableRetry(), "SwitchedOffVerifierThrew", true);
   const result = outcome.r;
   // The answer the adapter gives a verified, refused delivery: 400 for a malformed one, 422 for a validly signed money event
   // it does not map (Creem refund/dispute). Both are audited before the answer goes out, so the answer never drops the row.
@@ -238,17 +239,17 @@ async function refuseSwitchedOffDelivery(
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
       console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}) — retrying, nothing recorded`);
-      return unavailableRetry();
+      return alertAnswer(unavailableRetry(), "SwitchedOffVerifierServerFault", true);
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    else if (result.httpStatus !== 400) return alertAnswer(NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 }), "SwitchedOffRefused", true);
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
-  if (!recorded) return unavailableRetry();
+  if (!recorded) return alertAnswer(unavailableRetry(), "SwitchedOffAuditNotWritten", true);
   return refusalStatus === 422
-    ? NextResponse.json({ ok: false, error: "Unprocessable Entity" }, { status: 422 })
-    : NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    ? alertAnswer(NextResponse.json({ ok: false, error: "Unprocessable Entity" }, { status: 422 }), "SwitchedOffRefused", true)
+    : alertAnswer(NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 }), "SwitchedOffRefused", true);
 }
 
 /** Terminal-reject quarantine: the provider stops retrying on a terminal 4xx, so the rejected event must be durably
