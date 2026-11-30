@@ -30,7 +30,9 @@ function downloadHeaders(extra: Record<string, string> = {}): Record<string, str
 function downloadErrorResponse(
   request: NextRequest,
   opts: {
-    status: 404 | 410 | 500;
+    status: 404 | 410 | 500 | 503;
+    /** Retry-After seconds, set on a 503 so the client knows when to retry. */
+    retryAfterSeconds?: number;
     kicker: string;
     title: string;
     heading: string;
@@ -53,12 +55,16 @@ function downloadErrorResponse(
       headers: downloadHeaders({
         "content-type": "text/html; charset=utf-8",
         "x-robots-tag": "noindex, nofollow",
+        ...(opts.retryAfterSeconds !== undefined ? { "retry-after": String(opts.retryAfterSeconds) } : {}),
       }),
     });
   }
   return new NextResponse(opts.plainText, {
     status: opts.status,
-    headers: downloadHeaders({ "content-type": "text/plain; charset=utf-8" }),
+    headers: downloadHeaders({
+      "content-type": "text/plain; charset=utf-8",
+      ...(opts.retryAfterSeconds !== undefined ? { "retry-after": String(opts.retryAfterSeconds) } : {}),
+    }),
   });
 }
 
@@ -84,6 +90,23 @@ function expiredDownload(request: NextRequest): NextResponse {
   });
 }
 
+/**
+ * 503 Service Unavailable with Retry-After. Used when the download completion log cannot be read or written (a database
+ * outage). Download limits are contractual, so the download is not served without its log row: fail closed, and the
+ * outage is transient, so the answer tells the client when to retry. The caller reports the fault to Sentry.
+ */
+function serviceUnavailableDownload(request: NextRequest): NextResponse {
+  return downloadErrorResponse(request, {
+    status: 503,
+    title: "503 Service Unavailable · Download temporarily unavailable",
+    kicker: "503 Service Unavailable",
+    heading: "Download temporarily unavailable",
+    body: "We could not record your download right now. Please try again shortly or contact support.",
+    plainText: "Download temporarily unavailable. Please try again shortly.",
+    retryAfterSeconds: GLOBAL.delivery.download_unavailable_retry_after_seconds,
+  });
+}
+
 function unavailableDownload(request: NextRequest, errorId?: string): NextResponse {
   return downloadErrorResponse(request, {
     status: 500,
@@ -100,7 +123,8 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
  * GET /books/d/{token} (buyer delivery, ADR 0061 origin expanpress.com). Validates the hash and expiry of an
  * issued link, logs download_completed, and 302s to a short-lived signed URL for the release file.
  * Fail closed: the redirect happens only after the server-side log row is written, so an unlogged
- * download is never served. The token is never logged.
+ * download is never served. A completion-log database outage (lookup or insert) answers 503 Service Unavailable with
+ * Retry-After and is reported to Sentry; download limits are contractual, so the outage is never bypassed. The token is never logged.
  */
 export async function GET(request: NextRequest, ctx: { params: Promise<{ token: string }> }): Promise<NextResponse> {
   const { token } = await ctx.params;
@@ -156,10 +180,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     reportDownloadFailure("release_filename_incomplete", `product ${link.product_id as string}; served under the storage key name`);
   }
 
-  // Every fallback to Supabase Storage is billed egress: report each one to Sentry so the cost is visible.
-  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket, (path) =>
-    reportDownloadFailure("supabase_fallback", `R2 returned no signed URL; served from Supabase Storage (object ${path})`),
-  );
+  // Storage faults are reported once, by the R2 adapter's registered reporter (web/sentry.server.config.ts): every R2 fault
+  // that falls through to Supabase Storage is already in Sentry. The route does not report the fallback again.
+  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
   const signedUrl = await storage.createSignedDownloadUrl(
     product.release_path as string,
     GLOBAL.delivery.signed_url_seconds,
@@ -181,9 +204,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     .eq("token_hash", hash)
     .eq("event_type", DOWNLOAD_EVENT.downloadCompleted)
     .limit(1);
+  // Completion-log outage: 503 Service Unavailable with Retry-After, never a redirect. The signed URL created above is not used.
   if (priorErr) {
     reportDownloadFailure("download_log_lookup_failed", priorErr.message);
-    return unavailableDownload(request);
+    return serviceUnavailableDownload(request);
   }
   if (!priorRows?.length) {
     const { error: logErr } = await sb.from("download_events").insert({
@@ -197,7 +221,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     });
     if (logErr) {
       reportDownloadFailure("download_log_failed", logErr.message);
-      return unavailableDownload(request);
+      return serviceUnavailableDownload(request);
     }
   }
 

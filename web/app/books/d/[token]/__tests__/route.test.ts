@@ -2,10 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD } from "../route";
 import { tokenHash } from "../../../../../../payments/src/delivery";
+import { GLOBAL } from "../../../../../../payments/src/settings_registry";
+import { setStorageFailureReporter } from "../../../../../../src/adapters/storage/r2.adapter";
+
+// Sentry is the one reporter of download faults (web/sentry.server.config.ts): the route and the R2 reporter both call it.
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 const maybeSingleMock = vi.fn();
 // The prior-download check: no row by default, so the first download for a link is logged.
-const limitMock = vi.fn(async () => ({ data: [] as unknown[], error: null }));
+const limitMock = vi.fn(async (): Promise<{ data: unknown[] | null; error: { message: string } | null }> => ({ data: [] as unknown[], error: null }));
 const insertMock = vi.fn();
 const createSignedUrlMock = vi.fn();
 const listMock = vi.fn();
@@ -151,8 +157,11 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
     const req = new NextRequest(`https://expanpress.com/books/d/${validToken}`);
     const res = await GET(req, { params: Promise.resolve({ token: validToken }) });
 
-    expect(res.status).toBe(500);
+    // A completion-log outage is a 503 Service Unavailable with Retry-After (download limits are contractual; no redirect).
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.delivery.download_unavailable_retry_after_seconds));
     expect(res.headers.get("location")).toBeNull();
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ tags: expect.objectContaining({ reason: "download_log_failed" }) }));
   });
 
   it("500s when signed URL cannot be created (with no Location header)", async () => {
@@ -414,5 +423,69 @@ describe("download responses never leak the /books/d/{token} URL via Referrer-Po
     const res = await HEAD(new NextRequest(url, { method: "HEAD" }), { params: Promise.resolve({ token }) });
     expect(res.status).toBe(404);
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+});
+
+describe("completion-log outage and single storage-fault report (F5, F6)", () => {
+  const token = "C".repeat(43);
+  const future = () => new Date(Date.now() + 100000).toISOString();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    for (const name of ["R2_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "CLOUDFLARE_R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "CLOUDFLARE_R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "CLOUDFLARE_R2_BUCKET"]) {
+      vi.stubEnv(name, "");
+    }
+    listMock.mockImplementation(async (_dir: string, opts: { search?: string }) => ({
+      data: [{ name: opts.search ?? "", metadata: { eTag: SOURCE_ETAG } }],
+      error: null,
+    }));
+    // Same wiring as web/sentry.server.config.ts: the storage reporter forwards to Sentry.
+    setStorageFailureReporter((message, tags) => captureException(new Error(message), { tags }));
+  });
+
+  afterEach(() => {
+    setStorageFailureReporter((message, tags) => console.error(message, tags));
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("completion-log lookup outage after the signed URL exists: 503 Service Unavailable with Retry-After, no redirect, one Sentry report", async () => {
+    maybeSingleMock.mockResolvedValueOnce({
+      data: { sale_id: "s1", product_id: "p1", expires_at: future(), link_generation: "g1" },
+      error: null,
+    });
+    maybeSingleMock.mockResolvedValueOnce({ data: { release_path: "books/test.pdf", slug: "sample-book", release_year: 2026, creators: { display_name: "Jane Doe" } }, error: null });
+    createSignedUrlMock.mockResolvedValueOnce({ data: { signedUrl: "https://supabase.example/signed/books/test.pdf" }, error: null });
+    limitMock.mockResolvedValueOnce({ data: null, error: { message: "database unreachable" } });
+
+    const res = await GET(new NextRequest(`https://expanpress.com/books/d/${token}`), { params: Promise.resolve({ token }) });
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.delivery.download_unavailable_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect((captureException.mock.calls[0]?.[0] as Error).message).toContain("download_log_lookup_failed");
+  });
+
+  it("an R2 fault that falls back to Supabase Storage reaches Sentry exactly once (the route adds no second report)", async () => {
+    vi.stubEnv("R2_ACCOUNT_ID", "r2-acc-test");
+    vi.stubEnv("R2_ACCESS_KEY_ID", "r2-key-test");
+    vi.stubEnv("R2_SECRET_ACCESS_KEY", "r2-sec-test");
+    vi.stubEnv("R2_BUCKET_NAME", "r2-releases");
+    // The R2 object is not seeded: the R2 adapter reports the fault and returns no URL.
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
+    maybeSingleMock.mockResolvedValueOnce({ data: { sale_id: "s4", product_id: "p4", expires_at: future(), link_generation: "g4" }, error: null });
+    maybeSingleMock.mockResolvedValueOnce({ data: { release_path: "books/fallback-once.pdf", slug: "sample-book", release_year: 2026, creators: { display_name: "Jane Doe" } }, error: null });
+    createSignedUrlMock.mockResolvedValueOnce({ data: { signedUrl: "https://supabase.example/signed/books/fallback-once.pdf" }, error: null });
+    insertMock.mockResolvedValueOnce({ error: null });
+
+    const res = await GET(new NextRequest(`https://expanpress.com/books/d/${token}`), { params: Promise.resolve({ token }) });
+
+    expect(res.status).toBe(302);
+    expect(createSignedUrlMock).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect((captureException.mock.calls[0]?.[0] as Error).message).toBe("R2 copy not served (fell through to the next tier)");
   });
 });

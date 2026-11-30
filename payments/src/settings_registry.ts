@@ -346,10 +346,27 @@ product_slug: { min_length: number; max_length: number; separator: string };
     audit_log_page_size: number;
   };
   /** Buyer delivery: download_events links, Dub short links, signed release URLs, delivery_sends kind. */
+  /** Buyer contact retention and erasure (payments/src/retention.ts). Data-retention periods are counsel-reviewed. */
+  retention: {
+    /** Days a buyer's contact row is kept after capture: the transaction-record period (IRS Publication 583 default, 3 years). */
+    buyer_contact_days: number;
+    /** Hours an erasure request stays confirmable. A confirmed request is executed at once. */
+    erasure_confirm_ttl_hours: number;
+    /** Days within which an erasure request must be executed (GDPR Art. 12(3)); pending requests past it expire. */
+    erasure_deadline_days: number;
+    /** QStash cron for the retention purge. QStash evaluates cron in UTC: "0 1 * * *" runs daily at 03:00 Cairo in winter. */
+    purge_cron: string;
+    /** IANA zone used for every date shown to a buyer (the founder's rule: times in Cairo time). */
+    display_timezone: string;
+    /** Retry-After seconds on a 503 privacy response when the retention store is unavailable. */
+    unavailable_retry_after_seconds: number;
+  };
   delivery: {
     bucket: string;
     link_ttl_days: number;
     signed_url_seconds: number;
+    /** Retry-After seconds on a 503 download response when the download completion log is unavailable (fail closed). */
+    download_unavailable_retry_after_seconds: number;
     short_domain: string;
     send_kind: string;
     /** Age in seconds an operator's listStuckDeliveryClaims query uses by default. The webhook does not age-gate held claims: a held claim with no stored message is flagged at once. */
@@ -920,10 +937,19 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     disclaimer_required_terms: ["financial", "legal", "medical", "tax"],
   },
   // Buyer delivery (download_events, delivery_sends). The bucket holds release files only, never review copies.
+  retention: {
+    buyer_contact_days: 1095,
+    erasure_confirm_ttl_hours: 72,
+    erasure_deadline_days: 30,
+    purge_cron: "0 1 * * *",
+    display_timezone: "Africa/Cairo",
+    unavailable_retry_after_seconds: 30,
+  },
   delivery: {
     bucket: "release-files",
     link_ttl_days: 7,
     signed_url_seconds: 300,
+    download_unavailable_retry_after_seconds: 30,
     short_domain: "go.expanpress.com",
     // Default send_kind lives in DEFAULT_GLOBAL because data/ is gitignored and absent in production.
     send_kind: "buyer_receipt",
@@ -1843,6 +1869,7 @@ function loadGlobal(): GlobalSettings {
       // Without this, DELIVERY_DOWNLOAD_ORIGIN is ignored on every deploy that has no global.json (all of them): the buyer's
       // link and the thank-you redirect would then point at the production origin, not the test preview.
       delivery: loadDeliverySection(undefined),
+      retention: loadRetentionSection(undefined),
       branding: loadBrandingSection(undefined),
       admin: loadAdminSection(undefined),
     };
@@ -1861,6 +1888,7 @@ function loadGlobal(): GlobalSettings {
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
     payments: withSandboxCheckoutEnv(loadPaymentsSection(g.payments as Record<string, unknown> | undefined)),
     delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
+    retention: loadRetentionSection(g.retention as Record<string, unknown> | undefined),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
@@ -2126,6 +2154,30 @@ export function downloadOriginOverride(rawOrigin: string): string | null {
   return url.origin;
 }
 
+/** Retention and erasure settings. An invalid value is named on stderr and the default applies, so a typo never goes silent. */
+export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
+  const defaults = DEFAULT_GLOBAL.retention;
+  const record: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const positiveInt = (key: "buyer_contact_days" | "erasure_confirm_ttl_hours" | "erasure_deadline_days" | "unavailable_retry_after_seconds"): number => {
+    const value = record[key];
+    if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+    if (value !== undefined) console.error(`[settings-registry] retention.${key} must be a positive integer; the default applies`);
+    return defaults[key];
+  };
+  const cron = record.purge_cron;
+  const purge_cron = typeof cron === "string" && cron.trim() !== "" ? cron.trim() : defaults.purge_cron;
+  const zone = record.display_timezone;
+  const display_timezone = typeof zone === "string" && zone.trim() !== "" ? zone.trim() : defaults.display_timezone;
+  return {
+    display_timezone,
+    unavailable_retry_after_seconds: positiveInt("unavailable_retry_after_seconds"),
+    buyer_contact_days: positiveInt("buyer_contact_days"),
+    erasure_confirm_ttl_hours: positiveInt("erasure_confirm_ttl_hours"),
+    erasure_deadline_days: positiveInt("erasure_deadline_days"),
+    purge_cron,
+  };
+}
+
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
   // An empty or whitespace-only value counts as unset.
@@ -2174,6 +2226,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     key:
       | "link_ttl_days"
       | "signed_url_seconds"
+      | "download_unavailable_retry_after_seconds"
       | "stuck_claim_after_seconds"
       | "stuck_claim_list_limit"
       | "stored_message_resend_max_age_hours"
@@ -2211,6 +2264,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     bucket: str("bucket"),
     link_ttl_days: posInt("link_ttl_days", 1, 365),
     signed_url_seconds: posInt("signed_url_seconds", 30, 3600),
+    download_unavailable_retry_after_seconds: posInt("download_unavailable_retry_after_seconds", 1, 3600),
     short_domain: str("short_domain"),
     send_kind: str("send_kind"),
     stuck_claim_after_seconds: posInt("stuck_claim_after_seconds", 60, 86400),
