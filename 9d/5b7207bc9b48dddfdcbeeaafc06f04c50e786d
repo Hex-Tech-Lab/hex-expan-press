@@ -1,0 +1,30 @@
+scripts/jev.py
+  s_0c865bbd36aa90::t_32388b7a8ee7d2 47,51
+  s_0c865bbd36aa90::t_872788c40fdfcb 25,30,40-41,46,48-49
+  s_0c865bbd36aa90::t_07988d954fce8e 24,26-29,31,35,42,50,52-54
+  s_0c865bbd36aa90::t_5169ac1b01fac9 43-45
+scripts/__tests__/test_commit_guard.py
+  s_0c865bbd36aa90::t_8de4d9580daaa8 3-6,11-12
+  s_0c865bbd36aa90::t_6669fe8a081aca 216-358,360-418,437,444,449-450
+  s_0c865bbd36aa90::t_fc9b3d6232ff11 359
+  s_0c865bbd36aa90::t_70652df515f0ee 419-436,438-443,445-448
+scripts/install_commit_guard.sh
+  s_0c865bbd36aa90::t_5e1c52c330b3a7 74
+  s_0c865bbd36aa90::t_32800a610aba8f 4-11,15,25,28-30,32-63,65-68,70-73,75-77,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d5b7207bc9b48dddfdcbeeaafc06f04c50e786d",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
