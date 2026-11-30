@@ -1107,15 +1107,9 @@ function intInRange(value: unknown, min: number, max: number): value is number {
 function isCanonicalPaddleApiUrl(value: unknown, expected: string): value is string {
   if (typeof value !== "string") return false;
   const s = value.replace(/\/+$/, "");
-  if (s !== expected) return false;
-  try {
-    const u = new URL(s);
-    if (u.username || u.password || u.port || u.search || u.hash) return false;
-    if (u.pathname !== "/" && u.pathname !== "") return false;
-    return true;
-  } catch {
-    return false;
-  }
+  // `expected` is always a canonical literal (both callers pass one), so an exact match already rules out
+  // credentials, ports, paths, queries and fragments.
+  return s === expected;
 }
 
 function isPaddleJsCdnUrl(value: unknown): value is string {
@@ -2121,12 +2115,9 @@ export function downloadOriginOverride(rawOrigin: string): string | null {
     vercelEnv === "development" ||
     (vercelEnv === undefined && (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "development"));
   if (!allowedEnv) return null;
-  let url: URL;
-  try {
-    url = new URL(rawOrigin.trim());
-  } catch {
-    return null;
-  }
+  const candidate = rawOrigin.trim();
+  if (!URL.canParse(candidate)) return null;
+  const url = new URL(candidate);
   if (url.protocol !== "https:" || url.pathname !== "/" || url.search !== "" || url.hash !== "") return null;
   // Standard HTTPS origins only: no explicit port and no user:pass@ credentials.
   if (url.port !== "" || url.username !== "" || url.password !== "") return null;

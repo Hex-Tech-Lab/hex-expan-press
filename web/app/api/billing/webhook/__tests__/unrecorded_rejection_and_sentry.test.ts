@@ -76,6 +76,10 @@ describe("billing webhook: an unrecorded rejection is never a silent 400", () =>
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("30");
     expect(errorSpy.mock.calls.some((c: unknown[]) => /SUPABASE_URL/.test(String(c[0])))).toBe(true);
+    // The alert reports the status actually answered (503), not the 400 the rejection would have carried.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: WebhookValidationError");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "503" } });
   });
 
   it("the same rejection with the audit row written stays a terminal 400", async () => {

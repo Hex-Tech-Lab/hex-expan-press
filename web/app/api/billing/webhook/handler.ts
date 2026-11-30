@@ -159,8 +159,8 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
       // A terminal 400 is only safe once the rejected payload is durably recorded. If the audit row is not written,
       // the provider must redeliver, so the answer is a 503 with Retry-After, never a 400 with no trace.
       const retry = await quarantineOrRetry(headers, bodyBuffer, err.name);
-      if (retry) return retry;
-      return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+      // A rejected real sale alerts on either answer (503 retry or terminal 400), with the status actually sent.
+      return alertAnswer(retry ?? NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 }), err.name, true);
     }
     // Typed classification only. Message text is never inspected: a transient failure can mention
     // "validation failed" and must stay retryable (500), not become a terminal 400.
@@ -180,11 +180,9 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // secret answers 401 on every delivery, or a missing POLAR_ENVIRONMENT answers 422 on every sale). Unclaimed traffic
     // (senderVerified === false, no provider owns the headers) is expected noise and does not alert.
     // Error name only: the message can carry buyer data (for example an email lookup failure).
-    if (status >= 500 || !unclaimed) {
-      Sentry.captureException(new Error(`billing webhook ${status}: ${err instanceof Error ? err.name : "unknown"}`), {
-        tags: { surface: "billing_webhook", status: String(status) },
-      });
-    }
+    // The alert is sent once, with the status actually answered (quarantine can turn a 4xx into a 503 below).
+    const alert = status >= 500 || !unclaimed;
+    const errName = err instanceof Error ? err.name : "unknown";
     const error = status === 401 ? "Unauthorized" : status === 503 ? "Temporarily unavailable — retry" : status === 500 ? "Internal Server Error" : "Bad Request";
     if (status === 503) {
       // Error name only: messages can carry buyer data (e.g. an email lookup failure).
@@ -200,10 +198,14 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // audited via auditBounded above.
     if (status < 500 && status !== 401 && !unclaimed) {
       // Same rule as the schema path: an unrecorded terminal rejection is answered 503 so the provider redelivers.
-      const retry = await quarantineOrRetry(headers, bodyBuffer, err instanceof Error ? err.name : "unknown");
-      if (retry) return retry;
+      const retry = await quarantineOrRetry(headers, bodyBuffer, errName);
+      if (retry) return alertAnswer(retry, errName, alert);
     }
-    return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
+    return alertAnswer(
+      NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined }),
+      errName,
+      alert,
+    );
   }
 }
 
@@ -274,6 +276,17 @@ async function quarantineOrRetry(
 /** A 503 that asks the provider to redeliver, with the registry Retry-After. */
 function unavailableRetry(): NextResponse {
   return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
+}
+
+/** Alerts once with the status actually answered, so the Sentry tag can never disagree with the response. Error name
+ *  only: the message can carry buyer data. Returns the answer unchanged. */
+function alertAnswer(answer: NextResponse, reason: string, alert: boolean): NextResponse {
+  if (alert) {
+    Sentry.captureException(new Error(`billing webhook ${answer.status}: ${reason}`), {
+      tags: { surface: "billing_webhook", status: String(answer.status) },
+    });
+  }
+  return answer;
 }
 
 /** Same bounded write as the quarantine, but reports whether the audit row was actually written. A switched-off
