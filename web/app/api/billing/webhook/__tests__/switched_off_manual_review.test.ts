@@ -126,5 +126,8 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).not.toBeNull();
     expect(inserts).toHaveLength(0);
+    // The verifier's server fault reaches Sentry with the 503 it answered.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: SwitchedOffVerifierServerFault");
   });
 });

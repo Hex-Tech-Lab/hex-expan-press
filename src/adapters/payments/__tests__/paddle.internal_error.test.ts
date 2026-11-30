@@ -63,6 +63,20 @@ describe("PaddleAdapter: internal fault versus malformed body", () => {
     expect(errorSpy.mock.calls.some((c: unknown[]) => /internal error while parsing/.test(String(c[0])))).toBe(true);
   });
 
+  // A shape failure (currency_code is not three characters) throws a ZodError, which is a permanent 400, not a 500:
+  // a 500 would make Paddle retry a bad payload forever.
+  it("a shape failure (ZodError) is a permanent 400, not an internal 500", async () => {
+    const badShape = JSON.stringify({
+      event_type: "transaction.completed",
+      data: { id: "txn_internal_0002", currency_code: "US", details: { totals: { total: "1000" } }, items: [{ price: { id: "pri_test_basic" } }], custom_data: {}, changed_at: new Date().toISOString() },
+    });
+    const res = await parse(badShape);
+    expect(res.isValid).toBe(false);
+    expect(res).toMatchObject({ httpStatus: 400 });
+    expect(String((res as { error?: unknown }).error)).toMatch(/^Schema validation failed: /);
+    expect(errorSpy.mock.calls.some((c: unknown[]) => /internal error while parsing/.test(String(c[0])))).toBe(false);
+  });
+
   it("a body that is not JSON stays a permanent 400 (malformed, will not fix itself)", async () => {
     const res = await parse("{not json");
     expect(res.isValid).toBe(false);
