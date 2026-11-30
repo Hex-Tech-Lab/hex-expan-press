@@ -1,0 +1,31 @@
+scripts/lessons/classify_review_findings.py
+  s_0c865bbd36aa90::t_981b3a8308be10 79-88
+  s_0c865bbd36aa90::t_cf2994159c2481 95-103,108
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_0c865bbd36aa90::t_8633b2f156eb0a 62-82
+  s_0c865bbd36aa90::t_a5d92044f2ddc7 115
+  s_0c865bbd36aa90::t_c8e397a2aa1240 61
+scripts/lessons/__tests__/test_classify_review_findings.py
+  s_0c865bbd36aa90::t_adf58d51a5ae67 1-68
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_0c865bbd36aa90::t_4900eff941a6f2 114-119
+  s_0c865bbd36aa90::t_6a1df513c9a748 4-6
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201-http-optin.test.ts
+  s_0c865bbd36aa90::t_1c260a409b28b8 22-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb767bcf48d9cd0eaf68576173830b1fb5beb8d3",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
