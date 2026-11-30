@@ -291,10 +291,13 @@ export const SchemaContractRule: Rule = {
           // has a default, missing input is handled without rejecting the request.
           const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
           const base = chainBaseName(node);
-          // Only the methods BEFORE .refine() decide what the refine receives. A nullish or nullable step there lets null or
-          // undefined reach the refine, so the strict-base exemption does not hold. Wrappers after .refine() (zod short-circuits)
-          // and transform, catch or pipe (the refine never sees an absent value through them) keep the exemption.
-          const acceptsAbsent = preRefineMethods(node).some((m) => m === 'nullish' || m === 'nullable');
+          // Only the methods BEFORE .refine() decide what the refine receives. A step there that lets an absent value reach
+          // the refine voids the strict-base exemption: nullish/nullable (null or undefined pass through), catch (the fallback,
+          // e.g. '', reaches the refine) and or (z.undefined() branch lets undefined through). Verified against zod 4.6.6:
+          // z.string().catch('').refine(fn) runs fn with '' on absent input; z.string().or(z.undefined()).refine(fn) runs it with
+          // undefined. Wrappers after .refine() (zod short-circuits) and transform or pipe (the refine never sees an absent value
+          // through them) keep the exemption.
+          const acceptsAbsent = preRefineMethods(node).some((m) => ['nullish', 'nullable', 'catch', 'or'].includes(m));
           const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent;
           if (!hasGuarantee && !strictRequired) {
             findings.push({

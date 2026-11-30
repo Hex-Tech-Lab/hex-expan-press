@@ -54,6 +54,7 @@
     "@electric-sql/pglite": "0.5.8",
     "@types/node": "26.6.3",
     "@vitest/coverage-v8": "5.0.2",
+    "cheerio": "1.2.0",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "glob": "13.0.6",

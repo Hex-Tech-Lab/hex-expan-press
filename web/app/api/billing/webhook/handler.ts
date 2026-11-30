@@ -26,9 +26,9 @@ async function record503Audit(details: { provider?: string; sale_id?: string; re
     const { createClient } = await import("@supabase/supabase-js");
     const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
-    if (error) console.error("[billing-webhook] 503 audit insert failed:", error.message);
+    if (error) console.error("[billing-webhook] 503 audit insert failed (code):", error.code);
   } catch (err) {
-    console.error("[billing-webhook] 503 audit insert exception:", err);
+    console.error("[billing-webhook] 503 audit insert exception:", err instanceof Error ? err.name : "unknown");
   }
 }
 
@@ -341,12 +341,12 @@ async function writeTerminalAudit(
       ? await supabase.from("audit_log").upsert({ ...row, idempotency_key: idempotencyKey }, { onConflict: "idempotency_key", ignoreDuplicates: true }).abortSignal(signal)
       : await supabase.from("audit_log").insert(row).abortSignal(signal);
     if (error) {
-      console.error(`[billing-webhook] ${event} audit insert failed:`, error.message);
+      console.error(`[billing-webhook] ${event} audit insert failed (code):`, error.code);
       return false;
     }
     return true;
   } catch (err) {
-    console.error(`[billing-webhook] ${event} audit exception:`, err);
+    console.error(`[billing-webhook] ${event} audit exception:`, err instanceof Error ? err.name : "unknown");
     return false;
   }
 }

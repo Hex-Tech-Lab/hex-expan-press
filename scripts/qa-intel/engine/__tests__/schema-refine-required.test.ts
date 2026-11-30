@@ -88,9 +88,15 @@ describe('SchemaContractRule: refinement on required fields', () => {
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
 
-  test('does not flag a refine after a catch on a strict required base (the refine sees the fallback, never absent)', () => {
+  test('flags a refine after a catch on a strict required base (zod runs the refine with the fallback on absent input)', () => {
     const findings = check(SchemaContractRule, 'payments/src/x.ts',
       schema("z.string().catch('').refine((v) => v.length > 0, { message: 'set' })"));
-    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after an or(undefined) on a strict required base (zod runs the refine with undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.undefined()).refine((v) => v === undefined || v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
 });
