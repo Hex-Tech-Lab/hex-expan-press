@@ -1,0 +1,25 @@
+AGENTS.md
+  s_0c865bbd36aa90::t_2f01c8296b8a70 20-21
+docs/adr/0066-release-delivery-storage-cascade.md
+  s_0c865bbd36aa90::t_cc9dbe22c19a2f 1-30
+docs/adr/README.md
+  s_0c865bbd36aa90::t_45855d6ffa59d0 20-21
+docs/adr/proposed/0067-per-sale-watermark-anchor.md
+  s_0c865bbd36aa90::t_b9465140203236 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41791d54744a2cc3c176ea78013772bbc3213c17",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
