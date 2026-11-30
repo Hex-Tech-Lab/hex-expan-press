@@ -20,6 +20,14 @@ URL = "https://openrouter.ai/api/alpha/decisions"
 MODEL = "~typesafe/jev-latest"
 
 
+def _repo_root():
+    """Checkout whose .env applies. The commit guard sets COMMIT_GUARD_REPO_ROOT to the checkout it judges,
+    because its trusted copy runs from the git dir and the parent of this file is then not the checkout.
+    Without the variable, the checkout is the parent of this file's directory (scripts/..)."""
+    override = os.environ.get("COMMIT_GUARD_REPO_ROOT")
+    return pathlib.Path(override) if override else pathlib.Path(__file__).resolve().parent.parent
+
+
 def _common_env():
     """Return the main checkout's .env when running inside a linked worktree.
 
@@ -28,7 +36,7 @@ def _common_env():
     so no path is returned. The parent of the git dir is not the checkout, and loading a .env from
     it would be wrong.
     """
-    cwd = pathlib.Path(__file__).resolve().parent.parent
+    cwd = _repo_root()
     try:
         common_dir = subprocess.check_output(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -37,6 +45,10 @@ def _common_env():
             text=True,
             timeout=2,
         ).strip()
+        if not common_dir:
+            print("jev: common-dir .env lookup skipped: git rev-parse --git-common-dir returned an empty path",
+                  file=sys.stderr)
+            return None
         listing = subprocess.check_output(
             ["git", "worktree", "list", "--porcelain"],
             cwd=cwd,
@@ -44,7 +56,7 @@ def _common_env():
             text=True,
             timeout=2,
         )
-        common = pathlib.Path(common_dir).resolve() if common_dir else None
+        common = pathlib.Path(common_dir).resolve()
         for line in listing.splitlines():
             if line.startswith("worktree "):
                 main = pathlib.Path(line[len("worktree "):]).resolve()
@@ -60,7 +72,7 @@ def _common_env():
 def _key():
     if os.environ.get("OPENROUTER_API_KEY"):
         return os.environ["OPENROUTER_API_KEY"]
-    candidates = [pathlib.Path(__file__).resolve().parent.parent / ".env"]
+    candidates = [_repo_root() / ".env"]
     common_env = _common_env()
     if common_env and common_env not in candidates:
         candidates.append(common_env)

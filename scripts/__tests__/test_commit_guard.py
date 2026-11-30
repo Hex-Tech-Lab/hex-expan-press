@@ -222,6 +222,14 @@ STUB_GUARD = (
     "pathlib.Path(os.environ['GUARD_MARKER']).write_text('ran\\n')\n"
     "sys.exit(int(os.environ.get('GUARD_EXIT', '0')))\n"
 )
+# The hook copies scripts/jev.py from HEAD next to the guard, so a stub guard repo needs one too.
+STUB_JEV = "# stub jev for hook tests\n"
+# A staged edit to the guard that would pass everything and leave its own marker. It must never run.
+TAMPERED_GUARD = (
+    "import os, pathlib, sys\n"
+    "pathlib.Path(os.environ['TAMPER_MARKER']).write_text('tampered ran\\n')\n"
+    "sys.exit(0)\n"
+)
 
 
 def _git_env(tmp):
@@ -245,6 +253,16 @@ def _sh(args, *, cwd, env):
     return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
 
 
+def _shim_env(tmp, name, env, body, cmd="git"):
+    """Put a fake `cmd` first on PATH, running the sh `body`. REAL_GIT names the real git for pass-through."""
+    shim_dir = Path(tmp) / f"{name}-bin"
+    shim_dir.mkdir()
+    shim = shim_dir / cmd
+    shim.write_text("#!/bin/sh\n" + body)
+    shim.chmod(0o755)
+    return {**env, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}", "REAL_GIT": shutil.which("git")}
+
+
 def _new_repo(tmp, name, env):
     repo = Path(tmp) / name
     repo.mkdir(parents=True)
@@ -262,6 +280,7 @@ def _seed(repo, env, *, guard=True, real_guard=False):
             shutil.copy2(REPO_ROOT / "scripts" / name, repo / "scripts" / name)
     elif guard:
         (repo / "scripts" / "commit_guard.py").write_text(STUB_GUARD)
+        (repo / "scripts" / "jev.py").write_text(STUB_JEV)
     _sh(["git", "add", "-A"], cwd=repo, env=env)
     r = _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed"], cwd=repo, env=env)
     assert r.returncode == 0, r.stderr
@@ -321,30 +340,84 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         r = _sh([str(self._hook(repo))], cwd=repo, env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("cannot identify the repository", r.stderr)
+        self.assertIn("exited 128", r.stderr)
+        self.assertIn("fatal:", r.stderr)  # git's own stderr is surfaced, not discarded
         self.assertFalse(self.marker.exists())
+
+    def test_unborn_head_fails_closed_with_git_reason_and_guard_does_not_run(self):
+        repo = self._guarded_repo()
+        head = _sh(["git", "symbolic-ref", "HEAD"], cwd=repo, env=self.env).stdout.strip()
+        self.assertEqual(_sh(["git", "update-ref", "-d", head], cwd=repo, env=self.env).returncode, 0)
+        r = _sh([str(self._hook(repo))], cwd=repo, env=self.env_guard)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("cannot read HEAD", r.stderr)
+        self.assertIn("exited 128", r.stderr)
+        self.assertIn("Not a valid object name HEAD", r.stderr)  # git's stderr, verbatim
+        self.assertFalse(self.marker.exists())
+
+    def test_head_without_guard_fails_closed_and_guard_does_not_run(self):
+        repo = self._guarded_repo()
+        # Commit the removal first: HEAD still has the guard, so this commit is judged and passes.
+        _sh(["git", "rm", "-q", "scripts/commit_guard.py", "scripts/jev.py"], cwd=repo, env=self.env)
+        self.assertEqual(_sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "drop guard"],
+                             cwd=repo, env=self.env_guard).returncode, 0)
+        self.marker.unlink()
+        r = _commit(repo, self.env_guard)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("HEAD has no scripts/commit_guard.py", r.stderr)
+        self.assertFalse(self.marker.exists())
+
+    def test_staged_guard_removal_without_marker_is_judged_by_the_head_guard(self):
+        repo = self._guarded_repo()
+        gd = Path(_sh(["git", "rev-parse", "--absolute-git-dir"], cwd=repo, env=self.env).stdout.strip())
+        (gd / "commit-guard-enabled").unlink()  # a checkout with no install marker
+        _sh(["git", "rm", "-q", "scripts/commit_guard.py"], cwd=repo, env=self.env)
+        r = _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "drop guard"], cwd=repo,
+                env={**self.env_guard, "GUARD_EXIT": "3"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("guard exited 3", r.stderr)  # the HEAD copy judged the removal
+        self.assertTrue(self.marker.exists())
+
+    def test_working_tree_guard_deletion_does_not_disable_the_head_guard(self):
+        repo = self._guarded_repo()
+        (repo / "scripts" / "commit_guard.py").unlink()  # unstaged: HEAD still has the guard
+        r = _commit(repo, self.env_guard)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.marker.exists())  # the HEAD copy ran
+
+    def test_staged_guard_edit_cannot_weaken_the_guard(self):
+        repo = self._guarded_repo()
+        tamper_marker = self.tmp / "tamper-ran"
+        (repo / "scripts" / "commit_guard.py").write_text(TAMPERED_GUARD)
+        _sh(["git", "add", "scripts/commit_guard.py"], cwd=repo, env=self.env)
+        (repo / "note.txt").write_text("note\n")
+        _sh(["git", "add", "note.txt"], cwd=repo, env=self.env)
+        env = {**self.env_guard, "GUARD_EXIT": "3", "TAMPER_MARKER": str(tamper_marker)}
+        r = _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "weaken"], cwd=repo, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("guard exited 3", r.stderr)  # the HEAD copy judged the commit
+        self.assertTrue(self.marker.exists())
+        self.assertFalse(tamper_marker.exists())  # the staged copy never ran
 
     def test_empty_toplevel_fails_closed_and_guard_does_not_run(self):
         repo = self._guarded_repo()
-        shim_dir = self.tmp / "empty-toplevel-bin"
-        shim_dir.mkdir()
-        shim = shim_dir / "git"
-        shim.write_text('#!/bin/sh\nif [ "$1" = rev-parse ] && [ "$2" = --show-toplevel ]; then exit 0; fi\n'
+        env = _shim_env(self.tmp, "empty-toplevel", self.env_guard,
+                        'if [ "$1" = rev-parse ] && [ "$2" = --show-toplevel ]; then exit 0; fi\n'
                         'exec "$REAL_GIT" "$@"\n')
-        shim.chmod(0o755)
-        env = {**self.env_guard, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}",
-               "REAL_GIT": shutil.which("git")}
         r = _sh([str(self._hook(repo))], cwd=repo, env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("returned an empty path", r.stderr)
         self.assertFalse(self.marker.exists())
 
-    def test_guard_file_missing_in_guarded_repo_fails_closed(self):
-        repo = self._guarded_repo()
-        (repo / "scripts" / "commit_guard.py").unlink()
-        r = _commit(repo, self.env_guard)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("guard file missing", r.stderr)
+    def test_repo_with_no_guard_and_no_marker_passes_through_the_hook_directly(self):
+        guarded = self._guarded_repo("guarded")
+        plain = _new_repo(self.tmp, "plain-direct", self.env)
+        _seed(plain, self.env_guard, guard=False)
+        r = _sh([str(self._hook(guarded))], cwd=plain, env=self.env_guard)
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(self.marker.exists())
+        plain_gd = Path(_sh(["git", "rev-parse", "--absolute-git-dir"], cwd=plain, env=self.env).stdout.strip())
+        self.assertFalse((plain_gd / "commit-guard").exists())  # no guard copy was materialised
 
     def test_unguarded_repo_sharing_hooks_path_passes_through(self):
         guarded = self._guarded_repo("guarded")
@@ -388,7 +461,11 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         wt = self.tmp / "older-wt"
         r = _sh(["git", "worktree", "add", "-q", "-b", "older-wt", str(wt)], cwd=repo, env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        (wt / "scripts" / "commit_guard.py").unlink()  # this branch predates the guard
+        # This branch predates the guard: its own history removes the guard, so neither its HEAD nor its checkout has it.
+        _sh(["git", "rm", "-q", "scripts/commit_guard.py", "scripts/jev.py"], cwd=wt, env=self.env)
+        r = _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "predates guard"], cwd=wt, env=self.env_guard)
+        self.assertEqual(r.returncode, 0, r.stderr)  # the removal itself is judged by the HEAD guard, which passes
+        self.marker.unlink()
         r = _commit(wt, self.env_guard)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(self.marker.exists())
@@ -401,16 +478,21 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         self.assertIn("refusing to install", r.stderr)
         self.assertFalse(self._hook(repo).exists())
 
+    def test_install_refuses_when_head_lacks_the_guard_and_writes_no_hook(self):
+        repo = _new_repo(self.tmp, "uncommitted-guard", self.env)
+        _seed(repo, self.env_guard, guard=False)  # commits the installer only
+        (repo / "scripts" / "commit_guard.py").write_text(STUB_GUARD)  # in the working tree, never committed
+        (repo / "scripts" / "jev.py").write_text(STUB_JEV)
+        r = _install(repo, self.env_guard)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("HEAD has no scripts/commit_guard.py", r.stderr)
+        self.assertFalse(self._hook(repo).exists())
+
     def test_failed_install_keeps_previous_hook_and_leaves_no_temp_file(self):
         repo = self._guarded_repo()
         hook = self._hook(repo)
         before = hook.read_bytes()
-        shim_dir = self.tmp / "failing-mv-bin"
-        shim_dir.mkdir()
-        mv = shim_dir / "mv"
-        mv.write_text("#!/bin/sh\nexit 1\n")
-        mv.chmod(0o755)
-        env = {**self.env_guard, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
+        env = _shim_env(self.tmp, "failing-mv", self.env_guard, "exit 1\n", cmd="mv")
         r = _install(repo, env)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(hook.read_bytes(), before)
@@ -420,12 +502,7 @@ class CommitGuardHookRealGitTests(unittest.TestCase):
         repo = self._guarded_repo()
         hook = self._hook(repo)
         before = hook.read_bytes()
-        shim_dir = self.tmp / "failing-chmod-bin"
-        shim_dir.mkdir()
-        chmod = shim_dir / "chmod"
-        chmod.write_text("#!/bin/sh\nexit 1\n")
-        chmod.chmod(0o755)
-        env = {**self.env_guard, "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
+        env = _shim_env(self.tmp, "failing-chmod", self.env_guard, "exit 1\n", cmd="chmod")
         r = _install(repo, env)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(hook.read_bytes(), before)
@@ -461,6 +538,37 @@ class JevCommonEnvTests(unittest.TestCase):
         r = self._common_env_from(linked)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(Path(r.stdout.strip()).resolve(), (main / ".env").resolve())
+
+    def test_empty_git_common_dir_fails_with_a_clear_error_and_returns_none(self):
+        main = _new_repo(self.tmp, "empty-common", self.env)
+        _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "seed"], cwd=main, env=self.env)
+        env = _shim_env(self.tmp, "empty-common", self.env,
+                        'for a in "$@"; do [ "$a" = --git-common-dir ] && exit 0; done\n'
+                        'exec "$REAL_GIT" "$@"\n')
+        (main / "scripts").mkdir(exist_ok=True)
+        shutil.copy2(REPO_ROOT / "scripts" / "jev.py", main / "scripts" / "jev.py")
+        r = _sh([sys.executable, "-c", "import jev; print(jev._common_env())"], cwd=main / "scripts", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "None")  # no .env path is invented from an empty value
+        self.assertIn("common-dir .env lookup skipped", r.stderr)
+        self.assertIn("returned an empty path", r.stderr)
+
+    def test_hook_root_override_reads_the_judged_worktrees_own_env(self):
+        # Regression: the trusted copy runs from the git dir, so its own .env must come from COMMIT_GUARD_REPO_ROOT.
+        main = _new_repo(self.tmp, "env-main", self.env)
+        _sh(["git", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "seed"], cwd=main, env=self.env)
+        (main / ".env").write_text("OPENROUTER_API_KEY=dummy-main-key\n")  # temp dummy, never the live .env
+        linked = self.tmp / "env-linked"
+        self.assertEqual(_sh(["git", "worktree", "add", "-q", "-b", "env-wt", str(linked)], cwd=main, env=self.env).returncode, 0)
+        (linked / ".env").write_text("OPENROUTER_API_KEY=dummy-worktree-key\n")
+        gd = Path(_sh(["git", "rev-parse", "--absolute-git-dir"], cwd=linked, env=self.env).stdout.strip())
+        copy_dir = gd / "commit-guard"
+        copy_dir.mkdir()
+        shutil.copy2(REPO_ROOT / "scripts" / "jev.py", copy_dir / "jev.py")
+        env = {**self.env, "COMMIT_GUARD_REPO_ROOT": str(linked)}
+        r = _sh([sys.executable, "-c", "import jev; print(jev._key())"], cwd=copy_dir, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "dummy-worktree-key")
 
     def test_external_git_dir_returns_no_env_instead_of_the_git_dir_parent(self):
         work = self.tmp / "work"
