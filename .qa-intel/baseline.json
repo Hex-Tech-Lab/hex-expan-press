@@ -2895,14 +2895,6 @@
     "reason": "Same reviewed branch as the entry above."
   },
   {
-    "file": "supabase/migrations/20260926000200_profiles_marketing.sql",
-    "severity": "high",
-    "title": "Personal email column without a retention or erasure mechanism",
-    "why": "Marketing profile email stored with no deletion path in the migration. Debt class V11 (buyer data retention).",
-    "fix": "Add the retention and erasure mechanism with the PR #167 retention work, or record the consent-based retention decision.",
-    "reason": "Known debt V11, tracked with the PR #167 retention decision (3-year minimum, erasure on request). Remove this entry when the mechanism lands."
-  },
-  {
     "file": "payments/sync_book_identity.ts",
     "severity": "medium",
     "title": "Reliability: dotenv config() call omits override: true",
