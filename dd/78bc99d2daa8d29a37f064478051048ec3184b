@@ -1,0 +1,49 @@
+scripts/lessons/summarise_classified.py
+  s_0c865bbd36aa90::t_f23b0949f13059 1-7,11-45
+scripts/lessons/__tests__/vectors.test.ts
+  s_0c865bbd36aa90::t_88c6a87384e88d 19-36
+scripts/lessons/classify_review_findings.py
+  s_0c865bbd36aa90::t_9d77c99cc1174b 90-99,105-111,119-120,123-124,130-145
+  s_0c865bbd36aa90::t_6c4c6d2ee7b29a 16
+scripts/lessons/__tests__/test_classify_review_findings.py
+  s_0c865bbd36aa90::t_7da7a302acc68c 56-87
+  s_0c865bbd36aa90::t_63b2a7e3d879ad 101-111
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201-http-optin.test.ts
+  s_0c865bbd36aa90::t_f84844865a71cb 32-53
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_0c865bbd36aa90::t_e8feb09faae1c3 138
+  s_0c865bbd36aa90::t_4c972eb2685d97 55-57
+  s_0c865bbd36aa90::t_73165f3cfc625f 15,78-81,88-90,99-105
+  s_0c865bbd36aa90::t_569964f58ed244 16-31
+  s_0c865bbd36aa90::t_2de01fe6a2c389 137
+  s_0c865bbd36aa90::t_794c5fbe48dc9f 106
+scripts/lessons/__tests__/test_summarise_classified.py
+  s_0c865bbd36aa90::t_9450fa8400c55d 1-63
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201.test.ts
+  s_0c865bbd36aa90::t_746615aa996c0e 81-90
+.qa-intel/baseline.json
+  s_0c865bbd36aa90::t_605aba1f6cc9e0 2904-2911
+scripts/qa-intel/engine/rules/__tests__/lessons-20261130.test.ts
+  s_0c865bbd36aa90::t_f3633a8cc9c21e 70
+  s_0c865bbd36aa90::t_3be29e3fd9487c 72
+  s_0c865bbd36aa90::t_e5739ca9f37ce1 37-40
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_0c865bbd36aa90::t_983987fa97fc62 126-133
+  s_0c865bbd36aa90::t_0ceac2d9a5237f 112-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd78bc99d2daa8d29a37f064478051048ec3184b",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
