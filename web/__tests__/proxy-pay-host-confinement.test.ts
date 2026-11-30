@@ -103,23 +103,18 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     }
   });
 
-  it("blocks non-US x-vercel-ip-country on pay checkout page and API with 403 while allowing US and buyer legal pages", async () => {
+  it("passes pay checkout page and API through for buyers in any country (worldwide checkout, no country gate)", async () => {
     const { proxy } = await import("../proxy");
-    const blockedPage = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": "DE" }) as never);
-    expect(blockedPage.status).toBe(403);
+    for (const country of ["US", "DE", "GB", "EG"]) {
+      const page = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": country }) as never);
+      expect(page.status, country).toBe(200);
 
-    const blockedApi = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "DE" }) as never);
-    expect(blockedApi.status).toBe(403);
-    expect(await blockedApi.json()).toMatchObject({ ok: false, code: "country_not_supported" });
+      const api = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": country }) as never);
+      expect(api.status, country).toBe(200);
+      expect(api.headers.get("content-type") ?? "", country).not.toContain("application/json");
+    }
 
-    const blockedHead = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "GB" }, "HEAD") as never);
-    expect(blockedHead.status).toBe(403);
-    expect(await blockedHead.text()).toBe("");
-
-    const allowedUs = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": "US" }) as never);
-    expect(allowedUs.status).toBe(200);
-
-    const allowedLegal = await proxy(hostRequest("https://pay.expanpress.com/books/legal/terms.html", { "x-vercel-ip-country": "DE" }) as never);
-    expect(allowedLegal.status).toBe(200);
+    const legal = await proxy(hostRequest("https://pay.expanpress.com/books/legal/terms.html", { "x-vercel-ip-country": "DE" }) as never);
+    expect(legal.status).toBe(200);
   });
 });

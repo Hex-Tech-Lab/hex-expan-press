@@ -1,5 +1,5 @@
 # PICT pairwise model for pay. root branding and host confinement routing
-# (web/proxy.ts: payRootHtml, E2E_PROXY_HOST_OVERRIDE, buyerCountryBlocked, host redirects, noindex).
+# (web/proxy.ts: payRootHtml, E2E_PROXY_HOST_OVERRIDE, host redirects, noindex).
 # Run: /usr/local/bin/pict docs/testing/pairwise/pay_root.model.txt > docs/testing/pairwise/pay_root.rows.tsv
 
 url_host: pay_host, main_host, www_host, localhost

@@ -59,16 +59,6 @@ export function jsonError(status: number, error: string, code?: string): NextRes
   return NextResponse.json({ ok: false, error, code }, { status });
 }
 
-export function buyerCountryError(request: NextRequest): NextResponse | null {
-  const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
-  if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
-  return jsonError(
-    403,
-    "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.",
-    "country_not_supported",
-  );
-}
-
 export function creatorHandleOf(product: ProductRow, productRef: string): string | undefined {
   const rel = product.creators;
   const handle = Array.isArray(rel) ? rel[0]?.handle : rel?.handle;

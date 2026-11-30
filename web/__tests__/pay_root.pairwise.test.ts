@@ -144,10 +144,6 @@ describe(`pay_root: ${EXPECTED_ROW_COUNT} PICT pairwise rows`, () => {
           expect(res.headers.get("location")).toBeNull();
           return;
         }
-        if (isCheckout && row.country === "DE") {
-          expect(res.status).toBe(403);
-          return;
-        }
         expect(res.status).toBe(200);
         if (row.path === "buyer_providers") {
           expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -156,10 +152,6 @@ describe(`pay_root: ${EXPECTED_ROW_COUNT} PICT pairwise rows`, () => {
       }
 
       // Non-pay host
-      if (isCheckout && row.country === "DE") {
-        expect(res.status).toBe(403);
-        return;
-      }
       if (isCheckout && (effectiveHost === "main_host" || effectiveHost === "www_host")) {
         expect(res.status).toBe(307);
         expect(res.headers.get("location")).toBe(`https://pay.expanpress.com${reqPath}`);

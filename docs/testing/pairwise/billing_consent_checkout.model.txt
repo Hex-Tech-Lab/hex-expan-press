@@ -17,7 +17,7 @@
 #   rail_mode     : host class of the active rail's checkout_url (live host, or sandbox host)
 #   buyer_email   : buyer_email parameter (absent; valid; invalid shape; typo_suggested = valid shape with a likely domain typo)
 #   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on overlay/creem and persisted by webhook)
-#   buyer_country : x-vercel-ip-country header (us = US; us_territory = PR, VI, GU, AS, MP; non_us = outside the allow list)
+#   buyer_country : x-vercel-ip-country header (us = US; us_territory = PR, VI, GU, AS, MP; non_us = any country outside the US and its territories; no outcome effect since worldwide checkout, 2026-11-30)
 #   creator_kind  : owner of the product (creator = external creator, C1-C3 gate applies; house = creators.is_house, consent gate skipped)
 
 consent_kind: C1_data_accuracy, C2_release_approval, C3_revenue_split

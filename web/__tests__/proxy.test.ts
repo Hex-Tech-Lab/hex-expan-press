@@ -759,35 +759,32 @@ describe("B2C/B2B routing matrix: host x path", () => {
     }
   });
 
-  it("blocks non-US x-vercel-ip-country on checkout routes with 403 while permitting US", async () => {
+  it("has no buyer country gate on checkout routes: US and non-US buyers both pass through (worldwide checkout)", async () => {
     const { proxy } = await import("../proxy");
-    const blocked = await proxy({
+    for (const country of ["US", "DE", "GB", "EG"]) {
+      for (const accept of ["application/json", "text/html,application/xhtml+xml"]) {
+        const res = await proxy({
+          cookies: { getAll: () => [], set: () => {} },
+          url: "https://pay.expanpress.com/checkout/abc",
+          method: "GET",
+          headers: new Headers({ "x-vercel-ip-country": country, accept }),
+        } as never);
+        expect(res.status, `${country} ${accept}`).toBe(200);
+        expect(res.headers.get("content-type") ?? "", `${country} ${accept}`).not.toContain("text/plain");
+      }
+    }
+  });
+
+  it("keeps the main-host checkout redirect to the pay host for a non-US buyer (redirect is not a country gate)", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy({
       cookies: { getAll: () => [], set: () => {} },
-      url: "https://pay.expanpress.com/checkout/abc",
+      url: "https://expanpress.com/checkout/abc",
       method: "GET",
       headers: new Headers({ "x-vercel-ip-country": "DE" }),
     } as never);
-    expect(blocked.status).toBe(403);
-
-    const allowed = await proxy({
-      cookies: { getAll: () => [], set: () => {} },
-      url: "https://pay.expanpress.com/checkout/abc",
-      method: "GET",
-      headers: new Headers({ "x-vercel-ip-country": "US" }),
-    } as never);
-    expect(allowed.status).toBe(200);
-
-    const blockedHtml = await proxy({
-      cookies: { getAll: () => [], set: () => {} },
-      url: "https://pay.expanpress.com/checkout/abc",
-      method: "GET",
-      headers: new Headers({ "x-vercel-ip-country": "DE", accept: "text/html,application/xhtml+xml" }),
-    } as never);
-    expect(blockedHtml.status).toBe(403);
-    expect(blockedHtml.headers.get("content-type")).toContain("text/html");
-    const htmlBody = await blockedHtml.text();
-    expect(htmlBody).toContain("403 Forbidden");
-    expect(htmlBody).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://pay.expanpress.com/checkout/abc");
   });
 
   it("sets X-Robots-Tag noindex, nofollow on service-provider pages", async () => {

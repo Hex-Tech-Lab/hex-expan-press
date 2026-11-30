@@ -238,27 +238,8 @@ describe("consistency surfaces: PICT pairwise", () => {
         headers,
       } as never);
 
-      if (row.buyer_country === "DE") {
-        expect(proxyRes.status).toBe(403);
-        const bodyText = await proxyRes.text();
-        if (row.checkout_method === "HEAD") {
-          expect(bodyText).toBe("");
-        } else if (row.checkout_path === "api") {
-          expect(proxyRes.headers.get("content-type")).toContain("application/json");
-          expect(JSON.parse(bodyText)).toMatchObject({ ok: false, code: "country_not_supported" });
-        } else if (row.accept_header === "html") {
-          expect(proxyRes.headers.get("content-type")).toContain("text/html");
-          expect(bodyText).toContain("403 Forbidden");
-          expect(bodyText).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
-          expect(bodyText).toContain(GLOBAL.storefront.b2c_landing_url);
-          expect(bodyText).toContain(GLOBAL.email.support);
-        } else {
-          expect(proxyRes.headers.get("content-type")).toContain("text/plain");
-          expect(bodyText).toContain("United States");
-        }
-      } else {
-        expect(proxyRes.status).toBe(200);
-      }
+      // Worldwide checkout (Option C): no buyer country is refused at the proxy, so every row passes through.
+      expect(proxyRes.status).toBe(200);
 
       // 2. Download landing (404 Not Found / 410 Gone / 500 Internal Server Error / 302 Found)
       const dlHeaders = new Headers();

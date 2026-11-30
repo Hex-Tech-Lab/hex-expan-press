@@ -3,7 +3,7 @@
 // pure loader directly — they must NEVER move, rename or delete the real data/settings
 // directory (an earlier version renamed it and left it stranded on 2026-10-01).
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, loadDeliverySection, loadEmailSection, loadStorefrontSection, loadBookPreviewSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -297,13 +297,19 @@ describe("settings registry: webhook_total_budget_ms (payments.webhook_total_bud
   });
 });
 
-describe("settings registry: allowed_buyer_countries (payments.allowed_buyer_countries)", () => {
-  it("defaults to US + DC + US territories and rejects invalid values", () => {
-    expect(GLOBAL.payments.allowed_buyer_countries).toEqual(["US", "PR", "VI", "GU", "AS", "MP"]);
-    expect(loadPaymentsSection(undefined).allowed_buyer_countries).toEqual(["US", "PR", "VI", "GU", "AS", "MP"]);
-    expect(loadPaymentsSection({ allowed_buyer_countries: ["us", " pr "] }).allowed_buyer_countries).toEqual(["US", "PR"]);
-    expect(loadPaymentsSection({ allowed_buyer_countries: [] }).allowed_buyer_countries).toEqual(["US", "PR", "VI", "GU", "AS", "MP"]);
-    expect(loadPaymentsSection({ allowed_buyer_countries: ["USA"] }).allowed_buyer_countries).toEqual(["US", "PR", "VI", "GU", "AS", "MP"]);
+describe("settings registry: buyer country gate removed (worldwide checkout, Option C)", () => {
+  it("does not expose allowed_buyer_countries and ignores a stale value in the stored settings", () => {
+    expect("allowed_buyer_countries" in GLOBAL.payments).toBe(false);
+    expect("allowed_buyer_countries" in loadPaymentsSection({ allowed_buyer_countries: ["US"] })).toBe(false);
+  });
+
+  it("treats a scalar or array section as defaults instead of throwing a TypeError from the in operator", () => {
+    expect(() => loadStorefrontSection("oops" as never)).not.toThrow();
+    expect(loadStorefrontSection("oops" as never)).toEqual(DEFAULT_GLOBAL.storefront);
+    expect(loadStorefrontSection(["x"] as never)).toEqual(DEFAULT_GLOBAL.storefront);
+    expect(loadBookPreviewSection("oops" as never)).toEqual(DEFAULT_GLOBAL.book_preview);
+    expect(loadPaymentsSection({ paddle: { overlay: "oops" } } as never).paddle.overlay).toEqual(DEFAULT_GLOBAL.payments.paddle.overlay);
+    expect(loadPaymentsSection({ paddle: { overlay: ["x"] } } as never).paddle.overlay).toEqual(DEFAULT_GLOBAL.payments.paddle.overlay);
   });
 });
 

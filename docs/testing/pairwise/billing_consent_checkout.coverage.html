@@ -190,8 +190,7 @@ persistence to rev 2)</li>
 <code>web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts</code>,
 one test per row, against
 <code>billing_consent_checkout.oracle.ts</code></li>
-<li><strong>Outcomes across the 45 rows:</strong> 12 x 400 Bad Request;
-29 x 403 Forbidden; 1 x 404 Not Found; 3 x 409 Conflict</li>
+<li><strong>Outcomes across the 46 rows (recomputed 2026-11-30 from the oracle; before the country gate was removed, 14 rows were 403 country_not_supported):</strong> 16 x 400 Bad Request; 22 x 403 Forbidden; 4 x 409 Conflict; 2 x 302 Found; 2 x 503 Service Unavailable</li>
 </ul>
 <h2 id="factors-added-in-rev-3">Factors added in rev 3</h2>
 <ul>
@@ -263,7 +262,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>absent</code></td>
 <td><code>checked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #1</td>
 </tr>
 <tr>
@@ -314,7 +313,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #4</td>
 </tr>
 <tr>
@@ -365,7 +364,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>checked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #7</td>
 </tr>
 <tr>
@@ -416,7 +415,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>invalid</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #10</td>
 </tr>
 <tr>
@@ -467,7 +466,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #13</td>
 </tr>
 <tr>
@@ -535,7 +534,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #17</td>
 </tr>
 <tr>
@@ -586,7 +585,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>valid</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #20</td>
 </tr>
 <tr>
@@ -603,7 +602,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>invalid</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #21</td>
 </tr>
 <tr>
@@ -637,7 +636,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>absent</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #23</td>
 </tr>
 <tr>
@@ -705,7 +704,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>invalid</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #27</td>
 </tr>
 <tr>
@@ -722,7 +721,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #28</td>
 </tr>
 <tr>
@@ -739,7 +738,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>absent</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #29</td>
 </tr>
 <tr>
@@ -994,7 +993,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>typo_suggested</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #44</td>
 </tr>
 <tr>
@@ -1011,7 +1010,7 @@ persistence (with <code>redirect</code> / absent consent remaining
 <td><code>valid</code></td>
 <td><code>unchecked</code></td>
 <td><code>non_us</code></td>
-<td>403 (country_not_supported)</td>
+<td>no country gate since 2026-11-30 (outcome from the oracle)</td>
 <td>billing_consent_checkout.pairwise.test.ts row #45</td>
 </tr>
 </tbody>

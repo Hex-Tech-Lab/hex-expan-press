@@ -90,10 +90,9 @@ function sandboxOpen(row: PairwiseRow): boolean {
 
 /** Expected HTTP outcome for one row, in the order the checkout route evaluates its gates. */
 export function expectedOutcome(row: PairwiseRow): Outcome {
-  // 1. Geo gate: the US, its territories, and DC only. It runs before any other check.
-  if (row.buyer_country === "non_us") return { status: 403, code: "country_not_supported" };
+  // buyer_country has no outcome effect: checkout is worldwide (Option C), so US and non-US buyers take the same path.
 
-  // 2. Buyer email shape: a malformed address is a 400 before the product is looked up. Overlay POST also requires an email.
+  // 1. Buyer email shape: a malformed address is a 400 before the product is looked up. Overlay POST also requires an email.
   if (row.buyer_email === "invalid" || (row.provider_path === "overlay" && row.buyer_email === "absent")) {
     return { status: 400, code: "buyer_email_invalid" };
   }

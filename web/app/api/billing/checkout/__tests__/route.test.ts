@@ -1272,9 +1272,12 @@ describe("billing/checkout HEAD handler", () => {
     expect(badEmailRes.status).toBe(400);
     expect(await badEmailRes.text()).toBe("");
 
-    const blockedCountryRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD", headers: { "x-vercel-ip-country": "DE" } }));
-    expect(blockedCountryRes.status).toBe(403);
-    expect(await blockedCountryRes.text()).toBe("");
+    // Worldwide checkout (Option C): a non-US buyer gets the same HEAD status as a US buyer, never a country 403.
+    const worldwideRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD", headers: { "x-vercel-ip-country": "DE" } }));
+    const usRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD", headers: { "x-vercel-ip-country": "US" } }));
+    expect(worldwideRes.status).toBe(usRes.status);
+    expect(worldwideRes.status).not.toBe(403);
+    expect(await worldwideRes.text()).toBe("");
 
     adminModule.mockAdminClient = gateAdminClient({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "gated" }, error: null });
     const gatedRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD" }));
@@ -1778,7 +1781,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
   });
 });
 
-describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-only geo gate", () => {
+describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 worldwide checkout (country gate removed)", () => {
   beforeEach(() => {
     adminModule.mockAdminClient = gateAdminClient();
     vi.mocked(MatrixRouter.getNextProvider).mockReset();
@@ -1838,24 +1841,20 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
   });
 
-  it("blocks non-US countries with 403 country_not_supported on GET and POST, and allows US + territories", async () => {
+  it("accepts buyers from any country on GET and POST with no country_not_supported gate (worldwide checkout)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    const getBlocked = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
-    expect(getBlocked.status).toBe(403);
-    expect(await getBlocked.json()).toMatchObject({ ok: false, code: "country_not_supported" });
+    for (const country of ["US", "PR", "DE", "GB", "JP", "EG"]) {
+      const ok = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": country } }));
+      expect(ok.status, country).toBe(302);
+    }
 
-    const postBlocked = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+    const postAny = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-vercel-ip-country": "GB" },
       body: new URLSearchParams({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com" }).toString(),
     }));
-    expect(postBlocked.status).toBe(403);
-    expect(await postBlocked.json()).toMatchObject({ ok: false, code: "country_not_supported" });
-
-    for (const country of ["US", "PR", "VI", "GU", "AS", "MP"]) {
-      const ok = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": country } }));
-      expect(ok.status, country).toBe(302);
-    }
+    expect(postAny.status).toBe(303);
+    expect(await postAny.text()).not.toContain("country_not_supported");
   });
 
   it("reads supports_reference_id and theme_param capabilities from PAYMENT_PROVIDERS (B-05 + checkout branding)", async () => {

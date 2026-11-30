@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL } from "../payments/src/settings_registry";
-import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
+import { renderBrandedB2cHtml } from "./src/lib/branded-html";
 
 /**
  * Session-refresh boundary (Wave 5.1, P1): the ONLY place in Next.js where a
@@ -52,36 +52,6 @@ function applyNoindexHeader(response: NextResponse, path: string): NextResponse 
 // /api/billing/checkoutevil to pay, which bounced it back to main in a loop (Cubic P2, 2026-10-15).
 const isPayCheckoutApi = (path: string): boolean => PAY_ALLOWED_EXACT_API.includes(path) || path.startsWith("/api/billing/checkout/");
 
-function buyerCountryBlocked(request: NextRequest, path: string): NextResponse | null {
-  if (!path.startsWith("/checkout/") && !isPayCheckoutApi(path)) return null;
-  const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
-  if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
-  // 403 Forbidden: HEAD stays bodyless, API stays JSON, browser HTML requests get the branded 403 Forbidden page.
-  if (request.method === "HEAD") return new NextResponse(null, { status: 403 });
-  const msg = "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.";
-  if (isPayCheckoutApi(path)) {
-    return NextResponse.json({ ok: false, error: msg, code: "country_not_supported" }, { status: 403 });
-  }
-  if (acceptsHtml(request.headers)) {
-    const html = renderBrandedB2cHtml({
-      title: "403 Forbidden · US-only checkout",
-      kicker: "403 Forbidden · Region restriction",
-      heading: "Checkout is currently US-only",
-      body: msg,
-      includeSupportLink: true,
-    });
-    return new NextResponse(html, {
-      status: 403,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "x-robots-tag": "noindex, nofollow",
-      },
-    });
-  }
-  return new NextResponse(msg, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
-}
-
 /** Small 200 OK landing page for bare pay.expanpress.com/ (LV-05). Stays strictly on-brand and B2C-confined:
  *  uses the storefront {expanpress} wordmark, tokens, type and card styles; links only to the registry B2C
  *  catalog and the buyer legal set on pay, never to creator/B2B pages. */
@@ -129,12 +99,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     // Pay serves /, checkout, legal pages and their assets only. Everything else is a hard 404: no redirect
     // to the main site, so a pay URL never bounces to the apex or www.
     if (!allowed) return new NextResponse(null, { status: 404 });
-    const blocked = buyerCountryBlocked(request, path);
-    if (blocked) return blocked;
     return applyNoindexHeader(NextResponse.next({ request }), path);
   }
-  const blocked = buyerCountryBlocked(request, path);
-  if (blocked) return blocked;
   if ((host === MAIN_HOST || host === WWW_HOST) && (path.startsWith("/checkout/") || isPayCheckoutApi(path))) {
     return NextResponse.redirect(new URL(path + url.search, PAY_ORIGIN), 307);
   }

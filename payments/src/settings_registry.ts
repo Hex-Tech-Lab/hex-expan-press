@@ -177,8 +177,6 @@ export interface GlobalSettings {
     /** Explicit opt-in for sandbox checkout acceptance (sandbox checkout_mode and sandbox.* rail hosts)
      *  on non-production runtimes. Default false (fail closed); production always refuses regardless. */
     sandbox_checkout_enabled: boolean;
-    /** ISO 3166-1 alpha-2 buyer country codes permitted at checkout (launch: US + DC/territories). */
-    allowed_buyer_countries: string[];
   };
   /** Buyer-facing storefront links, publisher name, card copy, and registry-driven asset paths. `b2c_landing_url` is the logo
    *  target on the thank-you page. `brand_name` is the publisher's name: a creator whose display name equals it is the house, and
@@ -561,7 +559,6 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
     sandbox_checkout_enabled: false,
-    allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
       js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js",
@@ -984,7 +981,8 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  // A truthy scalar or array section (corrupt or hand-edited settings) must not reach `in`, which throws a TypeError on a primitive.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1078,17 +1076,6 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("sandbox_checkout_enabled");
     }
   }
-  let allowedBuyerCountries = defaults.allowed_buyer_countries;
-  if (p.allowed_buyer_countries !== undefined) {
-    const list = Array.isArray(p.allowed_buyer_countries)
-      ? p.allowed_buyer_countries.map((c) => String(c).trim().toUpperCase())
-      : null;
-    if (list && list.length > 0 && list.every((c) => /^[A-Z]{2}$/.test(c))) {
-      allowedBuyerCountries = list;
-    } else {
-      fallbacks.push("allowed_buyer_countries");
-    }
-  }
   let routing = defaults.routing;
   if (p.routing !== undefined) {
     const rawRouting = p.routing as unknown as Record<string, unknown> | null;
@@ -1153,7 +1140,6 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
-    allowed_buyer_countries: allowedBuyerCountries,
   };
 }
 
@@ -1228,7 +1214,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1936,7 +1922,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:

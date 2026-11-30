@@ -106,7 +106,7 @@ for (const viewport of [
       expect(consoleErrors).toEqual([]);
     });
 
-    test("Checkout 403 Forbidden (non-US) and Download 404 Not Found render branded HTML pages", async ({ page }) => {
+    test("Download 404 Not Found renders branded HTML and checkout is not refused by country (worldwide)", async ({ page }) => {
       // Download 404 Not Found in browser (Accept: text/html)
       const dlRes = await page.goto("/books/d/00000000000000000000000000000000");
       expect(dlRes?.status()).toBe(404);
@@ -115,19 +115,16 @@ for (const viewport of [
       await expect(page.locator(`a[href="https://expanpress.com/books"]`).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
-      // Checkout 403 Forbidden (non-US geo-gate) via browser navigation with x-vercel-ip-country: DE
+      // Worldwide checkout (Option C): a non-US buyer is not refused with 403 Forbidden on the browser checkout page.
       await page.setExtraHTTPHeaders({ "x-vercel-ip-country": "DE" });
       const coRes = await page.goto(`/checkout/${E2E.liveProductId}`);
-      expect(coRes?.status()).toBe(403);
-      await expect(page.locator("header .wordmark")).toHaveText("{expanpress}");
-      await expect(page.getByText(/403 Forbidden/i)).toBeVisible();
-      await expect(page.locator(`a[href="https://expanpress.com/books"]`).first()).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+      expect(coRes?.status()).not.toBe(403);
+      await expect(page.getByText(/403 Forbidden/i)).toHaveCount(0);
     });
   });
 }
 
-test("Checkout API 403 Forbidden still returns JSON while HTML GET returns branded 403 Forbidden", async () => {
+test("Checkout is worldwide: a non-US buyer gets no country 403 on API or HTML checkout (Option C)", async () => {
   const pay = await apiRequest.newContext({
     baseURL: APP_URL,
     maxRedirects: 0,
@@ -135,15 +132,11 @@ test("Checkout API 403 Forbidden still returns JSON while HTML GET returns brand
   });
   try {
     const apiRes = await pay.post("/api/billing/checkout", { data: { product: E2E.liveProductId } });
-    expect(apiRes.status()).toBe(403);
-    expect(await apiRes.json()).toMatchObject({ ok: false, code: "country_not_supported" });
+    expect(apiRes.status()).not.toBe(403);
+    expect(await apiRes.text()).not.toContain("country_not_supported");
 
     const htmlRes = await pay.get(`/checkout/${E2E.liveProductId}`, { headers: { accept: "text/html" } });
-    expect(htmlRes.status()).toBe(403);
-    expect(htmlRes.headers()["content-type"]).toContain("text/html");
-    const html = await htmlRes.text();
-    expect(html).toContain("403 Forbidden");
-    expect(html).toContain("{</span><span class=\"name\">expanpress</span>");
+    expect(htmlRes.status()).not.toBe(403);
   } finally {
     await pay.dispose();
   }

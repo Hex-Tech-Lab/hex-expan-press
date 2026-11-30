@@ -12,7 +12,6 @@ import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
-  buyerCountryError,
   checkoutUrlProblem,
   creatorHandleOf,
   isHouseProduct,
@@ -189,9 +188,6 @@ async function handleCheckout(
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
 ): Promise<NextResponse> {
-  const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
-
   const { product, buyer, getAttr, expectedRail } = parsed;
   if (!product) return jsonError(400, "Missing product parameter in URL");
 
@@ -390,8 +386,6 @@ export function GET(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
   const parsed = await parsePostBody(request);
   if (!parsed.ok) return parsed.response;
   return handleCheckout(request, parsed.value, 303);
