@@ -1,0 +1,57 @@
+web/__tests__/consistency_surfaces.pairwise.test.ts
+  s_0c865bbd36aa90::t_c07a0402dda806 241-242
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.oracle.ts
+  s_0c865bbd36aa90::t_eae4c428e0ef60 93,95
+web/__tests__/proxy.test.ts
+  s_0c865bbd36aa90::t_517f5ee87d98d6 762-778,780,782,786-787
+web/proxy.ts
+  s_0c865bbd36aa90::t_df5ac99bf8697a 4
+web/e2e/consistency-high.spec.ts
+  s_0c865bbd36aa90::t_8b2b239b27eb5b 127,135-136,139
+  s_0c865bbd36aa90::t_e316c9101717d9 109
+  s_0c865bbd36aa90::t_badc78eae0067c 118,121-122
+web/public/books/legal/terms.html
+  s_0c865bbd36aa90::t_b3a8321eec2511 44
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_1918881d058f7b 984-985
+  s_0c865bbd36aa90::t_b7bf5881550223 1217
+  s_0c865bbd36aa90::t_ead33b0aed5db5 1925
+web/__tests__/proxy-pay-host-confinement.test.ts
+  s_0c865bbd36aa90::t_53ead7cf4b05c9 106,108-110,112-115,117-118
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_165109fdbba637 1784
+  s_0c865bbd36aa90::t_c52e1b116b4fa2 1844,1846-1849,1851,1857
+  s_0c865bbd36aa90::t_03c9cf0144833b 1856
+  s_0c865bbd36aa90::t_fd00b0d55d11fe 1275-1278,1280
+  s_0c865bbd36aa90::t_3481b0869b8108 1279
+payments/test/settings_registry_runtime.test.ts
+  s_0c865bbd36aa90::t_b7da945c7ef218 311-312
+  s_0c865bbd36aa90::t_9f2a00722b756b 300-303
+  s_0c865bbd36aa90::t_64ebc153c13386 6
+  s_0c865bbd36aa90::t_25c99467c9a301 305-310
+  s_0c865bbd36aa90::t_7812ca3dbf4307 304
+docs/testing/pairwise/billing_consent_checkout.coverage.html
+  s_0c865bbd36aa90::t_00d235347f14fc 193,265,316,367,418,469,537,588,605,639,707,724,741,996,1013
+docs/testing/pairwise/billing_consent_checkout.coverage.md
+  s_0c865bbd36aa90::t_cdbd61596f074c 8,19,22,25,28,31,35,38-39,41,45-47,62-63,79
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_0c865bbd36aa90::t_4d5bee0b2715c0 20
+docs/testing/pairwise/pay_root.model.txt
+  s_0c865bbd36aa90::t_584ef2d43e58ce 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bab31b2dbf57c8040df5b01fde0e56cc5531bc2c",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
