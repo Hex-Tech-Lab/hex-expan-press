@@ -1,0 +1,55 @@
+payments/src/retention.ts
+  s_0c865bbd36aa90::t_20093df98f8170 200
+  s_0c865bbd36aa90::t_87e6e96d4ba9a2 111
+  s_0c865bbd36aa90::t_4a1ca7b1a733ef 108-110
+  s_0c865bbd36aa90::t_b885bc0189bb8e 112-114,197-199
+  s_0c865bbd36aa90::t_7d5987199efa9a 201-203
+  s_8e4bdf9555bd37::t_98d16ed1fbc746 1-107,115-196,204-208
+web/src/lib/privacy/erasure-copy.ts
+  s_0c865bbd36aa90::t_3cbf37e77775b9 19-26
+  s_0c865bbd36aa90::t_b56c5d475a3c6e 16-18
+  s_0c865bbd36aa90::t_7c72dbf0439038 27
+  s_8e4bdf9555bd37::t_ce17aa20b9ade3 1-15
+package.json
+  s_0c865bbd36aa90::t_1315111fd1d471 47
+payments/test/retention.test.ts
+  s_0c865bbd36aa90::t_e496338d74aa0a 1-251
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_6e647ceb1b2ccc 127-129,2679-2681,4467-4470,5277-5279,7315-7320,9543-9544,10576-10577
+scripts/ops/register-retention-schedule.ts
+  s_0c865bbd36aa90::t_b2018bf93061ec 1-42
+supabase/migrations/20261201120000_erasure_requests.sql
+  s_0c865bbd36aa90::t_87ee7a0d6c1329 1-21
+web/app/api/privacy/__tests__/privacy-routes.test.ts
+  s_0c865bbd36aa90::t_b6242a42935e3e 1-203
+web/app/api/privacy/erasure/confirm/route.ts
+  s_0c865bbd36aa90::t_7ada2f130bd169 1-68
+web/app/api/privacy/erasure/request/route.ts
+  s_0c865bbd36aa90::t_ce2e078e94316a 1-46
+web/app/api/privacy/retention-purge/route.ts
+  s_0c865bbd36aa90::t_003389ff480a38 1-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ebfab1bcc74218b1874803945897aa09ad26ab9",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_8e4bdf9555bd37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aab81ff9586b98e24",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
