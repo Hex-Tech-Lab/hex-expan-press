@@ -15,7 +15,7 @@ import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
-import { allowsDeferredBuyerEmail, GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
 
@@ -718,15 +718,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)),
         ),
       async (fenceToken) => {
-        // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:
-        // otherwise no download link can be sent and retries would loop on 500, so refuse with a final 422.
-        if (!allowsDeferredBuyerEmail(saleEvent.providerName) && !saleEvent.buyerEmail) {
-          console.error(`[billing-webhook] sale ${saleEvent.saleId} from ${saleEvent.providerName} has no buyer email; refused`);
-          throw new WebhookValidationError(
-            `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has no buyer email; refused, no download link can be sent`,
-            422,
-          );
-        }
+        // A sale without a buyer email is still recorded: the sale is the legal record, and the buyer contact row is optional.
+        // Delivery alone is blocked for it (DeliveryBlockedError "no_email", 422), so no link is sent and the sale stays booked.
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have
         // failed after the ledger write, so ensure the buyer contact is stored and re-attempt delivery;
         // delivery is idempotent per sale, and a failure rethrows (500) so the provider retries.
@@ -737,8 +730,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // Store buyer contact before delivery: no receipt is sent unless the contact is stored first.
           if (saleEvent.buyerEmail) {
             await persistSaleContact({
-              provider: saleEvent.providerName,
-              saleId: saleEvent.saleId,
+              sale: existing,
               buyerEmail: saleEvent.buyerEmail,
               emailHash: saleEvent.buyerEmailHash,
             });
@@ -796,18 +788,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         const amountUsd = saleEvent.totalCents / 100; // Ledger still stores USD float — convert from canonical cents
         const split = computeSplit(amountUsd, creatorPct);
 
-        // Buyer email kept against the sale (ADR-0067 option A). Written before persistSale and delivery:
-        // no sale is recorded and no receipt is sent unless the contact is stored first, so a failure
-        // leaves no sale row and the provider retries cleanly.
-        if (saleEvent.buyerEmail) {
-          await persistSaleContact({
-            provider: saleEvent.providerName,
-            saleId: saleEvent.saleId,
-            buyerEmail: saleEvent.buyerEmail,
-            emailHash: saleEvent.buyerEmailHash,
-          });
-        }
-        // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.
+        // Durable Supabase write first (Supabase-first rule). The buyer contact follows it (F4): a contact write that fails
+        // after the sale is recorded throws, the provider retries, and the duplicate path rewrites the contact (idempotent).
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,
           provider: saleEvent.providerName,
@@ -823,6 +805,14 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           ...(saleEvent.attributionId ? { attribution_id: saleEvent.attributionId } : {}),
           ...(saleEvent.buyerEmailConsent !== undefined ? { buyer_email_consent: saleEvent.buyerEmailConsent } : {}),
         }, fenceToken);
+        // Buyer contact (ADR-0067 option A), after the sale is durable. Optional: no email means no contact row.
+        if (saleEvent.buyerEmail) {
+          await persistSaleContact({
+            sale: saleRecord,
+            buyerEmail: saleEvent.buyerEmail,
+            emailHash: saleEvent.buyerEmailHash,
+          });
+        }
         // Receipt and download link, after the durable write. A delivery failure rethrows: the handler answers the error's own
         // status (503 for DeliveryPendingError, 422 or 503 for DeliveryBlockedError, 500 otherwise). The provider retries the
         // 503 and 500 answers, which re-attempt delivery on the duplicate path above.

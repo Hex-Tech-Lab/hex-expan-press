@@ -691,8 +691,21 @@ export function mirrorToLocalLedger(record: SaleRecord, salesFile: string = SALE
 }
 
 /**
+ * A sale_contacts write that contradicts the recorded sale (its email_hash differs from orders.email_hash) or the stored
+ * contact (a replay that changes the buyer email or hash). Extends OrderSchemaError, so the webhook quarantines the
+ * payload and answers a terminal 400: a changed contact on a recorded sale is rejected, never overwritten.
+ */
+export class SaleContactConflictError extends OrderSchemaError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SaleContactConflictError";
+  }
+}
+
+/**
  * Write contract for public.sale_contacts, enforced immediately before the upsert.
  * A violation throws OrderSchemaError, which the webhook handler treats as a terminal 400.
+ * email_hash is a lowercase hex SHA-256 digest (64 hex characters), the same shape as orders.email_hash.
  */
 export const SaleContactUpsertSchema = z.strictObject({
   provider: z.string().min(1),
@@ -703,19 +716,21 @@ export const SaleContactUpsertSchema = z.strictObject({
     .refine((v) => v === v.trim().toLowerCase() && v.indexOf("@") > 0, {
       message: "buyer_email must be trimmed, lowercase, and contain '@'",
     }),
-  email_hash: z.string().length(64),
+  email_hash: z.string().regex(/^[0-9a-f]{64}$/, { message: "email_hash must be 64 lowercase hex characters" }),
 });
 
 /**
- * Buyer email kept against a sale, beside the sale's email_hash, in public.sale_contacts (ADR-0067 option A; founder decision
- * 2026-11-28). Service role only. Fails loud: in a money-path runtime with no store, or on a failed write, the error reaches the
- * webhook and the provider retries it, so no sale is recorded and no receipt is sent unless the contact is stored first.
+ * Buyer email kept against a sale, beside the sale's email_hash, in public.sale_contacts (ADR-0067 option A). Service role only.
+ * Ordering contract: the caller persists the sale first; this write requires that sale (anchor) and rejects a hash that differs
+ * from orders.email_hash (SaleContactConflictError). A replay may not change a stored contact. Fails loud: a failed write throws,
+ * the webhook answers a retryable 500, and the provider retries; a conflict is terminal (400, quarantined).
  */
-export async function persistSaleContact(input: { provider: string; saleId: string; buyerEmail: string; emailHash: string }): Promise<void> {
+export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: string; emailHash: string }): Promise<void> {
   const email = input.buyerEmail.trim().toLowerCase();
+  const { provider, sale_id: saleId } = input.sale;
   const parsed = SaleContactUpsertSchema.safeParse({
-    provider: input.provider,
-    sale_id: input.saleId,
+    provider,
+    sale_id: saleId,
     buyer_email: email,
     email_hash: input.emailHash,
   });
@@ -733,6 +748,30 @@ export async function persistSaleContact(input: { provider: string; saleId: stri
   }
   if (!supabase) {
     if (isMoneyPath()) throw new Error("ledger: sale contact store unavailable in a money-path runtime");
+    return;
+  }
+  // The contact follows the sale (F4): the caller passes the sale it has just made durable (persistSale), so the anchor
+  // exists. Its hash is the sale's hash: a contact whose hash differs is a conflicting payload, rejected with no write (F1).
+  if ((input.sale.email_hash ?? "") !== parsed.data.email_hash) {
+    console.error(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}; rejected`);
+    throw new SaleContactConflictError(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}`);
+  }
+  // F1: a replay may not change a stored contact. An identical replay is a no-op; a different email or hash is rejected.
+  const { data: existing, error: readErr } = await supabase
+    .from("sale_contacts")
+    .select("buyer_email, email_hash")
+    .eq("provider", parsed.data.provider)
+    .eq("sale_id", parsed.data.sale_id)
+    .maybeSingle();
+  if (readErr) {
+    console.error("ledger: sale_contacts read failed:", readErr.message);
+    throw Object.assign(new Error(`ledger: sale_contacts read failed: ${readErr.message}`), { code: readErr.code });
+  }
+  if (existing) {
+    if (existing.buyer_email !== parsed.data.buyer_email || existing.email_hash !== parsed.data.email_hash) {
+      console.error(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
+      throw new SaleContactConflictError(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
+    }
     return;
   }
   const { error } = await supabase
