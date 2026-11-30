@@ -9,6 +9,8 @@ export const ERASURE_COPY_STATUS = "draft: counsel review required" as const;
 export const ERASURE_COPY = {
   requestAccepted:
     "If an order is linked to this email address, we will send a link to confirm the request. We do not confirm whether an account exists.",
+  requestsClosed: "Erasure requests are not open yet. Please try again later.",
+  rateLimited: "Too many requests from this connection. Please try again later.",
   erased: "Your buyer contact details have been erased. Records we must keep are described in the notes below.",
   partlyRetained:
     "Some records are kept because a refund or a payment adjustment is on record. Each is kept until the date shown, then removed.",

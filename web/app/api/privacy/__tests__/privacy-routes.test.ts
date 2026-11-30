@@ -18,6 +18,7 @@ const h = vi.hoisted(() => {
     createRequest: vi.fn(),
     confirm: vi.fn(),
     captureException: vi.fn(),
+    limit: vi.fn(),
   };
 });
 
@@ -29,6 +30,12 @@ vi.mock("@upstash/qstash", () => ({
 }));
 
 vi.mock("@sentry/nextjs", () => ({ captureException: h.captureException }));
+
+// The limiter needs the Upstash Redis REST credentials; the route tests replace only its check.
+vi.mock("../../../../src/lib/privacy/request-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/lib/privacy/request-limit")>();
+  return { ...actual, checkErasureRequestLimit: h.limit };
+});
 
 // Only the store-facing functions are replaced; RetentionStoreError and the rest stay real.
 vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
@@ -56,6 +63,10 @@ function jsonReq(url: string, body: unknown, headers: Record<string, string> = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Erasure requests are closed by default; the request cases open them, and the closed case sets them back.
+  GLOBAL.retention.erasure_requests_open = true;
+  h.limit.mockReset();
+  h.limit.mockResolvedValue({ success: true, retryAfterSeconds: 60 });
   h.verify.mockReset();
   h.purge.mockReset();
   h.expire.mockReset();
@@ -110,6 +121,32 @@ describe("POST /api/privacy/retention-purge (QStash-scheduled job)", () => {
 });
 
 describe("POST /api/privacy/erasure/request", () => {
+  it("503 Service Unavailable while requests are closed: nothing is recorded", async () => {
+    GLOBAL.retention.erasure_requests_open = false;
+    const res = await requestPOST(jsonReq(`${ORIGIN}/api/privacy/erasure/request`, { email: "buyer@example.com" }));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.retention.unavailable_retry_after_seconds));
+    await expect(res.json()).resolves.toMatchObject({ message: ERASURE_COPY.requestsClosed, copy_status: "draft: counsel review required" });
+    expect(h.createRequest).not.toHaveBeenCalled();
+    expect(h.limit).not.toHaveBeenCalled();
+  });
+
+  it("429 Too Many Requests with Retry-After when the client is over the limit: nothing is recorded", async () => {
+    h.limit.mockResolvedValueOnce({ success: false, retryAfterSeconds: 42 });
+    const res = await requestPOST(jsonReq(`${ORIGIN}/api/privacy/erasure/request`, { email: "buyer@example.com" }));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("42");
+    expect(h.createRequest).not.toHaveBeenCalled();
+  });
+
+  it("503 Service Unavailable when the limiter cannot run (Redis down), reported to Sentry, nothing recorded", async () => {
+    h.limit.mockRejectedValueOnce(new Error("redis unreachable"));
+    const res = await requestPOST(jsonReq(`${ORIGIN}/api/privacy/erasure/request`, { email: "buyer@example.com" }));
+    expect(res.status).toBe(503);
+    expect(h.captureException).toHaveBeenCalledTimes(1);
+    expect(h.createRequest).not.toHaveBeenCalled();
+  });
+
   it("400 Bad Request for malformed JSON", async () => {
     const res = await requestPOST(jsonReq(`${ORIGIN}/api/privacy/erasure/request`, "not json"));
     expect(res.status).toBe(400);

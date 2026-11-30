@@ -360,6 +360,12 @@ product_slug: { min_length: number; max_length: number; separator: string };
     display_timezone: string;
     /** Retry-After seconds on a 503 privacy response when the retention store is unavailable. */
     unavailable_retry_after_seconds: number;
+    /** Erasure requests are accepted only when true. Stays false until the confirmation email is wired and counsel approves the copy. */
+    erasure_requests_open: boolean;
+    /** Erasure requests one client may make per window (rate limit, sliding window). */
+    erasure_request_limit: number;
+    /** Length of the erasure request rate-limit window, in seconds. */
+    erasure_request_window_seconds: number;
   };
   delivery: {
     bucket: string;
@@ -944,6 +950,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     purge_cron: "0 1 * * *",
     display_timezone: "Africa/Cairo",
     unavailable_retry_after_seconds: 30,
+    erasure_requests_open: false,
+    erasure_request_limit: 5,
+    erasure_request_window_seconds: 3600,
   },
   delivery: {
     bucket: "release-files",
@@ -2158,7 +2167,7 @@ export function downloadOriginOverride(rawOrigin: string): string | null {
 export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
   const defaults = DEFAULT_GLOBAL.retention;
   const record: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const positiveInt = (key: "buyer_contact_days" | "erasure_confirm_ttl_hours" | "erasure_deadline_days" | "unavailable_retry_after_seconds"): number => {
+  const positiveInt = (key: "buyer_contact_days" | "erasure_confirm_ttl_hours" | "erasure_deadline_days" | "unavailable_retry_after_seconds" | "erasure_request_limit" | "erasure_request_window_seconds"): number => {
     const value = record[key];
     if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
     if (value !== undefined) console.error(`[settings-registry] retention.${key} must be a positive integer; the default applies`);
@@ -2167,10 +2176,19 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
   const cron = record.purge_cron;
   const purge_cron = typeof cron === "string" && cron.trim() !== "" ? cron.trim() : defaults.purge_cron;
   const zone = record.display_timezone;
-  const display_timezone = typeof zone === "string" && zone.trim() !== "" ? zone.trim() : defaults.display_timezone;
+  let display_timezone = typeof zone === "string" && zone.trim() !== "" ? zone.trim() : defaults.display_timezone;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: display_timezone });
+  } catch {
+    console.error(`[settings-registry] retention.display_timezone "${display_timezone}" is not a valid IANA zone; the default applies`);
+    display_timezone = defaults.display_timezone;
+  }
   return {
     display_timezone,
     unavailable_retry_after_seconds: positiveInt("unavailable_retry_after_seconds"),
+    erasure_requests_open: typeof record.erasure_requests_open === "boolean" ? record.erasure_requests_open : defaults.erasure_requests_open,
+    erasure_request_limit: positiveInt("erasure_request_limit"),
+    erasure_request_window_seconds: positiveInt("erasure_request_window_seconds"),
     buyer_contact_days: positiveInt("buyer_contact_days"),
     erasure_confirm_ttl_hours: positiveInt("erasure_confirm_ttl_hours"),
     erasure_deadline_days: positiveInt("erasure_deadline_days"),

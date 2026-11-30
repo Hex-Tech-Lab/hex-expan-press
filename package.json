@@ -45,6 +45,8 @@
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",
     "@upstash/qstash": "2.13.0",
+    "@upstash/ratelimit": "2.2.1",
+    "@upstash/redis": "1.41.0",
     "creem": "1.13.0",
     "dotenv": "17.4.2",
     "resend": "6.28.1",
