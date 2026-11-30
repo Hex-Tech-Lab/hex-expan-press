@@ -21,17 +21,37 @@ MODEL = "~typesafe/jev-latest"
 
 
 def _common_env():
-    """Return the main repo .env when running inside a linked git worktree."""
+    """Return the main checkout's .env when running inside a linked worktree.
+
+    The main checkout is the first `worktree` entry of `git worktree list --porcelain`. With
+    `git init --separate-git-dir` git lists the git dir itself there and records no checkout path,
+    so no path is returned. The parent of the git dir is not the checkout, and loading a .env from
+    it would be wrong.
+    """
+    cwd = pathlib.Path(__file__).resolve().parent.parent
     try:
         common_dir = subprocess.check_output(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            cwd=pathlib.Path(__file__).resolve().parent.parent,
+            cwd=cwd,
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=2,
         ).strip()
-        if common_dir:
-            return pathlib.Path(common_dir).parent / ".env"
+        listing = subprocess.check_output(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=cwd,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        common = pathlib.Path(common_dir).resolve() if common_dir else None
+        for line in listing.splitlines():
+            if line.startswith("worktree "):
+                main = pathlib.Path(line[len("worktree "):]).resolve()
+                if main == common:
+                    print("jev: no main checkout recorded (separate git dir); common .env lookup skipped", file=sys.stderr)
+                    return None
+                return main / ".env"
     except Exception as exc:
         print(f"jev: common-dir .env lookup skipped: {exc}", file=sys.stderr)
     return None
