@@ -1,0 +1,33 @@
+web/app/api/privacy/erasure/request/route.ts
+  s_0c865bbd36aa90::t_3f41b1697bca80 9-10,19-25,28-35,46-60,69
+package.json
+  s_0c865bbd36aa90::t_b78303d5e45568 48-49
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_011f0a0a086abc 363-368,953-955,2170,2179-2185,2189-2191
+payments/test/retention_settings.test.ts
+  s_0c865bbd36aa90::t_1d66a73709d800 1-35
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_68e6a58578edf0 130-135,2685-2688,2692-2699,7333-7336,7343-7351
+web/app/api/privacy/__tests__/privacy-routes.test.ts
+  s_0c865bbd36aa90::t_a6575038ffb58a 21,34-39,66-69,124-149
+web/src/lib/privacy/erasure-copy.ts
+  s_0c865bbd36aa90::t_0e6fe5e2dd3481 12-13
+web/src/lib/privacy/request-limit.ts
+  s_0c865bbd36aa90::t_8b4bde7e1ee4d9 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "52dcd29e7e9788e0d91cc40c527b9bae5549cb2c",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
