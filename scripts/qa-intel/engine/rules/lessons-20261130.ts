@@ -2,10 +2,7 @@ import { Node } from "ts-morph";
 import type { SourceFile } from "ts-morph";
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
-
-function normalizePosixPath(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+/g, "/");
-}
+import { normalizePosixPath } from "../infra/PosixPath";
 
 /**
  * Lessons from the 2026-11-30 classification pass (JEV choice + noul over the

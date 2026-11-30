@@ -6,7 +6,7 @@ import { wrapLegacyRule, type LegacyIRule } from "./qa-intel/engine/infra/Legacy
 import type { Rule } from "./qa-intel/engine/domain/Rule";
 import { createCache } from "./qa-intel/engine/cache";
 import * as legacyRules from "./qa-intel/engine/rules";
-import { listTrackedFiles, selectScannableTextFiles, isSqlMigration } from "./qa-intel/engine/infra/TrackedFileEnumeration";
+import { listTrackedFiles, selectScannableTextFiles, isSqlMigration, TEXT_FILE_EXT } from "./qa-intel/engine/infra/TrackedFileEnumeration";
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -118,7 +118,6 @@ let fileList: string[] = [];
 // `git ls-files -z` with a deliberate text-extension policy (incl. hidden
 // dirs like .memory/AGENT_LEDGER.md, never untracked files) — see
 // quality-engine/infra/TrackedFileEnumeration.ts. TS/TSX set unchanged.
-const TEXT_FILE_EXT = /\.(md|mdx|sql|json|ya?ml|sh|txt|py)$/;
 /** Scanner self-sources: rule definitions, engine/auditor fixtures and the runner entry points. */
 const SELF_SCAN_EXCLUDE = /^scripts\/(qa-intel\.ts|qa-intel\/|contract-auditor\.ts|contract-auditor\/)/;
 if (mode === "full" || mode === "watch") {

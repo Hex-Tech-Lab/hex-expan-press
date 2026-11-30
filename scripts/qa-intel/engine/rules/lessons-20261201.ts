@@ -20,15 +20,12 @@
  */
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
+import { normalizePosixPath as posix } from "../infra/PosixPath";
 
 type TextAst = { getText(): string };
 
 function textOf(ctx: RuleContext): string {
   return (ctx.ast as TextAst).getText();
-}
-
-function posix(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+/g, "/");
 }
 
 function isComment(line: string): boolean {
