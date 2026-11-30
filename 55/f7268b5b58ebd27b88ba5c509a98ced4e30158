@@ -1,0 +1,25 @@
+src/adapters/payments/__tests__/paddle.internal_error.test.ts
+  s_0c865bbd36aa90::t_09f01826a6d677 66-79
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_0c865bbd36aa90::t_25eda4a01020d8 212-215
+  s_0c865bbd36aa90::t_ea5aaab556a185 62
+  s_0c865bbd36aa90::t_a79d0996e70e13 16-18
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_0c865bbd36aa90::t_b9f46850e7a6da 129-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55f7268b5b58ebd27b88ba5c509a98ced4e30158",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
