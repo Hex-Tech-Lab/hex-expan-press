@@ -2083,8 +2083,8 @@ export function sandboxSalesAllowed(env: NodeJS.ProcessEnv = process.env): boole
   const rawUrl = env.SUPABASE_URL?.trim();
   if (!rawUrl) return false;
   try {
-    const firstLabel = new URL(rawUrl).hostname.split(".")[0];
-    return firstLabel === TEST_SUPABASE_PROJECT_REF;
+    // Exact host, as the Creem gate does: a first-label match would accept "<ref>.attacker.example".
+    return new URL(rawUrl).hostname === `${TEST_SUPABASE_PROJECT_REF}.supabase.co`;
   } catch {
     return false;
   }

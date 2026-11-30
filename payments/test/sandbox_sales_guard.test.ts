@@ -52,6 +52,12 @@ describe("sandboxSalesAllowed", () => {
     expect(sandboxSalesAllowed({ VERCEL_ENV: "preview", SUPABASE_URL: "" })).toBe(false);
   });
 
+  // A host that only STARTS with the test ref is a different host: the gate must match the whole hostname.
+  it("returns false for preview + a lookalike host that begins with the test ref", () => {
+    expect(sandboxSalesAllowed({ VERCEL_ENV: "preview", SUPABASE_URL: `https://${TEST_SUPABASE_PROJECT_REF}.attacker.example` })).toBe(false);
+    expect(sandboxSalesAllowed({ VERCEL_ENV: "preview", SUPABASE_URL: `https://${TEST_SUPABASE_PROJECT_REF}.supabase.co.attacker.example` })).toBe(false);
+  });
+
   it("returns false for preview + unparseable SUPABASE_URL", () => {
     expect(sandboxSalesAllowed({ VERCEL_ENV: "preview", SUPABASE_URL: "not-a-valid-url" })).toBe(false);
   });
