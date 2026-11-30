@@ -2,9 +2,9 @@
 // MOR (merchant of record) handles tax/VAT. For manual-payout providers (Lemon Squeezy, Payhip)
 // our only job on a webhook is: verify -> parse -> append sale record.
 import type { IncomingHttpHeaders } from "node:http";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ProviderMode } from "../../src/domain/payments/payments.port.ts";
-import type { DEFAULT_PAYMENT_PROVIDERS } from "./settings_registry.ts";
+import { GLOBAL, type DEFAULT_PAYMENT_PROVIDERS } from "./settings_registry.ts";
 
 export type ProviderName = keyof typeof DEFAULT_PAYMENT_PROVIDERS;
 
@@ -84,8 +84,29 @@ export function strictAmount(raw: unknown): number | undefined {
   return undefined;
 }
 
+/** Thrown when the email-fingerprint key is absent or too short. Fails loud: a webhook is retried, never stored with a weak hash. */
+export class EmailHashKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmailHashKeyError";
+  }
+}
+
+/** Server secret that keys buyer email fingerprints. Read per call from the env var named in GLOBAL.privacy. */
+export function emailHashKey(): string {
+  const name = GLOBAL.privacy.email_hash_key_env;
+  const min = GLOBAL.privacy.email_hash_key_min_bytes;
+  const key = process.env[name];
+  if (!key || Buffer.byteLength(key, "utf8") < min) {
+    throw new EmailHashKeyError(`${name} is missing or shorter than ${min} bytes`);
+  }
+  return key;
+}
+
+/** Buyer email fingerprint: HMAC-SHA256 over the trimmed, lowercased email, keyed by emailHashKey(). Without the key,
+ *  a stored fingerprint cannot be matched against a candidate address. */
 export function hashEmail(email: string): string {
-  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  return createHmac("sha256", emailHashKey()).update(email.trim().toLowerCase()).digest("hex");
 }
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {

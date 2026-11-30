@@ -8,6 +8,7 @@ import crypto, { createHash, createHmac } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../legacy.adapter.ts";
 import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
 import { payhipProvider } from "../../../../payments/src/providers/payhip.ts";
+import { hashEmail } from "../../../../payments/src/provider.ts";
 import { fastspringProvider } from "../../../../payments/src/providers/fastspring.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
 
@@ -45,7 +46,7 @@ describe("R01: legacy-wrapped sales carry the buyer email and attribution to the
     expect(ev.eventType).toBe("sale_completed");
     expect(ev.totalCents).toBe(3900);
     expect(ev.buyerEmail).toBe("Buyer@Example.com");
-    expect(ev.buyerEmailHash).toBe(createHash("sha256").update("buyer@example.com").digest("hex"));
+    expect(ev.buyerEmailHash).toBe(hashEmail("buyer@example.com"));
   });
 
   it("Fungies sale with a canonical attribution label → attributionId forwarded", async () => {

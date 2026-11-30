@@ -4,8 +4,9 @@
 // (secret rotation) are accepted when ANY valid-format one matches.
 // Per-run random secret: nothing credential-shaped is committed.
 import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
-import crypto, { createHash } from "node:crypto";
+import crypto from "node:crypto";
 import { PaddleAdapter, PADDLE_WEBHOOK_TOLERANCE_SECONDS, loadPaddlePriceMap, paddleServerEnvironment } from "../paddle.adapter.ts";
+import { hashEmail } from "../../../../payments/src/provider.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
@@ -106,7 +107,7 @@ describe("PaddleAdapter webhook verification (tolerance + h1 format)", () => {
     expect(event.productId).toBe("test_product_basic");
     expect(event.totalCents).toBe(1000);
     expect(event.currency).toBe("USD");
-    expect(event.buyerEmailHash).toBe(createHash("sha256").update("buyer@example.com").digest("hex"));
+    expect(event.buyerEmailHash).toBe(hashEmail("buyer@example.com"));
   });
 
   it.each([
@@ -372,7 +373,7 @@ describe("PaddleAdapter buyer-email fallback (customer lookup)", () => {
     expect(url).toBe("https://sandbox-api.paddle.com/customers/ctm_test_0001");
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${KEY}`);
     const event = (res as { event: SaleCompletedEvent }).event;
-    expect(event.buyerEmailHash).toBe(createHash("sha256").update(fetchedEmail).digest("hex"));
+    expect(event.buyerEmailHash).toBe(hashEmail(fetchedEmail));
   });
 
   it("production env → api.paddle.com URL", async () => {
@@ -604,9 +605,7 @@ describe("PaddleAdapter buyer-email fallback (customer lookup)", () => {
     expect(res.isValid).toBe(true);
     if (!res.isValid) throw new Error("expected valid");
     expect((res.event as SaleCompletedEvent).productId).toBe("test_product_basic");
-    expect((res.event as SaleCompletedEvent).buyerEmailHash).toBe(
-      createHash("sha256").update("lookup-buyer@example.com").digest("hex")
-    );
+    expect((res.event as SaleCompletedEvent).buyerEmailHash).toBe(hashEmail("lookup-buyer@example.com"));
   });
 
   it("item 2: rejects transaction.completed when details or totals.total is missing or invalid, with 400 and does NOT default to 0", async () => {

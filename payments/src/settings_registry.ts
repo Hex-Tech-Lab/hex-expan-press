@@ -295,6 +295,9 @@ product_slug: { min_length: number; max_length: number; separator: string };
   branding: BrandCheckoutSettings;
   portal: { jwt_clock_skew_retry_delay_ms: number };
   consent: { text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
+  /** Buyer email fingerprints (payments/src/provider.ts hashEmail): HMAC-SHA256 keyed by a server secret. The secret is read
+   *  from the environment variable named here; its value never lives in the repo. Missing or short key fails loud. */
+  privacy: { email_hash_key_env: string; email_hash_key_min_bytes: number };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
   usage_watch: UsageWatchSettings;
@@ -842,6 +845,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   },
   portal: { jwt_clock_skew_retry_delay_ms: 350 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
+  privacy: { email_hash_key_env: "EMAIL_HASH_KEY", email_hash_key_min_bytes: 32 },
   consent: {
     text_version: "v1.1",
     // Object-path rules for consent evidence (`<userId>/<envelopeId>.pdf`). Enforced before any upload.
@@ -984,7 +988,8 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  // A scalar (string, number, boolean) is not an overlay object; `in` would throw a TypeError on it. Use the defaults.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1540,6 +1545,7 @@ function loadGlobal(): GlobalSettings {
     portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
+    privacy: { ...DEFAULT_GLOBAL.privacy, ...(g.privacy ?? {}) },
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
