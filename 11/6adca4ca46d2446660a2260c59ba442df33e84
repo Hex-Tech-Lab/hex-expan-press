@@ -1,0 +1,33 @@
+tech-freeze.json
+  s_0c865bbd36aa90::t_ad50409c4209bc 6
+scripts/qa-intel/engine/__tests__/schema-refine-required.test.ts
+  s_0c865bbd36aa90::t_c0d135f085c4d2 91,94-100
+pnpm-workspace.yaml
+  s_0c865bbd36aa90::t_94afca90a09006 7-8
+  s_0c865bbd36aa90::t_f4580b8f365fb1 5
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_d84a55bfca3d53 29,31
+  s_0c865bbd36aa90::t_443055bfc9989a 344,349
+package.json
+  s_0c865bbd36aa90::t_2080e5031d1b72 57
+scripts/qa-intel/engine/rules/architecture.ts
+  s_0c865bbd36aa90::t_a68b2095ccc794 294-300
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_b0176c0ed43510 109,111-112,152-154,3066-3068,3072-3073,3123-3129,3217-3219,3224-3227,3310-3322,3349-3351,3362-3373,3838-3840,3869-3872,4530-4532,4638-4646,5434-5442,5558-5560,7317,7397,7478,7596,7915-7916,7922,7972-7994,8061-8068,8074-8075,8157-8174,8203-8207,8221-8226,8972-8978,9012-9015,9484,9582-9585,9768-9780,10728-10733,10860-10861
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "116adca4ca46d2446660a2260c59ba442df33e84",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
