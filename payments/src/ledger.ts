@@ -725,13 +725,15 @@ export const SaleContactUpsertSchema = z.strictObject({
  * from orders.email_hash (SaleContactConflictError). A replay may not change a stored contact. Fails loud: a failed write throws,
  * the webhook answers a retryable 500, and the provider retries; a conflict is terminal (400, quarantined).
  */
-export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: string; emailHash: string }): Promise<void> {
-  const email = input.buyerEmail.trim().toLowerCase();
-  const { provider, sale_id: saleId } = input.sale;
+/**
+ * Validates a buyer contact against the sale_contacts write contract without writing anything. The webhook calls it
+ * before the sale is persisted, so a malformed contact is refused (terminal 400) before any sale is booked.
+ */
+export function parseSaleContact(input: { provider: string; saleId: string; buyerEmail: string; emailHash: string }): z.infer<typeof SaleContactUpsertSchema> {
   const parsed = SaleContactUpsertSchema.safeParse({
-    provider,
-    sale_id: saleId,
-    buyer_email: email,
+    provider: input.provider,
+    sale_id: input.saleId,
+    buyer_email: input.buyerEmail.trim().toLowerCase(),
     email_hash: input.emailHash,
   });
   if (!parsed.success) {
@@ -739,6 +741,12 @@ export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: 
       `ledger: sale_contacts row failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
     );
   }
+  return parsed.data;
+}
+
+export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: string; emailHash: string }): Promise<void> {
+  const contact = parseSaleContact({ provider: input.sale.provider, saleId: input.sale.sale_id, buyerEmail: input.buyerEmail, emailHash: input.emailHash });
+  const saleId = input.sale.sale_id;
   let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
   try {
     supabase = await getSupabaseAdmin();
@@ -752,7 +760,7 @@ export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: 
   }
   // The contact follows the sale (F4): the caller passes the sale it has just made durable (persistSale), so the anchor
   // exists. Its hash is the sale's hash: a contact whose hash differs is a conflicting payload, rejected with no write (F1).
-  if ((input.sale.email_hash ?? "") !== parsed.data.email_hash) {
+  if ((input.sale.email_hash ?? "") !== contact.email_hash) {
     console.error(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}; rejected`);
     throw new SaleContactConflictError(`ledger: sale_contacts email_hash does not match orders.email_hash for sale ${saleId}`);
   }
@@ -760,15 +768,15 @@ export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: 
   const { data: existing, error: readErr } = await supabase
     .from("sale_contacts")
     .select("buyer_email, email_hash")
-    .eq("provider", parsed.data.provider)
-    .eq("sale_id", parsed.data.sale_id)
+    .eq("provider", contact.provider)
+    .eq("sale_id", contact.sale_id)
     .maybeSingle();
   if (readErr) {
     console.error("ledger: sale_contacts read failed:", readErr.message);
     throw Object.assign(new Error(`ledger: sale_contacts read failed: ${readErr.message}`), { code: readErr.code });
   }
   if (existing) {
-    if (existing.buyer_email !== parsed.data.buyer_email || existing.email_hash !== parsed.data.email_hash) {
+    if (existing.buyer_email !== contact.buyer_email || existing.email_hash !== contact.email_hash) {
       console.error(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
       throw new SaleContactConflictError(`ledger: sale_contacts replay changes the stored contact for sale ${saleId}; rejected`);
     }
@@ -776,7 +784,7 @@ export async function persistSaleContact(input: { sale: SaleRecord; buyerEmail: 
   }
   const { error } = await supabase
     .from("sale_contacts")
-    .upsert(parsed.data, { onConflict: "provider,sale_id" });
+    .upsert(contact, { onConflict: "provider,sale_id" });
   if (error) {
     console.error("ledger: sale_contacts upsert failed:", error.message);
     throw Object.assign(new Error(`ledger: sale_contacts upsert failed: ${error.message}`), { code: error.code });

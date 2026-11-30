@@ -246,6 +246,17 @@ describe("sale_contacts persistence & webhook ordering", () => {
     expect(state.saleContactUpserts).toHaveLength(1);
   });
 
+  // The contact is validated before the sale is booked: a malformed contact books nothing and sends nothing.
+  it("a malformed buyer contact is refused before the sale is booked: no orders write and no delivery", async () => {
+    await expect(
+      processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(makeSale({ buyerEmailHash: "z".repeat(64) }))]),
+    ).rejects.toBeInstanceOf(OrderSchemaError);
+
+    expect(state.orderWrites).toHaveLength(0);
+    expect(state.saleContactUpserts).toHaveLength(0);
+    expect(deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
   // F3: a sale without a buyer email is recorded; only the contact row is skipped, and delivery is blocked (no_email, 422).
   it("missing buyer email: the sale is recorded, no contact row is written, and delivery is blocked with no_email (422)", async () => {
     vi.mocked(deliverSaleForWebhook).mockRejectedValueOnce(new DeliveryBlockedError("no_email", "sale_contact_1"));

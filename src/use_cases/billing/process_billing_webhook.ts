@@ -8,7 +8,7 @@
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
-import { persistSale, persistSaleContact, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
+import { parseSaleContact, persistSale, persistSaleContact, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -790,6 +790,15 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
 
         // Durable Supabase write first (Supabase-first rule). The buyer contact follows it (F4): a contact write that fails
         // after the sale is recorded throws, the provider retries, and the duplicate path rewrites the contact (idempotent).
+        // The buyer contact is validated before the sale is booked: a malformed contact is refused as a terminal 400 and books nothing.
+        if (saleEvent.buyerEmail) {
+          parseSaleContact({
+            provider: saleEvent.providerName,
+            saleId: saleEvent.saleId,
+            buyerEmail: saleEvent.buyerEmail,
+            emailHash: saleEvent.buyerEmailHash,
+          });
+        }
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,
           provider: saleEvent.providerName,
