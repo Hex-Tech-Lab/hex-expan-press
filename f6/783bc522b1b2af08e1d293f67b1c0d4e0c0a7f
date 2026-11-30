@@ -1,0 +1,25 @@
+pnpm-workspace.yaml
+  s_0c865bbd36aa90::t_ebd5379c542302 3-8
+package.json
+  s_0c865bbd36aa90::t_32343bc70d3e75 50-51
+web/package.json
+  s_0c865bbd36aa90::t_bfc1df07542e50 36
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_84064e66a281e8 108-113,137-138,140-141,231-232,1079,3066-3067,4611-4612,4916-4917,5229-5232,5474,5480,5482-5483,6126,6143-6144,6883,7232,7238,7277,7282,7316,7318,7347,7397,7399,7517,7578,7841,7942,7944,7960,8375-8376,9285,9330,9633,9665,9671,9862,9897,10050,10404-10405,10489,10675,10677,10679,10681,10683
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6783bc522b1b2af08e1d293f67b1c0d4e0c0a7f",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
