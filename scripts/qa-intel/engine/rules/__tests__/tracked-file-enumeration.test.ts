@@ -67,6 +67,6 @@ describe("TrackedFileEnumeration (R12 round 2)", () => {
 
   test("non-text tracked files (e.g. .ts) are not selected into the text pass", () => {
     const selected = selectScannableTextFiles(listTrackedFiles(REPO_ROOT));
-    expect(selected.every((f) => /\.(md|mdx|sql|json|ya?ml|sh|txt)$/.test(f))).toBe(true);
+    expect(selected.every((f) => TEXT_FILE_EXT.test(f))).toBe(true);
   });
 });

@@ -12,7 +12,7 @@ import { execFileSync } from "child_process";
  *   - tracked only (never untracked files — `git ls-files` lists the index,
  *     so an uncreated/untracked probe file can never enter the scan);
  *   - hidden directories included (ls-files has no hidden-dir filtering);
- *   - extension policy: TEXT_FILE_EXT (.md/.mdx/.sql/.json/.yml/.yaml/.sh/.txt);
+ *   - extension policy: TEXT_FILE_EXT (.md/.mdx/.sql/.json/.yml/.yaml/.sh/.txt/.py);
  *   - supabase/migrations/*.sql are routed as CODE files (language-gated
  *     full rule set + ConflictMarkerRule), NOT into the text-only pass;
  *   - generated/denylisted files excluded: pnpm-lock.yaml (generated lockfile,
