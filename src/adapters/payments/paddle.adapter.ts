@@ -376,7 +376,8 @@ export class PaddleAdapter implements PaymentProviderPort {
       if (e instanceof z.ZodError) {
         return { isValid: false, error: `Schema validation failed: ${e.message}`, httpStatus: 400 };
       }
-      console.error("[paddle-adapter] internal error while parsing a verified delivery:", e);
+      // Error name only: the message can carry buyer data (the handler logs the same way).
+      console.error("[paddle-adapter] internal error while parsing a verified delivery:", e instanceof Error ? e.name : "unknown");
       return { isValid: false, error: "Internal Paddle adapter error", httpStatus: 500 };
     }
   }

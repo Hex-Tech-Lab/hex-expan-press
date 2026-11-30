@@ -12,6 +12,9 @@ vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () =>
   }),
 }));
 
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
+
 import { POST } from "../route";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
@@ -20,10 +23,15 @@ const post = () =>
 
 describe("billing webhook — 503 Retry-After contract", () => {
   it("a thrown httpStatus-503 error → 503 with Retry-After", async () => {
+    sentry.captureException.mockClear();
     useCase.error = Object.assign(new Error("Webhook retryable: adjustment-id collision"), { httpStatus: 503 });
     const res = await post();
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("30");
+    // A server fault makes the provider retry, so it alerts with the 503 it answered (error name only).
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect((sentry.captureException.mock.calls[0]![0] as Error).message).toBe("billing webhook 503: Error");
+    expect(sentry.captureException.mock.calls[0]![1]).toMatchObject({ tags: { surface: "billing_webhook", status: "503" } });
   });
 
   it("a thrown 503 without httpStatus context still carries Retry-After via the status branch", async () => {

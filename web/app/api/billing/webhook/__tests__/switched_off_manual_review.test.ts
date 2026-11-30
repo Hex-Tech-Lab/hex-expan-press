@@ -81,6 +81,15 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     expect(JSON.stringify(inserts[0])).not.toContain("buyer@example.com");
   });
 
+  // Unverified traffic for the off rail (bad signature, 401 from the verifier): a 400, no row, and no Sentry report.
+  // An alert per unauthenticated request would flood the quota and bury real sale alerts.
+  it("an unverified delivery (wrong signing key) for the off rail: 400, no row, no Sentry report", async () => {
+    const res = await post(standardWebhookHeaders("not-the-polar-key", "whid_off_mr_0009", PAYLOAD), PAYLOAD);
+    expect(res.status).toBe(400);
+    expect(inserts).toHaveLength(0);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
   // F1: a genuine delivery whose audit row cannot be written is the only trace of a real sale. Telling the
   // provider to stop (400) would lose it, so the answer is a retryable 503.
   it("a genuine delivery whose audit row FAILS to write: 503 with Retry-After, not a terminal 400", async () => {

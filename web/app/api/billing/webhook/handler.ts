@@ -230,7 +230,8 @@ async function refuseSwitchedOffDelivery(
       return { ok: false as const };
     },
   );
-  // Every answer below is a claimed delivery (the rail's canHandleWebhook matched), so each one alerts, as the generic path does.
+  // A throw or a 5xx is a server fault that makes the provider retry, so it alerts. A 401 is unverified traffic and does
+  // not alert (the generic path's !unclaimed rule), so a bad-signature flood cannot exhaust the Sentry quota.
   if (!outcome.ok) return alertAnswer(unavailableRetry(), "SwitchedOffVerifierThrew", true);
   const result = outcome.r;
   // The answer the adapter gives a verified, refused delivery: 400 for a malformed one, 422 for a validly signed money event
@@ -242,7 +243,8 @@ async function refuseSwitchedOffDelivery(
       return alertAnswer(unavailableRetry(), "SwitchedOffVerifierServerFault", true);
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    else if (result.httpStatus !== 400) return alertAnswer(NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 }), "SwitchedOffRefused", true);
+    // Unverified (401 or unclassified): a 400 and no row, and no alert: unauthenticated traffic is not reported.
+    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);

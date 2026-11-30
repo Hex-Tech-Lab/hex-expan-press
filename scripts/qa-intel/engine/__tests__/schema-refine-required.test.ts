@@ -61,4 +61,17 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.number().refine((n) => n > 0, { message: 'pos' }).default(1)"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
+
+  // A nullish chain accepts an absent value, so the refine can see null or undefined: it must still be flagged.
+  test('still flags a refine on a strict base made nullable with .nullish()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().nullish().refine((v) => v !== undefined && v !== null, { message: 'required' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still flags a refine on a strict base made nullable with .nullable()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().nullable().refine((n) => n === null || n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
 });

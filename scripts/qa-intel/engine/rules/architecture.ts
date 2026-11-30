@@ -276,7 +276,10 @@ export const SchemaContractRule: Rule = {
           // has a default, missing input is handled without rejecting the request.
           const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
           const base = chainBaseName(node);
-          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base);
+          // A chain that accepts an absent value (nullish, nullable, a fallback or a transform) lets the refine see null or
+          // undefined, so the strict-base exemption does not hold for it.
+          const acceptsAbsent = chainMethods.some((m) => ['nullish', 'nullable', 'catch', 'transform', 'pipe', 'or'].includes(m));
+          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent;
           if (!hasGuarantee && !strictRequired) {
             findings.push({
               file: filePath,
