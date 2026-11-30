@@ -1,0 +1,24 @@
+payments/test/sale_contacts.test.ts
+  s_0c865bbd36aa90::t_d66f75ef3dff97 249-259
+payments/src/ledger.ts
+  s_0c865bbd36aa90::t_473953a0077205 728-732,734-736,744-748
+  s_0c865bbd36aa90::t_c426679e3c1ccf 749,763,771-772,779,787
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_b5b6f94dbdb654 11,793-801
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4749e6dfc2a6800823095e22067db86676c6edc",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
