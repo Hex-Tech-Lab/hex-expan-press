@@ -1,0 +1,70 @@
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_52055ca98dac1a 988
+  s_0c865bbd36aa90::t_aed338b5039ac1 987
+  s_0c865bbd36aa90::t_7317161f5ddc02 1011,1233,1411,1578,1714,1941
+  s_0c865bbd36aa90::t_93e646f2199d02 1798
+  s_0c865bbd36aa90::t_12e75193c16986 990,1957,1966,1975,1983
+scripts/lessons/summarise_classified.py
+  s_0c865bbd36aa90::t_c9e1602a8d944b 1-10
+scripts/qa-intel.ts
+  s_0c865bbd36aa90::t_3999360a94acc2 121
+  s_0c865bbd36aa90::t_b95e54463f0200 321-331
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201.test.ts
+  s_0c865bbd36aa90::t_272cfe955988f0 1-93
+docs/lessons/ECOSYSTEM_LESSONS.md
+  s_0c865bbd36aa90::t_da9b5fdb30cf8c 95-115
+scripts/qa-intel/engine/rules/index.ts
+  s_0c865bbd36aa90::t_ae3d345b776886 64-65
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_0c865bbd36aa90::t_30901552e23446 71
+  s_0c865bbd36aa90::t_a159e93b933dd4 117
+  s_0c865bbd36aa90::t_cea100aa1387e5 95
+  s_0c865bbd36aa90::t_71f944ef1d5705 46
+  s_0c865bbd36aa90::t_2cb0bf35f049ec 1-45,47-70,72-94,96-116,118-130
+scripts/lessons/classify_review_findings.py
+  s_0c865bbd36aa90::t_0c406da13d3626 1-125
+web/src/components/storefront/book-preview-toolbar.tsx
+  s_0c865bbd36aa90::t_c1a7c510f2e818 139
+scripts/lessons/vectors.ts
+  s_0c865bbd36aa90::t_63ff5de3bb6273 3-4,7,10
+  s_0c865bbd36aa90::t_0902e650547bc2 24-27
+scripts/lessons/__tests__/vectors.test.ts
+  s_0c865bbd36aa90::t_ca256767758d96 23
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_0c865bbd36aa90::t_86ec40cd874156 91-93
+  s_0c865bbd36aa90::t_a0c6dc23c6c2cf 1-90,94-163
+scripts/qa-intel/engine/domain/Rule.ts
+  s_0c865bbd36aa90::t_775c1561961de3 13
+web/src/components/storefront/book-previewer.tsx
+  s_0c865bbd36aa90::t_84dd5bc6b71c6e 449
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201-http-optin.test.ts
+  s_0c865bbd36aa90::t_add8e96369c4b1 1-29
+docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md
+  s_0c865bbd36aa90::t_099c55560ac58e 177-224
+scripts/qa-intel/engine/infra/TrackedFileEnumeration.ts
+  s_0c865bbd36aa90::t_b17fec93e14e2b 22-23
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_a09b01c3648578 1820,1933
+  s_0c865bbd36aa90::t_e67f0fb5aad32b 1817-1819
+  s_0c865bbd36aa90::t_4a313a9d49a034 1931-1932
+.qa-intel/baseline.json
+  s_0c865bbd36aa90::t_eb7ba101a7063f 2880-2911
+scripts/qa-intel/engine/rules/__tests__/lessons-20261130.test.ts
+  s_0c865bbd36aa90::t_0d271b0d2b2588 1-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a375799a1ea24936d43e8b32bef51ff2ff765f8",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
