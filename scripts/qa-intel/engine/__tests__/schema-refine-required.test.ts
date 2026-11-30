@@ -1,0 +1,64 @@
+// SchemaContractRule: a .refine() on a field is flagged only when the field's base schema can accept an absent value.
+// A strict required base (z.number(), z.string(), ...) already rejects a missing value before any refine runs.
+import { describe, test, expect } from 'vitest';
+import { Project } from 'ts-morph';
+import type { Rule, RuleContext } from '../domain/Rule';
+import { SchemaContractRule } from '../rules/architecture';
+
+const project = new Project({ useInMemoryFileSystem: true, skipLoadingLibFiles: true });
+
+function check(rule: Rule, filePath: string, code: string) {
+  const sf = project.createSourceFile(filePath, code, { overwrite: true });
+  const ctx: RuleContext = { filePath, ast: sf, allFiles: [filePath] };
+  return rule.check(ctx);
+}
+
+const REFINE_TITLE = 'Schema: Refinement on required field may reject valid requests';
+
+function schema(field: string): string {
+  return ["import { z } from 'zod';", `export const S = z.object({ amount: ${field} });`].join('\n');
+}
+
+describe('SchemaContractRule: refinement on required fields', () => {
+  test('does not flag a refine on a strict required number (the cent-exact money check)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/ledger.ts',
+      schema("z.number().finite().min(0).max(99999999.99).refine((n) => Number.isInteger(n * 100), { message: 'cent' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine on a strict required string', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().min(1).email().refine((v) => v.endsWith('@example.com'), { message: 'domain' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('still flags a refine on z.any(), which accepts a missing value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.any().refine((v) => v !== null, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still flags a refine on z.unknown()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.unknown().refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still flags a refine on a union that can be undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.undefined()]).refine((v) => v !== 'x', { message: 'not x' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine that is already guarded by .optional()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().refine((n) => n > 0, { message: 'pos' }).optional()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine that is already guarded by .default()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().refine((n) => n > 0, { message: 'pos' }).default(1)"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+});

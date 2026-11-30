@@ -238,6 +238,28 @@ export const SchemaContractRule: Rule = {
       return methods;
     }
 
+    // Strict required bases (z.number(), z.string(), ...) reject a missing value at the type level, before any
+    // .refine() runs, so a refinement on them adds no new rejection path for absent input.
+    const STRICT_REQUIRED_BASES = new Set([
+      'number', 'string', 'boolean', 'bigint', 'date', 'literal', 'enum', 'nativeEnum', 'array', 'object',
+    ]);
+    // The schema constructor at the root of a chain, e.g. 'number' for z.number().finite().refine(...).
+    const chainBaseName = (callExpr: import("ts-morph").CallExpression): string | null => {
+      const MAX_CHAIN_DEPTH = 15;
+      let expr: import("ts-morph").Node = callExpr.getExpression();
+      let depth = 0;
+      while (Node.isPropertyAccessExpression(expr) && depth < MAX_CHAIN_DEPTH) {
+        const obj = expr.getExpression();
+        if (Node.isCallExpression(obj)) {
+          expr = obj.getExpression();
+          depth++;
+          continue;
+        }
+        return Node.isIdentifier(obj) && obj.getText() === 'z' ? expr.getName() : null;
+      }
+      return null;
+    };
+
     source.forEachDescendant((node) => {
       if (Node.isCallExpression(node)) {
         const expr = node.getExpression();
@@ -253,7 +275,9 @@ export const SchemaContractRule: Rule = {
           // .default() provides the same protection as .optional() — if a field
           // has a default, missing input is handled without rejecting the request.
           const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
-          if (!hasGuarantee) {
+          const base = chainBaseName(node);
+          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base);
+          if (!hasGuarantee && !strictRequired) {
             findings.push({
               file: filePath,
               severity: "critical",
