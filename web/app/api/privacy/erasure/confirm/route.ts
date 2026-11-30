@@ -25,6 +25,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     raw = await request.json();
   } catch {
+    console.warn("[privacy] request body is not valid JSON; answered 400 Bad Request");
     return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
   }
   const parsed = ConfirmBody.safeParse(raw);
@@ -54,10 +55,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       { status: 200 },
     );
   } catch (err) {
-    const name = err instanceof Error ? err.name : "unknown";
+    const error = err instanceof Error ? err : new Error(String(err));
+    const name = error.name;
     console.error("[privacy] erasure confirmation failed:", name);
-    Sentry.captureException(err, { tags: { surface: "privacy", reason: "erasure_confirm_failed" } });
-    if (err instanceof RetentionStoreError) {
+    Sentry.captureException(error, { tags: { surface: "privacy", reason: "erasure_confirm_failed" } });
+    if (error instanceof RetentionStoreError) {
       return NextResponse.json(
         { ok: false, error: "Service Unavailable" },
         { status: 503, headers: { "retry-after": String(GLOBAL.retention.unavailable_retry_after_seconds) } },

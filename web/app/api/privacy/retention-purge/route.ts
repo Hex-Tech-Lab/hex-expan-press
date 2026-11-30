@@ -29,13 +29,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     await receiver.verify({ signature, body, url: `${GLOBAL.site.origin}/api/privacy/retention-purge` });
   } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
     if (err instanceof SignatureError) {
       console.error("[privacy] retention purge: invalid QStash signature");
       return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     }
     // Missing signing keys (a plain Error from the SDK) is a deployment fault, not a caller fault: report it loudly.
-    console.error("[privacy] retention purge: signature verification could not run:", err instanceof Error ? err.name : "unknown");
-    Sentry.captureException(err, { tags: { surface: "privacy", reason: "retention_purge_verify_failed" } });
+    console.error("[privacy] retention purge: signature verification could not run:", error.name);
+    Sentry.captureException(error, { tags: { surface: "privacy", reason: "retention_purge_verify_failed" } });
     return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
   }
 
@@ -45,8 +46,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const expired = await expireStaleErasureRequests(now);
     return NextResponse.json({ ok: true, ...purged, erasure_requests_expired: expired }, { status: 200 });
   } catch (err) {
-    console.error("[privacy] retention purge failed:", err instanceof Error ? err.name : "unknown");
-    Sentry.captureException(err, { tags: { surface: "privacy", reason: "retention_purge_failed" } });
+    const error = err instanceof Error ? err : new Error(String(err));
+    console.error("[privacy] retention purge failed:", error.name);
+    Sentry.captureException(error, { tags: { surface: "privacy", reason: "retention_purge_failed" } });
     return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
   }
 }
