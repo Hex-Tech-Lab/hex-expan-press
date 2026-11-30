@@ -44,6 +44,7 @@
     "@polar-sh/sdk": "1.3.3",
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",
+    "@upstash/qstash": "2.13.0",
     "creem": "1.13.0",
     "dotenv": "17.4.2",
     "resend": "6.28.1",
