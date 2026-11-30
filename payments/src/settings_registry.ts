@@ -984,8 +984,10 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  // A truthy non-object (a string or a number in the stored JSON) would make `key in raw` throw a TypeError.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults[key];
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
@@ -1006,7 +1008,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1228,7 +1230,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1406,7 +1408,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1573,7 +1575,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1709,7 +1711,7 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1793,7 +1795,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw) return base;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1936,7 +1938,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -1952,6 +1954,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       | "visibility_margin_px"
       | "resize_min_delta_px",
   ): number => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults[key];
     if (!(key in raw)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
@@ -1960,6 +1963,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const floatField = (key: "render_scale" | "max_shadow_opacity"): number => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults[key];
     if (!(key in raw)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
@@ -1968,6 +1972,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const boolField = (key: "show_cover" | "use_portrait"): boolean => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults[key];
     if (!(key in raw)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "boolean") return rawValue;
@@ -1975,6 +1980,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const strField = (key: "heading" | "subheading"): string => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults[key];
     if (!(key in raw)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "string" && rawValue.trim() !== "") return rawValue.trim();
