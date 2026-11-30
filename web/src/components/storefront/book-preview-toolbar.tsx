@@ -136,7 +136,7 @@ export function BookPreviewToolbar({
         </form>
       </div>
 
-      <div className="flex items-center gap-1 sm:gap-2" role="group" aria-label={labels.navigation_aria_label.replace("{title}", () => bookTitle)}>
+      <div className="flex items-center gap-1 sm:gap-2" role="group" aria-label={labels.navigation_aria_label.replace("{title}", bookTitle)}>
         <button
           type="button"
           onClick={onFlipPrev}
