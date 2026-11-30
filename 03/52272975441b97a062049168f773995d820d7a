@@ -1,0 +1,49 @@
+scripts/jev.py
+  s_0c865bbd36aa90::t_2b961bd3f653c3 23-30
+  s_0c865bbd36aa90::t_919d4949d827fb 75
+  s_0c865bbd36aa90::t_aeef5b645a6324 48,59
+  s_0c865bbd36aa90::t_3bdbbe44188e04 39,49-51
+scripts/__tests__/test_commit_guard.py
+  s_0c865bbd36aa90::t_ef99ddb530ff5d 256-265
+  s_0c865bbd36aa90::t_a9a61901788604 370-380
+  s_0c865bbd36aa90::t_8228e61cb3b536 481-490
+  s_0c865bbd36aa90::t_ec67f85cec274d 412-417
+  s_0c865bbd36aa90::t_08786207286041 464-468
+  s_0c865bbd36aa90::t_7083d920240e87 419-420
+  s_0c865bbd36aa90::t_240adf0dbb4493 495
+  s_0c865bbd36aa90::t_ea9a887b8579af 283
+  s_0c865bbd36aa90::t_5453b6a15e48ac 343-344,347-369,381-400
+  s_0c865bbd36aa90::t_5cdd63b6cca7b8 545-546
+  s_0c865bbd36aa90::t_b44e271dbabf23 505
+  s_0c865bbd36aa90::t_0e19bcd4636fb2 225-232
+  s_0c865bbd36aa90::t_7ad6214f611881 542-544,547-555
+  s_0c865bbd36aa90::t_cfd900911704cd 556-572
+  s_0c865bbd36aa90::t_a43347651db19d 404-405
+  s_0c865bbd36aa90::t_a5d02d909cadf7 401
+scripts/install_commit_guard.sh
+  s_0c865bbd36aa90::t_4e2a77bf9eacfa 36-39
+  s_0c865bbd36aa90::t_cbd5700f49c27a 7
+  s_0c865bbd36aa90::t_6620a8891e3859 56-63
+  s_0c865bbd36aa90::t_bdc72971a563eb 93-94
+  s_0c865bbd36aa90::t_66f6f96f65f2a3 10-14
+  s_0c865bbd36aa90::t_6d0efa9236e79a 41-42,47,71-92
+  s_0c865bbd36aa90::t_95afe4a7536f12 51-52
+  s_0c865bbd36aa90::t_6f7d2e9ebdbaf1 108-114
+  s_0c865bbd36aa90::t_e27562212d9fbe 44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0352272975441b97a062049168f773995d820d7a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
