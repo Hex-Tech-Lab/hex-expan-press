@@ -1,0 +1,23 @@
+payments/test/sandbox_sales_guard.test.ts
+  s_0c865bbd36aa90::t_e80fde8bdbf264 55-60
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_bd65b448a4715e 2086-2087
+.gitignore
+  s_0c865bbd36aa90::t_21be9850bcef51 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06820160faa65489045bcb54583b5cfdadffe3d4",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
