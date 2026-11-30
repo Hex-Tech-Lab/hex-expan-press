@@ -3,16 +3,19 @@
 The JEV client is replaced by a fake decide(), so these tests make no network call.
 A partial or missing answer must be recorded as UNCHECKED, never as a classified row.
 """
+import importlib.util
 import json
 import os
-import sys
 import tempfile
 import unittest
 
+# Load the script by path. No import follows executable code, and sys.path is not changed,
+# so the module import needs no inline suppression (CI runs ruff with --ignore-noqa).
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
-
-import classify_review_findings as crf  # noqa: E402
+_SCRIPT = os.path.join(HERE, "..", "classify_review_findings.py")
+_SPEC = importlib.util.spec_from_file_location("classify_review_findings", _SCRIPT)
+crf = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(crf)
 
 ITEM = {"id": "X1", "pr": 167, "sev": "P1", "location": "a.ts:1",
         "finding": "f", "root_cause": "r", "remedy": "m"}
