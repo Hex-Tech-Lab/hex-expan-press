@@ -76,22 +76,36 @@ def questions():
     }
 
 
+def _field(answers, question, key):
+    """Return answers[question][key], or None when the answer or the field is missing."""
+    if not isinstance(answers, dict):
+        return None
+    block = answers.get(question)
+    if not isinstance(block, dict):
+        return None
+    return block.get(key)
+
+
 def classify(items, decide):
     out = []
     for item in items:
         state = {k: item.get(k) for k in ("id", "pr", "sev", "location", "finding", "root_cause", "remedy")}
         answers = decide(state, questions(), timeout=15.0)
         row = dict(item)
-        if answers is None:
+        fields = {
+            "vector": _field(answers, "vector", "choice"),
+            "family": _field(answers, "family", "choice"),
+            "defect": _field(answers, "defect", "noul"),
+            "reusable": _field(answers, "reusable", "noul"),
+            "detectable": _field(answers, "detectable", "noul"),
+        }
+        # Every field must carry a value. A partial answer is UNCHECKED, never JEV.
+        if any(v is None for v in fields.values()):
             row.update({"classifier": "UNCHECKED", "vector": None, "family": None,
                         "defect": None, "reusable": None, "detectable": None})
         else:
             row["classifier"] = "JEV"
-            row["vector"] = answers.get("vector", {}).get("choice")
-            row["family"] = answers.get("family", {}).get("choice")
-            row["defect"] = answers.get("defect", {}).get("noul")
-            row["reusable"] = answers.get("reusable", {}).get("noul")
-            row["detectable"] = answers.get("detectable", {}).get("noul")
+            row.update(fields)
         out.append(row)
     return out
 

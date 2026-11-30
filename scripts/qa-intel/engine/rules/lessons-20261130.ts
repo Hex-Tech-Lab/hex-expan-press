@@ -59,6 +59,28 @@ export const RegExpCtorUnguardedRule: Rule = {
 };
 
 /**
+ * The text that can exempt a comparison: the comparison plus any enclosing
+ * `&&` / `||` chain or parentheses. Not the enclosing statement. A statement
+ * body that mentions localhost must not exempt a protocol check (2026-12-01).
+ */
+function guardText(node: Node): string {
+  let cur: Node = node;
+  for (;;) {
+    const parent = cur.getParent();
+    if (!parent) break;
+    const chained =
+      Node.isBinaryExpression(parent) &&
+      ["&&", "||"].includes(parent.getOperatorToken().getText());
+    if (chained || Node.isParenthesizedExpression(parent)) {
+      cur = parent;
+      continue;
+    }
+    break;
+  }
+  return cur.getText();
+}
+
+/**
  * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that
  * accepts `"http:"` lets a secret-bearing request go out in plaintext.
  * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
@@ -90,7 +112,7 @@ export const HttpSchemeAcceptRule: Rule = {
         const protocolLike = Node.isIdentifier(other) || Node.isPropertyAccessExpression(other);
         // An explicit, named insecure opt-in (for example R2_ALLOW_INSECURE_HTTP) is a deliberate exception and is exempt
         // (2026-12-01): the check rejects http: unless the operator sets the flag.
-        const loopbackGuarded = /localhost|127\.0\.0\.1|loopback|ALLOW_INSECURE|allowInsecure/i.test(node.getParentOrThrow().getText());
+        const loopbackGuarded = /localhost|127\.0\.0\.1|loopback|ALLOW_INSECURE|allowInsecure/i.test(guardText(node));
         if (protocolLike && !loopbackGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
           findings.push({
             file: filePath,

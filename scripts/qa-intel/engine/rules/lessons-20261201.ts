@@ -1,8 +1,9 @@
 /**
  * Rules mined from the cubic review of PRs #165 (commit-guard installer, merged),
  * #166 (series recorder schedule) and #167 (dependency bumps), 2026-12-01.
- * Classification: docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md (P24-P30) and
- * ECOSYSTEM_LESSONS.md (E13-E15). Vectors: scripts/lessons/vectors.ts (V9, V3, V10-V11).
+ * Classification: docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md (P24-P31) and
+ * ECOSYSTEM_LESSONS.md (E13-E15). Vectors: scripts/lessons/vectors.ts (V3 fail-open,
+ * V9 shell and quoting, V11 retention).
  *
  * - ShellSubstitutionFailOpenRule: PR #165 F1 (cubic P1). `$(git ... 2>/dev/null)`
  *   followed by `exit 0` turns a failed repository lookup into a silent pass.
@@ -110,6 +111,12 @@ export const CommonDirParentAsCheckoutRule: Rule = {
   },
 };
 
+/**
+ * PiiColumnWithoutRetentionRule. Gap (known, accepted): any `delete from` or
+ * `retention` word anywhere in the same migration silences it, even when it does
+ * not target this table. Precision over recall for the PR #167 class; tighten
+ * to the table name if a migration ever carries an unrelated delete.
+ */
 export const PiiColumnWithoutRetentionRule: Rule = {
   name: "lessons-20261201-pii-column-without-retention",
   languages: ["sql"],

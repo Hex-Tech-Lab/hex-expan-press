@@ -19,6 +19,16 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
   });
 
+  test("does not exempt a bare http: accept just because its body mentions localhost", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:") {
+        // local dev only: localhost is handled elsewhere
+        send(secret);
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
   test("still flags a bare http: accept with no opt-in", () => {
     const code = `
       const ok = parsedUrl.protocol === "http:";
