@@ -15,7 +15,6 @@
  * Attribution ID path: data.metadata.reference_id
  */
 import crypto, { randomUUID } from "node:crypto";
-import { createPolar } from "@polar-sh/sdk/2026-10";
 import { z } from "zod";
 import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
 import { GLOBAL, modeForEnvironment, paymentProviderSetting, type PaymentEnvironment } from "../../../payments/src/settings_registry.ts";
@@ -224,10 +223,14 @@ export class PolarAdapter implements PaymentProviderPort {
     const successUrl = polarSuccessUrl(command.successUrl);
     const keys = paymentProviderSetting(this.providerName)?.checkout_metadata_keys;
     if (!keys) throw new Error("polar checkout: checkout_metadata_keys missing from the settings registry");
+    // The SDK loads here, on the checkout call only. A static import would put it in every module that imports this adapter
+    // (the webhook verifiers, which the creator storefront's page graph reaches); ADR 0061 allows provider SDKs on pay. only.
+    const { createPolar } = await import("@polar-sh/sdk/2026-10");
     const client = createPolar({ accessToken: token, environment: this.environment });
     const checkout = await client.checkouts.create({
       products: [command.productId],
-      customer_email: command.buyerEmail,
+      // An empty buyerEmail means the buyer gave none: Polar then collects it on its own checkout page.
+      ...(command.buyerEmail ? { customer_email: command.buyerEmail } : {}),
       success_url: successUrl,
       metadata: {
         [keys.order_ref]: randomUUID(),

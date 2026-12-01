@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
+import { createPolarCheckoutUrl } from "./polar-checkout";
 import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
@@ -32,7 +33,7 @@ export const runtime = "nodejs";
 type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 type ProductLookup = { product: ProductRow } | { response: NextResponse };
 
-const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd";
+const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd, polar_product_id_sandbox, polar_product_id_live";
 const GATE_CONSENT_KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const;
 const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 
@@ -360,7 +361,25 @@ async function handleCheckout(
     return jsonError(409, "The payment provider for this product has changed. Reload the page and try again.", "rail_changed");
   }
 
-  const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  let redirectUrl: string;
+  if (selectedRail.provider === "polar") {
+    // Polar: the server creates the checkout session with success_url set, and the buyer goes to that session. The stored
+    // hosted link has no success_url, so it is not used for Polar. A session that cannot be created is a retryable 503,
+    // never a fallback to the stored link.
+    const polar = await createPolarCheckoutUrl({ product: resolvedProduct, creatorHandle, attribution, buyerEmail: buyer.value.email });
+    if (!polar.ok) {
+      console.error(`[billing/checkout] polar checkout session not created for '${product}' (${polar.reason}) — answering 503`);
+      Sentry.captureMessage(`checkout: polar session not created (${polar.reason})`, { level: "error", tags: { surface: "checkout_route", reason: polar.reason } });
+      return retryAfterUnavailable(
+        "Checkout is temporarily unavailable. Please try again shortly.",
+        polar.reason,
+        GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+      );
+    }
+    redirectUrl = polar.url;
+  } else {
+    redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  }
   if (redirectStatus === 303 && wantsCheckoutOverlayJson(request)) {
     const overlayPayload = resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
     const body = overlayPayload

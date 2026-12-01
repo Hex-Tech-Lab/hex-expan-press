@@ -50,6 +50,13 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
 }));
 
+// Polar checkout: the route creates the session through the real PolarAdapter, with the official SDK mocked. The session body
+// (success_url, customer_email, metadata) is asserted on the SDK call; no network is used.
+const polarSdk = vi.hoisted(() => ({
+  create: vi.fn(async (_body: Record<string, unknown>) => ({ id: "chk_route_1", url: "https://sandbox.polar.sh/checkout/chk_route_1" })),
+}));
+vi.mock("@polar-sh/sdk/2026-10", () => ({ createPolar: () => ({ checkouts: { create: polarSdk.create } }) }));
+
 // The product id, the form the checkout page sends. A bare slug is never resolved (ADR 0065), so the default URL uses the id.
 const CHECKOUT_URL = "http://localhost:3000/api/billing/checkout?product=57596c19-c550-4bde-b17a-e87b86d005c5";
 
@@ -120,7 +127,7 @@ function railsTableMock(rails: DbResult) {
 }
 
 function gateAdminClient(
-  products: DbResult = { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null },
+  products: DbResult = { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", polar_product_id_live: "polar_prod_live_1", creators: { handle: "ann-creator", is_house: false } }, error: null },
   consents: DbResult = { data: givenConsents(), error: null },
   rails: DbResult = { data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null },
 ) {
@@ -139,6 +146,14 @@ function gateAdminClient(
     },
   };
 }
+
+beforeEach(() => {
+  vi.stubEnv("POLAR_ACCESS_TOKEN_PRODUCTION", "polar-route-test-token");
+  polarSdk.create.mockClear();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 // The checkout URL under test is a DB rail for this product now (no env override exists).
 function setLiveRail(checkoutUrl: string): void {
@@ -1310,7 +1325,8 @@ describe("billing/checkout HEAD handler", () => {
     });
     const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
     expect(polarHead.status).toBe(302);
-    expect(new URL(polarHead.headers.get("location")!).searchParams.get("customer_email")).toBe("ann@example.com");
+    expect(new URL(polarHead.headers.get("location")!).origin + new URL(polarHead.headers.get("location")!).pathname).toBe("https://sandbox.polar.sh/checkout/chk_route_1");
+    expect(polarSdk.create.mock.calls.at(-1)?.[0]).toMatchObject({ customer_email: "ann@example.com" });
     expect(await polarHead.text()).toBe("");
 
     registryOverride.creemEnabled = true;
@@ -1469,8 +1485,8 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     const location = res.headers.get("location");
     expect(location).toBeTruthy();
     const parsed = new URL(location!);
-    expect(parsed.origin + parsed.pathname).toBe("https://buy.polar.sh/live-polar");
-    expect(parsed.searchParams.get("reference_id")).toBeTruthy();
+    expect(parsed.origin + parsed.pathname).toBe("https://sandbox.polar.sh/checkout/chk_route_1");
+    expect(polarSdk.create.mock.calls.at(-1)?.[0]).toMatchObject({ metadata: expect.objectContaining({ reference_id: "ig" }) });
   });
 });
 
@@ -1507,8 +1523,8 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
-    expect(parsed.origin + parsed.pathname).toBe("https://buy.polar.sh/live-polar");
-    expect(parsed.searchParams.get("customer_email")).toBe("ann@example.com");
+    expect(parsed.origin + parsed.pathname).toBe("https://sandbox.polar.sh/checkout/chk_route_1");
+    expect(polarSdk.create.mock.calls.at(-1)?.[0]).toMatchObject({ customer_email: "ann@example.com" });
   });
 
   it("an unknown router error on a Polar rail answers 500 router_unexpected_error: no redirect and no buyer email is sent to a provider", async () => {
@@ -1657,9 +1673,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       }),
     }));
     expect(res.status).toBe(303);
-    const loc = new URL(res.headers.get("location")!);
-    expect(loc.searchParams.get("customer_email")).toBe("ann@example.com");
-    expect(loc.searchParams.get("reference_id")).toBe("ig");
+    expect(new URL(res.headers.get("location")!).origin).toBe("https://sandbox.polar.sh");
+    expect(polarSdk.create.mock.calls.at(-1)?.[0]).toMatchObject({ customer_email: "ann@example.com", metadata: expect.objectContaining({ reference_id: "ig" }) });
   });
 
   it("enforces buyerEmailsMatch and valid email on POST with 400", async () => {
@@ -1886,10 +1901,52 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
       const polarRes = await GET(new NextRequest(`${CHECKOUT_URL}&src=ig`));
       expect(polarRes.status).toBe(302);
       const polarLoc = new URL(polarRes.headers.get("location")!);
+      expect(polarLoc.origin).toBe("https://sandbox.polar.sh");
       expect(polarLoc.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
     } finally {
       PAYMENT_PROVIDERS.creem.supports_reference_id = origCreemRef;
       PAYMENT_PROVIDERS.polar.theme_param = origPolarTheme;
     }
+  });
+});
+
+describe("Polar checkout session: the buyer is sent to the SDK session, a non-Polar rail is unchanged", () => {
+  it("a Polar rail redirects to the SDK checkout session whose success_url is the storefront thank-you page with the checkout placeholder", async () => {
+    registryOverride.polarEnabled = true;
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "polar", weight: 100, checkout_url: "https://buy.polar.sh/stored-link-unused", active: true }],
+      error: null,
+    });
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`));
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).origin).toBe("https://sandbox.polar.sh");
+    const body = polarSdk.create.mock.calls.at(-1)?.[0] as { success_url: string; customer_email: string };
+    expect(body.success_url).toBe(`${GLOBAL.storefront.b2c_landing_url.replace(/\/$/, "")}/books/ann-creator/thanks?checkout_id={CHECKOUT_ID}`);
+    expect(body.customer_email).toBe("ann@example.com");
+  });
+
+  it("a non-Polar rail is unchanged: it redirects to its stored link and no Polar session is created", async () => {
+    setLiveRail("https://buy.paddle.com/live-rail");
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    const res = await GET(new NextRequest(CHECKOUT_URL));
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.origin + loc.pathname).toBe("https://buy.paddle.com/live-rail");
+    expect(polarSdk.create).not.toHaveBeenCalled();
+  });
+
+  it("a Polar session that cannot be created answers 503 with Retry-After and never falls back to the stored link", async () => {
+    registryOverride.polarEnabled = true;
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
+    polarSdk.create.mockRejectedValueOnce(new Error("polar api down"));
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "polar", weight: 100, checkout_url: "https://buy.polar.sh/stored-link-unused", active: true }],
+      error: null,
+    });
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    expect(res.headers.get("location")).toBeNull();
   });
 });

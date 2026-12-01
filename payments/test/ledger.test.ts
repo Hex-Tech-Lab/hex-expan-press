@@ -8,6 +8,7 @@ import {
   appendRefundReversal,
   findSale,
   findSaleAsync,
+  persistSale,
   findRefund,
   findRefundReversal,
   findByProviderAdjustmentIdAsync,
@@ -577,6 +578,19 @@ describe("payments/src/ledger", () => {
       expect(isAdjustmentIdUniqueViolation({ code: "23505", constraint: ORDERS_ADJUSTMENT_UNIQ_INDEX })).toBe(true);
       expect(isAdjustmentIdUniqueViolation({ code: "23505", message: `violates ${ORDERS_ADJUSTMENT_UNIQ_INDEX}` })).toBe(true);
       expect(isAdjustmentIdUniqueViolation({ code: "23505", message: "other_index" })).toBe(false);
+    });
+  });
+
+  describe("an invalid sale environment is a loud failure, not a silent NULL", () => {
+    it("persistSale rejects a sale whose environment is neither sandbox nor production, before any write", async () => {
+      const bad = { ...baseSale, environment: "live" } as unknown as SaleRecord;
+      await expect(persistSale(bad)).rejects.toThrow("sale environment must be sandbox or production; the sale was not recorded");
+    });
+
+    it("a sale with no environment is still recorded (NULL is the legacy case, not a fault)", async () => {
+      const { environment: _unused, ...legacy } = baseSale;
+      void _unused;
+      await expect(appendSale({ ...legacy, sale_id: "sale_legacy_env" }, salesFile)).resolves.toMatchObject({ sale_id: "sale_legacy_env" });
     });
   });
 

@@ -2440,6 +2440,8 @@ export interface PaymentProviderSetting {
   secret_envs?: Partial<Record<PaymentEnvironment, string>>;
   /** Per-environment access token variable names (Polar: sandbox and production tokens are separate). */
   token_envs?: Partial<Record<PaymentEnvironment, string>>;
+  /** Per-environment product-id column on products (Polar: a sandbox product id and a live product id). */
+  product_id_envs?: Partial<Record<PaymentEnvironment, string>>;
   /** Metadata keys written on a checkout session: `order_ref` is our order reference, `reference_id` the attribution id. */
   checkout_metadata_keys?: { order_ref: string; reference_id: string };
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
@@ -2606,6 +2608,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     // One secret and one token per environment. A single shared secret cannot tell sandbox events from production events.
     secret_envs: { sandbox: "POLAR_WEBHOOK_SECRET_SANDBOX", production: "POLAR_WEBHOOK_SECRET_PRODUCTION" },
     token_envs: { sandbox: "POLAR_ACCESS_TOKEN_SANDBOX", production: "POLAR_ACCESS_TOKEN_PRODUCTION" },
+    product_id_envs: { sandbox: "polar_product_id_sandbox", production: "polar_product_id_live" },
     checkout_metadata_keys: { order_ref: "order_ref", reference_id: "reference_id" },
     supports_reference_id: true,
     order_ref_param: null,

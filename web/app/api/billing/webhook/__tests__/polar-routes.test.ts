@@ -214,3 +214,23 @@ describe("a server fault on a Polar endpoint is reported to Sentry, a refused si
     expect(sentry.captureMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("a sale the ledger refuses (an invalid environment) is a 500 that reaches Sentry, not a silent NULL row", () => {
+  beforeEach(() => {
+    polarOn.on = true;
+    sale.persistSale.mockClear();
+    sentry.captureMessage.mockClear();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", PRODUCTION_KEY);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a ledger write that throws answers 500 and the handler reports it to Sentry with surface billing_webhook", async () => {
+    sale.persistSale.mockRejectedValueOnce(new Error("sale environment must be sandbox or production; the sale was not recorded"));
+    const body = PAID("polar_live_product", "ord_rt_pr_fault");
+    const res = await productionPost(request(body, standardWebhookHeaders(PRODUCTION_KEY, "whid_rt_pr_fault", body)));
+    expect(res.status).toBe(500);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "billing_webhook" } });
+  });
+});
