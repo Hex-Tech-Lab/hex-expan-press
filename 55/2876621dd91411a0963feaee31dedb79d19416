@@ -1,0 +1,29 @@
+src/adapters/payments/__tests__/polar_environment_routing.pairwise.test.ts
+  s_0c865bbd36aa90::t_57b07d60003d29 79-85,100,146-148,169-180
+web/app/api/billing/webhook/__tests__/polar-routes.test.ts
+  s_0c865bbd36aa90::t_b386c5d0e6c45d 65,162,164-165,176-201
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_e82513a6fe7c26 325
+web/app/api/billing/webhook/route.ts
+  s_0c865bbd36aa90::t_8bfdb2088d70cd 3-4,12-14,20-23
+web/app/books/d/[token]/__tests__/sandbox-link.test.ts
+  s_0c865bbd36aa90::t_4e5feb8aaa7e2e 12-13,26,47,91-93,155-195
+web/app/books/d/[token]/route.ts
+  s_0c865bbd36aa90::t_d988cf133ccbff 1,12-33,134,149,207-211,215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "552876621dd91411a0963feaee31dedb79d19416",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
