@@ -76,6 +76,13 @@ function parseRows(tsv: string): Row[] {
 
 const ROWS = parseRows(readFileSync(ROWS_PATH, "utf8"));
 
+// Directed rows, added by hand because PICT's 13 rows never reach these outcomes (no production-route booking, no mode refusal
+// with a verified signature). They are not PICT output, so the saved-rows check above still compares the PICT file only.
+const DIRECTED_ROWS: Row[] = [
+  { route: "production_route", signed_with: "production_secret", configured_secrets: "production_only", event: "paid_sale", product_mode: "live" },
+  { route: "sandbox_route", signed_with: "sandbox_secret", configured_secrets: "sandbox_only", event: "paid_sale", product_mode: "live" },
+];
+
 /** Expected outcome, written from the routing contract (not taken from the code under test). */
 function expected(row: Row): string {
   if (row.route === "shared_route") return "unclaimed_400"; // the shared route never verifies Polar
@@ -90,7 +97,7 @@ function expected(row: Row): string {
   if (!ownSigned) return "unauthorized_401"; // unsigned, or signed with the other environment's secret
   if (row.event === "unpaid_order") return "ignored_200";
   const saleMode = row.product_mode === "live" ? "production" : "sandbox";
-  return saleMode === env ? "booked" : "refused_422_mode";
+  return saleMode === env ? `booked:${saleMode}` : "refused_422_mode";
 }
 
 /** Stubs the two environment secrets for one row. An absent secret is the empty string, which the adapter treats as not set. */
@@ -136,7 +143,9 @@ async function actual(row: Row): Promise<string> {
     if (e.httpStatus === 422) return "refused_422_mode";
     return `unexpected_${e.httpStatus ?? "unknown"}`;
   }
-  if (mocks.persistSale.mock.calls.length > 0) return "booked";
+  // A booked sale is classified with the environment it was stored under, so a wrong stamp fails the row.
+  const stored = mocks.persistSale.mock.calls[0]?.[0] as { environment?: string } | undefined;
+  if (stored) return `booked:${stored.environment ?? "none"}`;
   return "ignored_200";
 }
 
@@ -156,5 +165,17 @@ describe("Polar environment routing: PICT pairwise rows", () => {
   it.each(ROWS.map((r, i) => [i + 1, r] as const))("row %i matches the routing contract", async (_n, row) => {
     stubSecrets(row);
     expect(await actual(row)).toBe(expected(row));
+  });
+
+  it.each(DIRECTED_ROWS.map((r, i) => [i + 1, r] as const))("directed row %i matches the routing contract", async (_n, row) => {
+    stubSecrets(row);
+    expect(await actual(row)).toBe(expected(row));
+  });
+
+  it("the rows reach every outcome class, including a production booking and a 422 mode refusal", () => {
+    const outcomes = new Set([...ROWS, ...DIRECTED_ROWS].map((r) => expected(r)));
+    for (const want of ["booked:sandbox", "booked:production", "refused_422_mode", "ignored_200", "unauthorized_401", "secret_missing_500", "unclaimed_400"]) {
+      expect(outcomes).toContain(want);
+    }
   });
 });

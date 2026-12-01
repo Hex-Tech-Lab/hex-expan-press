@@ -9,6 +9,8 @@ import { GET, HEAD } from "../route";
 import { tokenHash } from "../../../../../../payments/src/delivery";
 
 const gate = vi.hoisted(() => ({ allowed: false }));
+const sentry = vi.hoisted(() => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => sentry);
 vi.mock("../../../../api/billing/checkout/checkout-helpers", () => ({
   sandboxAllowed: () => gate.allowed,
 }));
@@ -21,6 +23,7 @@ const db = vi.hoisted(() => ({
   download_events: [] as Array<Record<string, unknown>>,
   products: [] as Array<Record<string, unknown>>,
   selects: [] as string[],
+  failLookup: false,
 }));
 const insertMock = vi.hoisted(() => vi.fn(async () => ({ error: null })));
 const createSignedUrlMock = vi.hoisted(() => vi.fn(async () => ({ data: { signedUrl: "https://storage.example/signed" }, error: null })));
@@ -41,6 +44,7 @@ function builder(table: keyof typeof db) {
       return q;
     },
     async maybeSingle() {
+      if (db.failLookup) return { data: null, error: { message: "simulated lookup failure" } };
       const row = matching()[0];
       if (!row) return { data: null, error: null };
       // Projection: only the requested columns come back. A column the row lacks comes back undefined, as Postgres would return NULL.
@@ -84,6 +88,9 @@ describe("download link environment gate", () => {
   beforeEach(() => {
     insertMock.mockClear();
     createSignedUrlMock.mockClear();
+    sentry.captureMessage.mockClear();
+    sentry.captureException.mockClear();
+    db.failLookup = false;
     db.selects.length = 0;
     db.products = [{ id: "p1", title: "Test", release_path: "books/test.pdf" }];
     gate.allowed = false;
@@ -144,5 +151,46 @@ describe("download link environment gate", () => {
     const linkSelects = db.selects.filter((s) => s.includes("sale_id"));
     expect(linkSelects.length).toBeGreaterThan(0);
     for (const columns of linkSelects) expect(columns).toContain("environment");
+  });
+
+  it("production deployment: a refused sandbox link is reported to Sentry with reason download_environment_gated (HEAD)", async () => {
+    issueLink("sandbox");
+    await HEAD(asRequest("HEAD"), params());
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "download_route", reason: "download_environment_gated", environment: "sandbox" } });
+  });
+
+  it("production deployment: a refused NULL-environment link is reported to Sentry on GET as well", async () => {
+    issueLink(null);
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(404);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_environment_gated", environment: "null" } });
+  });
+
+  it("a served production link is not reported to Sentry", async () => {
+    issueLink("production");
+    await HEAD(asRequest("HEAD"), params());
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
+  });
+
+  it("a HEAD lookup failure answers bare 500 and is reported to Sentry with reason download_lookup_failed", async () => {
+    db.failLookup = true;
+    issueLink("production");
+    const res = await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(500);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_lookup_failed", method: "HEAD" } });
+    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain("simulated lookup failure");
+  });
+
+  it("a GET lookup failure serves no file and is reported to Sentry with reason download_lookup_failed", async () => {
+    db.failLookup = true;
+    issueLink("production");
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(500);
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_lookup_failed", method: "GET" } });
   });
 });

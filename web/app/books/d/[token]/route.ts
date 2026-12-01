@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
@@ -7,6 +8,28 @@ import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-h
 import { sandboxAllowed } from "../../../api/billing/checkout/checkout-helpers";
 
 export const runtime = "nodejs";
+
+/** A download link refused by the environment gate: a sandbox or unrecorded link on a deployment where sandbox is not allowed.
+ *  The buyer sees 404 Not Found, so the operator must see it too: logged, and reported to Sentry with a tag. No token, no buyer data. */
+function environmentGated(link: { sale_id?: unknown; environment?: unknown }): boolean {
+  if (link.environment === "production" || sandboxAllowed()) return false;
+  const saleId = String(link.sale_id ?? "unknown");
+  const environment = String(link.environment ?? "null");
+  console.error(`[delivery] download link for sale ${saleId} refused by the environment gate (environment=${environment})`);
+  Sentry.captureMessage("download link refused by the environment gate", {
+    level: "error",
+    tags: { surface: "download_route", reason: "download_environment_gated", environment },
+  });
+  return true;
+}
+
+/** A failed link lookup: the buyer gets a bare or branded 500, and the operator gets a Sentry event. The database message is not sent. */
+function reportLookupFault(method: "GET" | "HEAD"): void {
+  Sentry.captureMessage("download link lookup failed", {
+    level: "error",
+    tags: { surface: "download_route", reason: "download_lookup_failed", method },
+  });
+}
 
 /**
  * Every response this route sends (HTML and plain-text error pages, the 302 redirect, and the HEAD probe)
@@ -108,6 +131,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     .maybeSingle();
   if (linkErr) {
     console.error(`[delivery] link lookup failed: ${linkErr.message}`);
+    reportLookupFault("GET");
     return unavailableDownload(request);
   }
   if (!link) return notFoundDownload(request);
@@ -122,7 +146,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   }
   // Fail closed. Only an explicit production link is served where sandbox is not allowed (a production deployment). A sandbox
   // link, or a link with no recorded environment (NULL, e.g. issued before the environment column), is a 404 Not Found there.
-  if (link.environment !== "production" && !sandboxAllowed()) return notFoundDownload(request);
+  if (environmentGated(link)) return notFoundDownload(request);
 
   const { data: product, error: prodErr } = await sb
     .from("products")
@@ -180,10 +204,14 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
     .eq("token_hash", tokenHash(token))
     .eq("event_type", "link_issued")
     .maybeSingle();
-  if (error) return bare(500);
+  if (error) {
+    console.error(`[delivery] link lookup failed (HEAD): ${error.message}`);
+    reportLookupFault("HEAD");
+    return bare(500);
+  }
   if (!link) return bare(404);
   if (!link.expires_at) return bare(500);
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
-  if (link.environment !== "production" && !sandboxAllowed()) return bare(404);
+  if (environmentGated(link)) return bare(404);
   return bare(200);
 }

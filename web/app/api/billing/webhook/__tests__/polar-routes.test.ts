@@ -62,6 +62,7 @@ import { POST as sandboxPost } from "../polar/sandbox/route";
 import { POST as productionPost } from "../polar/production/route";
 import { POST as sharedPost } from "../route";
 import { standardWebhookHeaders } from "./support/webhook_signer";
+import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 const SANDBOX_KEY = "polar-routes-sandbox-secret";
 const PRODUCTION_KEY = "polar-routes-production-secret";
@@ -158,9 +159,10 @@ describe("the shared webhook route never verifies Polar, and reports a Polar del
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("refuses a correctly signed Polar delivery (400) and reports it to Sentry", async () => {
+  it("answers a correctly signed Polar delivery 503 with Retry-After (never a final 400) and reports it to Sentry", async () => {
     const res = await sharedPost(request(UNPAID, standardWebhookHeaders(PRODUCTION_KEY, "whid_rt_shared", UNPAID)));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.retry_after_seconds));
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { reason: "polar_on_shared_route" } });
   });
@@ -169,5 +171,31 @@ describe("the shared webhook route never verifies Polar, and reports a Polar del
     const res = await sharedPost(request("{}", {}));
     expect(res.status).toBe(400);
     expect(sentry.captureMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("a server fault on a Polar endpoint is reported to Sentry, a refused signature is not", () => {
+  beforeEach(() => {
+    polarOn.on = true;
+    sentry.captureException.mockClear();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", PRODUCTION_KEY);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("the sandbox endpoint with its secret unset answers 500 and reports the fault to Sentry, without the secret value", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_SANDBOX", "");
+    const res = await sandboxPost(request(UNPAID, standardWebhookHeaders(SANDBOX_KEY, "whid_rt_500", UNPAID)));
+    expect(res.status).toBe(500);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException.mock.calls[0][1]).toMatchObject({ tags: { surface: "billing_webhook" } });
+    expect(JSON.stringify(sentry.captureException.mock.calls)).not.toContain(SANDBOX_KEY);
+  });
+
+  it("a production-signed delivery to the sandbox endpoint (401) is refused and is not reported as a server fault", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_SANDBOX", SANDBOX_KEY);
+    const res = await sandboxPost(request(UNPAID, standardWebhookHeaders(PRODUCTION_KEY, "whid_rt_401", UNPAID)));
+    expect(res.status).toBe(401);
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 });

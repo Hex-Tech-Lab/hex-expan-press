@@ -322,7 +322,7 @@ export async function insertTerminalRejectAudit(
 }
 
 /** Every 503 tells the provider when to redeliver (value from the settings registry). */
-function retryAfterHeaders(): Record<string, string> {
+export function retryAfterHeaders(): Record<string, string> {
   return { "Retry-After": String(GLOBAL.payments.retry_after_seconds) };
 }
 
