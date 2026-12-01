@@ -1,0 +1,33 @@
+payments/src/ledger.ts
+  s_0c865bbd36aa90::t_5941eb07a60aa7 723-727
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_095e3280faf5eb 2443-2444,2611
+payments/test/ledger.test.ts
+  s_0c865bbd36aa90::t_c345d72f1ff5c3 11,584-596
+src/adapters/payments/polar.adapter.ts
+  s_0c865bbd36aa90::t_f3868367800fa5 226-228,232-233
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_59952bccba8f9e 53-59,130,150-157,1328-1329,1488-1489,1526-1527,1676-1677,1904,1912-1952
+web/app/api/billing/checkout/polar-checkout.ts
+  s_0c865bbd36aa90::t_ba0beaecd62b80 1-46
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_abd0b7c93bdb67 8,36,364-382
+web/app/api/billing/webhook/__tests__/polar-routes.test.ts
+  s_0c865bbd36aa90::t_1ce41b9420416a 217-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce24afc331f07fe8bbea8175e19529bdacbe3543",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
