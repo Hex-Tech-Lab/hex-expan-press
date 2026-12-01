@@ -191,6 +191,20 @@ describe("a server fault on a Polar endpoint is reported to Sentry, a refused si
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "billing_webhook" } });
     expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain(PRODUCTION_KEY);
+    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain(SANDBOX_KEY);
+  });
+
+  it("the production endpoint with its secret unset fails closed: 500 for a production-signed delivery, and no sandbox-secret fallback accepts a sandbox-signed one", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", "");
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_SANDBOX", SANDBOX_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", SANDBOX_KEY);
+    const signedProduction = await productionPost(request(UNPAID, standardWebhookHeaders(PRODUCTION_KEY, "whid_rt_prod_unset", UNPAID)));
+    expect(signedProduction.status).toBe(500);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { surface: "billing_webhook" } });
+    const signedSandbox = await productionPost(request(UNPAID, standardWebhookHeaders(SANDBOX_KEY, "whid_rt_prod_fallback", UNPAID)));
+    expect(signedSandbox.status).not.toBe(200);
+    expect(signedSandbox.status).toBe(500);
   });
 
   it("a production-signed delivery to the sandbox endpoint (401) is refused and is not reported as a server fault", async () => {

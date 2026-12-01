@@ -485,6 +485,26 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({ provider: "polar", saleId: "sale_dup_1", productAlias: "p1", environment: "production", buyerEmail: "buyer@example.com", fence: expect.any(Number) });
   });
 
+  // Precedence: the stored sale's environment is authoritative on a duplicate delivery. The event's mode is only the fallback for a
+  // legacy row with none recorded. Each test sets the two to disagree, so reversing the precedence in the use case fails it.
+  it("a duplicate delivery for a sale stored as production keeps production when the event says sandbox", async () => {
+    setnx.mockResolvedValue(1);
+    await appendSale({ ...BASE_SALE, environment: "production" }, salesFilePath);
+    delivery.deliverSaleForWebhook.mockClear();
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, providerMode: "sandbox" })]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(delivery.deliverSaleForWebhook.mock.calls[0][0]).toMatchObject({ saleId: "sale_dup_1", environment: "production" });
+  });
+
+  it("a duplicate delivery for a sale stored as sandbox keeps sandbox when the event says live", async () => {
+    setnx.mockResolvedValue(1);
+    await appendSale({ ...BASE_SALE, environment: "sandbox" }, salesFilePath);
+    delivery.deliverSaleForWebhook.mockClear();
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, providerMode: "live" })]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(delivery.deliverSaleForWebhook.mock.calls[0][0]).toMatchObject({ saleId: "sale_dup_1", environment: "sandbox" });
+  });
+
   it("a newly recorded sale delivers under the provider that issued it, not a shared default", async () => {
     setnx.mockResolvedValue(1);
     delivery.deliverSaleForWebhook.mockClear();
