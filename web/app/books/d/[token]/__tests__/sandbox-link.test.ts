@@ -3,17 +3,20 @@
 // allowed (non-production runtime), the sandbox gate lets it through. The Supabase fake below honours select projection
 // and eq filters over real rows, so a query that stops requesting the environment column fails these tests.
 // Storage and the network are stubbed; no production writes.
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD } from "../route";
 import { tokenHash } from "../../../../../../payments/src/delivery";
+import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
-const gate = vi.hoisted(() => ({ allowed: false }));
 const sentry = vi.hoisted(() => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => sentry);
-vi.mock("../../../../api/billing/checkout/checkout-helpers", () => ({
-  sandboxAllowed: () => gate.allowed,
-}));
+
+// The gate is the real sandboxAllowed(): sandbox is allowed only on a non-production runtime (VERCEL_ENV preview or development)
+// with the registry flag on. The tests set both, so a regression in the real logic fails them.
+function sandboxFlag(on: boolean): void {
+  (GLOBAL.payments as { sandbox_checkout_enabled: boolean }).sandbox_checkout_enabled = on;
+}
 
 const TOKEN = "A".repeat(43);
 const TOKEN_HASH = tokenHash(TOKEN);
@@ -93,7 +96,15 @@ describe("download link environment gate", () => {
     db.failLookup = false;
     db.selects.length = 0;
     db.products = [{ id: "p1", title: "Test", release_path: "books/test.pdf" }];
-    gate.allowed = false;
+    vi.stubEnv("VERCEL_ENV", "production");
+    sandboxFlag(false);
+    sentry.captureMessage.mockClear();
+    sentry.captureException.mockClear();
+    db.failLookup = false;
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    sandboxFlag(false);
   });
 
   it("production deployment: a sandbox link is 404 Not Found on HEAD", async () => {
@@ -114,6 +125,7 @@ describe("download link environment gate", () => {
     issueLink(null);
     const res = await HEAD(asRequest("HEAD"), params());
     expect(res.status).toBe(404);
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
   });
 
   it("production deployment: a link whose environment column is absent from the row is 404 Not Found", async () => {
@@ -128,15 +140,32 @@ describe("download link environment gate", () => {
     expect(res.status).toBe(200);
   });
 
+  it("production deployment: a sandbox link is refused even with the sandbox flag on (the runtime is production)", async () => {
+    sandboxFlag(true);
+    issueLink("sandbox");
+    const res = await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(404);
+  });
+
+  it("preview deployment with the sandbox flag off: a sandbox link is refused (404)", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    sandboxFlag(false);
+    issueLink("sandbox");
+    const res = await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(404);
+  });
+
   it("non-production test flow: a sandbox link is served (HEAD 200) where sandbox is allowed", async () => {
-    gate.allowed = true;
+    vi.stubEnv("VERCEL_ENV", "preview");
+    sandboxFlag(true);
     issueLink("sandbox");
     const res = await HEAD(asRequest("HEAD"), params());
     expect(res.status).toBe(200);
   });
 
   it("non-production test flow: a sandbox link is served on GET where sandbox is allowed", async () => {
-    gate.allowed = true;
+    vi.stubEnv("VERCEL_ENV", "preview");
+    sandboxFlag(true);
     issueLink("sandbox");
     const res = await GET(asRequest("GET"), params());
     expect(res.status).toBe(302);

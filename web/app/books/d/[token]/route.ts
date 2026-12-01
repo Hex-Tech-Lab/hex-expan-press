@@ -23,12 +23,10 @@ function environmentGated(link: { sale_id?: unknown; environment?: unknown }): b
   return true;
 }
 
-/** A failed link lookup: the buyer gets a bare or branded 500, and the operator gets a Sentry event. The database message is not sent. */
-function reportLookupFault(method: "GET" | "HEAD"): void {
-  Sentry.captureMessage("download link lookup failed", {
-    level: "error",
-    tags: { surface: "download_route", reason: "download_lookup_failed", method },
-  });
+/** Reports a download fault to Sentry under a fixed reason tag. The message is constant and carries no buyer data, token or
+ *  database text, so the operator sees which step failed without any of those reaching Sentry. */
+function reportDownloadFault(reason: string, tags: Record<string, string> = {}): void {
+  Sentry.captureMessage("download route fault", { level: "error", tags: { surface: "download_route", reason, ...tags } });
 }
 
 /**
@@ -120,7 +118,11 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   if (!TOKEN_RE.test(token)) return notFoundDownload(request);
 
   const sb = await getSupabaseAdmin();
-  if (!sb) return unavailableDownload(request);
+  if (!sb) {
+    console.error("[delivery] admin client unavailable (GET)");
+    reportDownloadFault("download_admin_client_unavailable", { method: "GET" });
+    return unavailableDownload(request);
+  }
 
   const hash = tokenHash(token);
   const { data: link, error: linkErr } = await sb
@@ -130,8 +132,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     .eq("event_type", "link_issued")
     .maybeSingle();
   if (linkErr) {
-    console.error(`[delivery] link lookup failed: ${linkErr.message}`);
-    reportLookupFault("GET");
+    console.error(`[delivery] link lookup failed (GET), code=${linkErr.code ?? "unknown"}`);
+    reportDownloadFault("download_lookup_failed", { method: "GET" });
     return unavailableDownload(request);
   }
   if (!link) return notFoundDownload(request);
@@ -139,6 +141,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   // (Before this guard, new Date(null) read as epoch and the row was refused only as "expired".)
   if (!link.expires_at) {
     console.error(`[delivery] link row for sale ${link.sale_id as string} has no expiry`);
+    reportDownloadFault("download_link_missing_expiry", { method: "GET" });
     return unavailableDownload(request);
   }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
@@ -154,6 +157,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     .eq("id", link.product_id as string)
     .maybeSingle();
   if (prodErr || !product?.release_path) {
+    if (prodErr) reportDownloadFault("download_product_lookup_failed", { method: "GET" });
     console.error(`[delivery] release file missing for sale ${link.sale_id as string}`);
     return unavailableDownload(request);
   }
@@ -167,6 +171,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     // The id is quoted in the server log so a buyer report can be matched to this failure.
     const errorId = globalThis.crypto.randomUUID().slice(0, 8);
     console.error(`[delivery] error=${errorId} signed URL failed for sale ${link.sale_id as string}`);
+    reportDownloadFault("download_signed_url_failed", { method: "GET", error_id: errorId });
     return unavailableDownload(request, errorId);
   }
 
@@ -178,7 +183,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
     expires_at: link.expires_at,
   });
   if (logErr) {
-    console.error(`[delivery] download log failed: ${logErr.message}`);
+    console.error(`[delivery] download log failed, code=${logErr.code ?? "unknown"}`);
+    reportDownloadFault("download_log_failed", { method: "GET" });
     return unavailableDownload(request);
   }
 
@@ -197,7 +203,11 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   const bare = (status: number) => new NextResponse(null, { status, headers: downloadHeaders() });
   if (!TOKEN_RE.test(token)) return bare(404);
   const sb = await getSupabaseAdmin();
-  if (!sb) return bare(500);
+  if (!sb) {
+    console.error("[delivery] admin client unavailable (HEAD)");
+    reportDownloadFault("download_admin_client_unavailable", { method: "HEAD" });
+    return bare(500);
+  }
   const { data: link, error } = await sb
     .from("download_events")
     .select("sale_id, product_id, expires_at, environment")
@@ -205,12 +215,15 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
     .eq("event_type", "link_issued")
     .maybeSingle();
   if (error) {
-    console.error(`[delivery] link lookup failed (HEAD): ${error.message}`);
-    reportLookupFault("HEAD");
+    console.error(`[delivery] link lookup failed (HEAD), code=${error.code ?? "unknown"}`);
+    reportDownloadFault("download_lookup_failed", { method: "HEAD" });
     return bare(500);
   }
   if (!link) return bare(404);
-  if (!link.expires_at) return bare(500);
+  if (!link.expires_at) {
+    reportDownloadFault("download_link_missing_expiry", { method: "HEAD" });
+    return bare(500);
+  }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
   if (environmentGated(link)) return bare(404);
   return bare(200);

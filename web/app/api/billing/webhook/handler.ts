@@ -174,7 +174,8 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // An unexpected server fault (for example a missing provider secret) is a failure, not routine traffic: it goes to Sentry as
     // well as the log. 503 retries are expected flow and are audited above, so they are not sent here.
     if (status === 500) {
-      Sentry.captureException(err, { tags: { surface: "billing_webhook", reason: err instanceof Error ? err.name : "unknown" } });
+      // Name only, no message: an error message can carry database text, so it is not sent to Sentry.
+      Sentry.captureMessage("billing webhook 500", { level: "error", tags: { surface: "billing_webhook", reason: err instanceof Error ? err.name : "unknown" } });
     }
     const error = status === 401 ? "Unauthorized" : status === 503 ? "Temporarily unavailable — retry" : status === 500 ? "Internal Server Error" : "Bad Request";
     if (status === 503) {

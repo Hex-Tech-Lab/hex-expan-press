@@ -178,6 +178,7 @@ describe("a server fault on a Polar endpoint is reported to Sentry, a refused si
   beforeEach(() => {
     polarOn.on = true;
     sentry.captureException.mockClear();
+    sentry.captureMessage.mockClear();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", PRODUCTION_KEY);
   });
@@ -187,15 +188,15 @@ describe("a server fault on a Polar endpoint is reported to Sentry, a refused si
     vi.stubEnv("POLAR_WEBHOOK_SECRET_SANDBOX", "");
     const res = await sandboxPost(request(UNPAID, standardWebhookHeaders(SANDBOX_KEY, "whid_rt_500", UNPAID)));
     expect(res.status).toBe(500);
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
-    expect(sentry.captureException.mock.calls[0][1]).toMatchObject({ tags: { surface: "billing_webhook" } });
-    expect(JSON.stringify(sentry.captureException.mock.calls)).not.toContain(SANDBOX_KEY);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "billing_webhook" } });
+    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain(SANDBOX_KEY);
   });
 
   it("a production-signed delivery to the sandbox endpoint (401) is refused and is not reported as a server fault", async () => {
     vi.stubEnv("POLAR_WEBHOOK_SECRET_SANDBOX", SANDBOX_KEY);
     const res = await sandboxPost(request(UNPAID, standardWebhookHeaders(PRODUCTION_KEY, "whid_rt_401", UNPAID)));
     expect(res.status).toBe(401);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
   });
 });

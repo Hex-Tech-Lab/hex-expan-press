@@ -158,7 +158,8 @@ describe("Polar environment routing: PICT pairwise rows", () => {
       return;
     }
     const live = execFileSync(PICT_BIN, [MODEL_PATH], { encoding: "utf8" });
-    expect(parseRows(live)).toHaveLength(EXPECTED_ROW_COUNT);
+    // Content, not only the count: a drifted row fails here, so the saved file cannot silently diverge from the model.
+    expect(parseRows(live)).toEqual(ROWS);
     expect(ROWS).toHaveLength(EXPECTED_ROW_COUNT);
   });
 

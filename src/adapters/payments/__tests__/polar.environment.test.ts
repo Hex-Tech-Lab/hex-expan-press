@@ -176,6 +176,13 @@ describe("Polar checkout (server-side SDK, success_url with the checkout placeho
     await expect(new PolarAdapter("sandbox").createCheckout(command("https://expanpress.com/books/ada/thanks"))).rejects.toThrow("POLAR_ACCESS_TOKEN_SANDBOX not configured");
     expect(checkoutsCreateMock).not.toHaveBeenCalled();
   });
+
+  it("fails closed when the production access token is missing, so a production checkout never falls back to the sandbox token", async () => {
+    vi.stubEnv("POLAR_ACCESS_TOKEN_PRODUCTION", "");
+    await expect(new PolarAdapter("production").createCheckout(command("https://expanpress.com/books/ada/thanks"))).rejects.toThrow("POLAR_ACCESS_TOKEN_PRODUCTION not configured");
+    expect(checkoutsCreateMock).not.toHaveBeenCalled();
+    expect(createPolarMock).not.toHaveBeenCalledWith(expect.objectContaining({ accessToken: "polar-env-test-sandbox-token" }));
+  });
 });
 
 describe("polarSuccessUrl", () => {

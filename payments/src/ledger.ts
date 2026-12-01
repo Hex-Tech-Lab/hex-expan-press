@@ -716,6 +716,7 @@ export async function persistSale(sale: SaleRecord, fence?: number): Promise<Sal
   if (typeof sale.attribution_id === "string" && sale.attribution_id !== "") record.attribution_id = sale.attribution_id;
   if (typeof sale.buyer_email_consent === "boolean") record.buyer_email_consent = sale.buyer_email_consent;
   if (sale.environment === "sandbox" || sale.environment === "production") record.environment = sale.environment;
+  else if (sale.environment !== undefined) console.error(`ledger: sale environment is not sandbox or production (${String(sale.environment)}); stored as NULL`);
   // Durable store FIRST: if Supabase fails the route 500s and the provider retries;
   // writing the local file first would make that retry look like a duplicate.
   await persistToSupabaseOrder(record, fence);
