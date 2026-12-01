@@ -1,0 +1,25 @@
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_d8f900ffad1b38 748-749
+web/app/books/d/[token]/__tests__/sandbox-link.test.ts
+  s_0c865bbd36aa90::t_63e373314d65ca 11,31,33-39,58,112,194,196,198-205,213,241-299
+web/app/books/d/[token]/route.ts
+  s_0c865bbd36aa90::t_f87beab2dfeb76 14,17-25,155,162-167,169,232,237
+web/sentry.server.config.ts
+  s_0c865bbd36aa90::t_d582bbcfd7e57c 9-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c16ee5a420800bb0c0fe122464b98fea1e054648",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
