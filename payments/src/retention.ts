@@ -61,29 +61,119 @@ function addDaysIso(iso: string, days: number): string {
   return new Date(Date.parse(iso) + days * DAY_MS).toISOString();
 }
 
+/** Order events that open or settle a claim. A sale carrying one of these is held until its claim window has passed. */
+const ADJUSTMENT_EVENTS = ["refund", "refund_reversal"] as const;
+
+/** A stable key for one sale across the provider and sale id. */
+function saleKey(provider: string, saleId: string): string {
+  return `${provider}\u0000${saleId}`;
+}
+
+/** Rows per page. Matches the PostgREST default maximum of 1,000 rows per response on Supabase. */
+const PAGE_ROWS = 1000;
+
+/** Reads every row of a query by paging with `range`, failing loudly on any store error. */
+async function fetchAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  step: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_ROWS) {
+    const { data, error } = await page(from, from + PAGE_ROWS - 1);
+    if (error) fail(step, error.message);
+    const chunk = data ?? [];
+    rows.push(...chunk);
+    // Stop on an empty page, not a short one: the server may cap a response below PAGE_ROWS, and a short page
+    // must not end the read early. Costs one extra request, and never drops a row.
+    if (chunk.length === 0) return rows;
+  }
+}
+
 /**
  * Purge: deletes buyer contacts captured before the window and clears the identity link on older sales.
- * Returns the counts. Idempotent.
+ *
+ * Legal hold: a sale with a refund, chargeback or reversal recorded inside the window keeps its contact and its identity
+ * link. A chargeback can be filed for a period after settlement, so the sale is released only once its latest adjustment
+ * has aged past the window. Returns the counts. Idempotent.
  */
 export async function purgeExpiredBuyerData(now: Date = new Date()): Promise<{ contacts_deleted: number; order_links_cleared: number }> {
   const supabase = await requireStore();
   const days = GLOBAL.retention.buyer_contact_days;
   const cutoff = retentionCutoffIso(now, days);
 
-  const { count: contactsDeleted, error: contactErr } = await supabase
-    .from("sale_contacts")
-    .delete({ count: "exact" })
-    .lt("captured_at", cutoff);
-  if (contactErr) fail("sale_contacts purge", contactErr.message);
+  // PostgREST answers at most one page (1,000 rows by default on Supabase). Every read below pages to the end, so a
+  // large window can never truncate the hold set: a dropped hold would purge a contact that the law says to keep.
+  const heldRows = await fetchAllRows<{ provider: string; sale_id: string }>(
+    (from, to) =>
+      supabase
+        .from("orders")
+        .select("provider, sale_id")
+        .in("event_type", [...ADJUSTMENT_EVENTS])
+        .gte("occurred_at", cutoff)
+        .order("provider")
+        .order("sale_id")
+        .range(from, to),
+    "legal hold lookup",
+  );
+  const held = new Set(heldRows.map((r) => saleKey(r.provider, r.sale_id)));
 
-  const { count: linksCleared, error: linkErr } = await supabase
-    .from("orders")
-    .update({ email_hash: null }, { count: "exact" })
-    .lt("occurred_at", cutoff)
-    .not("email_hash", "is", null);
-  if (linkErr) fail("orders identity-link purge", linkErr.message);
+  const contactRows = await fetchAllRows<{ provider: string; sale_id: string }>(
+    (from, to) =>
+      supabase
+        .from("sale_contacts")
+        .select("provider, sale_id")
+        .lt("captured_at", cutoff)
+        .order("provider")
+        .order("sale_id")
+        .range(from, to),
+    "sale_contacts lookup",
+  );
 
-  return { contacts_deleted: contactsDeleted ?? 0, order_links_cleared: linksCleared ?? 0 };
+  let contactsDeleted = 0;
+  for (const row of contactRows) {
+    if (held.has(saleKey(row.provider, row.sale_id))) continue;
+    const { count, error } = await supabase
+      .from("sale_contacts")
+      .delete({ count: "exact" })
+      .eq("provider", row.provider)
+      .eq("sale_id", row.sale_id);
+    if (error) fail("sale_contacts purge", error.message);
+    contactsDeleted += count ?? 0;
+  }
+
+  const linkRows = await fetchAllRows<{ provider: string; sale_id: string }>(
+    (from, to) =>
+      supabase
+        .from("orders")
+        .select("provider, sale_id")
+        .lt("occurred_at", cutoff)
+        .not("email_hash", "is", null)
+        .order("provider")
+        .order("sale_id")
+        .range(from, to),
+    "orders identity-link lookup",
+  );
+
+  const releasable = new Map<string, { provider: string; sale_id: string }>();
+  for (const row of linkRows) {
+    const key = saleKey(row.provider, row.sale_id);
+    if (!held.has(key)) releasable.set(key, row);
+  }
+
+  let linksCleared = 0;
+  for (const sale of releasable.values()) {
+    const { count, error } = await supabase
+      .from("orders")
+      .update({ email_hash: null }, { count: "exact" })
+      .eq("provider", sale.provider)
+      .eq("sale_id", sale.sale_id)
+      .lt("occurred_at", cutoff)
+      .not("email_hash", "is", null);
+    if (error) fail("orders identity-link purge", error.message);
+    linksCleared += count ?? 0;
+  }
+
+  return { contacts_deleted: contactsDeleted, order_links_cleared: linksCleared };
 }
 
 /**
@@ -126,7 +216,7 @@ export async function eraseBuyerContact(emailHash: string): Promise<ErasureResul
       .select("occurred_at")
       .eq("provider", sale.provider)
       .eq("sale_id", sale.sale_id)
-      .in("event_type", ["refund", "refund_reversal"]);
+      .in("event_type", [...ADJUSTMENT_EVENTS]);
     if (adjErr) fail("refund lookup", adjErr.message);
 
     if (adjustments && adjustments.length > 0) {

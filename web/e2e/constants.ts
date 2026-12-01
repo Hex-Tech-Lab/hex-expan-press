@@ -36,6 +36,8 @@ export const E2E = {
   liveProductId: "00000000-0000-4000-8000-0000000000b2",
   email: "e2e-creator@example.test",
   firmaRecipientId: "rcp_e2e",
+  /** Throwaway QStash signing key for the e2e app (not a credential). */
+  qstashSigningKey: "e2e-qstash-signing-key-not-a-secret",
   magicLinkTokenHash: "pkce_e2e_magic_link",
   /** next dev compiles each route on first hit — generous on purpose. */
   serverStartTimeoutMs: 180_000,

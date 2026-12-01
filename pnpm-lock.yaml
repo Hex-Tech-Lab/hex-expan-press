@@ -170,6 +170,9 @@ importers:
       glob:
         specifier: 13.0.6
         version: 13.0.6
+      jose:
+        specifier: 5.9.6
+        version: 5.9.6
       ts-morph:
         specifier: 28.0.0
         version: 28.0.0

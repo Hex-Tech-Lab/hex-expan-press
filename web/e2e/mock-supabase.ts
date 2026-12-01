@@ -234,12 +234,7 @@ function query(table: string, params: URLSearchParams): Row[] {
       if (test) embedded.set(relation, [...(embedded.get(relation) ?? []), { col: k.slice(dot + 1), test }]);
       continue;
     }
-    if (value.startsWith("eq.")) rows = rows.filter((r) => String(r[k]) === value.slice(3));
-    // Top-level `in.(a,b)` (e.g. consents.kind), the same quoting as embeddedTest.
-    else if (value.startsWith("in.(") && value.endsWith(")")) {
-      const items = value.slice(4, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
-      rows = rows.filter((r) => items.includes(String(r[k])));
-    }
+    rows = applyTopLevelFilter(rows, k, value);
   }
   for (const [relation, conds] of embedded) {
     const inner = select.includes(`${relation}!inner(`);
@@ -250,9 +245,39 @@ function query(table: string, params: URLSearchParams): Row[] {
       return [{ ...r, [relation]: kept }];
     });
   }
+  // PostgREST paging: `offset` skips rows, `limit` caps the page (supabase-js `.range()` sends both).
+  const offset = Number(params.get("offset") ?? 0);
   const limit = params.get("limit");
-  return limit ? rows.slice(0, Number(limit)) : rows;
+  const from = rows.slice(offset);
+  return limit ? from.slice(0, Number(limit)) : from;
 }
+
+/** One top-level PostgREST filter (`column=op.value`). Modelled operators: eq, in, lt, gte (ISO timestamps and strings
+ * compare lexically, which orders them correctly here) and not.is.null. Others are ignored, as before. */
+function applyTopLevelFilter(rows: Row[], column: string, value: string): Row[] {
+  if (value.startsWith("eq.")) return rows.filter((r) => String(r[column]) === value.slice(3));
+  if (value.startsWith("lt.")) return rows.filter((r) => typeof r[column] === "string" && (r[column] as string) < value.slice(3));
+  if (value.startsWith("gte.")) return rows.filter((r) => typeof r[column] === "string" && (r[column] as string) >= value.slice(4));
+  if (value === "not.is.null") return rows.filter((r) => r[column] !== null && r[column] !== undefined);
+  if (value.startsWith("in.(") && value.endsWith(")")) {
+    const items = value.slice(4, -1).split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
+    return rows.filter((r) => items.includes(String(r[column])));
+  }
+  return rows;
+}
+
+/** The rows a write (DELETE or PATCH) addresses: every top-level filter applied to the raw table. */
+function matchWrite(table: string, params: URLSearchParams): Row[] {
+  let rows = db[table] ?? [];
+  for (const [k, value] of params) {
+    if (["select", "order", "limit", "offset"].includes(k)) continue;
+    rows = applyTopLevelFilter(rows, k, value);
+  }
+  return rows;
+}
+
+/** Test-only fault injection: the next write to `table` fails with 500, as a store fault would. */
+let failNextWrite: { table: string; method: string } | null = null;
 
 function embeddedTest(value: string): ((x: unknown) => boolean) | null {
   if (value.startsWith("eq.")) {
@@ -308,6 +333,18 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     if (path === "/__reset") {
       db = seed();
       calls = [];
+      failNextWrite = null;
+      return send(res, 200, { ok: true });
+    }
+    // Test-only: replace one table's rows (the retention e2e seeds sale_contacts and orders).
+    if (path === "/__seed_table" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)) || "{}") as { table: string; rows: Row[] };
+      db[body.table] = body.rows;
+      return send(res, 200, { ok: true });
+    }
+    // Test-only: the next DELETE or PATCH on `table` fails with 500 (a store fault).
+    if (path === "/__fail" && req.method === "POST") {
+      failNextWrite = JSON.parse((await readBody(req)) || "{}") as { table: string; method: string };
       return send(res, 200, { ok: true });
     }
 
@@ -345,6 +382,28 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
         return rows.length === 1 ? send(res, 200, rows[0]) : send(res, 406, { code: "PGRST116", message: "not one row" });
       }
       return send(res, 200, rows);
+    }
+
+    // Writes used by the retention job: DELETE and PATCH with the same top-level filters.
+    const writeMatch = path.match(/^\/rest\/v1\/([a-z_]+)$/);
+    if (writeMatch && (req.method === "DELETE" || req.method === "PATCH")) {
+      const table = writeMatch[1];
+      if (failNextWrite && failNextWrite.table === table && failNextWrite.method === req.method) {
+        failNextWrite = null;
+        return send(res, 500, { message: `mock: injected ${req.method} fault on ${table}` });
+      }
+      const matched = matchWrite(table, url.searchParams);
+      if (req.method === "DELETE") {
+        db[table] = (db[table] ?? []).filter((r) => !matched.includes(r));
+      } else {
+        const patch = JSON.parse((await readBody(req)) || "{}") as Row;
+        for (const r of matched) Object.assign(r, patch);
+      }
+      if ((req.headers.prefer ?? "").includes("count=exact")) {
+        res.setHeader("Content-Range", matched.length === 0 ? "*/0" : `0-${matched.length - 1}/${matched.length}`);
+      }
+      res.writeHead(204);
+      return res.end();
     }
 
     // Signed URL for the private review PDF.

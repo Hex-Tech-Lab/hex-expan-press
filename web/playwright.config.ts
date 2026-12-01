@@ -20,6 +20,9 @@ const appEnv: Record<string, string> = {
   SENTRY_AUTH_TOKEN: "",
   FIRMA_API_BASE: `${MOCK_URL}/firma`,
   FIRMA_API_KEY: "e2e-firma",
+  // Throwaway QStash signing key for the retention purge route; the spec signs its requests with the same value.
+  QSTASH_CURRENT_SIGNING_KEY: E2E.qstashSigningKey,
+  QSTASH_NEXT_SIGNING_KEY: E2E.qstashSigningKey,
   ESIGN_PRIMARY_PROVIDER: "firma",
   NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "",
   NEXT_PUBLIC_PADDLE_ENVIRONMENT: "sandbox",

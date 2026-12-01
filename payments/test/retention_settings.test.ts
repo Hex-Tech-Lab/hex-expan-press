@@ -8,7 +8,7 @@ describe("retention settings loader", () => {
 
   it("uses the defaults when the section is absent", () => {
     const r = loadRetentionSection(undefined);
-    expect(r.buyer_contact_days).toBe(1095);
+    expect(r.buyer_contact_days).toBe(365);
     expect(r.erasure_requests_open).toBe(false);
     expect(r.display_timezone).toBe("Africa/Cairo");
   });
@@ -29,7 +29,7 @@ describe("retention settings loader", () => {
   it("a non-positive integer is named on stderr and the default applies", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = loadRetentionSection({ buyer_contact_days: -5 });
-    expect(r.buyer_contact_days).toBe(1095);
+    expect(r.buyer_contact_days).toBe(365);
     expect(err).toHaveBeenCalledWith(expect.stringContaining("retention.buyer_contact_days"));
   });
 });

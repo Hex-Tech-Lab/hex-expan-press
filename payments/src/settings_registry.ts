@@ -348,7 +348,7 @@ product_slug: { min_length: number; max_length: number; separator: string };
   /** Buyer delivery: download_events links, Dub short links, signed release URLs, delivery_sends kind. */
   /** Buyer contact retention and erasure (payments/src/retention.ts). Data-retention periods are counsel-reviewed. */
   retention: {
-    /** Days a buyer's contact row is kept after capture: the transaction-record period (IRS Publication 583 default, 3 years). */
+    /** Days a buyer's email (sale_contacts) and its identity link are kept after capture. ADR-0092 decision 2 (accepted 2026-12-01): 365 days, plus a legal hold while a refund or chargeback is inside the window. Financial records are kept longer (ADR-0092 decision 3, 3 years). */
     buyer_contact_days: number;
     /** Hours an erasure request stays confirmable. A confirmed request is executed at once. */
     erasure_confirm_ttl_hours: number;
@@ -944,7 +944,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   },
   // Buyer delivery (download_events, delivery_sends). The bucket holds release files only, never review copies.
   retention: {
-    buyer_contact_days: 1095,
+    buyer_contact_days: 365,
     erasure_confirm_ttl_hours: 72,
     erasure_deadline_days: 30,
     purge_cron: "0 1 * * *",

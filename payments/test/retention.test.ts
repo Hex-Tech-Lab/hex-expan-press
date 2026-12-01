@@ -21,6 +21,7 @@ function fakeFrom(table: string) {
   let op: Op = "select";
   let payload: Row = {};
   let limitN: number | null = null;
+  let rangeSpec: { from: number; to: number } | null = null;
   const preds: Array<(r: Row) => boolean> = [];
   const run = (): { data: Row[] | null; error: { message: string } | null; count: number | null } => {
     const rows = (db.tables[table] ??= []);
@@ -41,7 +42,10 @@ function fakeFrom(table: string) {
       db.tables[table] = rows.filter((r) => !matched.includes(r));
       return { data: matched, error: null, count: matched.length };
     }
-    return { data: limitN !== null ? matched.slice(0, limitN) : matched, error: null, count: matched.length };
+    // PostgREST serves at most 1,000 rows per response when no range is given, as on Supabase.
+    if (rangeSpec) return { data: matched.slice(rangeSpec.from, rangeSpec.to + 1), error: null, count: matched.length };
+    const page = matched.slice(0, Math.min(limitN ?? Infinity, 1000));
+    return { data: page, error: null, count: matched.length };
   };
   const api = {
     select: () => api,
@@ -71,6 +75,10 @@ function fakeFrom(table: string) {
       preds.push((r) => typeof r[col] === "string" && (r[col] as string) < value);
       return api;
     },
+    gte: (col: string, value: string) => {
+      preds.push((r) => typeof r[col] === "string" && (r[col] as string) >= value);
+      return api;
+    },
     not: (col: string) => {
       preds.push((r) => r[col] !== null && r[col] !== undefined);
       return api;
@@ -81,6 +89,11 @@ function fakeFrom(table: string) {
     },
     limit: (n: number) => {
       limitN = n;
+      return api;
+    },
+    order: () => api,
+    range: (from: number, to: number) => {
+      rangeSpec = { from, to };
       return api;
     },
     maybeSingle: async () => {
@@ -155,6 +168,43 @@ describe("buyer contact retention and erasure (retention.ts)", () => {
     expect(orders().find((o) => o.sale_id === "s_old")?.email_hash).toBeNull();
     expect(orders().find((o) => o.sale_id === "s_new")?.email_hash).toBe(EMAIL_HASH);
     await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
+  });
+
+  it("purge holds a sale whose refund is still inside the window, and releases it once the refund has aged past the window", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    // Both sales were captured past the window. Sale A has a refund 100 days ago (inside the window): held.
+    // Sale B's refund is past the window too: released in the same run.
+    db.tables.sale_contacts = [contact("held", EMAIL_HASH, ago(window + 50)), contact("released", OTHER_HASH, ago(window + 50))];
+    db.tables.orders = [
+      sale("held", EMAIL_HASH, ago(window + 50)),
+      refund("held", EMAIL_HASH),
+      sale("released", OTHER_HASH, ago(window + 50)),
+      { ...refund("released", OTHER_HASH), occurred_at: ago(window + 10) },
+    ];
+    db.tables.orders.find((o) => o.sale_id === "held" && o.event_type === "refund")!.occurred_at = ago(100);
+
+    // Released sale: its contact and both its rows (the sale and its refund) are past the window, so both links clear.
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 1, order_links_cleared: 2 });
+    expect(contacts().map((c) => c.sale_id)).toEqual(["held"]);
+    expect(orders().find((o) => o.sale_id === "held" && o.event_type === "sale")?.email_hash).toBe(EMAIL_HASH);
+    expect(orders().find((o) => o.sale_id === "released" && o.event_type === "sale")?.email_hash).toBeNull();
+
+    // Once the held sale's refund has aged past the window, the next run releases it. Idempotent until then.
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
+    // 300 days on: the refund is 400 days old by then, past the 365-day window, so the held sale's contact and links clear.
+    await expect(purgeExpiredBuyerData(new Date(NOW.getTime() + 300 * DAY_MS))).resolves.toEqual({ contacts_deleted: 1, order_links_cleared: 2 });
+    expect(contacts()).toHaveLength(0);
+  });
+
+  it("a hold beyond the first 1,000 adjustment rows still keeps its contact (every read pages to the end)", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    // 1,050 in-window refunds on other sales come first; the held sale's refund is row 1,051, past the first page.
+    const bulk = Array.from({ length: 1050 }, (_, i) => ({ ...refund(`bulk${i}`, OTHER_HASH), occurred_at: ago(10) }));
+    db.tables.orders = [...bulk, sale("late", EMAIL_HASH, ago(window + 50)), { ...refund("late", EMAIL_HASH), occurred_at: ago(100) }];
+    db.tables.sale_contacts = [contact("late", EMAIL_HASH, ago(window + 50))];
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
+    expect(contacts().map((c) => c.sale_id)).toEqual(["late"]);
   });
 
   it("erasure removes the contact and the identity link from this buyer's sales and leaves other buyers untouched", async () => {
