@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import { GET, HEAD } from "../route";
 import { tokenHash } from "../../../../../../payments/src/delivery";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
+import { getSupabaseAdmin } from "../../../../../../payments/src/supabase_admin";
 
 const sentry = vi.hoisted(() => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => sentry);
@@ -27,9 +28,15 @@ const db = vi.hoisted(() => ({
   products: [] as Array<Record<string, unknown>>,
   selects: [] as string[],
   failLookup: false,
+  failProducts: false,
 }));
-const insertMock = vi.hoisted(() => vi.fn(async () => ({ error: null })));
-const createSignedUrlMock = vi.hoisted(() => vi.fn(async () => ({ data: { signedUrl: "https://storage.example/signed" }, error: null })));
+const insertMock = vi.hoisted(() => vi.fn(async (): Promise<{ error: { code: string; message: string } | null }> => ({ error: null })));
+const createSignedUrlMock = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }> => ({
+    data: { signedUrl: "https://storage.example/signed" },
+    error: null,
+  })),
+);
 
 type Row = Record<string, unknown>;
 function builder(table: keyof typeof db) {
@@ -48,6 +55,7 @@ function builder(table: keyof typeof db) {
     },
     async maybeSingle() {
       if (db.failLookup) return { data: null, error: { message: "simulated lookup failure" } };
+      if (table === "products" && db.failProducts) return { data: null, error: { code: "XX000", message: "simulated products failure" } };
       const row = matching()[0];
       if (!row) return { data: null, error: null };
       // Projection: only the requested columns come back. A column the row lacks comes back undefined, as Postgres would return NULL.
@@ -101,6 +109,7 @@ describe("download link environment gate", () => {
     sentry.captureMessage.mockClear();
     sentry.captureException.mockClear();
     db.failLookup = false;
+    db.failProducts = false;
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -182,11 +191,18 @@ describe("download link environment gate", () => {
     for (const columns of linkSelects) expect(columns).toContain("environment");
   });
 
-  it("production deployment: a refused sandbox link is reported to Sentry with reason download_environment_gated (HEAD)", async () => {
+  it("production deployment: a refused sandbox link is reported to Sentry on GET with reason download_environment_gated", async () => {
     issueLink("sandbox");
-    await HEAD(asRequest("HEAD"), params());
+    await GET(asRequest("GET"), params());
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
-    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "download_route", reason: "download_environment_gated", environment: "sandbox" } });
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "download_route", reason: "download_environment_gated", link_environment: "sandbox" } });
+  });
+
+  it("production deployment: a refused sandbox link probed by HEAD is refused, not sent to Sentry (scanner probes are not reported)", async () => {
+    issueLink("sandbox");
+    const res = await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(404);
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
   });
 
   it("production deployment: a refused NULL-environment link is reported to Sentry on GET as well", async () => {
@@ -194,7 +210,7 @@ describe("download link environment gate", () => {
     const res = await GET(asRequest("GET"), params());
     expect(res.status).toBe(404);
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
-    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_environment_gated", environment: "null" } });
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_environment_gated", link_environment: "null" } });
   });
 
   it("a served production link is not reported to Sentry", async () => {
@@ -221,5 +237,64 @@ describe("download link environment gate", () => {
     expect(createSignedUrlMock).not.toHaveBeenCalled();
     expect(insertMock).not.toHaveBeenCalled();
     expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_lookup_failed", method: "GET" } });
+  });
+
+  it("a NULL-environment link on GET is 404 with no signed URL and no download_completed row", async () => {
+    issueLink(null);
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(404);
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each([["GET"], ["HEAD"]] as const)("%s: the admin client unavailable answers 500 and is reported to Sentry", async (method) => {
+    vi.mocked(getSupabaseAdmin).mockResolvedValueOnce(null);
+    issueLink("production");
+    const res = method === "GET" ? await GET(asRequest("GET"), params()) : await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(500);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_admin_client_unavailable", method } });
+  });
+
+  it("GET: a product lookup failure answers 500 and is reported as download_product_lookup_failed", async () => {
+    db.failProducts = true;
+    issueLink("production");
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(500);
+    expect(createSignedUrlMock).not.toHaveBeenCalled();
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_product_lookup_failed", method: "GET" } });
+  });
+
+  it("GET: a product with no release file is 500 and is reported as download_release_missing", async () => {
+    db.products = [];
+    issueLink("production");
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(500);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_release_missing", method: "GET" } });
+  });
+
+  it.each([["GET"], ["HEAD"]] as const)("%s: a link with no expiry answers 500 and is reported as download_link_missing_expiry", async (method) => {
+    issueLink("production");
+    db.download_events[0].expires_at = null;
+    const res = method === "GET" ? await GET(asRequest("GET"), params()) : await HEAD(asRequest("HEAD"), params());
+    expect(res.status).toBe(500);
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_link_missing_expiry", method } });
+  });
+
+  it("GET: a failed signed URL answers 500, sends no redirect and is reported as download_signed_url_failed", async () => {
+    createSignedUrlMock.mockResolvedValueOnce({ data: null, error: { message: "storage down" } });
+    issueLink("production");
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(500);
+    expect(res.headers.get("location")).toBeNull();
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_signed_url_failed", method: "GET" } });
+  });
+
+  it("GET: a failed download_completed write answers 500 with no file served, and is reported as download_log_failed", async () => {
+    insertMock.mockResolvedValueOnce({ error: { code: "42501", message: "permission denied" } });
+    issueLink("production");
+    const res = await GET(asRequest("GET"), params());
+    expect(res.status).toBe(500);
+    expect(res.headers.get("location")).toBeNull();
+    expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ tags: { reason: "download_log_failed", method: "GET" } });
   });
 });

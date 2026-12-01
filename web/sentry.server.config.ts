@@ -6,4 +6,8 @@ Sentry.init({
   environment: process.env.VERCEL_ENV ?? "development",
   tracesSampleRate: 0.1,
   sendDefaultPii: false,
+  // Console output is not sent to Sentry as breadcrumbs. A logged error can carry database text, and breadcrumbs attach to events.
+  beforeBreadcrumb(breadcrumb) {
+    return breadcrumb.category === "console" ? null : breadcrumb;
+  },
 });

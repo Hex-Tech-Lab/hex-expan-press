@@ -745,7 +745,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             provider: saleEvent.providerName,
             saleId: saleEvent.saleId,
             productAlias: existing.product_id,
-            environment: environmentOfSale(saleEvent),
+            // The stored sale's environment is authoritative. The event's is used only for a legacy row with none recorded.
+            environment: existing.environment ?? environmentOfSale(saleEvent),
             buyerEmail: saleEvent.buyerEmail,
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,

@@ -11,15 +11,18 @@ export const runtime = "nodejs";
 
 /** A download link refused by the environment gate: a sandbox or unrecorded link on a deployment where sandbox is not allowed.
  *  The buyer sees 404 Not Found, so the operator must see it too: logged, and reported to Sentry with a tag. No token, no buyer data. */
-function environmentGated(link: { sale_id?: unknown; environment?: unknown }): boolean {
+function environmentGated(link: { sale_id?: unknown; environment?: unknown }, method: "GET" | "HEAD"): boolean {
   if (link.environment === "production" || sandboxAllowed()) return false;
   const saleId = String(link.sale_id ?? "unknown");
-  const environment = String(link.environment ?? "null");
-  console.error(`[delivery] download link for sale ${saleId} refused by the environment gate (environment=${environment})`);
-  Sentry.captureMessage("download link refused by the environment gate", {
-    level: "error",
-    tags: { surface: "download_route", reason: "download_environment_gated", environment },
-  });
+  const linkEnvironment = String(link.environment ?? "null");
+  console.error(`[delivery] download link for sale ${saleId} refused by the environment gate (link_environment=${linkEnvironment}, method=${method})`);
+  // Only the buyer's GET is reported. A HEAD is a link-scanner probe that can repeat without limit, so it is logged, not sent.
+  if (method === "GET") {
+    Sentry.captureMessage("download link refused by the environment gate", {
+      level: "error",
+      tags: { surface: "download_route", reason: "download_environment_gated", link_environment: linkEnvironment },
+    });
+  }
   return true;
 }
 
@@ -149,16 +152,21 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   }
   // Fail closed. Only an explicit production link is served where sandbox is not allowed (a production deployment). A sandbox
   // link, or a link with no recorded environment (NULL, e.g. issued before the environment column), is a 404 Not Found there.
-  if (environmentGated(link)) return notFoundDownload(request);
+  if (environmentGated(link, "GET")) return notFoundDownload(request);
 
   const { data: product, error: prodErr } = await sb
     .from("products")
     .select("release_path")
     .eq("id", link.product_id as string)
     .maybeSingle();
-  if (prodErr || !product?.release_path) {
-    if (prodErr) reportDownloadFault("download_product_lookup_failed", { method: "GET" });
+  if (prodErr) {
+    console.error(`[delivery] product lookup failed (GET), code=${prodErr.code ?? "unknown"}`);
+    reportDownloadFault("download_product_lookup_failed", { method: "GET" });
+    return unavailableDownload(request);
+  }
+  if (!product?.release_path) {
     console.error(`[delivery] release file missing for sale ${link.sale_id as string}`);
+    reportDownloadFault("download_release_missing", { method: "GET" });
     return unavailableDownload(request);
   }
 
@@ -221,10 +229,11 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   }
   if (!link) return bare(404);
   if (!link.expires_at) {
+    console.error(`[delivery] link row for sale ${link.sale_id as string} has no expiry (HEAD)`);
     reportDownloadFault("download_link_missing_expiry", { method: "HEAD" });
     return bare(500);
   }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
-  if (environmentGated(link)) return bare(404);
+  if (environmentGated(link, "HEAD")) return bare(404);
   return bare(200);
 }
