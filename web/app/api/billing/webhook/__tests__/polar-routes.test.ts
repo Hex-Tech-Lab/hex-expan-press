@@ -190,7 +190,7 @@ describe("a server fault on a Polar endpoint is reported to Sentry, a refused si
     expect(res.status).toBe(500);
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     expect(sentry.captureMessage.mock.calls[0][1]).toMatchObject({ level: "error", tags: { surface: "billing_webhook" } });
-    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain(SANDBOX_KEY);
+    expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain(PRODUCTION_KEY);
   });
 
   it("a production-signed delivery to the sandbox endpoint (401) is refused and is not reported as a server fault", async () => {

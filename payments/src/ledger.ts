@@ -273,10 +273,11 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
 }
 
 /** Minimal columns for public.orders queries matching OrdersRow (bans .select('*')). */
-export const ORDERS_SELECT_COLUMNS = "occurred_at, created_at, sale_id, provider, product_id, amount_usd, creator_id, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, attribution_id, provider_adjustment_id";
+export const ORDERS_SELECT_COLUMNS = "occurred_at, created_at, sale_id, provider, product_id, amount_usd, creator_id, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, attribution_id, provider_adjustment_id, environment";
 
 /** public.orders row as PostgREST returns it (numeric columns arrive as strings). */
 interface OrdersRow {
+  environment?: string | null;
   occurred_at?: string; created_at?: string; sale_id: string; provider: string; product_id: string;
   amount_usd: number | string; creator_id: string; creator_split_pct: number | string;
   creator_split_usd: number | string; our_split_usd: number | string; currency: string; event_type: string;
@@ -287,6 +288,8 @@ interface OrdersRow {
 function rowToSaleRecord(data: OrdersRow): SaleRecord {
   const rawTs = data.occurred_at || data.created_at;
   const ts = (rawTs as unknown) instanceof Date ? (rawTs as unknown as Date).toISOString() : String(rawTs);
+  // The stored environment is authoritative for a duplicate delivery. Only a known value is mapped; anything else is left unset.
+  const environment = data.environment === "sandbox" || data.environment === "production" ? data.environment : undefined;
   return {
     ts,
     sale_id: data.sale_id,
@@ -301,7 +304,8 @@ function rowToSaleRecord(data: OrdersRow): SaleRecord {
     event_type: data.event_type as LedgerEventType,
     email_hash: data.email_hash || undefined,
     attribution_id: data.attribution_id || undefined,
-    provider_adjustment_id: data.provider_adjustment_id || undefined
+    provider_adjustment_id: data.provider_adjustment_id || undefined,
+    ...(environment ? { environment } : {}),
   };
 }
 

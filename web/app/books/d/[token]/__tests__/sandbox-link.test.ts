@@ -105,6 +105,8 @@ describe("download link environment gate", () => {
     db.selects.length = 0;
     db.products = [{ id: "p1", title: "Test", release_path: "books/test.pdf" }];
     vi.stubEnv("VERCEL_ENV", "production");
+    // Storage is stubbed: an R2 configuration in the runner must not reach the network from these tests.
+    for (const name of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_ENDPOINT"]) vi.stubEnv(name, "");
     sandboxFlag(false);
     sentry.captureMessage.mockClear();
     sentry.captureException.mockClear();

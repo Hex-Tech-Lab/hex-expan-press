@@ -475,6 +475,55 @@ describe("payments/src/ledger", () => {
   });
 
   describe("queryOrderRowFromSupabase, rowToSaleRecord, and isAdjustmentIdUniqueViolation", () => {
+    it("selects and returns the stored sale environment (a known value kept, an unknown value left unset)", async () => {
+      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+      const selected: string[] = [];
+      let stored = "sandbox";
+      vi.doMock("@supabase/supabase-js", () => ({
+        createClient: () => ({
+          from: () => ({
+            select: (cols: string) => {
+              selected.push(cols);
+              const chain = {
+                eq: () => chain,
+                maybeSingle: async () => ({
+                  data: {
+                    occurred_at: "2026-12-02T00:00:00.000Z",
+                    sale_id: "sale_env_1",
+                    provider: "polar",
+                    product_id: "p1",
+                    amount_usd: "39",
+                    creator_id: "c1",
+                    creator_split_pct: "50",
+                    creator_split_usd: "19.5",
+                    our_split_usd: "19.5",
+                    currency: "USD",
+                    event_type: "sale",
+                    environment: stored,
+                  },
+                  error: null,
+                }),
+              };
+              return chain;
+            },
+          }),
+        }),
+      }));
+      try {
+        const rec = await findSaleAsync("polar", "sale_env_1", salesFile);
+        expect(selected.some((c) => c.includes("environment"))).toBe(true);
+        expect(rec?.environment).toBe("sandbox");
+
+        stored = "live";
+        const unknown = await findSaleAsync("polar", "sale_env_2", salesFile);
+        expect(unknown?.environment).toBeUndefined();
+      } finally {
+        vi.doUnmock("@supabase/supabase-js");
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("formats Date occurred_at via toISOString and wraps non-Error rejections", async () => {
       vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");

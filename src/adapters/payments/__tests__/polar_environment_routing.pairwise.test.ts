@@ -152,11 +152,9 @@ async function actual(row: Row): Promise<string> {
 describe("Polar environment routing: PICT pairwise rows", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("the saved rows match live PICT output and cover the expected number of rows", () => {
-    if (!existsSync(PICT_BIN)) {
-      if (process.env.CI) throw new Error(`pict binary missing at ${PICT_BIN}`);
-      return;
-    }
+  // Skipped visibly (not passed) when PICT is not installed locally. CI installs PICT, and there a missing binary fails below.
+  it.skipIf(!existsSync(PICT_BIN) && !process.env.CI)("the saved rows match live PICT output and cover the expected number of rows", () => {
+    if (!existsSync(PICT_BIN)) throw new Error(`pict binary missing at ${PICT_BIN}`);
     const live = execFileSync(PICT_BIN, [MODEL_PATH], { encoding: "utf8" });
     // Content, not only the count: a drifted row fails here, so the saved file cannot silently diverge from the model.
     expect(parseRows(live)).toEqual(ROWS);
