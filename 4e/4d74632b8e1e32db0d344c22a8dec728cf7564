@@ -1,0 +1,25 @@
+payments/test/retention.test.ts
+  s_0c865bbd36aa90::t_48874b034e2b3f 48-52
+  s_0c865bbd36aa90::t_0dae277e692bff 8-9
+  s_0c865bbd36aa90::t_ef7955943b1302 216-273
+  s_0c865bbd36aa90::t_5a96c3fabebd86 157
+payments/src/retention.ts
+  s_0c865bbd36aa90::t_805e2b519342ab 81-82,87-89
+  s_0c865bbd36aa90::t_e6f57da6084f76 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e4d74632b8e1e32db0d344c22a8dec728cf7564",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
