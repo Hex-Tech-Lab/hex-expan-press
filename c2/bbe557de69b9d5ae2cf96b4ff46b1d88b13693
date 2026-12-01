@@ -1,0 +1,61 @@
+web/playwright.config.ts
+  s_0c865bbd36aa90::t_ce50623a9b7f45 23-25
+payments/src/retention.ts
+  s_0c865bbd36aa90::t_885b33794b8342 144-155,158
+  s_0c865bbd36aa90::t_ade2f206ddaeed 64-71,94-97,131-132,134-142,156-157,159-161,163-174,176
+  s_0c865bbd36aa90::t_74cf9f3cb0c12e 219
+  s_0c865bbd36aa90::t_e55e645ed20404 104-130,133
+  s_0c865bbd36aa90::t_ddda8b2dc4d822 72-85,89-91
+  s_0c865bbd36aa90::t_8d7fb39e88eb39 86-88
+  s_0c865bbd36aa90::t_cd3a562e91a56c 143
+web/e2e/retention-purge.spec.ts
+  s_0c865bbd36aa90::t_cd0f29dcc56172 21-36
+  s_0c865bbd36aa90::t_d72872dd8913bd 96,100
+  s_0c865bbd36aa90::t_1c0b6903b0d857 51-52
+  s_0c865bbd36aa90::t_f2f8ae431371e0 1-20,37-50,53-95,97-99,101-162
+payments/test/retention_settings.test.ts
+  s_0c865bbd36aa90::t_f5aadfbe3fe11a 11
+  s_0c865bbd36aa90::t_8a743dc0168275 32
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_cb6f2d1a9624cd 351
+  s_0c865bbd36aa90::t_8b71517ebaae6e 947
+web/e2e/constants.ts
+  s_0c865bbd36aa90::t_6e7d141010085f 39-40
+web/e2e/mock-supabase.ts
+  s_0c865bbd36aa90::t_6cc940eb12a817 387-408
+  s_0c865bbd36aa90::t_00a518286d8b71 253,255-266,269-281
+  s_0c865bbd36aa90::t_9d30845c996045 248-249,251-252
+  s_0c865bbd36aa90::t_bb5200e3b56adc 237
+  s_0c865bbd36aa90::t_804f2bd4b1945a 336-347
+  s_0c865bbd36aa90::t_14d4a77993dcf9 254
+payments/test/retention.test.ts
+  s_0c865bbd36aa90::t_f9c0ba83311f62 45-48
+  s_0c865bbd36aa90::t_755c6deaa5cc63 78-81
+  s_0c865bbd36aa90::t_4cf7b2a02ced14 186-187
+  s_0c865bbd36aa90::t_0573702077ca14 94-98
+  s_0c865bbd36aa90::t_3179b27d6e3f62 199-209
+  s_0c865bbd36aa90::t_f36931264b7e78 24
+  s_0c865bbd36aa90::t_dfe53203be5ce6 173-185,188-193,196-198
+  s_0c865bbd36aa90::t_68bdb6a11069b1 195
+  s_0c865bbd36aa90::t_cdd9b0100dab1e 194
+package.json
+  s_0c865bbd36aa90::t_7e87b7877b2c81 64
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_863159d88d4bba 173-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2bbe557de69b9d5ae2cf96b4ff46b1d88b13693",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
