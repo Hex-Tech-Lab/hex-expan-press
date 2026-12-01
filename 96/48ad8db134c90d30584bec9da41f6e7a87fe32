@@ -1,0 +1,21 @@
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_23b7552b3a6d52 1925-1927
+web/app/api/billing/checkout/polar-checkout.ts
+  s_0c865bbd36aa90::t_eb5f82290a1e4e 32-34,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9648ad8db134c90d30584bec9da41f6e7a87fe32",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
