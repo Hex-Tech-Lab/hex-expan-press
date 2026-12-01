@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { createHash } from "node:crypto";
 import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billing/process_billing_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
@@ -170,6 +171,11 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     const httpStatus = typeof rawStatus === "number" && rawStatus >= 400 && rawStatus < 600 ? rawStatus : undefined;
     // httpStatus is a number or undefined here, so a validation error without an adapter hint maps to 400 and anything else to 500.
     const status = httpStatus ?? (isValidationErr ? 400 : 500);
+    // An unexpected server fault (for example a missing provider secret) is a failure, not routine traffic: it goes to Sentry as
+    // well as the log. 503 retries are expected flow and are audited above, so they are not sent here.
+    if (status === 500) {
+      Sentry.captureException(err, { tags: { surface: "billing_webhook", reason: err instanceof Error ? err.name : "unknown" } });
+    }
     const error = status === 401 ? "Unauthorized" : status === 503 ? "Temporarily unavailable — retry" : status === 500 ? "Internal Server Error" : "Bad Request";
     if (status === 503) {
       // Error name only: messages can carry buyer data (e.g. an email lookup failure).

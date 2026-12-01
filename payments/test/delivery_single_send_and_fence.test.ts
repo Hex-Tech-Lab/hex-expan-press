@@ -796,3 +796,33 @@ describe("stuck claim visibility (B2 + H1): held claims resend the stored messag
     expect(Number.isNaN(Date.parse(stuck[0].claimedAt))).toBe(false);
   });
 });
+
+// The link row carries the sale's environment (delivery.ts recordLinkIssued), so the download route can refuse a sandbox link
+// on production. Asserted against the real download_events table through PGlite, not a fake.
+describe("link environment is stamped on the download_events row", () => {
+  it.each([["sandbox"], ["production"]] as const)("a %s sale writes its environment on the link_issued row", async (environment) => {
+    const sendEmail = vi.fn(async () => ({ id: `email-env-${environment}` }));
+    const deps = makeDeps(sendEmail);
+    const saleId = `sale-env-${environment}`;
+    await expect(deliverSale({ provider: "paddle", saleId, productAlias: "alias-1", buyerEmail: "buyer@example.com", fence: 1, environment }, deps)).resolves.toBe("sent");
+
+    const rows = await pg.query<{ environment: string | null }>(
+      "select environment from public.download_events where sale_id = $1 and event_type = 'link_issued'",
+      [saleId],
+    );
+    expect(rows.rows).toEqual([{ environment }]);
+  });
+
+  it("a sale with no environment leaves the column NULL (the download route then refuses the link on production)", async () => {
+    const sendEmail = vi.fn(async () => ({ id: "email-env-none" }));
+    const deps = makeDeps(sendEmail);
+    const saleId = "sale-env-none";
+    await expect(deliverSale({ provider: "paddle", saleId, productAlias: "alias-1", buyerEmail: "buyer@example.com", fence: 1 }, deps)).resolves.toBe("sent");
+
+    const rows = await pg.query<{ environment: string | null }>(
+      "select environment from public.download_events where sale_id = $1 and event_type = 'link_issued'",
+      [saleId],
+    );
+    expect(rows.rows).toEqual([{ environment: null }]);
+  });
+});

@@ -106,7 +106,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
 
   it("a link row with no expires_at fails closed (500) and is never served", async () => {
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: null },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: null },
       error: null,
     });
     const req = new NextRequest(`https://expanpress.com/books/d/${validToken}`);
@@ -120,7 +120,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
   it("returns 410 when download link is expired", async () => {
     const past = new Date(Date.now() - 10000).toISOString();
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: past },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: past },
       error: null,
     });
     const req = new NextRequest(`https://expanpress.com/books/d/${validToken}`);
@@ -132,7 +132,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
   it("serves nothing when the download log write fails (fail closed)", async () => {
     const future = new Date(Date.now() + 100000).toISOString();
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: future },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: future },
       error: null,
     });
     maybeSingleMock.mockResolvedValueOnce({
@@ -155,7 +155,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
   it("500s when signed URL cannot be created (with no Location header)", async () => {
     const future = new Date(Date.now() + 100000).toISOString();
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: future },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: future },
       error: null,
     });
     maybeSingleMock.mockResolvedValueOnce({
@@ -179,7 +179,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
     const future = new Date(Date.now() + 100000).toISOString();
     // 1. download_events query
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: future },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: future },
       error: null,
     });
     // 2. products query
@@ -221,7 +221,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
 
     const future = new Date(Date.now() + 100000).toISOString();
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s2", product_id: "p2", expires_at: future },
+      data: { sale_id: "s2", product_id: "p2", environment: "production", expires_at: future },
       error: null,
     });
     maybeSingleMock.mockResolvedValueOnce({
@@ -250,7 +250,7 @@ describe("GET /books/d/[token] (Buyer delivery route)", () => {
 
     const future = new Date(Date.now() + 100000).toISOString();
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s3", product_id: "p3", expires_at: future },
+      data: { sale_id: "s3", product_id: "p3", environment: "production", expires_at: future },
       error: null,
     });
     maybeSingleMock.mockResolvedValueOnce({
@@ -287,7 +287,7 @@ describe("download responses never leak the /books/d/{token} URL via Referrer-Po
 
   it("410 Gone (branded HTML) sends Referrer-Policy: no-referrer", async () => {
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() - 10000).toISOString() },
+      data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: new Date(Date.now() - 10000).toISOString() },
       error: null,
     });
     const res = await GET(new NextRequest(url, { headers: { accept: "text/html" } }), {
@@ -315,7 +315,7 @@ describe("download responses never leak the /books/d/{token} URL via Referrer-Po
       "410",
       () =>
         maybeSingleMock.mockResolvedValueOnce({
-          data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() - 10000).toISOString() },
+          data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: new Date(Date.now() - 10000).toISOString() },
           error: null,
         }),
       410,

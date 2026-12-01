@@ -120,9 +120,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
     return expiredDownload(request);
   }
-  // A sandbox sale's link is a test artefact. It is served only where sandbox checkout is allowed (non-production runtime),
-  // and is refused as not found everywhere else, so a production deployment never serves it.
-  if (link.environment === "sandbox" && !sandboxAllowed()) return notFoundDownload(request);
+  // Fail closed. Only an explicit production link is served where sandbox is not allowed (a production deployment). A sandbox
+  // link, or a link with no recorded environment (NULL, e.g. issued before the environment column), is a 404 Not Found there.
+  if (link.environment !== "production" && !sandboxAllowed()) return notFoundDownload(request);
 
   const { data: product, error: prodErr } = await sb
     .from("products")
@@ -184,6 +184,6 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   if (!link) return bare(404);
   if (!link.expires_at) return bare(500);
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
-  if (link.environment === "sandbox" && !sandboxAllowed()) return bare(404);
+  if (link.environment !== "production" && !sandboxAllowed()) return bare(404);
   return bare(200);
 }

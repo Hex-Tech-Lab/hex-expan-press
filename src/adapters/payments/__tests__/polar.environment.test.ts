@@ -9,6 +9,7 @@ const checkoutsCreateMock = vi.hoisted(() => vi.fn());
 vi.mock("@polar-sh/sdk/2026-10", () => ({ createPolar: createPolarMock }));
 
 import { PolarAdapter, polarEnvVar, polarSuccessUrl } from "../polar.adapter.ts";
+import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
 
 const SANDBOX_KEY = "polar-env-test-sandbox-secret";
@@ -157,7 +158,7 @@ describe("Polar checkout (server-side SDK, success_url with the checkout placeho
     const out = await new PolarAdapter("sandbox").createCheckout(command("https://expanpress.com/books/ada/thanks"));
     const parsed = new URL(out.checkoutUrl);
     expect(parsed.origin + parsed.pathname).toBe("https://sandbox.polar.sh/checkout/chk_1");
-    expect(parsed.searchParams.get("theme")).not.toBeNull();
+    expect(parsed.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
   });
 
   it("refuses a success URL on any origin other than the registry storefront, before any SDK call", async () => {

@@ -22,7 +22,7 @@ describe("HEAD /books/d/[token] (non-logging)", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("200 for a live link, with no signing and no download_completed insert", async () => {
-    maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", expires_at: new Date(Date.now() + 3600e3).toISOString() }, error: null });
+    maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", environment: "production", expires_at: new Date(Date.now() + 3600e3).toISOString() }, error: null });
     const res = await call(TOKEN);
     expect(res.status).toBe(200);
     expect(insertMock).not.toHaveBeenCalled();
@@ -38,7 +38,7 @@ describe("HEAD /books/d/[token] (non-logging)", () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
   it("410 for an expired link", async () => {
-    maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", expires_at: new Date(Date.now() - 1000).toISOString() }, error: null });
+    maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", environment: "production", expires_at: new Date(Date.now() - 1000).toISOString() }, error: null });
     expect((await call(TOKEN)).status).toBe(410);
     expect(insertMock).not.toHaveBeenCalled();
   });

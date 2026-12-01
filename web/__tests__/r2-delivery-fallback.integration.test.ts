@@ -70,7 +70,7 @@ describe("Automated Integration Test: R2 Object Delivery & Fallback Behavior (/b
   function setupValidDownloadRow(releasePath = "books/launch-playbook.pdf") {
     // 1. download_events lookup (finding the active download token)
     maybeSingleMock.mockResolvedValueOnce({
-      data: { sale_id: "sale-xyz-123", product_id: "prod-abc-456", expires_at: futureExpiry },
+      data: { sale_id: "sale-xyz-123", product_id: "prod-abc-456", environment: "production", expires_at: futureExpiry },
       error: null,
     });
     // 2. products lookup (finding the release file path)

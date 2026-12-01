@@ -986,10 +986,18 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+/** A section present in the file but not a JSON object: the loader uses its defaults, and that fallback is logged. */
+function rejectMalformedSection(raw: unknown): void {
+  if (raw !== undefined) warnFallback("global.json", "has a section that is not a JSON object");
+}
+
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const pick =<K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1011,7 +1019,10 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1233,7 +1244,10 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1411,7 +1425,10 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1578,7 +1595,10 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1714,7 +1734,10 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1798,7 +1821,10 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!isRecord(raw)) return base;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return base;
+  }
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1941,7 +1967,10 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!isRecord(raw)) return defaults;
+  if (!isRecord(raw)) {
+    rejectMalformedSection(raw);
+    return defaults;
+  }
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -2411,6 +2440,8 @@ export interface PaymentProviderSetting {
   secret_envs?: Partial<Record<PaymentEnvironment, string>>;
   /** Per-environment access token variable names (Polar: sandbox and production tokens are separate). */
   token_envs?: Partial<Record<PaymentEnvironment, string>>;
+  /** Metadata keys written on a checkout session: `order_ref` is our order reference, `reference_id` the attribution id. */
+  checkout_metadata_keys?: { order_ref: string; reference_id: string };
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;
@@ -2575,6 +2606,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     // One secret and one token per environment. A single shared secret cannot tell sandbox events from production events.
     secret_envs: { sandbox: "POLAR_WEBHOOK_SECRET_SANDBOX", production: "POLAR_WEBHOOK_SECRET_PRODUCTION" },
     token_envs: { sandbox: "POLAR_ACCESS_TOKEN_SANDBOX", production: "POLAR_ACCESS_TOKEN_PRODUCTION" },
+    checkout_metadata_keys: { order_ref: "order_ref", reference_id: "reference_id" },
     supports_reference_id: true,
     order_ref_param: null,
     buyer_email_param: "customer_email",

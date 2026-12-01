@@ -80,11 +80,11 @@ function linkFor(token: TokenState): Record<string, unknown> | null {
   const past = new Date(Date.now() - 10_000).toISOString();
   switch (token) {
     case "valid":
-      return { sale_id: "s1", product_id: "p1", expires_at: future };
+      return { sale_id: "s1", product_id: "p1", environment: "production", expires_at: future };
     case "expired":
-      return { sale_id: "s1", product_id: "p1", expires_at: past };
+      return { sale_id: "s1", product_id: "p1", environment: "production", expires_at: past };
     case "no_expiry":
-      return { sale_id: "s1", product_id: "p1", expires_at: null };
+      return { sale_id: "s1", product_id: "p1", environment: "production", expires_at: null };
     case "unknown":
     case "malformed":
       return null;

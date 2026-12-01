@@ -222,14 +222,16 @@ export class PolarAdapter implements PaymentProviderPort {
     const token = tokenVar ? process.env[tokenVar] : undefined;
     if (!token) throw new Error(`${tokenVar ?? "Polar access token"} not configured`);
     const successUrl = polarSuccessUrl(command.successUrl);
+    const keys = paymentProviderSetting(this.providerName)?.checkout_metadata_keys;
+    if (!keys) throw new Error("polar checkout: checkout_metadata_keys missing from the settings registry");
     const client = createPolar({ accessToken: token, environment: this.environment });
     const checkout = await client.checkouts.create({
       products: [command.productId],
       customer_email: command.buyerEmail,
       success_url: successUrl,
       metadata: {
-        order_ref: randomUUID(),
-        ...(command.attributionId ? { reference_id: command.attributionId } : {}),
+        [keys.order_ref]: randomUUID(),
+        ...(command.attributionId ? { [keys.reference_id]: command.attributionId } : {}),
       },
     });
     const url = new URL(checkout.url);

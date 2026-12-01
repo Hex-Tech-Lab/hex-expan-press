@@ -273,20 +273,20 @@ describe("consistency surfaces: PICT pairwise", () => {
         expectedStatus = 404;
       } else if (row.download_state === "expired") {
         downloadMock.maybeSingle.mockResolvedValueOnce({
-          data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() - 10_000).toISOString() },
+          data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: new Date(Date.now() - 10_000).toISOString() },
           error: null,
         });
         expectedStatus = 410;
       } else if (row.download_state === "missing_expiry") {
         downloadMock.maybeSingle.mockResolvedValueOnce({
-          data: { sale_id: "s1", product_id: "p1", expires_at: null },
+          data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: null },
           error: null,
         });
         expectedStatus = 500;
       } else {
         downloadMock.maybeSingle
           .mockResolvedValueOnce({
-            data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() + 60_000).toISOString() },
+            data: { sale_id: "s1", product_id: "p1", environment: "production", expires_at: new Date(Date.now() + 60_000).toISOString() },
             error: null,
           })
           .mockResolvedValueOnce({ data: { release_path: "books/pw.pdf" }, error: null });

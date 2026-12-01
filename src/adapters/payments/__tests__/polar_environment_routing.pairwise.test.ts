@@ -1,14 +1,62 @@
 // PICT pairwise test for Polar environment routing: route x signing secret x configured secrets x event x product mode.
 // Model: docs/testing/pairwise/polar_environment_routing.model.txt. Rows: docs/testing/pairwise/polar_environment_routing.rows.tsv.
-// Each row is checked against the real PolarAdapter (signature, environment and mode) and the shared verifier list.
-// No database, no network, no .env: the secrets are stubbed per row and restored after each row.
+// Each row runs through the real use case (processBillingWebhookUseCase) with the route's real adapter binding and the real
+// mode gate. Only the product lookup, ledger and delivery are stubbed, so a row's outcome depends on every factor. No
+// database, no network, no .env: the secrets are stubbed per row and restored after each row.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+
+const mocks = vi.hoisted(() => ({
+  persistSale: vi.fn(async (sale: Record<string, unknown>) => sale),
+  mirrorToLocalLedger: vi.fn(async () => undefined),
+  deliverSaleForWebhook: vi.fn(async () => undefined),
+}));
+
+vi.mock("../../../../payments/src/ledger.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../../../payments/src/ledger.ts")>();
+  return {
+    ...orig,
+    persistSale: mocks.persistSale,
+    mirrorToLocalLedger: mocks.mirrorToLocalLedger,
+    findSaleAsync: async () => null,
+    findRefundAsync: async () => null,
+    findRefundReversalAsync: async () => null,
+    findByProviderAdjustmentIdAsync: async () => null,
+  };
+});
+
+vi.mock("../../../../payments/src/delivery.ts", () => ({
+  deliverSaleForWebhook: mocks.deliverSaleForWebhook,
+  saleDeliveryConfirmed: async () => false,
+}));
+
+vi.mock("../../../../payments/src/webhook_core.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../../../payments/src/webhook_core.ts")>();
+  return {
+    ...orig,
+    withIdempotencyLock: async (_key: string, fn: (fence?: number) => Promise<unknown>) => fn(1),
+    resolveProductByAlias: async (alias: string) => {
+      // One live and one sandbox product, so the mode gate is exercised for both directions.
+      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string }> = {
+        polar_live_product: { productId: "polar_live_product", creatorHandle: "c1", currency: "USD", checkoutMode: "live" },
+        polar_sandbox_product: { productId: "polar_sandbox_product", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox" },
+      };
+      return products[alias] ?? null;
+    },
+  };
+});
+
+vi.mock("../../../../payments/src/terms.ts", () => ({
+  effectiveCreatorSplitPctAsync: async () => 50,
+  effectiveCreatorSplitPct: () => 50,
+}));
+
+import { processBillingWebhookUseCase } from "../../../use_cases/billing/process_billing_webhook.ts";
 import { PolarAdapter } from "../polar.adapter.ts";
-import { buildWebhookVerifiers } from "../../../../web/app/api/billing/webhook/verifiers";
+import { routableVerifiers } from "../../../../web/app/api/billing/webhook/verifiers";
 
 const MODEL_PATH = path.resolve(import.meta.dirname, "../../../../docs/testing/pairwise/polar_environment_routing.model.txt");
 const ROWS_PATH = path.resolve(import.meta.dirname, "../../../../docs/testing/pairwise/polar_environment_routing.rows.tsv");
@@ -31,6 +79,8 @@ const ROWS = parseRows(readFileSync(ROWS_PATH, "utf8"));
 /** Expected outcome, written from the routing contract (not taken from the code under test). */
 function expected(row: Row): string {
   if (row.route === "shared_route") return "unclaimed_400"; // the shared route never verifies Polar
+  // An unsigned request carries no Standard Webhooks headers, so no adapter claims it: refused 400 before any secret is read.
+  if (row.signed_with === "unsigned") return "unclaimed_400";
   const env = row.route === "sandbox_route" ? "sandbox" : "production";
   const ownSecretSet = env === "sandbox"
     ? ["sandbox_only", "both"].includes(row.configured_secrets)
@@ -67,26 +117,27 @@ function headersFor(row: Row, body: string): Record<string, string> {
   return { "webhook-id": "whid_pw_0001", "webhook-timestamp": ts, "webhook-signature": `v1,${sig}` };
 }
 
-/** Actual outcome from the real adapter (signature and environment), then the mode gate on the verified sale. */
+/** Actual outcome: the real use case with the route's real verifier list. A thrown error is classified by its status. */
 async function actual(row: Row): Promise<string> {
+  mocks.persistSale.mockClear();
+  mocks.deliverSaleForWebhook.mockClear();
   const body = bodyFor(row);
   const headers = headersFor(row, body);
-  if (row.route === "shared_route") {
-    const claimed = buildWebhookVerifiers().some((v) => v.providerName === "polar" && v.canHandleWebhook(headers, body));
-    return claimed ? "claimed_by_shared_route" : "unclaimed_400";
+  const adapters = row.route === "shared_route"
+    ? routableVerifiers()
+    : [new PolarAdapter(row.route === "sandbox_route" ? "sandbox" : "production")];
+  try {
+    await processBillingWebhookUseCase({ headers, body }, adapters);
+  } catch (err) {
+    const e = err as { httpStatus?: number; senderVerified?: boolean };
+    if (e.senderVerified === false) return "unclaimed_400";
+    if (e.httpStatus === 500) return "secret_missing_500";
+    if (e.httpStatus === 401) return "unauthorized_401";
+    if (e.httpStatus === 422) return "refused_422_mode";
+    return `unexpected_${e.httpStatus ?? "unknown"}`;
   }
-  const env = row.route === "sandbox_route" ? "sandbox" : "production";
-  const result = await new PolarAdapter(env).parseAndValidateWebhook(headers, body);
-  if (!result.isValid) {
-    if (result.httpStatus === 500) return "secret_missing_500";
-    if (result.httpStatus === 401) return "unauthorized_401";
-    return `invalid_${result.httpStatus ?? "unknown"}`;
-  }
-  if (result.event.eventType === "ignored") return "ignored_200";
-  if (result.event.eventType !== "sale_completed") return `unexpected_${result.event.eventType}`;
-  // The mode the route stamped on the sale, mapped to an environment, must equal the route's environment for the sale to book.
-  const saleEnv = result.event.providerMode === "live" ? "production" : "sandbox";
-  return saleEnv === env ? "booked" : "refused_422_mode";
+  if (mocks.persistSale.mock.calls.length > 0) return "booked";
+  return "ignored_200";
 }
 
 describe("Polar environment routing: PICT pairwise rows", () => {
