@@ -1,0 +1,36 @@
+web/app/api/privacy/retention-purge/route.ts
+  s_0c865bbd36aa90::t_1d99eb9218c767 30
+payments/src/retention.ts
+  s_0c865bbd36aa90::t_68a9a293a08f79 80-81,86-87
+web/src/lib/privacy/erasure-copy.ts
+  s_0c865bbd36aa90::t_0ce1bba8a8b8b0 7-8
+  s_0c865bbd36aa90::t_87a2f3300e06af 29
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_f496726136ceff 966-970
+  s_0c865bbd36aa90::t_1a4914dae5bd03 369-378
+  s_0c865bbd36aa90::t_8404c03fd5435b 2192
+  s_0c865bbd36aa90::t_b75a0a661f3e21 2200-2205,2208,2210,2212,2214,2218-2222
+payments/test/retention_settings.test.ts
+  s_0c865bbd36aa90::t_9ab057163273bd 22-37
+scripts/ops/register-retention-schedule.ts
+  s_0c865bbd36aa90::t_d0e835f55f6057 11
+  s_0c865bbd36aa90::t_29a71868bc611c 20
+web/src/lib/privacy/request-limit.ts
+  s_0c865bbd36aa90::t_bb5d774b37dfdd 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3af17a259714a8616daf38cc33c948a2b7c0858a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
