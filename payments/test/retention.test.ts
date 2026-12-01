@@ -5,6 +5,8 @@ type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   failNext: null as null | { table: string; op: "update" | "delete" | "insert" },
+  /** Rows one response may carry, as a server row cap does. Supabase defaults to 1,000. */
+  pageCap: 1000,
 }));
 
 function matchesOr(row: Row, expr: string): boolean {
@@ -43,8 +45,11 @@ function fakeFrom(table: string) {
       return { data: matched, error: null, count: matched.length };
     }
     // PostgREST serves at most 1,000 rows per response when no range is given, as on Supabase.
-    if (rangeSpec) return { data: matched.slice(rangeSpec.from, rangeSpec.to + 1), error: null, count: matched.length };
-    const page = matched.slice(0, Math.min(limitN ?? Infinity, 1000));
+    if (rangeSpec) {
+      const end = Math.min(rangeSpec.to + 1, rangeSpec.from + db.pageCap);
+      return { data: matched.slice(rangeSpec.from, end), error: null, count: matched.length };
+    }
+    const page = matched.slice(0, Math.min(limitN ?? Infinity, db.pageCap));
     return { data: page, error: null, count: matched.length };
   };
   const api = {
@@ -149,6 +154,7 @@ describe("buyer contact retention and erasure (retention.ts)", () => {
   beforeEach(() => {
     db.tables = {};
     db.failNext = null;
+    db.pageCap = 1000;
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
@@ -205,6 +211,64 @@ describe("buyer contact retention and erasure (retention.ts)", () => {
 
     await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
     expect(contacts().map((c) => c.sale_id)).toEqual(["late"]);
+  });
+
+  it("a server cap below 1,000 rows does not skip a hold: the read advances by the rows returned", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    // The server answers at most 500 rows per response. The held refund is row 700: a read that advanced by 1,000
+    // would skip rows 500 to 999 and purge the contact.
+    db.pageCap = 500;
+    const bulk = Array.from({ length: 700 }, (_, i) => ({ ...refund(`pad${i}`, OTHER_HASH), occurred_at: ago(10) }));
+    const tail = Array.from({ length: 400 }, (_, i) => ({ ...refund(`tail${i}`, OTHER_HASH), occurred_at: ago(10) }));
+    db.tables.orders = [...bulk, sale("late", EMAIL_HASH, ago(window + 50)), { ...refund("late", EMAIL_HASH), occurred_at: ago(100) }, ...tail];
+    db.tables.sale_contacts = [contact("late", EMAIL_HASH, ago(window + 50))];
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
+    expect(contacts().map((c) => c.sale_id)).toEqual(["late"]);
+  });
+
+  it("a reversal inside the window holds the sale, as a refund does", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    db.tables.orders = [sale("rev", EMAIL_HASH, ago(window + 50)), { ...refund("rev", EMAIL_HASH), event_type: "refund_reversal", occurred_at: ago(100) }];
+    db.tables.sale_contacts = [contact("rev", EMAIL_HASH, ago(window + 50))];
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 0 });
+    expect(contacts()).toHaveLength(1);
+  });
+
+  it("the purge deletes every expired contact, not just the first 1,000 (paged read on the contact table)", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    db.tables.sale_contacts = Array.from({ length: 1050 }, (_, i) => contact(`c${i}`, OTHER_HASH, ago(window + 50)));
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 1050, order_links_cleared: 0 });
+    expect(contacts()).toHaveLength(0);
+  });
+
+  it("a failed contact delete is loud, keeps the contact, and the retry completes the purge", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    db.tables.sale_contacts = [contact("f1", EMAIL_HASH, ago(window + 50))];
+    db.tables.orders = [sale("f1", EMAIL_HASH, ago(window + 50))];
+    db.failNext = { table: "sale_contacts", op: "delete" };
+
+    await expect(purgeExpiredBuyerData(NOW)).rejects.toBeInstanceOf(RetentionStoreError);
+    expect(contacts()).toHaveLength(1);
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 1, order_links_cleared: 1 });
+    expect(contacts()).toHaveLength(0);
+  });
+
+  it("a failed identity-link clear mid-purge leaves the link; the retry clears it without double-counting the contact", async () => {
+    const window = GLOBAL.retention.buyer_contact_days;
+    db.tables.sale_contacts = [contact("m1", EMAIL_HASH, ago(window + 50))];
+    db.tables.orders = [sale("m1", EMAIL_HASH, ago(window + 50))];
+    db.failNext = { table: "orders", op: "update" };
+
+    await expect(purgeExpiredBuyerData(NOW)).rejects.toBeInstanceOf(RetentionStoreError);
+    expect(contacts()).toHaveLength(0);
+    expect(orders().find((o) => o.sale_id === "m1")?.email_hash).toBe(EMAIL_HASH);
+
+    await expect(purgeExpiredBuyerData(NOW)).resolves.toEqual({ contacts_deleted: 0, order_links_cleared: 1 });
+    expect(orders().find((o) => o.sale_id === "m1")?.email_hash).toBeNull();
   });
 
   it("erasure removes the contact and the identity link from this buyer's sales and leaves other buyers untouched", async () => {

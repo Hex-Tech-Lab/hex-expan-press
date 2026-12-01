@@ -78,14 +78,16 @@ async function fetchAllRows<T>(
   step: string,
 ): Promise<T[]> {
   const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_ROWS) {
+  let from = 0;
+  for (;;) {
     const { data, error } = await page(from, from + PAGE_ROWS - 1);
     if (error) fail(step, error.message);
     const chunk = data ?? [];
-    rows.push(...chunk);
-    // Stop on an empty page, not a short one: the server may cap a response below PAGE_ROWS, and a short page
-    // must not end the read early. Costs one extra request, and never drops a row.
     if (chunk.length === 0) return rows;
+    rows.push(...chunk);
+    // Advance by the rows actually returned. The server may cap a response below PAGE_ROWS; advancing by PAGE_ROWS
+    // would skip the rows between the cap and PAGE_ROWS (silent loss of holds). Stop only on an empty page.
+    from += chunk.length;
   }
 }
 
