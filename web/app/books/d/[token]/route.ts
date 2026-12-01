@@ -4,6 +4,7 @@ import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
+import { sandboxAllowed } from "../../../api/billing/checkout/checkout-helpers";
 
 export const runtime = "nodejs";
 
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   const hash = tokenHash(token);
   const { data: link, error: linkErr } = await sb
     .from("download_events")
-    .select("sale_id, product_id, expires_at")
+    .select("sale_id, product_id, expires_at, environment")
     .eq("token_hash", hash)
     .eq("event_type", "link_issued")
     .maybeSingle();
@@ -119,6 +120,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
     return expiredDownload(request);
   }
+  // A sandbox sale's link is a test artefact. It is served only where sandbox checkout is allowed (non-production runtime),
+  // and is refused as not found everywhere else, so a production deployment never serves it.
+  if (link.environment === "sandbox" && !sandboxAllowed()) return notFoundDownload(request);
 
   const { data: product, error: prodErr } = await sb
     .from("products")
@@ -172,7 +176,7 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   if (!sb) return bare(500);
   const { data: link, error } = await sb
     .from("download_events")
-    .select("sale_id, product_id, expires_at")
+    .select("sale_id, product_id, expires_at, environment")
     .eq("token_hash", tokenHash(token))
     .eq("event_type", "link_issued")
     .maybeSingle();
@@ -180,5 +184,6 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   if (!link) return bare(404);
   if (!link.expires_at) return bare(500);
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
+  if (link.environment === "sandbox" && !sandboxAllowed()) return bare(404);
   return bare(200);
 }

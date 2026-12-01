@@ -981,11 +981,16 @@ function isHttpsUrl(value: unknown): value is string {
   }
 }
 
+/** A settings section must be a JSON object. A scalar or an array would make `key in raw` throw, so it counts as absent. */
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
-  const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
+  if (!isRecord(raw)) return defaults;
+  const pick =<K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
@@ -1006,7 +1011,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1228,7 +1233,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1406,7 +1411,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1573,7 +1578,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1709,7 +1714,7 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1793,7 +1798,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw) return base;
+  if (!isRecord(raw)) return base;
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1936,7 +1941,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!isRecord(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -2374,6 +2379,20 @@ export function isMoneyPath(): boolean {
 // ---------------------------------------------------------------------------
 // providers.json — payment providers (route tokens, signature, events, secrets)
 // ---------------------------------------------------------------------------
+/** A payment environment. `sandbox` is provider test mode; `production` is real money. Polar runs them as separate
+ *  endpoints with separate signing secrets and access tokens, so its secrets and tokens are keyed by environment. */
+export type PaymentEnvironment = "sandbox" | "production";
+
+/** The provider mode a verified event reports, mapped to the environment it belongs to. One mapping for every caller. */
+export function environmentForMode(mode: "live" | "sandbox"): PaymentEnvironment {
+  return mode === "live" ? "production" : "sandbox";
+}
+
+/** The provider mode an environment's events carry. The inverse of environmentForMode. */
+export function modeForEnvironment(environment: PaymentEnvironment): "live" | "sandbox" {
+  return environment === "production" ? "live" : "sandbox";
+}
+
 export interface PaymentProviderSetting {
   /** The processor's name as a buyer reads it (the merchant-of-record line on checkout). Falls back to the provider key. */
   display_name?: string;
@@ -2388,6 +2407,10 @@ export interface PaymentProviderSetting {
   checkout_param?: string;
   secret_env?: string;
   token_env?: string;
+  /** Per-environment webhook secret variable names, for providers whose sandbox and production are separate endpoints. */
+  secret_envs?: Partial<Record<PaymentEnvironment, string>>;
+  /** Per-environment access token variable names (Polar: sandbox and production tokens are separate). */
+  token_envs?: Partial<Record<PaymentEnvironment, string>>;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;
@@ -2549,8 +2572,9 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     signature_scheme: "standard-webhooks: HMAC-SHA256 over `${webhook-id}.${webhook-timestamp}.${raw_body}`, base64; whsec_ secrets created on/after 2026-09-08 = base64-decoded, older = UTF-8 bytes of full string",
     sale_events: ["order.created", "order.paid"],
     refund_events: ["refund.created"],
-    secret_env: "POLAR_WEBHOOK_SECRET",
-    token_env: "POLAR_ACCESS_TOKEN",
+    // One secret and one token per environment. A single shared secret cannot tell sandbox events from production events.
+    secret_envs: { sandbox: "POLAR_WEBHOOK_SECRET_SANDBOX", production: "POLAR_WEBHOOK_SECRET_PRODUCTION" },
+    token_envs: { sandbox: "POLAR_ACCESS_TOKEN_SANDBOX", production: "POLAR_ACCESS_TOKEN_PRODUCTION" },
     supports_reference_id: true,
     order_ref_param: null,
     buyer_email_param: "customer_email",

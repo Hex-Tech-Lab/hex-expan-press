@@ -8,7 +8,7 @@ import { standardWebhookHeaders } from "./support/webhook_signer";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { appendSale, SaleRecord } from "../../../../../../payments/src/ledger.ts";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "../polar/production/route";
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
@@ -115,7 +115,7 @@ describe("polar partial refund via real webhook route (Wave 7.3)", () => {
     supa.auditInserts = [];
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");

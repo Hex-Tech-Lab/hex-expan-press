@@ -3,7 +3,7 @@ import { dirname, join, basename } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { bounded } from "./webhook_budget.ts";
-import { GLOBAL, isMoneyPath } from "./settings_registry.ts";
+import { GLOBAL, isMoneyPath, type PaymentEnvironment } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { StaleFenceError } from "./delivery_errors.ts";
 
@@ -28,6 +28,8 @@ export interface SaleRecord {
   buyer_email_consent?: boolean;
   attribution_id?: string; // our own canonical cross-provider attribution ID (see provider.ts SaleEvent)
   provider_adjustment_id?: string; // provider's own adjustment id on refund/refund_reversal rows (replay dedupe); absent on sale rows
+  /** The environment the sale was made in. Absent = not recorded (stored as NULL, e.g. legacy rows). */
+  environment?: PaymentEnvironment;
 }
 
 // settings registry: global.json paths.sales_ledger (inline fallback keeps standalone runs working)
@@ -109,6 +111,8 @@ export const OrderUpsertSchema = z.strictObject({
   attribution_id: z.string().min(1).nullable(),
   buyer_email_consent: z.boolean().nullable(),
   provider_adjustment_id: z.string().min(1).nullable(),
+  // Optional, so a row written before the environment column exists still validates. NULL = not recorded.
+  environment: z.enum(["sandbox", "production"]).nullable().optional(),
   occurred_at: z.string().refine((v) => !Number.isNaN(Date.parse(v)), { message: "occurred_at must be a parseable timestamp" }),
 }).superRefine((row, ctx) => {
   const wantNegative = row.event_type === "refund";
@@ -182,6 +186,7 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
       // ?? not ||: a recorded false must stay false, not become NULL.
       buyer_email_consent: record.buyer_email_consent ?? null,
       provider_adjustment_id: record.provider_adjustment_id || null,
+      environment: record.environment ?? null,
       occurred_at: record.ts,
     });
     if (!parsed.success) {
@@ -710,6 +715,7 @@ export async function persistSale(sale: SaleRecord, fence?: number): Promise<Sal
   if (typeof sale.email_hash === "string" && sale.email_hash !== "") record.email_hash = sale.email_hash;
   if (typeof sale.attribution_id === "string" && sale.attribution_id !== "") record.attribution_id = sale.attribution_id;
   if (typeof sale.buyer_email_consent === "boolean") record.buyer_email_consent = sale.buyer_email_consent;
+  if (sale.environment === "sandbox" || sale.environment === "production") record.environment = sale.environment;
   // Durable store FIRST: if Supabase fails the route 500s and the provider retries;
   // writing the local file first would make that retry look like a duplicate.
   await persistToSupabaseOrder(record, fence);

@@ -449,6 +449,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
     await pg.exec(loadMigration("20261020090000_download_events_generation_seq.sql"));
     await pg.exec(loadMigration("20261116170055_delivery_single_send_guard.sql"));
     await pg.exec(loadMigration("20261118120000_delivery_claim_link.sql"));
+    await pg.exec(loadMigration("20261202000000_sale_environment.sql"));
     await import("@supabase/supabase-js");
     pgliteRef.db = pg;
   }, 30_000);

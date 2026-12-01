@@ -38,7 +38,7 @@
  * A store that failed and was read back as landed nowhere releases its claim, so the retry starts clean.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn, type PaymentEnvironment } from "./settings_registry.ts";
 import { EmailSendError, sendEmail as realSendEmail } from "./email.ts";
 import { DeliveryBlockedError, DeliveryPendingError, StaleFenceError } from "./delivery_errors.ts";
 import { createDeliverySendsStore, type DeliverySendClaim } from "./delivery_sends_store.ts";
@@ -92,6 +92,8 @@ export interface DeliveryDb {
     tokenHash: string;
     expiresAt: Date;
     linkGeneration?: number;
+    /** The sale's environment. A `sandbox` link is served only where sandbox checkout is allowed (the download route). */
+    environment?: PaymentEnvironment;
   }): Promise<boolean>;
   /** Removes the link_issued row for this sale and token, so a later attempt can issue again. */
   releaseLinkIssued(row: { saleId: string; tokenHash: string }): Promise<void>;
@@ -466,6 +468,8 @@ export async function deliverSale(
     buyerEmail?: string;
     sendKind?: string;
     fence?: number;
+    /** The sale's environment, recorded on the link so a sandbox link is never served as a production one. */
+    environment?: PaymentEnvironment;
     /** Absolute epoch-ms answer deadline for this request. Defaults to the webhook total budget counted from now. */
     deadlineAt?: number;
   },
@@ -541,7 +545,7 @@ export async function deliverSale(
   const expiresAt = new Date(now.getTime() + GLOBAL.delivery.link_ttl_days * 24 * 60 * 60 * 1000);
   const hash = tokenHash(token);
   let linkGeneration = nextGeneration(now.getTime());
-  let row = { saleId: input.saleId, productId: product.id, tokenHash: hash, expiresAt, linkGeneration };
+  let row = { saleId: input.saleId, productId: product.id, tokenHash: hash, expiresAt, linkGeneration, environment: input.environment };
 
   let linkInserted = false;
   let storeAttempted = false;
@@ -755,6 +759,8 @@ export async function deliverSaleForWebhook(
     buyerEmail?: string;
     sendKind?: string;
     fence?: number;
+    /** The sale's environment (sandbox or production), stamped on the link row. */
+    environment?: PaymentEnvironment;
     /** Absolute epoch-ms answer deadline for this request (payments.webhook_total_budget_ms). */
     deadlineAt?: number;
   },
@@ -817,6 +823,9 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
       };
       if (row.linkGeneration !== undefined) {
         insertPayload.link_generation = row.linkGeneration;
+      }
+      if (row.environment !== undefined) {
+        insertPayload.environment = row.environment;
       }
       const { error } = await bounded(sb.from("download_events").insert(insertPayload), signal);
       if (!error) return true;

@@ -56,8 +56,16 @@ describe("orders upsert Zod boundary", () => {
       provider: "polar", sale_id: "sale_zod_1", product_id: "p1", creator_id: "c1",
       amount_usd: 39, creator_split_pct: 50, creator_split_usd: 19.5, our_split_usd: 19.5,
       currency: "USD", event_type: "sale", email_hash: null, attribution_id: null,
-      buyer_email_consent: null, provider_adjustment_id: null, occurred_at: "2026-10-04T00:00:00.000Z",
+      buyer_email_consent: null, provider_adjustment_id: null, environment: null, occurred_at: "2026-10-04T00:00:00.000Z",
     });
+  });
+
+  // The sandbox/production split: a sale recorded with its environment writes that environment; absent writes NULL.
+  it("writes the sale environment verbatim when recorded, and NULL when not", async () => {
+    await appendSale({ ...sale, sale_id: "sale_env_sb", environment: "sandbox" }, join(dir, "sales_env_sb.jsonl"));
+    await appendSale({ ...sale, sale_id: "sale_env_prod", environment: "production" }, join(dir, "sales_env_prod.jsonl"));
+    expect(db.upserts.at(-2)!.row.environment).toBe("sandbox");
+    expect(db.upserts.at(-1)!.row.environment).toBe("production");
   });
 
   it("persists buyer_email_consent true and false verbatim without coercing false to null", async () => {

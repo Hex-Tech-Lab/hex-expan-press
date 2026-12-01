@@ -15,9 +15,15 @@ import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
-import { allowsDeferredBuyerEmail, GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { allowsDeferredBuyerEmail, environmentForMode, GLOBAL, type PaymentEnvironment } from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
+
+/** The environment a verified sale was made in, from the mode its verifier set (the route decides it, never the payload).
+ *  Undefined when no mode was set; the mode gate below refuses such a sale before anything is written. */
+function environmentOfSale(sale: { providerMode?: "live" | "sandbox" }): PaymentEnvironment | undefined {
+  return sale.providerMode === undefined ? undefined : environmentForMode(sale.providerMode);
+}
 
 /** Wraps a pre-persist read so a budget-expired abort becomes a retryable 503 (DeliveryPendingError), never an untyped 500. */
 async function withBudgetRead<T>(deadlineAt: number | undefined, saleId: string, op: () => Promise<T>): Promise<T> {
@@ -739,6 +745,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             provider: saleEvent.providerName,
             saleId: saleEvent.saleId,
             productAlias: existing.product_id,
+            environment: environmentOfSale(saleEvent),
             buyerEmail: saleEvent.buyerEmail,
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,
@@ -802,6 +809,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           currency: cfg.currency,
           ...(saleEvent.attributionId ? { attribution_id: saleEvent.attributionId } : {}),
           ...(saleEvent.buyerEmailConsent !== undefined ? { buyer_email_consent: saleEvent.buyerEmailConsent } : {}),
+          environment: environmentOfSale(saleEvent),
         }, fenceToken);
         // Receipt and download link, after the durable write. A delivery failure rethrows: the handler answers the error's own
         // status (503 for DeliveryPendingError, 422 or 503 for DeliveryBlockedError, 500 otherwise). The provider retries the
@@ -810,6 +818,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           provider: saleEvent.providerName,
           saleId: saleEvent.saleId,
           productAlias: cfg.productId,
+          environment: environmentOfSale(saleEvent),
           buyerEmail: saleEvent.buyerEmail,
           ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
           deadlineAt,

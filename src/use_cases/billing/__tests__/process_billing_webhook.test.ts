@@ -482,7 +482,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     delivery.deliverSaleForWebhook.mockClear();
     await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(SALE)]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
-    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({ provider: "polar", saleId: "sale_dup_1", productAlias: "p1", buyerEmail: "buyer@example.com", fence: expect.any(Number) });
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({ provider: "polar", saleId: "sale_dup_1", productAlias: "p1", environment: "production", buyerEmail: "buyer@example.com", fence: expect.any(Number) });
   });
 
   it("a newly recorded sale delivers under the provider that issued it, not a shared default", async () => {
@@ -1713,7 +1713,7 @@ describe("legacy-wrapped Fungies sale end-to-end (audit R01)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ sale_id: "pay_e2e", provider: "fungies", amount_usd: 39, currency: "USD", attribution_id: "yt:e2e" });
     expect(JSON.stringify(rows[0])).not.toContain("buyer@example.com"); // raw email never persisted
-    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({ saleId: "pay_e2e", productAlias: "p1", buyerEmail: "buyer@example.com", provider: "fungies", fence: expect.any(Number) });
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({ saleId: "pay_e2e", productAlias: "p1", environment: "production", buyerEmail: "buyer@example.com", provider: "fungies", fence: expect.any(Number) });
   });
 });
 
@@ -1747,7 +1747,7 @@ describe("multi-event delivery end-to-end (audit R04)", () => {
     const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean).map((r) => JSON.parse(r));
     expect(rows.map((r) => [r.sale_id, r.amount_usd])).toEqual([["ord_a", 29], ["ord_b", 39]]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(2);
-    expect(delivery.deliverSaleForWebhook).toHaveBeenLastCalledWith({ saleId: "ord_b", productAlias: "p1", buyerEmail: "b@example.com", provider: "fastspring", fence: expect.any(Number) });
+    expect(delivery.deliverSaleForWebhook).toHaveBeenLastCalledWith({ saleId: "ord_b", productAlias: "p1", environment: "production", buyerEmail: "b@example.com", provider: "fastspring", fence: expect.any(Number) });
   });
 
   // F1: a failed event must not stop its siblings. A terminal (4xx) failure is final for the provider,
@@ -1971,7 +1971,7 @@ describe("sale mirror order: delivery runs before the local mirror (mirror-order
     await expect(run()).rejects.toThrow("ENOSPC");
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({
-      provider: "polar", saleId: "sale_dup_1", productAlias: "p1", buyerEmail: "buyer@example.com", fence: expect.any(Number),
+      provider: "polar", saleId: "sale_dup_1", productAlias: "p1", environment: "production", buyerEmail: "buyer@example.com", fence: expect.any(Number),
     });
     expect(sentSaleIds).toEqual(new Set(["sale_dup_1"]));
     expect(mirrorFault.calls).toBe(1);
@@ -2007,7 +2007,7 @@ describe("sale mirror order: delivery runs before the local mirror (mirror-order
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: "sale_first_1" })])).rejects.toThrow("ENOSPC");
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith({
-      provider: "polar", saleId: "sale_first_1", productAlias: "p1", buyerEmail: "buyer@example.com", fence: expect.any(Number),
+      provider: "polar", saleId: "sale_first_1", productAlias: "p1", environment: "production", buyerEmail: "buyer@example.com", fence: expect.any(Number),
     });
     expect(sentSaleIds).toEqual(new Set(["sale_first_1"]));
     expect(localRows()).toHaveLength(0);

@@ -14,10 +14,11 @@
  * Product ID path: data.product_id OR data.product.id
  * Attribution ID path: data.metadata.reference_id
  */
-import crypto from "node:crypto";
+import crypto, { randomUUID } from "node:crypto";
+import { createPolar } from "@polar-sh/sdk/2026-10";
 import { z } from "zod";
 import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
-import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, modeForEnvironment, paymentProviderSetting, type PaymentEnvironment } from "../../../payments/src/settings_registry.ts";
 import { applyCheckoutUrlTheme } from "../../../payments/src/checkout_branding.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent } from "../../domain/payments/payments.port.ts";
 
@@ -77,16 +78,41 @@ const PolarWebhookSchema = z.union([PolarSaleSchema, PolarRefundSchema]);
 // is a captured-then-replayed delivery and fails closed with 401.
 export const POLAR_WEBHOOK_TOLERANCE_SECONDS = GLOBAL.payments.webhook_tolerance_seconds;
 
+/** The Polar secret or access-token variable for one environment, read from the settings registry (never a literal here). */
+export function polarEnvVar(kind: "secret" | "token", environment: PaymentEnvironment): string | undefined {
+  const setting = paymentProviderSetting("polar");
+  return kind === "secret" ? setting?.secret_envs?.[environment] : setting?.token_envs?.[environment];
+}
+
+/** The thank-you success_url Polar returns the buyer to. The caller supplies the path (built from the registry's
+ *  thanks_path_template); this rejects any URL that is not https on the registry's storefront origin, and appends the
+ *  literal `checkout_id={CHECKOUT_ID}` placeholder that Polar replaces with the checkout session id. */
+export function polarSuccessUrl(thankYouUrl: string): string {
+  const url = new URL(thankYouUrl);
+  const allowedOrigin = new URL(GLOBAL.storefront.b2c_landing_url).origin;
+  if (url.protocol !== "https:" || url.origin !== allowedOrigin || url.hash !== "") {
+    throw new Error("polar checkout: successUrl must be an https thank-you URL on the storefront origin (settings registry)");
+  }
+  url.searchParams.delete("checkout_id");
+  const sep = url.search === "" ? "?" : "&";
+  // Built by hand, not URLSearchParams: a serializer would percent-encode the braces and Polar would not see the placeholder.
+  return `${url.toString()}${sep}checkout_id={CHECKOUT_ID}`;
+}
+
+/** One adapter per environment. It verifies only its own environment's secret and creates checkouts only on its own API. */
 export class PolarAdapter implements PaymentProviderPort {
   readonly providerName = "polar";
+
+  constructor(readonly environment: PaymentEnvironment) {}
 
   canHandleWebhook(headers: Record<string, string | string[] | undefined>): boolean {
     return Boolean(headers["webhook-signature"] && headers["webhook-id"] && headers["webhook-timestamp"]);
   }
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
-    const secret = process.env.POLAR_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "POLAR_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    const secretVar = polarEnvVar("secret", this.environment);
+    const secret = secretVar ? process.env[secretVar] : undefined;
+    if (!secret) return { isValid: false, error: `${secretVar ?? "Polar webhook secret"} not configured`, httpStatus: 500 };
 
     // Standard Webhooks headers are single values. A repeated header arrives as an array: treat it as missing (401),
     // instead of letting a string method throw on it.
@@ -158,6 +184,9 @@ export class PolarAdapter implements PaymentProviderPort {
         eventType: "sale_completed",
         providerName: this.providerName,
         saleId: validated.data.id,
+        // Set from the route that verified the event, never from the payload. The use case refuses a mode that does not
+        // match the product's checkout_mode, so a sandbox event cannot book a production product.
+        providerMode: modeForEnvironment(this.environment),
         productId,
         totalCents: validated.data.total_amount,
         currency: validated.data.currency.toUpperCase(),
@@ -185,9 +214,25 @@ export class PolarAdapter implements PaymentProviderPort {
     }
   }
 
+  /** Creates the checkout session server-side through Polar's SDK. A bare hosted link has no success_url, so the buyer
+   *  would finish on Polar's own page instead of ours. The session carries the buyer email (customer_email) and our order
+   *  reference (metadata.order_ref), and the attribution id as metadata.reference_id, which the order webhook reads. */
   async createCheckout(command: CheckoutCommand): Promise<CheckoutResult> {
-    const url = new URL(`https://polar.sh/checkout/${command.productId}`);
-    url.searchParams.set("email", command.buyerEmail);
+    const tokenVar = polarEnvVar("token", this.environment);
+    const token = tokenVar ? process.env[tokenVar] : undefined;
+    if (!token) throw new Error(`${tokenVar ?? "Polar access token"} not configured`);
+    const successUrl = polarSuccessUrl(command.successUrl);
+    const client = createPolar({ accessToken: token, environment: this.environment });
+    const checkout = await client.checkouts.create({
+      products: [command.productId],
+      customer_email: command.buyerEmail,
+      success_url: successUrl,
+      metadata: {
+        order_ref: randomUUID(),
+        ...(command.attributionId ? { reference_id: command.attributionId } : {}),
+      },
+    });
+    const url = new URL(checkout.url);
     applyCheckoutUrlTheme(url, paymentProviderSetting(this.providerName)?.theme_param ?? "theme", GLOBAL.branding);
     return {
       checkoutUrl: url.toString(),

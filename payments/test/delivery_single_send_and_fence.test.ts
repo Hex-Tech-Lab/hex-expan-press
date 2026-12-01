@@ -302,6 +302,8 @@ const CLAIM_LINK_MIGRATION_SQL = readFileSync(join(import.meta.dirname, "../../s
   .replace(/notify pgrst[\s\S]*?;/gi, "");
 
 const CLAIM_INDEX_SQL = readFileSync(join(import.meta.dirname, "../../supabase/migrations/20261118120100_delivery_claim_link_index_concurrently.sql"), "utf8");
+// Adds orders.environment and download_events.environment (sandbox/production split). Additive; idempotent.
+const SALE_ENV_SQL = readFileSync(join(import.meta.dirname, "../../supabase/migrations/20261202000000_sale_environment.sql"), "utf8");
 
 let pg: PGlite;
 let tmpDir: string;
@@ -317,6 +319,9 @@ beforeAll(async () => {
   await pg.exec(DL_EVENTS_SQL);
   await pg.exec(DL_GEN_SQL);
   await pg.exec(DL_SEQ_SQL);
+  // The sale-environment migration runs twice: additive and idempotent, so a second run must be a no-op.
+  await pg.exec(SALE_ENV_SQL);
+  await pg.exec(SALE_ENV_SQL);
   // Run the new migration TWICE to verify full idempotency.
   await pg.exec(GUARD_MIGRATION_SQL);
   await pg.exec(GUARD_MIGRATION_SQL);

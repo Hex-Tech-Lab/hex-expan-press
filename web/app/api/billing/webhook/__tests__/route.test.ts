@@ -20,6 +20,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
 import { POST as billingPost } from "../route";
+// Polar has its own routes, one per environment. These Polar cases run on the production route and its secret.
+import { POST as polarProductionPost } from "../polar/production/route";
 
 // The handler only consumes .body/.headers at runtime — the NextRequest
 // wrapper fields are unused, so plain Requests are cast for type-checking.
@@ -57,8 +59,8 @@ describe("billing webhook native route (Wave 6)", () => {
 
   it("verifies a VALID signature over the raw body (end-to-end 200)", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
-    const res = await billingPost(
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
+    const res = await polarProductionPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(IGNORED_PAYLOAD), body: IGNORED_PAYLOAD })),
     );
     expect(res.status).toBe(200);
@@ -69,9 +71,9 @@ describe("billing webhook native route (Wave 6)", () => {
   // through the real route (adapter schema), never reach the ledger as amount-less.
   it("rejects a signed Polar refund with no amount → 400 (real adapter, no ledger write)", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
     const payload = JSON.stringify({ type: "refund.created", data: { id: "rf_x", order_id: "ord_x", tax_amount: 0 } });
-    const res = await billingPost(
+    const res = await polarProductionPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
     expect(res.status).toBe(400);
@@ -79,9 +81,9 @@ describe("billing webhook native route (Wave 6)", () => {
 
   it("rejects a tampered body with 401 when signatures are enforced", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
     const tampered = IGNORED_PAYLOAD.replace("ord_test_native_0001", "ord_tampered");
-    const res = await billingPost(
+    const res = await polarProductionPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(IGNORED_PAYLOAD), body: tampered })),
     );
     // The use case attaches httpStatus:401 to signature-validation failures and
@@ -117,7 +119,7 @@ describe("billing webhook native route (Wave 6)", () => {
 
   it("round-trips multi-byte UTF-8 byte-exactly (HMAC over a >64KB body verifies)", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
     // The payload only verifies if the route's Buffer-concat body read is
     // byte-identical to what was signed — string corruption (e.g. the old
     // chunk-concatenation hazard) would flip the digest and 400 here.
@@ -132,7 +134,7 @@ describe("billing webhook native route (Wave 6)", () => {
         customer: { email: "buyer@example.com", name: `€✓漢字 ${"é".repeat(40_000)}` },
       },
     });
-    const res = await billingPost(
+    const res = await polarProductionPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
     expect(res.status).toBe(200);
@@ -176,7 +178,7 @@ describe("billing webhook route with the DEFAULT registry (no Polar override)", 
   it("does not accept a correctly Polar-signed delivery while Polar is switched off", async () => {
     polarFlag.on = false;
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", HMAC_TEST_KEY);
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(IGNORED_PAYLOAD), body: IGNORED_PAYLOAD })),
     );

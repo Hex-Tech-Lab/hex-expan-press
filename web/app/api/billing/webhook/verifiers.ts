@@ -10,11 +10,13 @@ import { payhipProvider } from "../../../../../payments/src/providers/payhip";
 import {
   PAYMENT_PROVIDERS,
   isEnabledPaymentProvider,
+  type PaymentEnvironment,
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 
+// Polar is not in this map. Its sandbox and production events arrive on their own routes (webhook/polar/sandbox and
+// webhook/polar/production), each verified only against its own secret, so the shared route never offers it a request.
 const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
-  polar: () => new PolarAdapter(),
   paddle: () => new PaddleAdapter(),
   creem: () => new CreemAdapter(),
   fungies: () => new LegacyPaymentAdapterWrapper(fungiesProvider),
@@ -54,7 +56,22 @@ export function switchedOffVerifiers() {
   return buildWebhookVerifiers().filter((a) => !isEnabledPaymentProvider(a.providerName));
 }
 
-/** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer. */
+/** Polar's environment-scoped verifier, offered a request only on its own route and only while Polar is switched on. */
+export function polarRoutableVerifiers(environment: PaymentEnvironment): PaymentProviderPort[] {
+  return isEnabledPaymentProvider("polar") ? [new PolarAdapter(environment)] : [];
+}
+
+/** Polar's environment-scoped verifier for a switched-off Polar rail: recognises a signed delivery for manual-review recording only. */
+export function polarSwitchedOffVerifiers(environment: PaymentEnvironment): PaymentProviderPort[] {
+  return isEnabledPaymentProvider("polar") ? [] : [new PolarAdapter(environment)];
+}
+
+/** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer.
+ *  Polar has a verifier per environment on its own routes, so its name is included whenever it is registered. */
 export function verifiedProviderNames(): Set<string> {
-  return new Set(buildWebhookVerifiers().map((a) => a.providerName));
+  // Names come from the registry keys that have a factory: each adapter's providerName equals its registry key.
+  // No adapter is built per call (checkout calls this on every request).
+  const names = new Set(Object.keys(PAYMENT_PROVIDERS).filter((key) => Object.hasOwn(VERIFIER_FACTORIES, key)));
+  if (PAYMENT_PROVIDERS.polar) names.add("polar");
+  return names;
 }

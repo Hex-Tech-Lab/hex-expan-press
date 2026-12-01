@@ -3,7 +3,7 @@
 // off a delivery that would otherwise verify is refused and never reaches the ledger.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "../polar/production/route";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 
 // Hermetic: a local data/settings/providers.json must not change the switch, and the sales ledger must never be
@@ -48,7 +48,7 @@ describe("Polar switched off (launch switch)", () => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", KEY);
     const res = await billingPost(asNextRequest(new Request(URL_, { method: "POST", headers: signed(PAYLOAD), body: PAYLOAD })));
     expect(res.status).toBe(400); // refused by the switch, not by payload validation (the payload is a complete paid order)
     expect(await res.json()).toEqual({ ok: false, error: "Bad Request" });

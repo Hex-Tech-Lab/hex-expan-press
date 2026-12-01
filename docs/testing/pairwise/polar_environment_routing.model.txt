@@ -1,0 +1,17 @@
+# PICT pairwise model for Polar environment routing (sandbox/production split, 2026-12-02).
+# Each environment has its own endpoint (/api/billing/webhook/polar/sandbox, /api/billing/webhook/polar/production), its own
+# signing secret (POLAR_WEBHOOK_SECRET_SANDBOX / _PRODUCTION) and its own access token. The shared webhook route never
+# verifies Polar.
+# Run: /usr/local/bin/pict docs/testing/pairwise/polar_environment_routing.model.txt > docs/testing/pairwise/polar_environment_routing.rows.tsv
+# Test: src/adapters/payments/__tests__/polar_environment_routing.pairwise.test.ts (every row is checked against the real adapter).
+
+route: sandbox_route, production_route, shared_route
+signed_with: sandbox_secret, production_secret, unsigned
+configured_secrets: sandbox_only, production_only, both, neither
+event: paid_sale, unpaid_order
+product_mode: live, sandbox
+
+# The shared route never verifies Polar, so its other factors cannot change the outcome: they are pinned.
+IF [route] = "shared_route" THEN [signed_with] = "sandbox_secret" AND [configured_secrets] = "both" AND [event] = "paid_sale" AND [product_mode] = "live";
+# An unpaid order is ignored (200) whatever the product's mode, so the mode factor does not apply.
+IF [event] = "unpaid_order" THEN [product_mode] = "live";

@@ -13,7 +13,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "../polar/production/route";
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
@@ -53,7 +53,7 @@ describe("billing webhook signature status codes", () => {
 
   it("a Polar request signed with the WRONG secret gets 401", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", SECRET_A);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", SECRET_A);
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(PAYLOAD, SECRET_B), body: PAYLOAD })),
     );

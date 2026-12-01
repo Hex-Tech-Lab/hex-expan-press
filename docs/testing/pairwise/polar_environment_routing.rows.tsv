@@ -1,0 +1,14 @@
+route	signed_with	configured_secrets	event	product_mode
+sandbox_route	production_secret	neither	paid_sale	live
+production_route	production_secret	sandbox_only	paid_sale	sandbox
+production_route	production_secret	both	unpaid_order	live
+sandbox_route	unsigned	both	paid_sale	sandbox
+production_route	sandbox_secret	production_only	paid_sale	live
+production_route	unsigned	neither	unpaid_order	live
+sandbox_route	sandbox_secret	both	paid_sale	sandbox
+sandbox_route	sandbox_secret	sandbox_only	unpaid_order	live
+sandbox_route	unsigned	production_only	paid_sale	sandbox
+sandbox_route	sandbox_secret	neither	paid_sale	sandbox
+sandbox_route	unsigned	sandbox_only	paid_sale	live
+shared_route	sandbox_secret	both	paid_sale	live
+sandbox_route	production_secret	production_only	unpaid_order	live

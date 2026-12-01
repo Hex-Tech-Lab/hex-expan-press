@@ -3,7 +3,7 @@
 // refused with the same 400 and writes nothing. Nothing reaches the ledger in either case.
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "../polar/production/route";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -43,7 +43,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     inserts.length = 0;
     insertFails.on = false;
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", KEY);
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
   });
@@ -111,7 +111,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
   // The verifier answers 500 when POLAR_WEBHOOK_SECRET is missing: a server fault on a real delivery. It must be
   // retried (503), not turned into a terminal 400 that drops the sale record.
   it("with the Polar secret missing, a delivery for the off rail is 503 with Retry-After and writes nothing", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", "");
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", "");
     const res = await post(standardWebhookHeaders(KEY, "whid_off_mr_0005", PAYLOAD), PAYLOAD);
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).not.toBeNull();

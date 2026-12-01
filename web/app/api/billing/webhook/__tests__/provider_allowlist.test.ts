@@ -15,6 +15,7 @@ import { standardWebhookHeaders } from "./support/webhook_signer";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { POST as billingPost } from "../route";
+import { POST as polarProductionPost } from "../polar/production/route";
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
@@ -170,7 +171,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
   });
 
   it("positive control: a Polar-signed delivery still routes through the narrowed allowlist (200 on an ignored unpaid order.created)", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", POLAR_KEY);
+    vi.stubEnv("POLAR_WEBHOOK_SECRET_PRODUCTION", POLAR_KEY);
     const id = "whid_allowlist_0001";
     const payload = JSON.stringify({
       type: "order.created",
@@ -183,7 +184,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
         customer: { email: "buyer@example.com" },
       },
     });
-    const res = await billingPost(
+    const res = await polarProductionPost(
       asNextRequest(
         new Request(WEBHOOK_URL, {
           method: "POST",

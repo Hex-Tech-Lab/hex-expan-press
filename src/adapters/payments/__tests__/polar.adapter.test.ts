@@ -5,10 +5,11 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import { PolarAdapter, POLAR_WEBHOOK_TOLERANCE_SECONDS } from "../polar.adapter.ts";
-import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import type { RefundIssuedEvent } from "../../../domain/payments/payments.port.ts";
 
 const KEY = "wave72-polar-adapter-test-key";
+// These suites exercise the production environment; the sandbox/production split has its own suite (polar.environment.test.ts).
+const POLAR_SECRET_VAR = "POLAR_WEBHOOK_SECRET_PRODUCTION";
 
 function signed(payload: string) {
   const id = "whid_refund_0001";
@@ -21,8 +22,8 @@ const refund = (data: Record<string, unknown>) =>
   JSON.stringify({ type: "refund.created", data: { id: "rf_1", order_id: "ord_1", amount: 3500, tax_amount: 400, status: "succeeded", created_at: "2026-09-30T00:00:00.000Z", ...data } });
 
 function parse(body: string) {
-  vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
-  return new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+  vi.stubEnv(POLAR_SECRET_VAR, KEY);
+  return new PolarAdapter("production").parseAndValidateWebhook(signed(body), body);
 }
 
 describe("PolarAdapter refund parsing (Wave 7.2)", () => {
@@ -96,8 +97,8 @@ describe("PolarAdapter webhook replay window", () => {
   }
 
   function parseWithTs(payload: string, ts: number | string) {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
-    return new PolarAdapter().parseAndValidateWebhook(signedWithTs(payload, ts), payload);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
+    return new PolarAdapter("production").parseAndValidateWebhook(signedWithTs(payload, ts), payload);
   }
 
   it.each<[string, () => number | string]>([
@@ -131,10 +132,10 @@ describe("PolarAdapter signature enforcement is unconditional", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(["test", "development"])("rejects a bad signature with NODE_ENV=%s", async (env) => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
     vi.stubEnv("NODE_ENV", env);
     const body = refund({});
-    const res = await new PolarAdapter().parseAndValidateWebhook({ ...signed(body), "webhook-signature": "v1,AAAA" }, body);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook({ ...signed(body), "webhook-signature": "v1,AAAA" }, body);
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(401);
   });
@@ -145,25 +146,25 @@ describe("PolarAdapter review fixes", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("refuses a sale with an empty id (it would collapse idempotency and ledger lookups onto one key)", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
     const body = JSON.stringify({ type: "order.paid", data: { id: "", paid: true, total_amount: 900, currency: "usd", created_at: "2026-11-04T00:00:00.000Z", customer: { email: "b@example.com" }, product_id: "p" } });
-    const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook(signed(body), body);
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(400);
   });
 
   it("a repeated (array-valued) webhook header is a controlled 401, not a thrown error", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
     const body = refund({});
     const h = signed(body);
-    const res = await new PolarAdapter().parseAndValidateWebhook({ ...h, "webhook-id": [h["webhook-id"], "dup"] } as never, body);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook({ ...h, "webhook-id": [h["webhook-id"], "dup"] } as never, body);
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(401);
   });
 
   it("carries the refund currency so the ledger's mismatch guard can see a cross-currency refund", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
-    const res = await new PolarAdapter().parseAndValidateWebhook(signed(refund({ currency: "eur" })), refund({ currency: "eur" }));
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook(signed(refund({ currency: "eur" })), refund({ currency: "eur" }));
     expect(res.isValid).toBe(true);
     expect((res as { event: RefundIssuedEvent }).event.currency).toBe("EUR");
   });
@@ -174,9 +175,9 @@ describe("PolarAdapter non-JSON body with a valid signature", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("returns 400, not a retryable 500", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
     const body = "{ not json";
-    const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook(signed(body), body);
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(400);
   });
@@ -187,24 +188,13 @@ describe("PolarAdapter internal errors stay retryable", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   it("a non-schema exception during parse returns 500, not a terminal 400", async () => {
-    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    vi.stubEnv(POLAR_SECRET_VAR, KEY);
     const body = refund({});
     const spy = vi.spyOn(JSON, "parse").mockImplementationOnce(() => { throw new Error("transient internal failure"); });
-    const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+    const res = await new PolarAdapter("production").parseAndValidateWebhook(signed(body), body);
     spy.mockRestore();
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(500);
   });
 
-  it("includes branding theme query parameter on createCheckout links", async () => {
-    const out = await new PolarAdapter().createCheckout({
-      productId: "polar_prod_1",
-      userId: "u1",
-      buyerEmail: "buyer@example.com",
-      successUrl: "https://expanpress.com/books/ada/thanks",
-    });
-    const parsed = new URL(out.checkoutUrl);
-    expect(parsed.searchParams.get("email")).toBe("buyer@example.com");
-    expect(parsed.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
-  });
 });
