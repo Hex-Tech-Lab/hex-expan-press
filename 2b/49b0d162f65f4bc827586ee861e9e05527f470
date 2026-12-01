@@ -1,0 +1,129 @@
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_0c865bbd36aa90::t_56b41e500668a7 452
+web/app/api/billing/webhook/verifiers.ts
+  s_0c865bbd36aa90::t_a5479fd672959b 13,17-18
+  s_0c865bbd36aa90::t_c58edcc133d362 59-70,75-76
+  s_0c865bbd36aa90::t_3a0b212003fdde 72-74
+docs/testing/pairwise/polar_environment_routing.model.txt
+  s_0c865bbd36aa90::t_89f0fe3a813160 1-17
+web/app/books/d/[token]/__tests__/sandbox-link.test.ts
+  s_0c865bbd36aa90::t_de0f0b8a17d4c3 1-101
+payments/src/delivery.ts
+  s_0c865bbd36aa90::t_0d76234cea682a 471-472
+  s_0c865bbd36aa90::t_42ef32dc6a4990 827-829
+  s_0c865bbd36aa90::t_c584e4298dd380 41
+  s_0c865bbd36aa90::t_751320294e7881 95-96
+  s_0c865bbd36aa90::t_178d4c69d4b5cf 548
+  s_0c865bbd36aa90::t_1e511e9afab797 762-763
+payments/src/ledger.ts
+  s_0c865bbd36aa90::t_13f608b177c005 718
+  s_0c865bbd36aa90::t_87ebd30dfcf22e 6
+  s_0c865bbd36aa90::t_dbf249a4b9370b 31-32
+  s_0c865bbd36aa90::t_d86ace09fe1adf 189
+  s_0c865bbd36aa90::t_9ad507b29a30f5 114-115
+payments/test/delivery_single_send_and_fence.test.ts
+  s_0c865bbd36aa90::t_59078c0743d283 305-306
+  s_0c865bbd36aa90::t_013b482a9b938d 322
+  s_0c865bbd36aa90::t_a19869528e2cfd 323-324
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_4beb6586e4fc30 993
+  s_0c865bbd36aa90::t_74486043de0728 2386-2395
+  s_0c865bbd36aa90::t_41f902a3fba57a 2382-2385
+  s_0c865bbd36aa90::t_957dc50ec6a841 984,986-988
+  s_0c865bbd36aa90::t_c58b1d17f73267 2410-2413
+  s_0c865bbd36aa90::t_89a9701967e4a9 2575-2577
+  s_0c865bbd36aa90::t_27c9fe9139fd05 985,992,1014,1236,1414,1581,1717,1801,1944
+src/adapters/payments/__tests__/polar.environment.test.ts
+  s_0c865bbd36aa90::t_354b67fe3a86fb 1-194
+web/app/books/d/[token]/route.ts
+  s_0c865bbd36aa90::t_0fd505e13c07ed 7
+  s_0c865bbd36aa90::t_f12994c542e95d 105,123-125
+  s_0c865bbd36aa90::t_e73a5a74970875 179,187
+web/app/api/billing/webhook/polar/production/route.ts
+  s_0c865bbd36aa90::t_b6a2228110939c 1-11
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_de52006455a150 812
+  s_0c865bbd36aa90::t_850a25379735df 748
+  s_0c865bbd36aa90::t_383b2e04d337f3 18
+  s_0c865bbd36aa90::t_294b3170eafce2 24-25
+  s_0c865bbd36aa90::t_d8e9b0f6e8ea95 22-23,26
+  s_0c865bbd36aa90::t_d67c760471f49e 821
+  s_0c865bbd36aa90::t_8647ee551b2a76 27
+payments/README.md
+  s_0c865bbd36aa90::t_aa0857a05b6037 29
+web/app/api/billing/webhook/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_34bd2c875c58d1 137
+  s_0c865bbd36aa90::t_891954e2d61706 63
+  s_0c865bbd36aa90::t_54c493e671627c 23-24
+  s_0c865bbd36aa90::t_23cea1def624d6 62
+  s_0c865bbd36aa90::t_3f2fbed7650813 86
+  s_0c865bbd36aa90::t_f6655bb0dbaf36 76
+  s_0c865bbd36aa90::t_15b227b528224a 74,84,122,181
+src/adapters/payments/__tests__/polar_environment_routing.pairwise.test.ts
+  s_0c865bbd36aa90::t_e7400cdee57e7b 4-5,31,35-38,46-51,60-67,70,73,75,79,87-89,93,105-106
+  s_0c865bbd36aa90::t_8e189215fb45d6 1-3,6-30,32-34,39-45,52-59,68-69,71-72,74,76-78,80-86,90-92,94-104,107-109
+web/app/api/billing/webhook/polar/sandbox/route.ts
+  s_0c865bbd36aa90::t_29426d8efc36e7 1-11
+src/adapters/payments/polar.adapter.ts
+  s_0c865bbd36aa90::t_f98c6488e0f417 217-219,221-235
+  s_0c865bbd36aa90::t_961704cb2f2992 187-188
+  s_0c865bbd36aa90::t_16cca7b1b09c9a 21
+  s_0c865bbd36aa90::t_e38ad0051ba3e9 17
+  s_0c865bbd36aa90::t_d420757962df38 18
+  s_0c865bbd36aa90::t_5d56d70f4065c7 189
+  s_0c865bbd36aa90::t_44893fd2a2cefa 81-102,106-107,113-115
+src/adapters/payments/__tests__/polar.adapter.test.ts
+  s_0c865bbd36aa90::t_3a1ab8211ea37a 11-12
+  s_0c865bbd36aa90::t_a0cc98ba41b16c 191,194
+  s_0c865bbd36aa90::t_bbd69ab18682e1 157,160
+  s_0c865bbd36aa90::t_0efef4d42ba101 149,151
+  s_0c865bbd36aa90::t_81fb5c0c0b05da 166-167
+  s_0c865bbd36aa90::t_02a1b2cadf5fb6 178,180
+  s_0c865bbd36aa90::t_903b770ea09bf4 100-101
+  s_0c865bbd36aa90::t_7f56e3df5e6431 25-26
+  s_0c865bbd36aa90::t_24c4f6f5d020f9 135,138
+src/use_cases/billing/__tests__/polar_environment_sale.test.ts
+  s_0c865bbd36aa90::t_bd511e909828d8 1-108,110-131
+  s_0c865bbd36aa90::t_d0a0bb6291abbf 109
+supabase/migrations/20261202000000_sale_environment.sql
+  s_0c865bbd36aa90::t_3ff5786e3fe8fe 1-16
+web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts
+  s_0c865bbd36aa90::t_10b62b98025f5a 187
+  s_0c865bbd36aa90::t_ba3a8c91908410 18
+  s_0c865bbd36aa90::t_41b230d8b9cb64 174
+payments/test/ledger_orders_schema.test.ts
+  s_0c865bbd36aa90::t_698fcda24068ab 59,63-68
+  s_0c865bbd36aa90::t_2574af6b36f82a 69-70
+docs/testing/pairwise/polar_environment_routing.rows.tsv
+  s_0c865bbd36aa90::t_15b0f5e931901a 1-14
+package.json
+  s_0c865bbd36aa90::t_4a213343f60283 44
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_9a924a7624da05 112-114,1725-1751,6590-6593
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_99de2092f9a1ff 485,1716,1750,1974,2010
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_0c865bbd36aa90::t_e0fb8fe1b8887c 11,118
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_0c865bbd36aa90::t_022b8367eac7f8 6,51
+web/app/api/billing/webhook/__tests__/signature-status.test.ts
+  s_0c865bbd36aa90::t_dfd4d85624dbcb 16,56
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_0c865bbd36aa90::t_1cbe0935385938 6,46,114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2b49b0d162f65f4bc827586ee861e9e05527f470",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
