@@ -1,0 +1,21 @@
+package.json
+  s_0c865bbd36aa90::t_9763dd17a8b2fa 48-49
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_85adc93e498795 131-132,134-135,2692-2693,2700-2702,7346,7349,7355-7358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "212cd4a10ad7af109670a0bd78e6748f29bd4976",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
