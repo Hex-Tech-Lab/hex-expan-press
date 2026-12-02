@@ -4,11 +4,29 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
-TOP="$(git -C "$LOCAL_REPO" rev-parse --show-toplevel 2>/dev/null || echo "$LOCAL_REPO")"
-COMMON_DIR="$(git -C "$TOP" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-FALLBACK_REPO="$LOCAL_REPO"
-[ -n "$COMMON_DIR" ] && FALLBACK_REPO="$(cd "$(dirname "$COMMON_DIR")" && pwd)"
-INSTALL_COMMON="${COMMON_DIR:-$TOP/.git}"
+# A failed lookup stops the installer with the reason on stderr. It never guesses a path.
+TOP="$(git -C "$LOCAL_REPO" rev-parse --show-toplevel 2>&1)" || {
+  echo "install_commit_guard: $LOCAL_REPO is not inside a git worktree: $TOP" >&2
+  exit 1
+}
+COMMON_DIR="$(git -C "$TOP" rev-parse --path-format=absolute --git-common-dir 2>&1)" || {
+  echo "install_commit_guard: cannot resolve the git common dir for $TOP: $COMMON_DIR" >&2
+  exit 1
+}
+# The checkout root is the main worktree, read from git. The parent of the common dir is
+# only right for the standard layout, not for an external git dir (PR #165 F3).
+WT_LIST="$(git -C "$TOP" worktree list --porcelain 2>&1)" || {
+  echo "install_commit_guard: git worktree list failed for $TOP: $WT_LIST" >&2
+  exit 1
+}
+# Parse the captured list; no early-closing pipe (head) here, so pipefail cannot misfire.
+MAIN_WT="$(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p' | sed -n '1p')"
+if [ -z "$MAIN_WT" ]; then
+  echo "install_commit_guard: cannot resolve the main worktree for $TOP" >&2
+  exit 1
+fi
+FALLBACK_REPO="$MAIN_WT"
+INSTALL_COMMON="$COMMON_DIR"
 # Paths are embedded in the generated hook with %q, so an apostrophe or space in a
 # path cannot break the hook's quoting.
 QINSTALL="$(printf '%q' "$INSTALL_COMMON")"
