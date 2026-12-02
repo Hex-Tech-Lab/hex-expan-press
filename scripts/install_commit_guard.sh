@@ -40,7 +40,11 @@ if [ -n "$CORE_HP" ]; then
   fi
 fi
 
-HOOK="$(git -C "$TOP" rev-parse --git-path hooks/pre-commit 2>/dev/null || echo "$TOP/.git/hooks/pre-commit")"
+# No guessed path: if git cannot resolve the hook path, stop with the reason.
+HOOK="$(git -C "$TOP" rev-parse --git-path hooks/pre-commit 2>&1)" || {
+  echo "install_commit_guard: cannot resolve the hook path for $TOP: $HOOK" >&2
+  exit 1
+}
 [[ "$HOOK" = /* ]] || HOOK="$TOP/$HOOK"
 
 BODY="#!/usr/bin/env bash
