@@ -80,20 +80,36 @@ export const RegExpCtorUnguardedRule: Rule = {
  * the flag cannot exempt it. The enclosing statement is never read, so a body that
  * mentions localhost cannot exempt a protocol check (2026-12-01, audit F1).
  */
-function guardText(node: Node): string {
-  let cur: Node = node;
+function isOptInConjunct(node: Node): boolean {
+  let root: Node = node;
   for (;;) {
-    const parent = cur.getParent();
+    const parent = root.getParent();
     if (!parent) break;
-    const andChain =
-      Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() === "&&";
+    const andChain = Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() === "&&";
     if (andChain || Node.isParenthesizedExpression(parent)) {
-      cur = parent;
+      root = parent;
       continue;
     }
     break;
   }
-  return cur.getText();
+  const conjuncts: Node[] = [];
+  const collect = (n: Node): void => {
+    if (Node.isParenthesizedExpression(n)) return collect(n.getExpression());
+    if (Node.isBinaryExpression(n) && n.getOperatorToken().getText() === "&&") {
+      collect(n.getLeft());
+      collect(n.getRight());
+      return;
+    }
+    conjuncts.push(n);
+  };
+  collect(root);
+  // The flag counts only as a whole conjunct: a bare name, a property access, or an
+  // equality test. A negation (`!FLAG`) or an `||` group (`(x || FLAG)`) never exempts.
+  return conjuncts.some((c) => {
+    if (!OPT_IN_FLAG.test(c.getText())) return false;
+    if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return true;
+    return Node.isBinaryExpression(c) && ["===", "=="].includes(c.getOperatorToken().getText());
+  });
 }
 
 /**
@@ -134,7 +150,7 @@ export const HttpSchemeAcceptRule: Rule = {
         if (op !== "===" && op !== "==") return;
         const other = isHttpLiteral(node.getLeft()) ? node.getRight() : node.getLeft();
         const protocolLike = Node.isIdentifier(other) || Node.isPropertyAccessExpression(other);
-        const optInGuarded = OPT_IN_FLAG.test(guardText(node));
+        const optInGuarded = isOptInConjunct(node);
         if (protocolLike && !optInGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
           findings.push({
             file: filePath,

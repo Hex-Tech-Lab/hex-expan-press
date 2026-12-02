@@ -76,6 +76,21 @@ describe("HttpSchemeAcceptRule (PR #130)", () => {
     const code = `export function ok(p: string) { if (p !== "https:") throw new Error("https only"); return true; }`;
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
   });
+
+  test("flags a bypass: the opt-in flag inside a parenthesised || does not exempt the http: accept", () => {
+    const code = `export function ok(p: string, x: boolean) { return p === "http:" && (x || R2_ALLOW_INSECURE_HTTP); }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("passes an http: accept only when the opt-in flag is a direct conjunct", () => {
+    const code = `export function ok(p: string) { return p === "http:" && R2_ALLOW_INSECURE_HTTP; }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("flags an http: accept gated by a negated flag (the flag being off must not exempt)", () => {
+    const code = `export function ok(p: string) { return p === "http:" && !R2_ALLOW_INSECURE_HTTP; }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
 });
 
 describe("CatchReturnsEmptyRule (PR #129)", () => {
