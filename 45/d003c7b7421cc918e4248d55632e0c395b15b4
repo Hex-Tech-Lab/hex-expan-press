@@ -1,0 +1,22 @@
+scripts/qa-intel/engine/rules/__tests__/lessons-20261130.test.ts
+  s_0c865bbd36aa90::t_54fd919c401db8 79-93
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_0c865bbd36aa90::t_a8697109c70613 153
+  s_0c865bbd36aa90::t_d02b7713c4654d 83-84,86,88,90,95-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45d003c7b7421cc918e4248d55632e0c395b15b4",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
