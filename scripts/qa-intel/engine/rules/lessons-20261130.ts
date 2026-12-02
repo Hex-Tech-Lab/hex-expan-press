@@ -103,12 +103,15 @@ function isOptInConjunct(node: Node): boolean {
     conjuncts.push(n);
   };
   collect(root);
-  // The flag counts only as a whole conjunct: a bare name, a property access, or an
-  // equality test. A negation (`!FLAG`) or an `||` group (`(x || FLAG)`) never exempts.
+  // The flag counts only as a whole conjunct: a bare name, a property access, or a
+  // comparison (`FLAG === "true"` or `FLAG !== "true"`, both fail-closed guards).
+  // A negation (`!FLAG`) never exempts, because whether it guards or accepts depends on
+  // control flow the rule does not read. An `||` group (`(x || FLAG)`) never exempts.
+  const COMPARISON_OPS = ["===", "==", "!==", "!="];
   return conjuncts.some((c) => {
     if (!OPT_IN_FLAG.test(c.getText())) return false;
     if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return true;
-    return Node.isBinaryExpression(c) && ["===", "=="].includes(c.getOperatorToken().getText());
+    return Node.isBinaryExpression(c) && COMPARISON_OPS.includes(c.getOperatorToken().getText());
   });
 }
 
