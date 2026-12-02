@@ -1,0 +1,20 @@
+scripts/install_commit_guard.sh
+  s_0c865bbd36aa90::t_c2f341bcd9176b 12-15
+  s_0c865bbd36aa90::t_53acbf6c5f66b0 31-33,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "074a5c8c2f70f459bb6062728cf957741179cf5b",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
