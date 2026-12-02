@@ -23,6 +23,24 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(0);
   });
 
+  it("does not flag a suppressed lookup whose variable is checked for empty and exits nonzero", () => {
+    // The generated-hook shape: the empty value is caught by an explicit -z check that exits 1.
+    const sh = [
+      'RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      'if [ -z "$RUNTIME_COMMON" ]; then echo "blocking" >&2; exit 1; fi',
+      "[ \"$RUNTIME_COMMON\" = '/x' ] || exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
+  });
+
+  it("still flags when the empty check exits 0 (the guard itself fails open)", () => {
+    const sh = [
+      'RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      'if [ -z "$RUNTIME_COMMON" ]; then echo "skipped" >&2; exit 0; fi',
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
+  });
+
   it("does not run on a TypeScript file even if the text matches", () => {
     const text = 'const a = $(git x 2>/dev/null)\nexit 0';
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.ts", text)).toHaveLength(0);

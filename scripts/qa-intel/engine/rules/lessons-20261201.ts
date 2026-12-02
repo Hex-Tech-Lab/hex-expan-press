@@ -48,7 +48,13 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       if (isComment(line)) return;
       if (!/\$\(\s*git\b[^)]*2>\/dev\/null/.test(line)) return;
       const nearby = lines.slice(i + 1, i + 4);
-      if (nearby.some((l) => /\bexit\s+0\b/.test(l))) {
+      // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
+      // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
+      const assigned = /^\s*\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
+      const guarded =
+        assigned !== undefined &&
+        nearby.some((l) => /\[\s*-z\b/.test(l) && l.includes(assigned) && /\bexit\s+[1-9]\b/.test(l));
+      if (!guarded && nearby.some((l) => /\bexit\s+0\b/.test(l))) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",
