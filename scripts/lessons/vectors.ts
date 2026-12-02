@@ -1,12 +1,13 @@
 /**
  * Defect-vector classifier for harvested bot findings. V1-V10 map to the vector headings in
- * cubic-lessons.md; "new" means no keyword hit. Pure: no I/O.
+ * cubic-lessons.md. V11-V14 were added on 2026-12-01 from the cubic review of PRs #165-#167
+ * (docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md P24-P30). "new" means no keyword hit. Pure: no I/O.
  */
 
-export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "new";
+export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "V11" | "V12" | "V13" | "V14" | "new";
 
 /**
- * Keyword heuristics for V1-V10 (see the vector headings in cubic-lessons.md). The
+ * Keyword heuristics for V1-V14 (see the vector headings in cubic-lessons.md). The
  * best-scoring vector wins; ties go to the lower number; no hit gives "new".
  */
 const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
@@ -20,6 +21,10 @@ const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
   ["V8", /timeout|time ?out|unbounded|\bhang\b|no deadline|\babort|indefinite|never resolves|wait(s|ing)? (forever|indefinitely)/g],
   ["V9", /shell|bash|installer|\binstall\b|quot(e|ing)|set -e|posix|argv|spaces in (path|file)|cli arg/g],
   ["V10", /unused|dead code|never called|unreachable|unwired|not wired|not (called|used|referenced)|orphan|vacuous|tautolog|always passes|inflated|100% (coverage|on empty)/g],
+  ["V11", /retention|erasure|erase|purge|gdpr|data subject|storage limitation|personal data|buyer email|plaintext (email|pii)/g],
+  ["V12", /atomic|partial (write|failure|state|completion)|written before|mis-?ordered|ordering|half[- ]written|rollback|non-?atomic/g],
+  ["V13", /duplicate (sentry|report|event|alert)|reported twice|double[- ]report|alert noise|reports? the same|same failure/g],
+  ["V14", /workflow_dispatch|\bcron\b|schedule trigger|trigger|rollout|apply before|migration (order|sequenc)|deploy order|change control|runbook/g],
 ];
 
 /** Hit count per vector. Exposed so every classification can be audited. */

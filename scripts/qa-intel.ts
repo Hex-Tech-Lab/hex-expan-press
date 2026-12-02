@@ -6,7 +6,7 @@ import { wrapLegacyRule, type LegacyIRule } from "./qa-intel/engine/infra/Legacy
 import type { Rule } from "./qa-intel/engine/domain/Rule";
 import { createCache } from "./qa-intel/engine/cache";
 import * as legacyRules from "./qa-intel/engine/rules";
-import { listTrackedFiles, selectScannableTextFiles, isSqlMigration } from "./qa-intel/engine/infra/TrackedFileEnumeration";
+import { listTrackedFiles, selectScannableTextFiles, isSqlMigration, TEXT_FILE_EXT } from "./qa-intel/engine/infra/TrackedFileEnumeration";
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -118,7 +118,6 @@ let fileList: string[] = [];
 // `git ls-files -z` with a deliberate text-extension policy (incl. hidden
 // dirs like .memory/AGENT_LEDGER.md, never untracked files) — see
 // quality-engine/infra/TrackedFileEnumeration.ts. TS/TSX set unchanged.
-const TEXT_FILE_EXT = /\.(md|mdx|sql|json|ya?ml|sh|txt)$/;
 /** Scanner self-sources: rule definitions, engine/auditor fixtures and the runner entry points. */
 const SELF_SCAN_EXCLUDE = /^scripts\/(qa-intel\.ts|qa-intel\/|contract-auditor\.ts|contract-auditor\/)/;
 if (mode === "full" || mode === "watch") {
@@ -317,6 +316,17 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
   } else if (!conflictRule) {
     console.error("❌ qa-intel: committed-conflict-markers rule not registered but text files are in scan scope.");
     process.exit(1);
+  }
+  // Script pass (2026-12-01, cubic review of PR #165): shell and Python files reach only
+  // the rules that declare the "sh" or "py" language, so no TypeScript rule sees shell text.
+  const scriptFiles = textFiles.filter(f => /\.(sh|py)$/.test(f));
+  for (const file of scriptFiles) {
+    const lang = file.endsWith(".py") ? "py" : "sh";
+    const text = fs.readFileSync(file, "utf8");
+    for (const rule of rules) {
+      if (!rule.languages?.includes(lang)) continue;
+      textFindings.push(...rule.check({ filePath: file, ast: { getText: () => text }, graph: undefined, allFiles: scriptFiles } as never));
+    }
   }
   const findings = codeFindings.concat(textFindings).map(f => ({
     ...f,
