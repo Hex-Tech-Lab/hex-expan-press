@@ -9,6 +9,10 @@ COMMON_DIR="$(git -C "$TOP" rev-parse --path-format=absolute --git-common-dir 2>
 FALLBACK_REPO="$LOCAL_REPO"
 [ -n "$COMMON_DIR" ] && FALLBACK_REPO="$(cd "$(dirname "$COMMON_DIR")" && pwd)"
 INSTALL_COMMON="${COMMON_DIR:-$TOP/.git}"
+# Paths are embedded in the generated hook with %q, so an apostrophe or space in a
+# path cannot break the hook's quoting.
+QINSTALL="$(printf '%q' "$INSTALL_COMMON")"
+QFALLBACK="$(printf '%q' "$FALLBACK_REPO")"
 
 CORE_HP="$(git -C "$TOP" config --get core.hooksPath 2>/dev/null || true)"
 if [ -n "$CORE_HP" ]; then
@@ -24,10 +28,11 @@ HOOK="$(git -C "$TOP" rev-parse --git-path hooks/pre-commit 2>/dev/null || echo 
 BODY="#!/usr/bin/env bash
 # T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.
 RUNTIME_COMMON=\"\$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)\"
-[ \"\$RUNTIME_COMMON\" = '$INSTALL_COMMON' ] || exit 0
-TOP=\"\$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' '$FALLBACK_REPO')\"
+if [ -z \"\$RUNTIME_COMMON\" ]; then echo 'commit guard: cannot resolve the git common dir; blocking the commit' >&2; exit 1; fi
+if [ \"\$RUNTIME_COMMON\" != $QINSTALL ]; then echo 'commit guard: skipped, this hook belongs to another git dir' >&2; exit 0; fi
+TOP=\"\$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' $QFALLBACK)\"
 GUARD=\"\$TOP/scripts/commit_guard.py\"
-[ -f \"\$GUARD\" ] || GUARD='$FALLBACK_REPO/scripts/commit_guard.py'
+[ -f \"\$GUARD\" ] || GUARD=$QFALLBACK/scripts/commit_guard.py
 python3 \"\$GUARD\" \"\$@\" || exit 1
 "
 if [ "${1:-}" = "--install" ]; then
