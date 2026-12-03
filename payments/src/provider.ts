@@ -4,7 +4,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-export type ProviderName = "lemonsqueezy" | "payhip" | "paddle" | "polar" | "fungies" | "fastspring";
+export type ProviderName = "lemonsqueezy" | "payhip" | "paddle" | "polar" | "fungies" | "fastspring" | "whop";
 
 export interface SaleEvent {
   sale_id: string;
@@ -27,6 +27,9 @@ export interface SaleEvent {
   // data/intel/canonical_attribution_id_2026-09-18.md). Optional: absent on providers where no
   // passthrough mechanism is wired yet, or on direct/organic sales with no captured source.
   attribution_id?: string;
+  // Full historical snapshot of the transaction at the moment of sale (amounts, tax rate, FX, billing country).
+  // Recorded so any later question about the sale can be answered from the record, not from current rates.
+  sale_snapshot?: Record<string, string | number | boolean | null>;
 }
 
 export interface RefundEvent {

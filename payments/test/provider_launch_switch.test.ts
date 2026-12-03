@@ -17,6 +17,7 @@ const EXPECTED_ENABLED: Record<string, boolean> = {
   lemonsqueezy: false,
   payhip: false,
   fastspring: false,
+  whop: false,
 };
 
 describe("provider launch switch (inline defaults, local file ignored)", () => {

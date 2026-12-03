@@ -115,6 +115,9 @@ importers:
       '@upstash/blob':
         specifier: 0.0.13
         version: 0.0.13(react@19.2.7)
+      '@whop/sdk':
+        specifier: 2.8.1
+        version: 2.8.1
       cheerio:
         specifier: 1.2.0
         version: 1.2.0
@@ -149,6 +152,9 @@ importers:
       glob:
         specifier: 13.0.6
         version: 13.0.6
+      standardwebhooks:
+        specifier: ^1.1.1
+        version: 1.1.1
       ts-morph:
         specifier: 28.0.0
         version: 28.0.0
@@ -2817,6 +2823,10 @@ packages:
 
   '@vitest/spy@5.0.1':
     resolution: {integrity: sha512-rbto/mF/SGERxEgYOek7Xm6B9b+y+mVoo+f4b2LymYO8zM1b7uB5nHuhVMTP2hxdzgxvGiZYGxGIaMvL5y180Q==}
+
+  '@whop/sdk@2.8.1':
+    resolution: {integrity: sha512-az2fpewNFGk6LCaUVC5JWSWgrayxZzJpjvNgHrVXJbd/nSLnpm3SHQHRyVwwmow0E77D7ilOCDL8G7bX66lCHQ==}
+    engines: {node: '>=18.0.0'}
 
   '@workflow/serde@4.1.0-beta.2':
     resolution: {integrity: sha512-8kkeoQKLDaKXefjV5dbhBj2aErfKp1Mc4pb6tj8144cF+Em5SPbyMbyLCHp+BVrFfFVCBluCtMx+jjvaFVZGww==}
@@ -7406,6 +7416,10 @@ snapshots:
       vite: 8.3.0(@types/node@26.6.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)
 
   '@vitest/spy@5.0.1': {}
+
+  '@whop/sdk@2.8.1':
+    dependencies:
+      standardwebhooks: 1.1.1
 
   '@workflow/serde@4.1.0-beta.2': {}
 

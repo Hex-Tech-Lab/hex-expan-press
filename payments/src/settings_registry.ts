@@ -477,6 +477,39 @@ export const DEFAULT_PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> =
       email: "data.custom_data.email",
     },
   },
+  whop: {
+    // Off until the sandbox sale is proven. Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
+    enabled: false,
+    route: "whop",
+    signature_header: "webhook-signature",
+    signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
+    sale_event: "payment.succeeded",
+    secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
+    base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
+    // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
+    // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
+    field_map: {
+      sale_id: "data.id",
+      // Sale amount is the pre-tax subtotal: Whop collects and remits VAT as merchant of record, so tax is not revenue.
+      // Settlement currency must be USD on subtotal and total. presentment_* is the buyer's own currency (any ISO 4217 code).
+      subtotal_amount: "data.subtotal.amount",
+      subtotal_currency: "data.subtotal.currency",
+      total_amount: "data.total.amount",
+      total_currency: "data.total.currency",
+      usd_total_amount: "data.usd_total.amount",
+      tax_amount: "data.tax_amount.amount",
+      tax_currency: "data.tax_amount.currency",
+      tax_behavior: "data.tax_behavior",
+      presentment_total_amount: "data.presentment_total.amount",
+      presentment_total_currency: "data.presentment_total.currency",
+      presentment_tax_amount: "data.presentment_tax_amount.amount",
+      billing_country: "data.billing_address.country",
+      paid_at: "data.paid_at",
+      quote_id: "data.quote_id",
+      email: "data.customer_email",
+      product_id: "data.product_id",
+    },
+  },
   fastspring: {
     enabled: false,
     route: "fastspring",
