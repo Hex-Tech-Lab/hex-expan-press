@@ -1,0 +1,40 @@
+scripts/set-whop-sandbox-keys.sh
+  s_0c865bbd36aa90::t_c9597131eb86ce 24,26,28,30,39,41-45,48-50,56-61
+  s_0c865bbd36aa90::t_281524bbf1d63f 1-23,25,27,29,31-38,40,46-47,51-55
+payments/test/whop_adapter.test.ts
+  s_0c865bbd36aa90::t_18268d8ce1e26e 23-26,31-38,41-52,105-106,120-121,128,131-184,188-189,194-195,197-198
+  s_0c865bbd36aa90::t_abb58245e79d2e 1-22,27-30,53-61,63-68,73-104,107-110,112-115,117-119,122,127,185-186
+  s_0c865bbd36aa90::t_e875ee60c1e771 39-40,62,69-72,111,116,123-126,129-130,187,190-193,196,199-218
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_e185f370bfc571 8-10,12-15,30,47-56,81-93,97-117,123-124,128-144
+  s_0c865bbd36aa90::t_329ccd30630a64 1-7,11,16-29,31-46,57-80,94-95,118-122,125-127,145-148
+  s_0c865bbd36aa90::t_fd89832a5a11ea 96,149-172
+package.json
+  s_0c865bbd36aa90::t_77c5c64c10982f 45,59
+payments/src/provider.ts
+  s_0c865bbd36aa90::t_2937ea8104f84c 7,30-32
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_62ef1c9c6a65cb 480-512
+payments/test/provider_launch_switch.test.ts
+  s_0c865bbd36aa90::t_693bf4bc3fcbbf 20
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_81c5bb832a62b3 118-120,155-157,2827-2830,7420-7423
+supabase/migrations/20261203153130_payment_sale_snapshots.sql
+  s_0c865bbd36aa90::t_c0655b173de64f 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dff7d059f2cbfe147b0ab370a7da84d6014bc878",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
