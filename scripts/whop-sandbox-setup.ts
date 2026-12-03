@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,8 +52,9 @@ function formatError(err: unknown): string {
       rawStatusText ||
       (status !== undefined ? STATUS_CODES[status] : undefined) ||
       err.name;
+    // The SDK message carries the Whop-side reason, so it is kept with the status number and name.
     if (status !== undefined) {
-      return `${status} ${statusName}`;
+      return `${status} ${statusName}: ${err.message}`;
     }
     return `${err.name}: ${err.message}`;
   }
@@ -189,8 +190,11 @@ async function main(): Promise<void> {
     writeFileSync(secretFile, `${webhook.webhook_secret}\n`, { encoding: "utf8", mode: 0o600 });
     chmodSync(secretFile, 0o600);
     process.stdout.write(`webhook_secret_file=${secretFile}\n`);
+  } else if (existsSync(secretFile)) {
+    process.stdout.write("webhook_secret=not returned for this existing webhook; the existing secret file is kept\n");
   } else {
-    process.stdout.write("webhook_secret=not returned for this existing webhook; the secret file is unchanged\n");
+    // No secret came back and no file exists: the webhook cannot verify its deliveries. Fail loudly, do not report success.
+    throw new Error("Whop returned no webhook_secret and no secret file exists; delete the sandbox webhook and re-run to get a new secret");
   }
 }
 

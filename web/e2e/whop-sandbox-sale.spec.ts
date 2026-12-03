@@ -57,9 +57,12 @@ test.describe("whop sandbox sale: webhook leg", () => {
       data: raw,
     });
 
-    // A 2xx means the sale was verified and booked. Anything else fails the test with the status and body.
+    // Booked means a 2xx with ok: true and recorded not false. A conflict_pending reply is 200 with recorded: false,
+    // and that is not a booked sale, so it fails the test with the body.
     const body = await res.text();
-    expect(res.status(), `webhook response body: ${body.slice(0, 200)}`).toBeGreaterThanOrEqual(200);
-    expect(res.status()).toBeLessThan(300);
+    expect(res.status(), `webhook response body: ${body.slice(0, 200)}`).toBeLessThan(300);
+    const parsed = JSON.parse(body) as { ok?: unknown; recorded?: unknown };
+    expect(parsed.ok, `webhook response body: ${body.slice(0, 200)}`).toBe(true);
+    expect(parsed.recorded, `webhook response body: ${body.slice(0, 200)}`).not.toBe(false);
   });
 });

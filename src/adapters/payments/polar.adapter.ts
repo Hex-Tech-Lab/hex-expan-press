@@ -87,7 +87,9 @@ function eventTypeOf(body: string): string {
     if (typeof parsed !== "object" || parsed === null) return "";
     const type = (parsed as { type?: unknown }).type;
     return typeof type === "string" ? type : "";
-  } catch {
+  } catch (err) {
+    // Not a claim, so the caller declines; logged here so a malformed body is never silent.
+    console.error("[polar-claim] body is not JSON; not claimed by Polar", err instanceof Error ? err.message : err);
     return "";
   }
 }
