@@ -29,6 +29,14 @@ const SALE_EVENT = String(CFG?.sale_event ?? "payment.succeeded");
 const SECRET_ENV = String(CFG?.secret_env ?? "WHOP_SANDBOX_WEBHOOK_SECRET");
 const FM = (CFG?.field_map ?? {}) as Record<string, string | undefined>;
 
+export type WhopMode = "live" | "sandbox";
+
+/** The environment from the settings registry, or null when it is missing or not one of the two known modes. Null means refuse: a sale is never booked without a known mode. */
+export function resolveProviderMode(setting: { provider_mode?: unknown } | undefined): WhopMode | null {
+  const mode = setting?.provider_mode;
+  return mode === "live" || mode === "sandbox" ? mode : null;
+}
+
 const STANDARD_WEBHOOK_HEADERS = ["webhook-id", "webhook-timestamp", "webhook-signature"] as const;
 
 interface WhopEnvelope {
@@ -138,6 +146,11 @@ export const whopProvider: CheckoutProvider = {
   },
   parseWebhook(headers, rawBody, secret): ParseResult {
     if (!secret) return { ok: false, status: 500, error: `provider not configured: missing ${SECRET_ENV}` };
+    if (!CFG?.field_map) return { ok: false, status: 500, error: `provider not configured: field_map for ${NAME} is missing in the settings registry` };
+    const providerMode = resolveProviderMode(paymentProviderSetting(NAME));
+    if (providerMode === null) {
+      return { ok: false, status: 500, error: `provider not configured: provider_mode for ${NAME} is missing or not live/sandbox in the settings registry` };
+    }
 
     const verifyHeaders = standardWebhookHeaders(headers);
     let body: WhopEnvelope;
@@ -176,6 +189,9 @@ export const whopProvider: CheckoutProvider = {
     if (typeof productId !== "string" || productId === "") return { ok: false, status: 400, error: "missing data.product_id" };
     if (subtotal === undefined || subtotal < 0) return { ok: false, status: 400, error: "invalid data.subtotal.amount (Money string expected)" };
     if (total === undefined || total < 0) return { ok: false, status: 400, error: "invalid data.total.amount (Money string expected)" };
+    // A tax_amount that is present but not a Money value is refused, never booked as zero tax.
+    const taxPresent = getPath(body, FM.tax_amount) !== undefined && getPath(body, FM.tax_amount) !== null;
+    if (taxPresent && tax === undefined) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (Money string expected)" };
     if (tax !== undefined && tax < 0) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (negative tax amount)" };
     if (presentmentTax !== undefined && presentmentTax < 0) {
       return { ok: false, status: 400, error: "invalid data.presentment_tax_amount.amount (negative presentment tax amount)" };
@@ -223,6 +239,7 @@ export const whopProvider: CheckoutProvider = {
       product_id: productId,
       amount_usd: subtotal,
       currency: "USD",
+      provider_mode: providerMode,
       ts: occurredAt,
       email_hash: hashEmail(email),
       buyer_email: email,

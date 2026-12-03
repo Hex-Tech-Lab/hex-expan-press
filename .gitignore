@@ -100,3 +100,6 @@ docs/handover/B2B_B2C_COMPARISON.html
 
 # code-review-graph machine-local DB (build-graph skill)
 .code-review-graph/
+
+# Whop sandbox webhook signing secret (written by scripts/whop-sandbox-setup.ts)
+scripts/.whop-webhook-secret.local
