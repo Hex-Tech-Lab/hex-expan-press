@@ -32,6 +32,9 @@ export interface SaleEvent {
   // The provider's own live/test flag, read from an authenticated field. Absent when the parser found none:
   // the sale is then refused (fail closed) before it is recorded. Set only from a verified field, never a default.
   provider_mode?: ProviderMode;
+  // Full historical snapshot of the transaction at the moment of sale (amounts, tax rate, FX, billing country).
+  // Recorded so any later question about the sale can be answered from the record, not from current rates.
+  sale_snapshot?: Record<string, string | number | boolean | null>;
 }
 
 export interface RefundEvent {
@@ -87,6 +90,14 @@ export function strictAmount(raw: unknown): number | undefined {
 export function hashEmail(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 }
+
+/** Rounds to 4 decimal places: the precision of the sale snapshot's exchange-rate column (numeric(14,4)). */
+export function rate4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** The most decimal places a Money object's `decimals` may declare; anything larger is refused as a malformed payload. */
+export const MAX_MONEY_DECIMALS = 8;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");

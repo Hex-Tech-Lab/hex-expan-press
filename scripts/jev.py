@@ -54,7 +54,9 @@ def _key():
             continue
         for line in content.splitlines():
             if line.startswith("OPENROUTER_API_KEY="):
-                return line.split("=", 1)[1].strip().strip('"')
+                value = line.split("=", 1)[1].strip().strip('"')
+                if value:  # an empty placeholder line must not hide a real key further down
+                    return value
     return None
 
 
