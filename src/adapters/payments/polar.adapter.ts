@@ -77,11 +77,31 @@ const PolarWebhookSchema = z.union([PolarSaleSchema, PolarRefundSchema]);
 // is a captured-then-replayed delivery and fails closed with 401.
 export const POLAR_WEBHOOK_TOLERANCE_SECONDS = GLOBAL.payments.webhook_tolerance_seconds;
 
+/** The event types this adapter parses (see the Zod schemas above). Used to decide routing, never to parse. */
+const POLAR_EVENT_TYPES: ReadonlySet<string> = new Set(["order.created", "order.paid", "refund.created"]);
+
+/** The top-level `type` of a JSON body, or "" when the body is not an object with a string type. Never throws. */
+function eventTypeOf(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed !== "object" || parsed === null) return "";
+    const type = (parsed as { type?: unknown }).type;
+    return typeof type === "string" ? type : "";
+  } catch {
+    return "";
+  }
+}
+
 export class PolarAdapter implements PaymentProviderPort {
   readonly providerName = "polar";
 
-  canHandleWebhook(headers: Record<string, string | string[] | undefined>): boolean {
-    return Boolean(headers["webhook-signature"] && headers["webhook-id"] && headers["webhook-timestamp"]);
+  canHandleWebhook(headers: Record<string, string | string[] | undefined>, body?: string): boolean {
+    const standardWebhook = Boolean(headers["webhook-signature"] && headers["webhook-id"] && headers["webhook-timestamp"]);
+    if (!standardWebhook) return false;
+    // Whop signs with the same Standard Webhooks headers, so the headers alone cannot say who sent a delivery.
+    // Claim only the event types Polar sends; anything else (a Whop payment.succeeded) is left for its own adapter.
+    if (body === undefined) return true;
+    return POLAR_EVENT_TYPES.has(eventTypeOf(body));
   }
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {

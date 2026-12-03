@@ -2389,6 +2389,8 @@ export interface PaymentProviderSetting {
   secret_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
+  /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
+  provider_mode?: "live" | "sandbox";
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;
   status?: string;
@@ -2515,6 +2517,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     sale_event: "payment.succeeded",
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
+    // This entry is the sandbox rail. Going live is a registry change made with the founder's go, never a code change.
+    provider_mode: "sandbox",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
