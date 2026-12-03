@@ -1,0 +1,43 @@
+scripts/__tests__/test_commit_guard.py
+  s_0c865bbd36aa90::t_77c1a887154516 195-204
+package.json
+  s_0c865bbd36aa90::t_159b2b741d0124 46,61
+payments/src/provider.ts
+  s_0c865bbd36aa90::t_2e5d869bf14a3e 35-37,94-101
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_711f24769889da 1-233
+payments/src/providers/whop_quote.ts
+  s_0c865bbd36aa90::t_b81f05072ab115 1-80
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_e6f436ff5bd1bb 2509-2543
+payments/test/provider_launch_switch.test.ts
+  s_0c865bbd36aa90::t_dbe0775a54275d 22
+payments/test/whop_adapter.test.ts
+  s_0c865bbd36aa90::t_897045ef09ea07 1-240
+payments/test/whop_quote.test.ts
+  s_0c865bbd36aa90::t_b4d9631bc8118a 1-103
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_95d73e0cc422ef 118-120,158-160,2855-2858,7697-7700
+scripts/jev.py
+  s_0c865bbd36aa90::t_a35cda86551d32 57-59
+scripts/set-whop-sandbox-keys.sh
+  s_0c865bbd36aa90::t_1bdb33e333f850 1-61
+supabase/migrations/20261203153130_payment_sale_snapshots.sql
+  s_0c865bbd36aa90::t_5836017709ef46 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e672d78384672bd58451b9a86611bc5bebd96f5",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
