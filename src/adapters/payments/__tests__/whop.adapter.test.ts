@@ -283,6 +283,32 @@ describe("WhopAdapter", () => {
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
   });
 
+  it("refuses a quote exchange_rate that is not a positive decimal, and keeps the derived interval", async () => {
+    retrieveQuoteMock.mockResolvedValueOnce({ id: "pq_test_1", base_currency: "usd", currency: "egp", exchange_rate: "0" });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const snap = (res.event as SaleCompletedEvent).saleSnapshot;
+    expect(snap?.fx_rate_exact).toBeNull();
+    expect(String(snap?.fx_rate_source)).toContain("quote not used: quote exchange_rate is not a positive finite number");
+  });
+
+  it("does not apply a quote rate when the presentment currency is not recorded", async () => {
+    retrieveQuoteMock.mockResolvedValueOnce({ id: "pq_test_1", base_currency: "usd", currency: "egp", exchange_rate: "55.08968" });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { presentment_total: _pt, presentment_tax_amount: _pt2, ...rest } = SALE.data;
+    const noPresentment = { ...SALE, data: { ...rest, quote_id: "pq_test_1" } };
+    const { raw, headers } = signed(noPresentment);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const snap = (res.event as SaleCompletedEvent).saleSnapshot;
+    expect(snap?.fx_rate_exact).toBeNull();
+    expect(snap?.fx_rate_presentment_per_usd).toBeNull();
+  });
+
   it("refuses a bare-number amount (not a decimal Money string) with 400", async () => {
     const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
     const { raw, headers } = signed(bad);

@@ -98,8 +98,9 @@ export function buildSaleSnapshotRow(
 
 /**
  * Inserts one row into public.payment_sale_snapshots on (provider, sale_id). An existing row is left unchanged
- * (ignoreDuplicates), so the first write wins. Logs with console.error and rethrows on any failure so the
- * webhook returns an error and the provider retries.
+ * (ignoreDuplicates), so the first write wins. On any write failure it logs with console.error and rethrows, so the
+ * webhook returns an error and the provider retries. In a non-money runtime with no database it logs and returns
+ * without writing; the money path throws instead.
  */
 export async function recordSaleSnapshot(
   provider: string,

@@ -222,7 +222,7 @@ function presentmentFx(
   }
   const rate = total > 0 ? presentment / total : null;
   const bounds = presentmentDp !== undefined && totalDp !== undefined ? rateBounds(presentment, total, presentmentDp, totalDp) : null;
-  const quoteNote = quoteId ? `; quote ${quoteId} lookup pending for the exact rate` : "; no quote on payment, exact rate not stored by Whop";
+  const quoteNote = quoteId ? `; quote ${quoteId} present on payment` : "; no quote on payment, exact rate not stored by Whop";
   if (bounds === null) {
     return {
       rate,
@@ -288,7 +288,7 @@ async function fetchExactQuoteRate(
     if (deadlineAt !== undefined) {
       // Capped at the time left in the webhook budget and at the registry HTTP timeout. The lookup never runs past
       // the request deadline, but it can use all the time that is left.
-      const lookupMs = Math.min(budgetLeftMs(deadlineAt), GLOBAL.payments.http_timeout_ms);
+      const lookupMs = Math.min(budgetLeftMs(deadlineAt), GLOBAL.payments.whop_quote_timeout_ms, GLOBAL.payments.http_timeout_ms);
       if (lookupMs <= 0) {
         const reason = "quote lookup skipped: webhook budget exhausted";
         console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
@@ -361,8 +361,11 @@ function applyQuoteToFx(fx: FxRecord, quoteId: string, presentmentCurrency: stri
       source: `${fx.source}; quote not used: ${outcome.reason}`,
     };
   }
-  if (presentmentCurrency !== null && outcome.currency !== presentmentCurrency) {
-    const reason = `quote currency ${outcome.currency} differs from presentment ${presentmentCurrency}`;
+  if (presentmentCurrency === null || outcome.currency !== presentmentCurrency) {
+    const reason =
+      presentmentCurrency === null
+        ? "presentment currency not recorded, so the quote currency cannot be checked"
+        : `quote currency ${outcome.currency} differs from presentment ${presentmentCurrency}`;
     console.error(`[whop.adapter] quote not used quote_id=${quoteId}: ${reason}`);
     return {
       ...fx,
@@ -382,7 +385,9 @@ export class WhopAdapter implements PaymentProviderPort {
   readonly providerName = "whop";
 
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body: string): boolean {
-    const sigHeaderName = paymentProviderSetting(this.providerName)?.signature_header ?? "webhook-signature";
+    // The header name comes from the registry only. A missing setting refuses the delivery rather than guessing a header.
+    const sigHeaderName = paymentProviderSetting(this.providerName)?.signature_header;
+    if (!sigHeaderName) return false;
     const sigHeader = readSingleHeader(headers, sigHeaderName);
     if (!sigHeader || sigHeader.trim() === "") return false;
     if (typeof body !== "string" || body.length === 0) return false;
@@ -423,7 +428,10 @@ export class WhopAdapter implements PaymentProviderPort {
       };
     }
 
-    const secretEnv = setting?.secret_env ?? "WHOP_SANDBOX_WEBHOOK_SECRET";
+    const secretEnv = setting?.secret_env;
+    if (!secretEnv) {
+      return { isValid: false, error: `provider not configured: secret_env for ${this.providerName} is missing from the settings registry`, httpStatus: 500 };
+    }
     const secret = process.env[secretEnv];
     if (!secret) {
       return {
