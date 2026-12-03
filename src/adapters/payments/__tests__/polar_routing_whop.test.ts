@@ -2,8 +2,7 @@
 // decline a Whop delivery by its event type, or the Whop sale never reaches the Whop adapter.
 import { describe, it, expect } from "vitest";
 import { PolarAdapter } from "../polar.adapter";
-import { whopProvider } from "../../../../payments/src/providers/whop";
-import { LegacyPaymentAdapterWrapper } from "../legacy.adapter";
+import { WhopAdapter } from "../whop.adapter";
 
 const STANDARD_HEADERS = {
   "webhook-id": "msg_route_1",
@@ -52,19 +51,19 @@ describe("routing: Polar claims only its own event types", () => {
 describe("routing: Whop's wrapper needs the signature header, not only the body", () => {
   it("does not claim a Whop-shaped body that arrives without its signature header", () => {
     const body = JSON.stringify({ type: "payment.succeeded", data: {} });
-    expect(new LegacyPaymentAdapterWrapper(whopProvider).canHandleWebhook({}, body)).toBe(false);
+    expect(new WhopAdapter().canHandleWebhook({}, body)).toBe(false);
   });
 
   it("claims the same body when the signature header is present", () => {
     const body = JSON.stringify({ type: "payment.succeeded", data: {} });
-    expect(new LegacyPaymentAdapterWrapper(whopProvider).canHandleWebhook(STANDARD_HEADERS, body)).toBe(true);
+    expect(new WhopAdapter().canHandleWebhook(STANDARD_HEADERS, body)).toBe(true);
   });
 });
 
 describe("routing: a Whop sale is claimed by Whop, not Polar", () => {
   it("Whop's wrapper claims payment.succeeded after Polar declines it", () => {
     const body = JSON.stringify({ type: "payment.succeeded", data: {} });
-    const adapters = [new PolarAdapter(), new LegacyPaymentAdapterWrapper(whopProvider)];
+    const adapters = [new PolarAdapter(), new WhopAdapter()];
     const winner = adapters.find((a) => a.canHandleWebhook(STANDARD_HEADERS, body));
     expect(winner?.providerName).toBe("whop");
   });

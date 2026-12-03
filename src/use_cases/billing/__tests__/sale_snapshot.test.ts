@@ -203,7 +203,7 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
 
     expect(supa.orders).toHaveLength(1);
     expect(supa.snapshots).toHaveLength(1);
-    expect(supa.snapshots[0]!.opts).toEqual({ onConflict: "provider,sale_id" });
+    expect(supa.snapshots[0]!.opts).toEqual({ onConflict: "provider,sale_id", ignoreDuplicates: true });
     expect(supa.snapshots[0]!.row).toEqual({
       provider: "whop",
       sale_id: "pay_whop_snap_1",
@@ -267,7 +267,7 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
 
     expect(supa.orders).toHaveLength(1);
     expect(supa.snapshots).toHaveLength(1);
-    expect(supa.snapshots[0]!.opts).toEqual({ onConflict: "provider,sale_id" });
+    expect(supa.snapshots[0]!.opts).toEqual({ onConflict: "provider,sale_id", ignoreDuplicates: true });
   });
 
   it("never writes a snapshot for a refund event", async () => {

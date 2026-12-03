@@ -7,6 +7,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 import { buildWebhookVerifiers, routableVerifiers, verifiedProviderNames } from "../verifiers";
+import { WhopAdapter } from "../../../../../../src/adapters/payments/whop.adapter";
 import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 
 // Pins the real switch through the route's verifier list (not a mocked switch): with the inline defaults,
@@ -32,5 +33,12 @@ describe("webhook verifier list follows the launch switch and registry (B-03)", 
     }
     const subset = buildWebhookVerifiers({ paddle: DEFAULT_PAYMENT_PROVIDERS.paddle });
     expect(subset.map((a) => a.providerName)).toEqual(["paddle"]);
+  });
+
+  // Whop's verifier is the native WhopAdapter, not the legacy wrapper: the sale snapshot and the async exact-rate
+  // lookup exist only on this path.
+  it("builds the native WhopAdapter for whop", () => {
+    const [whop] = buildWebhookVerifiers({ whop: DEFAULT_PAYMENT_PROVIDERS.whop });
+    expect(whop).toBeInstanceOf(WhopAdapter);
   });
 });

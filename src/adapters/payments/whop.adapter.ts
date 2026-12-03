@@ -275,15 +275,18 @@ async function fetchExactQuoteRate(
   }
 
   try {
+    // No SDK retries: a failed lookup keeps the interval, so a retry would only spend the webhook budget.
     const client = new WhopClient({
       token: apiKey,
       baseUrl,
       timeoutInSeconds: Math.max(1, Math.ceil(GLOBAL.payments.http_timeout_ms / 1000)),
+      maxRetries: GLOBAL.payments.whop_quote_max_retries,
     });
 
     let quote;
     if (deadlineAt !== undefined) {
-      const lookupMs = budgetLeftMs(deadlineAt);
+      // Capped at the registry's HTTP timeout, so one slow lookup cannot take the whole webhook budget.
+      const lookupMs = Math.min(budgetLeftMs(deadlineAt), GLOBAL.payments.http_timeout_ms);
       if (lookupMs <= 0) {
         const reason = "quote lookup skipped: webhook budget exhausted";
         console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
@@ -472,6 +475,12 @@ export class WhopAdapter implements PaymentProviderPort {
       if (subtotalCents === undefined || totalCents === undefined || taxCents === undefined) {
         return { isValid: false, error: "Invalid USD settlement amount in Whop payload", httpStatus: 400 };
       }
+      // Tax above the subtotal cannot be an exclusive sales tax. It would store a tax rate above 100, which the table refuses
+      // after the order is written, so refuse it here with the reason.
+      if (taxCents > 0 && taxCents > subtotalCents) {
+        console.error("[whop.adapter] refused: tax_amount exceeds subtotal");
+        return { isValid: false, error: "Whop tax_amount exceeds the subtotal", httpStatus: 400 };
+      }
 
       const paidAtMs = typeof data.paid_at === "string" ? Date.parse(data.paid_at) : Number.NaN;
       const timestampSeconds = unixSeconds(verifyHeaders["webhook-timestamp"]);
@@ -528,6 +537,12 @@ export class WhopAdapter implements PaymentProviderPort {
         fx = applyQuoteToFx(fx, quoteId, presentmentCurrency, quoteOutcome);
       }
 
+      const fxRateRounded = fx.rate === null ? null : rate4(fx.rate);
+      if (fxRateRounded !== null && fxRateRounded <= 0) {
+        console.error("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: data.id });
+      }
+      const fxRatePerUsd = fxRateRounded !== null && fxRateRounded > 0 ? fxRateRounded : null;
+
       const event: SaleCompletedEvent = {
         eventType: "sale_completed",
         providerName: this.providerName,
@@ -553,7 +568,8 @@ export class WhopAdapter implements PaymentProviderPort {
           presentment_subtotal: presentmentSubtotal,
           presentment_tax: presentmentTax ?? null,
           presentment_total: presentmentTotal ?? null,
-          fx_rate_presentment_per_usd: fx.rate === null ? null : rate4(fx.rate),
+          // The table requires a positive rate. A rate that rounds to zero is recorded as not recorded, never as zero.
+          fx_rate_presentment_per_usd: fxRatePerUsd,
           fx_rate_low: fx.low,
           fx_rate_high: fx.high,
           fx_rate_exact: fx.exact,
