@@ -1,0 +1,150 @@
+import { z } from "zod";
+import { isMoneyPath } from "./settings_registry.ts";
+import { getSupabaseAdmin } from "./supabase_admin.ts";
+
+export type SaleSnapshotInput = Readonly<Record<string, string | number | boolean | null>>;
+
+export interface PaymentSaleSnapshotRow {
+  provider: string;
+  sale_id: string;
+  occurred_at: string;
+  time_precision: "milliseconds" | "seconds";
+  settlement_currency: "USD";
+  subtotal_usd: number;
+  tax_usd: number;
+  total_usd: number;
+  usd_total: number | null;
+  tax_rate_pct: number;
+  tax_behavior: string | null;
+  presentment_currency: string | null;
+  presentment_subtotal: number | null;
+  presentment_tax: number | null;
+  presentment_total: number | null;
+  fx_rate_presentment_per_usd: number | null;
+  fx_rate_source: string | null;
+  quote_id: string | null;
+  billing_country: string | null;
+  snapshot: Record<string, string | number | boolean | null>;
+}
+
+const SaleSnapshotRowSchema = z.strictObject({
+  provider: z.string().min(1),
+  sale_id: z.string().min(1),
+  occurred_at: z.string().refine((v) => !Number.isNaN(Date.parse(v)), {
+    message: "occurred_at must be a parseable timestamp",
+  }),
+  time_precision: z.enum(["milliseconds", "seconds"]),
+  settlement_currency: z.literal("USD"),
+  subtotal_usd: z.number().finite().min(0),
+  tax_usd: z.number().finite().min(0),
+  total_usd: z.number().finite().min(0),
+  usd_total: z.number().finite().nullable(),
+  tax_rate_pct: z.number().finite().min(0).max(100),
+  tax_behavior: z.string().nullable(),
+  presentment_currency: z.string().nullable(),
+  presentment_subtotal: z.number().finite().nullable(),
+  presentment_tax: z.number().finite().nullable(),
+  presentment_total: z.number().finite().nullable(),
+  fx_rate_presentment_per_usd: z.number().finite().positive().nullable(),
+  fx_rate_source: z.string().nullable(),
+  quote_id: z.string().nullable(),
+  billing_country: z.string().regex(/^[A-Z]{2}$/).nullable(),
+  snapshot: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+});
+
+const orNull = <T>(val: T | undefined): T | null => (val === undefined ? null : val);
+
+/**
+ * Maps a SaleCompletedEvent.saleSnapshot and event identity into the exact column shape of
+ * public.payment_sale_snapshots (migration 20261203153130_payment_sale_snapshots.sql).
+ */
+export function buildSaleSnapshotRow(
+  provider: string,
+  saleId: string,
+  saleSnapshot: SaleSnapshotInput,
+): PaymentSaleSnapshotRow {
+  if (typeof saleSnapshot !== "object" || saleSnapshot === null || Array.isArray(saleSnapshot)) {
+    throw new TypeError("sale_snapshot: saleSnapshot must be a non-null plain object");
+  }
+  const candidate = {
+    provider,
+    sale_id: saleId,
+    occurred_at: saleSnapshot.occurred_at,
+    time_precision: saleSnapshot.time_precision,
+    settlement_currency: saleSnapshot.settlement_currency ?? "USD",
+    subtotal_usd: saleSnapshot.subtotal_usd,
+    tax_usd: saleSnapshot.tax_usd ?? 0,
+    total_usd: saleSnapshot.total_usd,
+    usd_total: orNull(saleSnapshot.usd_total),
+    tax_rate_pct: saleSnapshot.tax_rate_pct ?? 0,
+    tax_behavior: orNull(saleSnapshot.tax_behavior),
+    presentment_currency: orNull(saleSnapshot.presentment_currency),
+    presentment_subtotal: orNull(saleSnapshot.presentment_subtotal),
+    presentment_tax: orNull(saleSnapshot.presentment_tax),
+    presentment_total: orNull(saleSnapshot.presentment_total),
+    fx_rate_presentment_per_usd: orNull(saleSnapshot.fx_rate_presentment_per_usd),
+    fx_rate_source: orNull(saleSnapshot.fx_rate_source),
+    quote_id: orNull(saleSnapshot.quote_id),
+    billing_country: orNull(saleSnapshot.billing_country),
+    snapshot: { ...saleSnapshot },
+  };
+  const parsed = SaleSnapshotRowSchema.safeParse(candidate);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`sale_snapshot: row validation failed: ${details}`);
+  }
+  return parsed.data;
+}
+
+/**
+ * Persists one row to public.payment_sale_snapshots, upserting on (provider, sale_id).
+ * Logs with console.error and rethrows on any failure so the webhook returns an error
+ * and the provider retries.
+ */
+export async function recordSaleSnapshot(
+  provider: string,
+  saleId: string,
+  saleSnapshot: SaleSnapshotInput,
+): Promise<void> {
+  let row: PaymentSaleSnapshotRow;
+  try {
+    row = buildSaleSnapshotRow(provider, saleId, saleSnapshot);
+  } catch (err) {
+    console.error("sale_snapshot: invalid payment_sale_snapshots payload:", err);
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+
+  let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
+  try {
+    supabase = await getSupabaseAdmin();
+  } catch (err) {
+    console.error("sale_snapshot: Supabase client creation failed:", err);
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+
+  if (!supabase) {
+    if (isMoneyPath()) {
+      const err = new Error(
+        "sale_snapshot: SUPABASE_URL/SUPABASE_SECRET_KEY missing in a money-path runtime — refusing to drop sale snapshot",
+      );
+      console.error(err.message);
+      throw err;
+    }
+    return;
+  }
+
+  try {
+    const { error } = await supabase
+      .from("payment_sale_snapshots")
+      .upsert(row, { onConflict: "provider,sale_id" });
+    if (error) {
+      throw Object.assign(
+        new Error(`sale_snapshot: Supabase payment_sale_snapshots upsert failed: ${error.message}`),
+        { code: (error as { code?: string }).code },
+      );
+    }
+  } catch (err) {
+    console.error("sale_snapshot: failed to upsert payment_sale_snapshots row:", err);
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
