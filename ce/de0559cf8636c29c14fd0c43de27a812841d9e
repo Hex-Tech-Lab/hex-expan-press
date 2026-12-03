@@ -1,0 +1,29 @@
+scripts/__tests__/test_jev_key.py
+  s_0c865bbd36aa90::t_2e104838907629 72-74
+  s_0c865bbd36aa90::t_3c037b4f638373 32,47,51,55-56,60,67-68,80
+  s_0c865bbd36aa90::t_337d6e11f12247 71,75-79,81-83
+  s_0c865bbd36aa90::t_0e02516592df83 17
+  s_0c865bbd36aa90::t_3e113f91cba905 1-16,18-31,33-46,48-50,52-54,57-58,61-66,69-70,84-86
+  s_0c865bbd36aa90::t_04fcc99f6bdd3a 59
+scripts/jev.py
+  s_0c865bbd36aa90::t_4606c119522f2b 15,21,24-32,34-36,39-46
+  s_0c865bbd36aa90::t_bd0e1a27c54971 33
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_4f79eefb3a7fc3 20,56-57,61-67,80-82,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cede0559cf8636c29c14fd0c43de27a812841d9e",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
