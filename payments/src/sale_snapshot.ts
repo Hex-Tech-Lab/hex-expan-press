@@ -130,13 +130,17 @@ export async function recordSaleSnapshot(
       console.error(err.message);
       throw err;
     }
+    // Non-money runtime with no database: nothing is written, and that is logged rather than silent.
+    console.error("sale_snapshot: Supabase not configured in this runtime; snapshot not written", { provider, saleId });
     return;
   }
 
   try {
     const { error } = await supabase
       .from("payment_sale_snapshots")
-      .upsert(row, { onConflict: "provider,sale_id" });
+      // First write wins: a snapshot is a point-in-time record. A retry must not overwrite an exact rate with a later
+      // interval, or change the figures of a sale that is already recorded.
+      .upsert(row, { onConflict: "provider,sale_id", ignoreDuplicates: true });
     if (error) {
       throw Object.assign(
         new Error(`sale_snapshot: Supabase payment_sale_snapshots upsert failed: ${error.message}`),

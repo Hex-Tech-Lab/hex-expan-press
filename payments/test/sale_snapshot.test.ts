@@ -61,7 +61,7 @@ describe("payments/src/sale_snapshot", () => {
 
     expect(db.upserts).toHaveLength(1);
     expect(db.upserts[0]!.table).toBe("payment_sale_snapshots");
-    expect(db.upserts[0]!.opts).toEqual({ onConflict: "provider,sale_id" });
+    expect(db.upserts[0]!.opts).toEqual({ onConflict: "provider,sale_id", ignoreDuplicates: true });
     expect(db.upserts[0]!.row).toEqual({
       provider: "whop",
       sale_id: "pay_whop_001",

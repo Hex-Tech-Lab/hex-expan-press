@@ -231,6 +231,58 @@ describe("WhopAdapter", () => {
     expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote not used: quote lookup failed: ServiceUnavailableError");
   });
 
+  it("disables SDK retries on the quote client so a failed lookup cannot spend the webhook budget", async () => {
+    retrieveQuoteMock.mockResolvedValueOnce({ id: "pq_test_1", base_currency: "usd", currency: "egp", exchange_rate: "55.08968" });
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(whopClientCtorMock).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 0 }));
+  });
+
+  it("skips the quote lookup and keeps the interval when the webhook budget is already spent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw, { deadlineAt: Date.now() - 1 });
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    expect(retrieveQuoteMock).not.toHaveBeenCalled();
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.saleSnapshot).toMatchObject({ fx_rate_exact: null, quote_id: "pq_test_1" });
+    expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote lookup skipped: webhook budget exhausted");
+  });
+
+  it("refuses a tax amount above the subtotal with 400 and never writes the row", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: usd("9.00"), tax_amount: usd("9.01") } };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
+  });
+
+  it("records a null FX rate, not zero, when the presentment total is zero", async () => {
+    const zeroPresentment = {
+      ...SALE,
+      data: { ...SALE.data, presentment_total: localCurrency("0.00", "egp"), presentment_tax_amount: localCurrency("0.00", "egp") },
+    };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(zeroPresentment);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot?.fx_rate_presentment_per_usd).toBeNull();
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: "pay_native_001" });
+  });
+
+  it("refuses a tax amount on a zero subtotal with 400, because the stored tax rate would be silently zero", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: usd("0.00"), tax_amount: usd("1.26") } };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
+  });
+
   it("refuses a bare-number amount (not a decimal Money string) with 400", async () => {
     const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
     const { raw, headers } = signed(bad);
