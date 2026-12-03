@@ -2901,5 +2901,37 @@
     "why": "Error is caught but not logged, making debugging difficult.",
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
     "reason": "false positive: the catch at loadEnvConfig rethrows a new Error with the detail, and main().catch at the bottom logs it with console.error and exits 1"
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "critical",
+    "title": "Schema: Refinement on required field may reject valid requests",
+    "why": "A refine() on a required field can reject payloads the provider sends.",
+    "fix": "Add .optional() before .refine().",
+    "reason": "false positive: amount, currency and customer_email are required by the Whop payload, and the refine() is the fail-closed check (a malformed or non-USD amount is refused with 400 Bad Request). .optional() would let a missing field pass validation. Copy 1 of 4 (refine at whop.adapter.ts:97)"
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "critical",
+    "title": "Schema: Refinement on required field may reject valid requests",
+    "why": "A refine() on a required field can reject payloads the provider sends.",
+    "fix": "Add .optional() before .refine().",
+    "reason": "false positive: same as copy 1; the refine() at whop.adapter.ts:100 is the required USD settlement currency check, and .optional() would let a missing currency pass. Copy 2 of 4"
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "critical",
+    "title": "Schema: Refinement on required field may reject valid requests",
+    "why": "A refine() on a required field can reject payloads the provider sends.",
+    "fix": "Add .optional() before .refine().",
+    "reason": "false positive: same as copy 1; the refine() at whop.adapter.ts:108 is the required presentment amount check, and .optional() would let a missing amount pass. Copy 3 of 4"
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "critical",
+    "title": "Schema: Refinement on required field may reject valid requests",
+    "why": "A refine() on a required field can reject payloads the provider sends.",
+    "fix": "Add .optional() before .refine().",
+    "reason": "false positive: same as copy 1; the refine() at whop.adapter.ts:125 is the required customer_email format check, and .optional() would let a missing email pass. Copy 4 of 4"
   }
 ]

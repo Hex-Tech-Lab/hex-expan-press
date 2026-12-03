@@ -508,7 +508,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
       }
       throw new Error(`Unexpected outbound fetch in test: ${String(url)}`);
     });
-  });
+  }, 120_000); // PGlite cold start exceeds the 30 s default under full-suite load
 
   afterEach(() => {
     GLOBAL.delivery.stored_message_since = savedStoredSince;
