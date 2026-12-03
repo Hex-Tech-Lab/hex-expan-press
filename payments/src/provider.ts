@@ -59,6 +59,11 @@ export interface CheckoutProvider {
    * Returns a rejected ParseResult (with an HTTP status to reply) on anything that must not be recorded.
    */
   parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined): ParseResult;
+  /**
+   * Optional. True only when the body is this provider's delivery. Used where the signature header alone cannot tell
+   * providers apart (for example Standard Webhooks, which Whop and Polar both use). Without it, the header decides.
+   */
+  claimsWebhook?(rawBody: string): boolean;
 }
 
 // Attribution labels are buyer-controlled (set client-side at checkout), so the
