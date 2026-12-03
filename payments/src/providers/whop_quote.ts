@@ -23,25 +23,44 @@ const DECIMAL = /^\d+(\.\d+)?$/;
 
 /** Reads the exact rate from the quote. Refuses anything that is not a USD-based rate, rather than guessing. */
 export async function exactRateFromQuote(quoteId: string, retrieve: RetrieveQuote): Promise<QuoteOutcome> {
-  let quote: QuoteRate;
+  if (typeof quoteId !== "string" || quoteId === "") {
+    return { ok: false, reason: "quote id is missing or not a string" };
+  }
   try {
-    quote = await retrieve(quoteId);
+    const quote = await retrieve(quoteId);
+    if (!quote || typeof quote !== "object") {
+      return { ok: false, reason: "quote lookup returned an invalid quote object" };
+    }
+    if (typeof quote.id !== "string" || quote.id !== quoteId) {
+      return { ok: false, reason: "quote lookup returned a different quote id" };
+    }
+    if (typeof quote.base_currency !== "string" || quote.base_currency.trim() === "") {
+      return { ok: false, reason: "quote base_currency is missing or not a string" };
+    }
+    if (typeof quote.currency !== "string" || quote.currency.trim() === "") {
+      return { ok: false, reason: "quote currency is missing or not a string" };
+    }
+    const base = quote.base_currency.trim().toUpperCase();
+    const currency = quote.currency.trim().toUpperCase();
+    if (base !== "USD") return { ok: false, reason: `quote base currency is ${base}, not USD` };
+    if (quote.exchange_rate === null) {
+      return currency === "USD"
+        ? { ok: true, rate: 1, exact: "1", currency }
+        : { ok: false, reason: `quote converted to ${currency} but carries no exchange_rate` };
+    }
+    if (typeof quote.exchange_rate !== "string" || !DECIMAL.test(quote.exchange_rate)) {
+      return { ok: false, reason: "quote exchange_rate is not a positive decimal string" };
+    }
+    const rate = Number(quote.exchange_rate);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      return { ok: false, reason: "quote exchange_rate is not a positive finite number" };
+    }
+    return { ok: true, rate, exact: quote.exchange_rate, currency };
   } catch (err) {
-    return { ok: false, reason: `quote lookup failed: ${err instanceof Error ? err.name : "unknown error"}` };
+    const reason = `quote lookup failed: ${err instanceof Error ? err.name : "unknown error"}`;
+    console.error(`[whop-quote] ${reason}`, err instanceof Error ? err.message : err);
+    return { ok: false, reason };
   }
-  if (quote.id !== quoteId) return { ok: false, reason: "quote lookup returned a different quote id" };
-  const base = quote.base_currency.toUpperCase();
-  const currency = quote.currency.toUpperCase();
-  if (base !== "USD") return { ok: false, reason: `quote base currency is ${base}, not USD` };
-  if (quote.exchange_rate === null) {
-    return currency === "USD"
-      ? { ok: true, rate: 1, exact: "1", currency }
-      : { ok: false, reason: `quote converted to ${currency} but carries no exchange_rate` };
-  }
-  if (!DECIMAL.test(quote.exchange_rate) || Number(quote.exchange_rate) <= 0) {
-    return { ok: false, reason: "quote exchange_rate is not a positive decimal string" };
-  }
-  return { ok: true, rate: Number(quote.exchange_rate), exact: quote.exchange_rate, currency };
 }
 
 /**

@@ -1,5 +1,5 @@
 // Exact-rate lookup from the Whop payment quote. The retrieve call is stubbed; no network.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { SaleEvent } from "../src/provider.ts";
 import { applyExactRate, exactRateFromQuote, type QuoteRate } from "../src/providers/whop_quote.ts";
 
@@ -65,12 +65,67 @@ describe("exactRateFromQuote", () => {
   });
 
   it("turns a failed lookup into a refusal that names the error, without throwing", async () => {
-    const err = new Error("no such quote");
-    err.name = "NotFoundError";
-    const out = await exactRateFromQuote("pq_test_1", async () => {
-      throw err;
-    });
-    expect(out).toEqual({ ok: false, reason: "quote lookup failed: NotFoundError" });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const err = new Error("no such quote");
+      err.name = "NotFoundError";
+      const out = await exactRateFromQuote("pq_test_1", async () => {
+        throw err;
+      });
+      expect(out).toEqual({ ok: false, reason: "quote lookup failed: NotFoundError" });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("logs the failure reason with [whop-quote] prefix on lookup error without changing refusal shape", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const err = new Error("upstream 503");
+      err.name = "ServiceUnavailableError";
+      const out = await exactRateFromQuote("pq_test_1", async () => {
+        throw err;
+      });
+      expect(out).toEqual({ ok: false, reason: "quote lookup failed: ServiceUnavailableError" });
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      const [prefix, detail] = errSpy.mock.calls[0] ?? [];
+      expect(String(prefix)).toContain("[whop-quote]");
+      expect(String(prefix)).toContain("ServiceUnavailableError");
+      expect(String(detail)).toContain("upstream 503");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("refuses cleanly without throwing when quote fields are missing or non-string", async () => {
+    const nonObject = await exactRateFromQuote("pq_test_1", async () => null as unknown as QuoteRate);
+    expect(nonObject.ok).toBe(false);
+
+    const missingBase = await exactRateFromQuote(
+      "pq_test_1",
+      retrieving(quoteFor({ base_currency: undefined as unknown as string })),
+    );
+    expect(missingBase.ok).toBe(false);
+
+    const nonStringCurrency = await exactRateFromQuote(
+      "pq_test_1",
+      retrieving(quoteFor({ currency: 840 as unknown as string })),
+    );
+    expect(nonStringCurrency.ok).toBe(false);
+  });
+
+  it("refuses a non-finite or non-string exchange_rate without coercing", async () => {
+    const overflow = await exactRateFromQuote(
+      "pq_test_1",
+      retrieving(quoteFor({ exchange_rate: "9".repeat(400) })),
+    );
+    expect(overflow.ok).toBe(false);
+
+    const numeric = await exactRateFromQuote(
+      "pq_test_1",
+      retrieving(quoteFor({ exchange_rate: 55.08 as unknown as string })),
+    );
+    expect(numeric.ok).toBe(false);
   });
 });
 

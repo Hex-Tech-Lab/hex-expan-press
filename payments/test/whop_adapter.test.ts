@@ -122,6 +122,24 @@ describe("whop adapter: event mapping", () => {
     expect(whopProvider.parseWebhook(headers, raw, SECRET)).toMatchObject({ ok: false, status: 400 });
   });
 
+  it("refuses a negative tax_amount with 400 and names the error", () => {
+    const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, tax_amount: usd("-0.50") } });
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r).toMatchObject({ ok: false, status: 400 });
+    if (r.ok) throw new Error("expected rejection");
+    expect(r.error).toMatch(/tax_amount/i);
+    expect(r.error).toMatch(/negative/i);
+  });
+
+  it("refuses a negative presentment_tax_amount with 400 and names the error", () => {
+    const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, presentment_tax_amount: localCurrency("-1.00", "egp") } });
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r).toMatchObject({ ok: false, status: 400 });
+    if (r.ok) throw new Error("expected rejection");
+    expect(r.error).toMatch(/presentment_tax_amount/i);
+    expect(r.error).toMatch(/negative/i);
+  });
+
   it("refuses a bare-number subtotal, which is not the documented Money shape", () => {
     const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, subtotal: 900 } });
     expect(whopProvider.parseWebhook(headers, raw, SECRET)).toMatchObject({ ok: false, status: 400 });
@@ -196,6 +214,20 @@ describe("whop adapter: any buyer, time to the millisecond, exact-precision rate
     const r = whopProvider.parseWebhook(headers, raw, SECRET);
     if (!r.ok || !("sale" in r)) throw new Error("expected a sale");
     expect(r.sale.sale_snapshot?.billing_country).toBe("GB");
+  });
+
+  it("normalises lowercase billing_country to uppercase and stores null for empty or non-ISO values", () => {
+    const lower = signed({ ...SALE, data: { ...SALE.data, billing_address: { ...SALE.data.billing_address, country: "gb" } } });
+    const rLower = whopProvider.parseWebhook(lower.headers, lower.raw, SECRET);
+    if (!rLower.ok || !("sale" in rLower)) throw new Error("expected a sale");
+    expect(rLower.sale.sale_snapshot?.billing_country).toBe("GB");
+
+    for (const bad of ["", "   ", "USA", "12", null, undefined]) {
+      const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, billing_address: { ...SALE.data.billing_address, country: bad } } });
+      const r = whopProvider.parseWebhook(headers, raw, SECRET);
+      if (!r.ok || !("sale" in r)) throw new Error("expected a sale");
+      expect(r.sale.sale_snapshot?.billing_country).toBeNull();
+    }
   });
 
   it("uses data.paid_at to the millisecond for the sale time", () => {
