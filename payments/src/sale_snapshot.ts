@@ -97,9 +97,9 @@ export function buildSaleSnapshotRow(
 }
 
 /**
- * Persists one row to public.payment_sale_snapshots, upserting on (provider, sale_id).
- * Logs with console.error and rethrows on any failure so the webhook returns an error
- * and the provider retries.
+ * Inserts one row into public.payment_sale_snapshots on (provider, sale_id). An existing row is left unchanged
+ * (ignoreDuplicates), so the first write wins. Logs with console.error and rethrows on any failure so the
+ * webhook returns an error and the provider retries.
  */
 export async function recordSaleSnapshot(
   provider: string,

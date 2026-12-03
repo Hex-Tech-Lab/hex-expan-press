@@ -229,7 +229,7 @@ function presentmentFx(
       low: null,
       high: null,
       exact: null,
-      source: `derived; rounding of the two amounts unknown (decimals missing)${quoteNote}`,
+      source: `derived; rounding bounds not computable from the payload${quoteNote}`,
     };
   }
   return {
@@ -275,7 +275,8 @@ async function fetchExactQuoteRate(
   }
 
   try {
-    // No SDK retries: a failed lookup keeps the interval, so a retry would only spend the webhook budget.
+    // SDK retries come from the registry (whop_quote_max_retries, default 0): a failed lookup keeps the interval,
+    // so a retry would only spend the webhook budget.
     const client = new WhopClient({
       token: apiKey,
       baseUrl,
@@ -285,7 +286,8 @@ async function fetchExactQuoteRate(
 
     let quote;
     if (deadlineAt !== undefined) {
-      // Capped at the registry's HTTP timeout, so one slow lookup cannot take the whole webhook budget.
+      // Capped at the time left in the webhook budget and at the registry HTTP timeout. The lookup never runs past
+      // the request deadline, but it can use all the time that is left.
       const lookupMs = Math.min(budgetLeftMs(deadlineAt), GLOBAL.payments.http_timeout_ms);
       if (lookupMs <= 0) {
         const reason = "quote lookup skipped: webhook budget exhausted";

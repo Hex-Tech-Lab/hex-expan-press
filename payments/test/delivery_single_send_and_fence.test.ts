@@ -351,7 +351,7 @@ beforeEach(async () => {
   vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-secret");
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.unit.test");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-});
+}, 120_000); // PGlite cold start exceeds the 30 s default under full-suite load
 
 afterEach(() => {
   rmSync(tmpDir, { recursive: true, force: true });

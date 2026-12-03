@@ -143,7 +143,7 @@ export interface GlobalSettings {
     webhook_lock_sale_prefix: string;
     webhook_lock_refund_prefix: string;
     webhook_lock_fence_suffix: string;
-    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup AND the 503 audit insert (must stay short)
+    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup, the Whop exact-rate quote lookup, AND the 503 audit insert (must stay short)
     /** SDK retries for the Whop exact-rate quote lookup. 0: a failed lookup keeps the derived interval, and a retry only spends the webhook budget. */
     whop_quote_max_retries: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
@@ -932,7 +932,8 @@ export const PAYMENTS_LIMITS = {
   // Paddle needs an answer within 5 s; the max leaves 500 ms headroom. The default is 3000 (see GlobalSettings).
   webhook_total_budget_ms: { min: 1000, max: 4500 },
   // SDK retries for the Whop exact-rate quote lookup; 0 keeps a failed lookup from spending the webhook budget.
-  whop_quote_max_retries: { min: 0, max: 3 },
+  // Held at 0 until the SDK's retry backoff is verified to honour the abort signal; a retry could otherwise run past the webhook budget.
+  whop_quote_max_retries: { min: 0, max: 0 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
