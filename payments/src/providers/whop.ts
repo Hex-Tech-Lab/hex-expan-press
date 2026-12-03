@@ -57,6 +57,13 @@ function cents(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** Two-letter uppercase ISO 3166-1 alpha-2 country code, or null when absent, empty, or malformed. */
+function normalizeBillingCountry(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const code = raw.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
 /** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is NaN, never a silent 0. */
 function unixSeconds(raw: string | undefined): number {
   return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
@@ -157,6 +164,10 @@ export const whopProvider: CheckoutProvider = {
     if (typeof productId !== "string" || productId === "") return { ok: false, status: 400, error: "missing data.product_id" };
     if (subtotal === undefined || subtotal < 0) return { ok: false, status: 400, error: "invalid data.subtotal.amount (Money string expected)" };
     if (total === undefined || total < 0) return { ok: false, status: 400, error: "invalid data.total.amount (Money string expected)" };
+    if (tax !== undefined && tax < 0) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (negative tax amount)" };
+    if (presentmentTax !== undefined && presentmentTax < 0) {
+      return { ok: false, status: 400, error: "invalid data.presentment_tax_amount.amount (negative presentment tax amount)" };
+    }
     if (subtotalCurrency !== "USD" || totalCurrency !== "USD") {
       return { ok: false, status: 400, error: `settlement must be USD, got subtotal=${subtotalCurrency || "<none>"} total=${totalCurrency || "<none>"}` };
     }
@@ -224,7 +235,7 @@ export const whopProvider: CheckoutProvider = {
         fx_rate_exact: null,
         fx_rate_source: fx.source,
         quote_id: typeof quoteId === "string" ? quoteId : null,
-        billing_country: typeof billingCountry === "string" ? billingCountry.toUpperCase() : null,
+        billing_country: normalizeBillingCountry(billingCountry),
         provider_payment_id: saleId,
       },
     };
