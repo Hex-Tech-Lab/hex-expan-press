@@ -66,7 +66,7 @@ function normalizeBillingCountry(raw: unknown): string | null {
 
 /** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is NaN, never a silent 0. */
 function unixSeconds(raw: string | undefined): number {
-  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  return typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
 }
 
 /** Decimal places a Money object carries (Money.decimals), or undefined when the payload omits or garbles it. */
