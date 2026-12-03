@@ -12,22 +12,38 @@ Requires OPENROUTER_API_KEY in .env and "TypeSafe" in the account's allowed prov
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import urllib.request
 
 URL = "https://openrouter.ai/api/alpha/decisions"
 MODEL = "~typesafe/jev-latest"
+REPO = pathlib.Path(__file__).resolve().parent.parent
 
 
-def _key():
+def _env_candidates(base):
+    """This checkout's .env first, then the main worktree's. A git worktree has no .env of its own:
+    the repo's ignored files live in the common git dir, so the key must be read from the main checkout."""
+    yield base / ".env"
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=base,
+                                capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):  # no git (CI tarball): only this checkout's .env applies
+        return
+    yield pathlib.Path(common).parent / ".env"
+
+
+def _key(base=REPO):
     if os.environ.get("OPENROUTER_API_KEY"):
         return os.environ["OPENROUTER_API_KEY"]
-    env = pathlib.Path(__file__).resolve().parent.parent / ".env"
-    if not env.exists():  # CI / fresh clone: no key -> callers fall back to UNCHECKED
-        return None
-    for line in env.read_text().splitlines():
-        if line.startswith("OPENROUTER_API_KEY="):
-            return line.split("=", 1)[1].strip().strip('"')
+    for env in _env_candidates(base):
+        if not env.exists():  # CI / fresh clone: no key -> callers fall back to UNCHECKED
+            continue
+        for line in env.read_text().splitlines():
+            if line.startswith("OPENROUTER_API_KEY="):
+                value = line.split("=", 1)[1].strip().strip('"')
+                if value:  # an empty placeholder line must not hide a real key further down
+                    return value
     return None
 
 

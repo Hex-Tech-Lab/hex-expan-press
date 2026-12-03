@@ -16,8 +16,8 @@
 //
 // Provider literals (sale event, secret env name, field map) come from the settings registry, with inline
 // fallbacks that mirror the committed registry, as the Paddle adapter does.
-import type { IncomingHttpHeaders } from "node:http";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
+import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName, SaleEvent } from "../provider.ts";
 import { hashEmail, strictAmount } from "../provider.ts";
 import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
@@ -53,13 +53,18 @@ function money(body: unknown, amountPath: string | undefined): number | undefine
 }
 
 /** Rounds to cents, for derived figures such as the tax rate. */
-function cents(n: number): number {
-  return Math.round(n * 100) / 100;
+function cents(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 /** Rounds to 4 decimal places, the precision of Whop's payment quote exchange rate. */
-function rate4(n: number): number {
-  return Math.round(n * 10000) / 10000;
+function rate4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is NaN, never a silent 0. */
+function unixSeconds(raw: string | undefined): number {
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
 }
 
 export const whopProvider: CheckoutProvider = {
@@ -72,8 +77,9 @@ export const whopProvider: CheckoutProvider = {
     try {
       body = unwrapWebhook<WhopEnvelope>(rawBody.toString("utf8"), { headers: verifyHeaders, key: secret });
     } catch (err) {
-      if (err instanceof WebhookVerificationError) return { ok: false, status: 401, error: "invalid webhook signature" };
-      return { ok: false, status: 400, error: "webhook body could not be verified" };
+      const reason = err instanceof WebhookVerificationError ? "invalid webhook signature" : "webhook body could not be verified";
+      console.error(`[whop-webhook] rejected delivery: ${reason}`, err instanceof Error ? err.message : err);
+      return { ok: false, status: err instanceof WebhookVerificationError ? 401 : 400, error: reason };
     }
 
     const eventType = body?.type ?? body?.action;
@@ -112,7 +118,7 @@ export const whopProvider: CheckoutProvider = {
     // The moment of sale, to the millisecond: Payment.paid_at (ISO 8601 with milliseconds). Fallback: the webhook timestamp, seconds only.
     const paidAt = getPath(body, FM.paid_at);
     const paidAtMs = typeof paidAt === "string" ? Date.parse(paidAt) : NaN;
-    const timestampSeconds = Number(verifyHeaders["webhook-timestamp"]);
+    const timestampSeconds = unixSeconds(verifyHeaders["webhook-timestamp"]);
     let occurredAt: string;
     let timePrecision: "milliseconds" | "seconds";
     if (Number.isFinite(paidAtMs)) {
