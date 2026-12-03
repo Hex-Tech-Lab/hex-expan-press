@@ -1,0 +1,57 @@
+payments/test/whop_provider_mode.test.ts
+  s_0c865bbd36aa90::t_51cf485659e0e9 1-61,74-82
+  s_0c865bbd36aa90::t_3bcabe67811aaf 62-73
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_cd3bfa95ccc2ae 2520-2521
+  s_0c865bbd36aa90::t_6cafcb163d68af 2392-2393
+web/e2e/whop-sandbox-sale.spec.ts
+  s_0c865bbd36aa90::t_83490f6bc99623 1-65
+src/adapters/payments/polar.adapter.ts
+  s_0c865bbd36aa90::t_596e332df333de 80-94
+  s_0c865bbd36aa90::t_fdf487298f4a8f 98-104
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_0c865bbd36aa90::t_19e31e37a8fd4e 1-49
+scripts/whop-sandbox-setup.ts
+  s_0c865bbd36aa90::t_fabf60e606f226 44
+  s_0c865bbd36aa90::t_07d7d515f7f5c3 184-193
+  s_99ed77941625bd::t_0d92bdf1bed02b 1-43,45-183,194-200
+scripts/set-supabase-test-preview-env.sh
+  s_0c865bbd36aa90::t_a60de1f601bbd0 33-34
+  s_0c865bbd36aa90::t_cfb4e123d391a8 30-32
+  s_0c865bbd36aa90::t_6de51e1f57e291 35-37
+  s_0c865bbd36aa90::t_3f5460ac22dec9 1-29,38-97
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_a5057e97ba1037 242
+  s_0c865bbd36aa90::t_5be0328347655f 150-153
+  s_0c865bbd36aa90::t_41415692891b4d 32-39
+  s_0c865bbd36aa90::t_2bd547b2bc2aac 192-194
+  s_0c865bbd36aa90::t_4924a06d885750 149
+.gitignore
+  s_99ed77941625bd::t_5c1c7e1efbc2d4 103-105
+docs/agent_ledger.jsonl
+  s_0c865bbd36aa90::t_d1eba4b3cf9689 995-998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4cb742b373a4dfe8cb515b8d8234a3d88ccb9a3c",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_99ed77941625bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8aff6cbd-403b-4230-aada-715e0267b327",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}

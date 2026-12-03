@@ -1,0 +1,19 @@
+web/src/lib/__tests__/launch-gate-sql-parity.test.ts
+  s_0c865bbd36aa90::t_2c25a36aa92506 115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "63c76dc4edf749e029c1f3c67dde3371342b4a28",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}

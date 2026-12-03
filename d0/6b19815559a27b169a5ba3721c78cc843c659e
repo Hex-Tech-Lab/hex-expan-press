@@ -1,0 +1,51 @@
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_5c0e26866208f2 273
+  s_0c865bbd36aa90::t_952e0538f43238 268,271-272,274-283
+  s_0c865bbd36aa90::t_07c604dc81f7cc 234-267,269-270,284-285
+web/app/api/billing/webhook/__tests__/verifiers.test.ts
+  s_0c865bbd36aa90::t_5931db2377248e 10
+  s_0c865bbd36aa90::t_266e72be64a37e 37-43
+payments/test/sale_snapshot.test.ts
+  s_0c865bbd36aa90::t_daf24023f911b9 64
+payments/src/sale_snapshot.ts
+  s_0c865bbd36aa90::t_da0281f0524234 141-143
+  s_0c865bbd36aa90::t_a2fe85d3cf75cf 133-134
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_941690ecb703bd 934-935
+  s_0c865bbd36aa90::t_ddec24fff81487 1150
+  s_0c865bbd36aa90::t_033085e6a8f953 555
+  s_0c865bbd36aa90::t_6ad81a2a1050f9 147-148
+  s_0c865bbd36aa90::t_0f59356419fe0f 1043
+src/use_cases/billing/__tests__/sale_snapshot.test.ts
+  s_0c865bbd36aa90::t_1562470c196b2b 206
+  s_0c865bbd36aa90::t_0e8d0548ad1a42 270
+src/adapters/payments/whop.adapter.ts
+  s_0c865bbd36aa90::t_c5aa44f9d49b9a 572
+  s_0c865bbd36aa90::t_affc7aec04834c 278,288-289
+  s_0c865bbd36aa90::t_af34b69077ea7c 540-545
+  s_0c865bbd36aa90::t_962925b25f426a 480
+  s_0c865bbd36aa90::t_4eda822b971ab6 571
+  s_0c865bbd36aa90::t_32f6a79bd7a4e0 283
+  s_0c865bbd36aa90::t_968fc79a25da04 478-479,481-483
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_0c865bbd36aa90::t_49fb031f83a8e2 5
+  s_0c865bbd36aa90::t_47313a758b1a36 59
+  s_0c865bbd36aa90::t_1b87bf1c2618be 66
+  s_0c865bbd36aa90::t_5476baaa4be43d 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d06b19815559a27b169a5ba3721c78cc843c659e",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
