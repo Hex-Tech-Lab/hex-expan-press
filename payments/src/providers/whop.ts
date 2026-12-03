@@ -124,6 +124,16 @@ function presentmentFx(
 
 export const whopProvider: CheckoutProvider = {
   name: NAME,
+  // Whop and Polar both sign with Standard Webhooks, so the header cannot tell them apart. A Whop delivery is one whose
+  // event is the registry's sale event. Other Whop events are not claimed here yet (see the open item in the ADR thread).
+  claimsWebhook(rawBody: string): boolean {
+    try {
+      const envelope = JSON.parse(rawBody) as WhopEnvelope | null;
+      return envelope !== null && typeof envelope === "object" && (envelope.type ?? envelope.action) === SALE_EVENT;
+    } catch {
+      return false;
+    }
+  },
   parseWebhook(headers, rawBody, secret): ParseResult {
     if (!secret) return { ok: false, status: 500, error: `provider not configured: missing ${SECRET_ENV}` };
 

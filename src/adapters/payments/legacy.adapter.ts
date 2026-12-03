@@ -48,6 +48,7 @@ export class LegacyPaymentAdapterWrapper implements PaymentProviderPort {
   }
 
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body: string): boolean {
+    if (this.legacyProvider.claimsWebhook) return this.legacyProvider.claimsWebhook(body);
     const setting = providerSetting(this.providerName);
     if (setting?.signature_header === null && setting?.signature_field) {
       return hasBodySignature(body, setting.signature_field);
