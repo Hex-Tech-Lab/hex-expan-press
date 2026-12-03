@@ -7,6 +7,7 @@ import { fastspringProvider } from "../../../../../payments/src/providers/fastsp
 import { fungiesProvider } from "../../../../../payments/src/providers/fungies";
 import { lemonsqueezyProvider } from "../../../../../payments/src/providers/lemonsqueezy";
 import { payhipProvider } from "../../../../../payments/src/providers/payhip";
+import { whopProvider } from "../../../../../payments/src/providers/whop";
 import {
   PAYMENT_PROVIDERS,
   isEnabledPaymentProvider,
@@ -21,6 +22,7 @@ const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
   lemonsqueezy: () => new LegacyPaymentAdapterWrapper(lemonsqueezyProvider),
   payhip: () => new LegacyPaymentAdapterWrapper(payhipProvider),
   fastspring: () => new LegacyPaymentAdapterWrapper(fastspringProvider),
+  whop: () => new LegacyPaymentAdapterWrapper(whopProvider),
 };
 
 // Every registered provider with a reviewed verifier is instantiated from PAYMENT_PROVIDERS. The launch switch
