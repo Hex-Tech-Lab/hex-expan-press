@@ -2933,5 +2933,93 @@
     "why": "A refine() on a required field can reject payloads the provider sends.",
     "fix": "Add .optional() before .refine().",
     "reason": "false positive: same as copy 1; the refine() at whop.adapter.ts:125 is the required customer_email format check, and .optional() would let a missing email pass. Copy 4 of 4"
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Complexity: Monolithic File",
+    "why": "File exceeds 500 lines.",
+    "fix": "Split into parse, quote and snapshot modules.",
+    "reason": "deferred refactor, not a defect: the adapter is 599 lines after the Whop PR. Splitting it is a separate change kept out of this PR so the webhook path is not reshaped here; tracked as a follow-up."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(whole + frac.padEnd(2, \"0\"))' coercion",
+    "why": "Number(null) returns 0; Number(undefined) returns NaN.",
+    "fix": "Guard first.",
+    "reason": "false positive: whole and frac come from STRICT_DECIMAL_RE.exec, which returned a match on the line above, and frac is limited to 2 digits. Number() cannot receive null or undefined here."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(raw)' coercion",
+    "why": "Number(null) returns 0; Number(undefined) returns NaN.",
+    "fix": "Guard first.",
+    "reason": "false positive: parseStrictDecimalNumber returns undefined unless raw is a string that matched STRICT_DECIMAL_RE, before Number(raw) at line 70; a non-finite result is refused by Number.isFinite."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(aMatch[1] + aFrac.padEnd(dp, \"0\"))' coercion",
+    "why": "Number(null) returns 0; Number(undefined) returns NaN.",
+    "fix": "Guard first.",
+    "reason": "false positive: line 78 returns null unless both aMatch and bMatch matched STRICT_DECIMAL_RE; the captured digit strings cannot be null or undefined."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(bMatch[1] + bFrac.padEnd(dp, \"0\"))' coercion",
+    "why": "Number(null) returns 0; Number(undefined) returns NaN.",
+    "fix": "Guard first.",
+    "reason": "false positive: same guard as aMatch (line 78); bMatch was checked for a match before this coercion."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(quote.exchange_rate)' coercion",
+    "why": "Number(null) returns 0; Number(undefined) returns NaN.",
+    "fix": "Guard first.",
+    "reason": "false positive: line 338 requires typeof string and POSITIVE_DECIMAL_RE before Number() at line 343, and line 344 refuses a non-finite or non-positive rate."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Validation: Manual range check duplicates Zod schema",
+    "why": "A hand-written range check repeats a constraint the Zod schema already enforces.",
+    "fix": "Keep one source of the constraint.",
+    "reason": "deferred, not a defect: the manual check guards money values that Zod does not bound. Consolidating it needs its own test pass; tracked as a follow-up."
+  },
+  {
+    "file": "web/e2e/constants.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_MOCK_PORT || 54399)' coercion",
+    "why": "Number of an env value can be NaN.",
+    "fix": "Validate the port.",
+    "reason": "pre-existing on origin/main f9ef3430 and not changed by this PR; test-only port config. Tracked as a follow-up."
+  },
+  {
+    "file": "web/e2e/constants.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_FIRMA_TLS_PORT || 54400)' coercion",
+    "why": "Number of an env value can be NaN.",
+    "fix": "Validate the port.",
+    "reason": "pre-existing on origin/main f9ef3430 and not changed by this PR; test-only port config. Tracked as a follow-up."
+  },
+  {
+    "file": "web/e2e/constants.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_APP_PORT || 3100)' coercion",
+    "why": "Number of an env value can be NaN.",
+    "fix": "Validate the port.",
+    "reason": "pre-existing on origin/main f9ef3430 and not changed by this PR; test-only port config. Tracked as a follow-up."
+  },
+  {
+    "file": "payments/sync_book_identity.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "Stale shell variables can override the file.",
+    "fix": "Pass override: true.",
+    "reason": "pre-existing on origin/main f9ef3430 and not changed by this PR; operator CLI only. Tracked as a follow-up."
   }
 ]
