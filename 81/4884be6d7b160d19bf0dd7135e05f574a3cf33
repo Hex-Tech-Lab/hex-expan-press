@@ -1,0 +1,19 @@
+supabase/migrations/20261203214940_product_authority_revoke_select.sql
+  s_0c865bbd36aa90::t_862974bda7d0e3 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "814884be6d7b160d19bf0dd7135e05f574a3cf33",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
