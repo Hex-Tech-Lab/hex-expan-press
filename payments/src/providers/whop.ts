@@ -130,7 +130,9 @@ export const whopProvider: CheckoutProvider = {
     try {
       const envelope = JSON.parse(rawBody) as WhopEnvelope | null;
       return envelope !== null && typeof envelope === "object" && (envelope.type ?? envelope.action) === SALE_EVENT;
-    } catch {
+    } catch (err) {
+      // Not JSON, so it cannot be a Whop delivery. Logged so a malformed delivery is visible, never silently dropped.
+      console.error("[whop-webhook] body is not JSON; not claimed by Whop", err instanceof Error ? err.name : "unknown error");
       return false;
     }
   },
