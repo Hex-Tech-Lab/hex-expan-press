@@ -22,6 +22,16 @@ describe("routing: Polar claims only its own event types", () => {
     expect(polar.canHandleWebhook(STANDARD_HEADERS, JSON.stringify({ type: "refund.created", data: {} }))).toBe(true);
   });
 
+  it("claims a Polar order.created delivery", () => {
+    expect(polar.canHandleWebhook(STANDARD_HEADERS, JSON.stringify({ type: "order.created", data: {} }))).toBe(true);
+  });
+
+  it("declines a JSON value that is not an object, and a body with no string type", () => {
+    expect(polar.canHandleWebhook(STANDARD_HEADERS, "null")).toBe(false);
+    expect(polar.canHandleWebhook(STANDARD_HEADERS, "{}")).toBe(false);
+    expect(polar.canHandleWebhook(STANDARD_HEADERS, '{"type":123}')).toBe(false);
+  });
+
   it("declines a Whop payment.succeeded delivery, which carries the same headers", () => {
     expect(polar.canHandleWebhook(STANDARD_HEADERS, JSON.stringify({ type: "payment.succeeded", data: {} }))).toBe(false);
   });
@@ -36,6 +46,18 @@ describe("routing: Polar claims only its own event types", () => {
 
   it("keeps the header-only claim when no body is given, as before", () => {
     expect(polar.canHandleWebhook(STANDARD_HEADERS)).toBe(true);
+  });
+});
+
+describe("routing: Whop's wrapper needs the signature header, not only the body", () => {
+  it("does not claim a Whop-shaped body that arrives without its signature header", () => {
+    const body = JSON.stringify({ type: "payment.succeeded", data: {} });
+    expect(new LegacyPaymentAdapterWrapper(whopProvider).canHandleWebhook({}, body)).toBe(false);
+  });
+
+  it("claims the same body when the signature header is present", () => {
+    const body = JSON.stringify({ type: "payment.succeeded", data: {} });
+    expect(new LegacyPaymentAdapterWrapper(whopProvider).canHandleWebhook(STANDARD_HEADERS, body)).toBe(true);
   });
 });
 

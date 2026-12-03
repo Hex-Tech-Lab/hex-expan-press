@@ -2877,5 +2877,29 @@
     "why": "Using 'type' as a variable/test name causes parse errors. JavaScript reserves this keyword.",
     "fix": "Rename to a non-reserved alternative: 'typetest', 'testType', etc.",
     "reason": "false positive: 'type' is a contextual keyword, not reserved; flagged identifier is the callback parameter (type: string) at line 79, not the 'import type' modifier"
+  },
+  {
+    "file": "payments/src/providers/whop_quote.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(quote.exchange_rate)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN.",
+    "fix": "Guard first: typeof quote.exchange_rate === 'number' || typeof quote.exchange_rate === 'string' ? Number(quote.exchange_rate) : fallback",
+    "reason": "false positive: whop_quote.ts:51 refuses anything that is not a string matching DECIMAL before Number() runs at line 54; the refusal is returned with a reason and recorded in the sale snapshot"
+  },
+  {
+    "file": "payments/src/settings_registry.ts",
+    "severity": "high",
+    "title": "Reliability: Unguarded 'in' operator on 'raw'",
+    "why": "'key in raw' throws TypeError when 'raw' is a truthy scalar.",
+    "fix": "Narrow before using 'in': if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) return defaults;",
+    "reason": "pre-existing on the branch base 548c3059 (lines 989 and 1253, loadPaddleOverlay and the browse-books loader), not changed by this PR; deferred to its own settings-registry PR, tracked in the THOS log"
+  },
+  {
+    "file": "scripts/whop-sandbox-setup.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "false positive: the catch at loadEnvConfig rethrows a new Error with the detail, and main().catch at the bottom logs it with console.error and exits 1"
   }
 ]

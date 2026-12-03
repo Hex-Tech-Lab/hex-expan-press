@@ -2519,6 +2519,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
     // This entry is the sandbox rail. Going live is a registry change made with the founder's go, never a code change.
     provider_mode: "sandbox",
+    // The merchant-of-record line a buyer reads on checkout.
+    display_name: "Whop",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {

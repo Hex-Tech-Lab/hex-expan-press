@@ -57,7 +57,10 @@ function standardWebhookHeaders(headers: IncomingHttpHeaders): Record<string, st
 
 /** Major-unit amount from a Money object's amount string, or undefined. Bare numbers are refused (not the documented shape). */
 function money(body: unknown, amountPath: string | undefined): number | undefined {
-  return strictAmount(getPath(body, amountPath));
+  // Whop documents Money.amount as a decimal string in major units. A bare JSON number is outside that shape and is
+  // refused (undefined), never read as dollars.
+  const raw = getPath(body, amountPath);
+  return typeof raw === "string" ? strictAmount(raw) : undefined;
 }
 
 /** Rounds to cents, for derived figures such as the tax rate. */
@@ -151,6 +154,10 @@ export const whopProvider: CheckoutProvider = {
     if (providerMode === null) {
       return { ok: false, status: 500, error: `provider not configured: provider_mode for ${NAME} is missing or not live/sandbox in the settings registry` };
     }
+    // Defence in depth: a sandbox registry entry must never book a sale on the production deployment.
+    if (providerMode === "sandbox" && process.env.VERCEL_ENV === "production") {
+      return { ok: false, status: 500, error: `provider_mode sandbox for ${NAME} is refused on the production deployment` };
+    }
 
     const verifyHeaders = standardWebhookHeaders(headers);
     let body: WhopEnvelope;
@@ -189,9 +196,15 @@ export const whopProvider: CheckoutProvider = {
     if (typeof productId !== "string" || productId === "") return { ok: false, status: 400, error: "missing data.product_id" };
     if (subtotal === undefined || subtotal < 0) return { ok: false, status: 400, error: "invalid data.subtotal.amount (Money string expected)" };
     if (total === undefined || total < 0) return { ok: false, status: 400, error: "invalid data.total.amount (Money string expected)" };
-    // A tax_amount that is present but not a Money value is refused, never booked as zero tax.
-    const taxPresent = getPath(body, FM.tax_amount) !== undefined && getPath(body, FM.tax_amount) !== null;
-    if (taxPresent && tax === undefined) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (Money string expected)" };
+    // A tax_amount object that is present but is not a Money value (missing or non-string amount) is refused, never booked as zero tax.
+    // The container path is derived from the registry's tax_amount path, not written here.
+    const taxContainer = FM.tax_amount?.replace(/\.amount$/, "");
+    const taxObject = taxContainer ? getPath(body, taxContainer) : undefined;
+    const taxPresent = taxObject !== undefined && taxObject !== null;
+    if (taxPresent && tax === undefined) return { ok: false, status: 400, error: "invalid data.tax_amount (Money object with a string amount expected)" };
+    if (taxPresent && tax !== undefined && String(getPath(body, FM.tax_currency) ?? "").toUpperCase() !== "USD") {
+      return { ok: false, status: 400, error: "invalid data.tax_amount.currency (tax must be USD)" };
+    }
     if (tax !== undefined && tax < 0) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (negative tax amount)" };
     if (presentmentTax !== undefined && presentmentTax < 0) {
       return { ok: false, status: 400, error: "invalid data.presentment_tax_amount.amount (negative presentment tax amount)" };

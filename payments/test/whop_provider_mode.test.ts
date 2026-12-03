@@ -67,7 +67,64 @@ describe("whop sale: a malformed tax amount is refused, never booked as zero tax
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected a refusal");
     expect(r.status).toBe(400);
-    expect(r.error).toContain("invalid data.tax_amount.amount");
+    expect(r.error).toContain("invalid data.tax_amount");
+  });
+});
+
+describe("whop sale: a bare-number or null tax amount", () => {
+  it("refuses a bare-number tax_amount, which is not the documented Money shape", () => {
+    const bad = { ...SALE, data: { ...SALE.data, tax_amount: { amount: 126, currency: "usd", decimals: 2, display_decimals: 2 } } };
+    const { raw, headers } = signed(bad);
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected a refusal");
+    expect(r.status).toBe(400);
+  });
+
+  it("refuses an empty tax_amount object with 400, never zero tax", () => {
+    const partial = { ...SALE, data: { ...SALE.data, tax_amount: {} } };
+    const { raw, headers } = signed(partial);
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected a refusal");
+    expect(r.status).toBe(400);
+    expect(r.error).toContain("invalid data.tax_amount");
+  });
+
+  it("refuses a tax_amount in a currency other than USD, because settlement is USD", () => {
+    const eur = { ...SALE, data: { ...SALE.data, tax_amount: { amount: "1.26", currency: "eur", decimals: 2, display_decimals: 2 } } };
+    const { raw, headers } = signed(eur);
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected a refusal");
+    expect(r.error).toContain("tax must be USD");
+  });
+
+  it("books a null tax_amount as zero tax: the field is absent, not malformed", () => {
+    const nullTax = { ...SALE, data: { ...SALE.data, tax_amount: null } };
+    const { raw, headers } = signed(nullTax);
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    expect(r.ok).toBe(true);
+    if (!r.ok || !("sale" in r)) throw new Error("expected a sale");
+    expect(r.sale.sale_snapshot?.tax_usd).toBe(0);
+  });
+});
+
+describe("whop sale: a sandbox registry entry never books a sale on production", () => {
+  it("refuses a sandbox sale with 500 when VERCEL_ENV is production, and restores the env afterwards", () => {
+    const before = process.env.VERCEL_ENV;
+    process.env.VERCEL_ENV = "production";
+    try {
+      const { raw, headers } = signed(SALE);
+      const r = whopProvider.parseWebhook(headers, raw, SECRET);
+      expect(r.ok).toBe(false);
+      if (r.ok) throw new Error("expected a refusal");
+      expect(r.status).toBe(500);
+      expect(r.error).toContain("refused on the production deployment");
+    } finally {
+      if (before === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = before;
+    }
   });
 });
 
