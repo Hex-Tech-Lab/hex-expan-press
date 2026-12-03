@@ -1,0 +1,298 @@
+// Native WhopAdapter tests: payloads are signed with standardwebhooks (matching Whop's wire format),
+// and @whop/sdk paymentQuotes.retrieve is mocked with vi.fn (zero network calls).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Webhook } from "standardwebhooks";
+import type { IgnoredEvent, SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
+
+const retrieveQuoteMock = vi.fn();
+const whopClientCtorMock = vi.fn(function () {
+  return {
+    paymentQuotes: {
+      retrieve: retrieveQuoteMock,
+    },
+  };
+});
+
+vi.mock("@whop/sdk", () => ({
+  WhopClient: whopClientCtorMock,
+}));
+
+let providerModeOverride: { active: boolean; value: unknown } = { active: false, value: undefined };
+
+vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../../payments/src/settings_registry.ts")>();
+  return {
+    ...real,
+    paymentProviderSetting: (name: string) => {
+      const setting = real.paymentProviderSetting(name);
+      if (name === "whop" && providerModeOverride.active && setting) {
+        return { ...setting, provider_mode: providerModeOverride.value as never };
+      }
+      return setting;
+    },
+  };
+});
+
+const { WhopAdapter, parseUsdDecimalToCents, resolveWhopProviderMode } = await import("../whop.adapter.ts");
+
+const SECRET = "ws_test_secret_value_for_unit_tests";
+const API_KEY = "whop_test_sandbox_api_key_placeholder";
+const MSG_ID = "msg_2Hh7cNativeTest";
+
+function signed(payload: unknown, secret = SECRET, tsSeconds = Math.floor(Date.now() / 1000)) {
+  const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const sig = new Webhook(Buffer.from(secret, "utf8").toString("base64")).sign(MSG_ID, new Date(tsSeconds * 1000), raw);
+  const headers: Record<string, string> = {
+    "webhook-id": MSG_ID,
+    "webhook-timestamp": String(tsSeconds),
+    "webhook-signature": sig,
+  };
+  return { raw, headers };
+}
+
+const usd = (amount: string) => ({ amount, currency: "usd", decimals: 2, display_decimals: 2 });
+const localCurrency = (amount: string, code: string) => ({ amount, currency: code, decimals: 2, display_decimals: 2 });
+
+const SALE = {
+  type: "payment.succeeded",
+  data: {
+    id: "pay_native_001",
+    subtotal: usd("9.00"),
+    tax_amount: usd("1.26"),
+    tax_behavior: "exclusive",
+    total: usd("10.26"),
+    usd_total: usd("10.26"),
+    presentment_total: usd("10.26"),
+    presentment_tax_amount: usd("1.26"),
+    customer_email: "buyer@example.com",
+    product_id: "prod_native_001",
+    paid_at: "2026-12-03T14:34:30.076Z",
+    billing_address: { country: "US", city: "Austin", postal_code: "73301", state: "TX", line1: "1 Test St", line2: null, name: "Test Buyer" },
+  },
+};
+
+const SALE_EGP_WITH_QUOTE = {
+  ...SALE,
+  data: {
+    ...SALE.data,
+    id: "pay_native_egp_001",
+    presentment_total: localCurrency("565.22", "egp"),
+    presentment_tax_amount: localCurrency("69.41", "egp"),
+    quote_id: "pq_test_1",
+  },
+};
+
+describe("WhopAdapter", () => {
+  beforeEach(() => {
+    vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SECRET);
+    vi.stubEnv("WHOP_SANDBOX_API_KEY", API_KEY);
+    providerModeOverride = { active: false, value: undefined };
+    retrieveQuoteMock.mockReset();
+    whopClientCtorMock.mockClear();
+  });
+
+  afterEach(() => {
+    providerModeOverride = { active: false, value: undefined };
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("maps a valid sale to integer cents, hashed email, ISO timestamp, and snapshot", async () => {
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.eventType).toBe("sale_completed");
+    expect(ev.providerName).toBe("whop");
+    expect(ev.saleId).toBe("pay_native_001");
+    expect(ev.productId).toBe("prod_native_001");
+    expect(ev.totalCents).toBe(900);
+    expect(Number.isInteger(ev.totalCents)).toBe(true);
+    expect(ev.currency).toBe("USD");
+    expect(ev.providerMode).toBe("sandbox");
+    expect(ev.buyerEmail).toBe("buyer@example.com");
+    expect(ev.buyerEmailHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(ev.occurredAt).toBe("2026-12-03T14:34:30.076Z");
+    expect(ev.saleSnapshot).toMatchObject({
+      occurred_at: "2026-12-03T14:34:30.076Z",
+      time_precision: "milliseconds",
+      settlement_currency: "USD",
+      subtotal_usd: 9,
+      tax_usd: 1.26,
+      total_usd: 10.26,
+      usd_total: 10.26,
+      tax_rate_pct: 14,
+      tax_behavior: "exclusive",
+      presentment_currency: "USD",
+      presentment_subtotal: 9,
+      presentment_tax: 1.26,
+      presentment_total: 10.26,
+      fx_rate_presentment_per_usd: 1,
+      fx_rate_low: 1,
+      fx_rate_high: 1,
+      fx_rate_exact: null,
+      quote_id: null,
+      billing_country: "US",
+      provider_payment_id: "pay_native_001",
+    });
+    expect(retrieveQuoteMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bad signature with 401", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(SALE, "ws_wrong_secret");
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+  });
+
+  it("refuses a missing or unknown provider_mode from the registry with 500", async () => {
+    providerModeOverride = { active: true, value: undefined };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(false);
+    if (res.isValid) throw new Error("expected refusal");
+    expect(res.httpStatus).toBe(500);
+    expect(res.error).toContain("provider_mode");
+    expect(resolveWhopProviderMode({ provider_mode: undefined })).toBeNull();
+  });
+
+  it("refuses a sandbox sale when VERCEL_ENV=production with 500", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(false);
+    if (res.isValid) throw new Error("expected refusal");
+    expect(res.httpStatus).toBe(500);
+    expect(res.error).toContain("production");
+  });
+
+  it("records the exact FX rate on a successful paymentQuotes.retrieve lookup", async () => {
+    retrieveQuoteMock.mockResolvedValueOnce({
+      id: "pq_test_1",
+      base_currency: "usd",
+      currency: "egp",
+      exchange_rate: "55.08968",
+    });
+
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    expect(whopClientCtorMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: API_KEY,
+        baseUrl: "https://sandbox-api.whop.com/api/v1",
+      }),
+    );
+    expect(retrieveQuoteMock).toHaveBeenCalledTimes(1);
+    expect(retrieveQuoteMock).toHaveBeenCalledWith({ id: "pq_test_1" });
+
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(900);
+    expect(ev.saleSnapshot).toMatchObject({
+      presentment_currency: "EGP",
+      presentment_subtotal: 495.81,
+      presentment_tax: 69.41,
+      presentment_total: 565.22,
+      fx_rate_presentment_per_usd: 55.0897,
+      fx_rate_low: 55.08968,
+      fx_rate_high: 55.08968,
+      fx_rate_exact: "55.08968",
+      fx_rate_source: "whop payment quote pq_test_1: exchange_rate, exact, fixed until expires_at",
+      quote_id: "pq_test_1",
+    });
+  });
+
+  it("keeps the derived interval, logs with console.error, and does not refuse the sale on quote failure", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new Error("upstream quote service unavailable");
+    err.name = "ServiceUnavailableError";
+    retrieveQuoteMock.mockRejectedValueOnce(err);
+
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    expect(errSpy).toHaveBeenCalled();
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(900);
+    expect(ev.saleSnapshot).toMatchObject({
+      fx_rate_presentment_per_usd: 55.0897,
+      fx_rate_low: 55.062347,
+      fx_rate_high: 55.117017,
+      fx_rate_exact: null,
+      quote_id: "pq_test_1",
+    });
+    expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("derived from two rounded amounts");
+    expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote not used: quote lookup failed: ServiceUnavailableError");
+  });
+
+  it("refuses a bare-number amount (not a decimal Money string) with 400", async () => {
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400 });
+  });
+
+  it("refuses negative amounts and >2 decimal places for USD settlement with 400", async () => {
+    for (const badAmount of ["-1.00", "9.005", "1e2", "0x10", ""]) {
+      const bad = { ...SALE, data: { ...SALE.data, subtotal: usd(badAmount) } };
+      const { raw, headers } = signed(bad);
+      const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+      expect(res).toMatchObject({ isValid: false, httpStatus: 400 });
+    }
+    expect(parseUsdDecimalToCents("1050.00")).toBe(105000);
+    expect(parseUsdDecimalToCents("9.5")).toBe(950);
+    expect(parseUsdDecimalToCents("9")).toBe(900);
+    expect(parseUsdDecimalToCents("9.005")).toBeUndefined();
+    expect(parseUsdDecimalToCents("-0.01")).toBeUndefined();
+    expect(parseUsdDecimalToCents(900)).toBeUndefined();
+  });
+
+  it("refuses non-USD settlement on subtotal or total with 400", async () => {
+    const badSubtotal = { ...SALE, data: { ...SALE.data, subtotal: localCurrency("495.81", "egp") } };
+    const subRes = await new WhopAdapter().parseAndValidateWebhook(signed(badSubtotal).headers, signed(badSubtotal).raw);
+    expect(subRes).toMatchObject({ isValid: false, httpStatus: 400 });
+
+    const badTotal = { ...SALE, data: { ...SALE.data, total: localCurrency("565.22", "eur") } };
+    const totRes = await new WhopAdapter().parseAndValidateWebhook(signed(badTotal).headers, signed(badTotal).raw);
+    expect(totRes).toMatchObject({ isValid: false, httpStatus: 400 });
+  });
+
+  it("returns eventType ignored with a log line for non-sale event types", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { raw, headers } = signed({ type: "payment.pending", data: { id: "pay_pending_1" } });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as IgnoredEvent;
+    expect(ev.eventType).toBe("ignored");
+    expect(ev.providerName).toBe("whop");
+    expect(infoSpy).toHaveBeenCalled();
+  });
+
+  it("canHandleWebhook requires webhook-signature header and type payment.succeeded", () => {
+    const adapter = new WhopAdapter();
+    const saleBody = JSON.stringify({ type: "payment.succeeded", data: {} });
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, saleBody)).toBe(true);
+    expect(adapter.canHandleWebhook({}, saleBody)).toBe(false);
+    expect(adapter.canHandleWebhook({ "webhook-signature": ["v1,a", "v1,b"] }, saleBody)).toBe(false);
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "order.paid", data: {} }))).toBe(false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, "{bad json")).toBe(false);
+  });
+
+  it("createCheckout returns empty checkoutUrl for whop", async () => {
+    const out = await new WhopAdapter().createCheckout({
+      productId: "prod_1",
+      userId: "user_1",
+      buyerEmail: "buyer@example.com",
+      successUrl: "https://expanpress.com/thanks",
+    });
+    expect(out).toEqual({ checkoutUrl: "", providerName: "whop" });
+  });
+});

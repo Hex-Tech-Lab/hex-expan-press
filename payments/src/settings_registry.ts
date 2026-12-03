@@ -2387,6 +2387,7 @@ export interface PaymentProviderSetting {
   live_gate?: string | null;
   checkout_param?: string;
   secret_env?: string;
+  api_key_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
   /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
@@ -2516,6 +2517,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
     sale_event: "payment.succeeded",
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
+    api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
     // This entry is the sandbox rail. Going live is a registry change made with the founder's go, never a code change.
     provider_mode: "sandbox",
