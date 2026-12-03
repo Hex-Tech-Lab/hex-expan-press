@@ -1,0 +1,42 @@
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_3cc63813ff877a 65-67,69-117
+  s_0c865bbd36aa90::t_b502a9ccdb84a4 188-195
+  s_0c865bbd36aa90::t_2fb9e8d49d02af 220-225
+  s_0c865bbd36aa90::t_f801a4629c3d74 22
+  s_0c865bbd36aa90::t_0a4f1ec6bb0c51 68
+payments/src/provider.ts
+  s_0c865bbd36aa90::t_1abc20fa882603 89-96
+scripts/set-whop-sandbox-keys.sh
+  s_0c865bbd36aa90::t_eab478aa4af88e 12-13
+  s_0c865bbd36aa90::t_ddc07eccdee8c5 42,44,47,49,56-58,60
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_46e7c3a46eb08a 499
+  s_0c865bbd36aa90::t_770c3b952b361e 506
+payments/test/whop_adapter.test.ts
+  s_0c865bbd36aa90::t_c058ba16b2c66e 222-238
+  s_0c865bbd36aa90::t_4794a1a07144e3 176-180
+  s_0c865bbd36aa90::t_0e752e1851da92 154-156
+payments/test/whop_quote.test.ts
+  s_0c865bbd36aa90::t_5cbe311574f463 1-92,95-103
+  s_0c865bbd36aa90::t_3a7c34400c15f7 93-94
+payments/src/providers/whop_quote.ts
+  s_0c865bbd36aa90::t_225edf189c89c8 73
+  s_0c865bbd36aa90::t_a19ba327cbe31d 7
+  s_0c865bbd36aa90::t_a0c1e687c5fc4f 1-6,8-72,74-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "313552019853efe8e6bdadfa13327fbc1521d3c2",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
