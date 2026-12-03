@@ -151,7 +151,9 @@ describe("whop adapter: full sale snapshot", () => {
       presentment_total: 10.26,
       presentment_tax: 1.26,
       presentment_subtotal: 9,
-      fx_rate_presentment_per_usd: null,
+      fx_rate_presentment_per_usd: 1,
+      fx_rate_low: 1,
+      fx_rate_high: 1,
       billing_country: "US",
       provider_payment_id: "pay_test_001",
     });
@@ -171,8 +173,11 @@ describe("whop adapter: full sale snapshot", () => {
       presentment_total: 565.22,
       presentment_tax: 69.41,
       presentment_subtotal: 495.81,
-      fx_rate_presentment_per_usd: 55.0897, // 565.22 / 10.26 rounded to 4 dp (approximate; exact rate is on the quote)
-      fx_rate_source: "derived: presentment_total / total, 4 dp, approximate; exact rate on quote_id",
+      fx_rate_presentment_per_usd: 55.0897, // midpoint 565.22 / 10.26, rounded to 4 dp for the column
+      // Both amounts are rounded to cents, so the true rate is only pinned to this interval (about +/-0.05%).
+      fx_rate_low: 55.062347,
+      fx_rate_high: 55.117017,
+      fx_rate_source: "derived from two rounded amounts; true rate lies in [fx_rate_low, fx_rate_high]; no quote on payment, exact rate not stored by Whop",
     });
   });
 
@@ -214,5 +219,22 @@ describe("whop adapter: any buyer, time to the millisecond, exact-precision rate
     const r = whopProvider.parseWebhook(headers, raw, SECRET);
     if (!r.ok || !("sale" in r)) throw new Error("expected a sale");
     expect(r.sale.sale_snapshot).toMatchObject({ fx_rate_presentment_per_usd: 55.0897, quote_id: "pq_test_1" });
+    expect(String(r.sale.sale_snapshot?.fx_rate_source)).toContain("quote pq_test_1 lookup pending");
+  });
+
+  it("records no interval when the payload omits Money decimals, and says so", () => {
+    const noDecimals = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        presentment_total: { amount: "565.22", currency: "egp" },
+        total: { amount: "10.26", currency: "usd" },
+      },
+    };
+    const { raw, headers } = signed(noDecimals);
+    const r = whopProvider.parseWebhook(headers, raw, SECRET);
+    if (!r.ok || !("sale" in r)) throw new Error("expected a sale");
+    expect(r.sale.sale_snapshot).toMatchObject({ fx_rate_low: null, fx_rate_high: null });
+    expect(String(r.sale.sale_snapshot?.fx_rate_source)).toContain("decimals missing");
   });
 });

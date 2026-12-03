@@ -19,7 +19,7 @@
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName, SaleEvent } from "../provider.ts";
-import { hashEmail, strictAmount } from "../provider.ts";
+import { hashEmail, MAX_MONEY_DECIMALS, rate4, strictAmount } from "../provider.ts";
 import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
 
 const NAME: ProviderName = "whop";
@@ -57,14 +57,62 @@ function cents(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Rounds to 4 decimal places, the precision of Whop's payment quote exchange rate. */
-function rate4(value: number): number {
-  return Math.round(value * 10000) / 10000;
-}
-
 /** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is NaN, never a silent 0. */
 function unixSeconds(raw: string | undefined): number {
   return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+}
+
+/** Decimal places a Money object carries (Money.decimals), or undefined when the payload omits or garbles it. */
+function decimalsAt(body: unknown, path: string | undefined): number | undefined {
+  const value = getPath(body, path);
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_MONEY_DECIMALS ? value : undefined;
+}
+
+/**
+ * The interval the true presentment-per-USD rate lies in, given that each recorded amount is rounded to its own decimals.
+ * The true amount lies within half a unit of the recorded one, so the ratio lies between the two corner ratios.
+ * Widened outward to 6 dp so the recorded interval always contains the true rate. Null when no interval is provable.
+ */
+function rateBounds(presentment: number, total: number, presentmentDp: number, totalDp: number): { low: number; high: number } | null {
+  const halfPresentment = 0.5 * 10 ** -presentmentDp;
+  const halfTotal = 0.5 * 10 ** -totalDp;
+  if (presentment <= 0 || total - halfTotal <= 0) return null;
+  const low = (presentment - halfPresentment) / (total + halfTotal);
+  const high = (presentment + halfPresentment) / (total - halfTotal);
+  return { low: Math.floor(low * 1e6) / 1e6, high: Math.ceil(high * 1e6) / 1e6 };
+}
+
+interface FxRecord {
+  rate: number | null;
+  low: number | null;
+  high: number | null;
+  source: string;
+}
+
+/**
+ * What the buyer's currency did to the price, recorded as far as the payload allows. USD presentment is no conversion:
+ * rate 1, exact. Otherwise the recorded rate is the midpoint of the interval the two rounded amounts allow. The exact
+ * rate needs the payment quote, which is looked up separately when quote_id is present.
+ */
+function presentmentFx(
+  presentment: number | undefined,
+  presentmentCurrency: string | null,
+  total: number,
+  presentmentDp: number | undefined,
+  totalDp: number | undefined,
+  quoteId: string | null,
+): FxRecord {
+  if (presentmentCurrency === "USD") return { rate: 1, low: 1, high: 1, source: "no conversion: buyer currency is USD" };
+  if (presentment === undefined || presentmentCurrency === null) {
+    return { rate: null, low: null, high: null, source: "not recorded: presentment amount missing from payload" };
+  }
+  const rate = total > 0 ? presentment / total : null;
+  const bounds = presentmentDp !== undefined && totalDp !== undefined ? rateBounds(presentment, total, presentmentDp, totalDp) : null;
+  const quoteNote = quoteId ? `; quote ${quoteId} lookup pending for the exact rate` : "; no quote on payment, exact rate not stored by Whop";
+  if (bounds === null) {
+    return { rate, low: null, high: null, source: `derived; rounding of the two amounts unknown (decimals missing)${quoteNote}` };
+  }
+  return { rate, low: bounds.low, high: bounds.high, source: `derived from two rounded amounts; true rate lies in [fx_rate_low, fx_rate_high]${quoteNote}` };
 }
 
 export const whopProvider: CheckoutProvider = {
@@ -137,11 +185,14 @@ export const whopProvider: CheckoutProvider = {
       presentmentTotal !== undefined && presentmentTax !== undefined && taxBehavior === "exclusive"
         ? cents(presentmentTotal - presentmentTax)
         : null;
-    // Derived from two cent-rounded amounts, so it is approximate. The exact rate is on the payment quote (quote_id).
-    const fxDerived =
-      presentmentTotal !== undefined && presentmentCurrency !== null && presentmentCurrency !== "USD" && total > 0
-        ? rate4(presentmentTotal / total)
-        : null;
+    const fx = presentmentFx(
+      presentmentTotal,
+      presentmentCurrency,
+      total,
+      decimalsAt(body, FM.presentment_total_decimals),
+      decimalsAt(body, FM.total_decimals),
+      typeof quoteId === "string" ? quoteId : null,
+    );
 
     const sale: SaleEvent = {
       sale_id: saleId,
@@ -166,8 +217,12 @@ export const whopProvider: CheckoutProvider = {
         presentment_subtotal: presentmentSubtotal,
         presentment_tax: presentmentTax ?? null,
         presentment_total: presentmentTotal ?? null,
-        fx_rate_presentment_per_usd: fxDerived,
-        fx_rate_source: fxDerived === null ? null : "derived: presentment_total / total, 4 dp, approximate; exact rate on quote_id",
+        // The column is 4 dp; the full interval and any exact rate live in the snapshot, so no digit is lost.
+        fx_rate_presentment_per_usd: fx.rate === null ? null : rate4(fx.rate),
+        fx_rate_low: fx.low,
+        fx_rate_high: fx.high,
+        fx_rate_exact: null,
+        fx_rate_source: fx.source,
         quote_id: typeof quoteId === "string" ? quoteId : null,
         billing_country: typeof billingCountry === "string" ? billingCountry.toUpperCase() : null,
         provider_payment_id: saleId,

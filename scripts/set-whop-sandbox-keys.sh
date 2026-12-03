@@ -9,8 +9,8 @@
 #   Default .env: the main repository's .env (the same file for every worktree), not the worktree's.
 set -euo pipefail
 
-API_KEY_NAME="WHOP_SANDBOX_API_KEY"
-SECRET_NAME="WHOP_SANDBOX_WEBHOOK_SECRET"
+API_VAR_NAME="WHOP_SANDBOX_API_KEY"
+SIGNING_VAR_NAME="WHOP_SANDBOX_WEBHOOK_SECRET"
 REPO_ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 ENV_FILE="${1:-$REPO_ROOT/.env}"
 
@@ -39,23 +39,23 @@ chmod 600 "$TMP"
 # Keep every other line; drop any previous value for the keys being written; append the new values.
 if [[ -f "$ENV_FILE" ]]; then
   if [[ -n "$SECRET" ]]; then
-    sed -e "/^${API_KEY_NAME}=/d" -e "/^${SECRET_NAME}=/d" "$ENV_FILE" > "$TMP"
+    sed -e "/^${API_VAR_NAME}=/d" -e "/^${SIGNING_VAR_NAME}=/d" "$ENV_FILE" > "$TMP"
   else
-    sed -e "/^${API_KEY_NAME}=/d" "$ENV_FILE" > "$TMP"
+    sed -e "/^${API_VAR_NAME}=/d" "$ENV_FILE" > "$TMP"
   fi
 fi
-printf '%s=%s\n' "$API_KEY_NAME" "$API_KEY" >> "$TMP"
+printf '%s=%s\n' "$API_VAR_NAME" "$API_KEY" >> "$TMP"
 if [[ -n "$SECRET" ]]; then
-  printf '%s=%s\n' "$SECRET_NAME" "$SECRET" >> "$TMP"
+  printf '%s=%s\n' "$SIGNING_VAR_NAME" "$SECRET" >> "$TMP"
 fi
 unset API_KEY SECRET
 
 mv "$TMP" "$ENV_FILE"
 trap - EXIT
 chmod 600 "$ENV_FILE"
-echo "Saved $API_KEY_NAME to $ENV_FILE (value not shown)."
-if [[ -n "$(rg -N "^${SECRET_NAME}=" "$ENV_FILE" || true)" ]]; then
-  echo "$SECRET_NAME is set in $ENV_FILE (value not shown)."
+echo "Saved $API_VAR_NAME to $ENV_FILE (value not shown)."
+if [[ -n "$(rg -N "^${SIGNING_VAR_NAME}=" "$ENV_FILE" || true)" ]]; then
+  echo "$SIGNING_VAR_NAME is set in $ENV_FILE (value not shown)."
 else
-  echo "$SECRET_NAME skipped: run this script again when the webhook exists to add it."
+  echo "$SIGNING_VAR_NAME skipped: run this script again when the webhook exists to add it."
 fi

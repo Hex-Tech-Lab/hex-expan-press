@@ -86,6 +86,14 @@ export function hashEmail(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 }
 
+/** Rounds to 4 decimal places: the precision of the sale snapshot's exchange-rate column (numeric(14,4)). */
+export function rate4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** The most decimal places a Money object's `decimals` may declare; anything larger is refused as a malformed payload. */
+export const MAX_MONEY_DECIMALS = 8;
+
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");
 }
