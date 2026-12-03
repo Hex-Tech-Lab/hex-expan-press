@@ -1,0 +1,33 @@
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_6e0cc019edbaf9 60-66,167-170,238
+payments/src/providers/whop_quote.ts
+  s_99ed77941625bd::t_dfad5d593f99a7 26-28,30-58,60-62
+payments/test/whop_adapter.test.ts
+  s_0c865bbd36aa90::t_e860319481e98d 125-142,219-232
+payments/test/whop_quote.test.ts
+  s_99ed77941625bd::t_a7b72fed76d191 2,68-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc4232c640ee996d18bcd5d9c601e4827762b846",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_99ed77941625bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8aff6cbd-403b-4230-aada-715e0267b327",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
