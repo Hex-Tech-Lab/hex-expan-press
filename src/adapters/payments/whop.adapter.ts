@@ -296,7 +296,8 @@ async function fetchExactQuoteRate(
       }
       quote = await client.paymentQuotes.retrieve({ id: quoteId }, { abortSignal: AbortSignal.timeout(lookupMs) });
     } else {
-      quote = await client.paymentQuotes.retrieve({ id: quoteId });
+      // No deadline: the registry quote timeout still bounds the lookup, so the SDK default cannot stretch it.
+      quote = await client.paymentQuotes.retrieve({ id: quoteId }, { abortSignal: AbortSignal.timeout(GLOBAL.payments.whop_quote_timeout_ms) });
     }
 
     if (!quote || typeof quote !== "object") {
@@ -542,7 +543,8 @@ export class WhopAdapter implements PaymentProviderPort {
         quoteId,
       );
 
-      if (quoteId !== null) {
+      // The quote is applied only when the presentment currency is recorded; without it the lookup cannot be used, so skip it.
+      if (quoteId !== null && presentmentCurrency !== null) {
         const quoteOutcome = await fetchExactQuoteRate(quoteId, setting, providerMode, options?.deadlineAt);
         fx = applyQuoteToFx(fx, quoteId, presentmentCurrency, quoteOutcome);
       }

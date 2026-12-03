@@ -188,7 +188,7 @@ describe("WhopAdapter", () => {
       }),
     );
     expect(retrieveQuoteMock).toHaveBeenCalledTimes(1);
-    expect(retrieveQuoteMock).toHaveBeenCalledWith({ id: "pq_test_1" });
+    expect(retrieveQuoteMock).toHaveBeenCalledWith({ id: "pq_test_1" }, expect.objectContaining({ abortSignal: expect.anything() }));
 
     const ev = res.event as SaleCompletedEvent;
     expect(ev.totalCents).toBe(900);
