@@ -17,7 +17,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { recordSaleSnapshot, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
   occurred_at: "2026-12-03T14:34:30.076Z",
@@ -179,5 +179,17 @@ describe("payments/src/sale_snapshot", () => {
 
     await expect(recordSaleSnapshot("whop", "pay_whop_local", FULL_WHOP_SNAPSHOT)).resolves.toBeUndefined();
     expect(db.upserts).toHaveLength(0);
+  });
+});
+
+describe("payments/src/sale_snapshot row validation", () => {
+  it("refuses a tax rate above 100 percent at the schema, not only at the adapter", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_rate_over", { ...FULL_WHOP_SNAPSHOT, tax_rate_pct: 100.01 })).toThrow(/tax_rate_pct/);
+  });
+
+  it("refuses a zero presentment FX rate: the table requires a positive rate", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_fx_zero", { ...FULL_WHOP_SNAPSHOT, fx_rate_presentment_per_usd: 0 })).toThrow(
+      /fx_rate_presentment_per_usd/,
+    );
   });
 });
