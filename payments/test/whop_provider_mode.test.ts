@@ -161,7 +161,7 @@ describe("whop sale: the sandbox refusal covers every production runtime, not on
     withEnv({ VERCEL_ENV: "preview", NODE_ENV: "production" }, () => {
       const { raw, headers } = signed(SALE);
       const r = whopProvider.parseWebhook(headers, raw, SECRET);
-      expect(r.ok === false && String(r.error).includes("refused on the production deployment")).toBe(false);
+      expect(r.ok).toBe(true);
     });
   });
 });
