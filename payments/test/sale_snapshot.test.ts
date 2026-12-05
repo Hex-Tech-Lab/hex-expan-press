@@ -292,3 +292,19 @@ describe("payments/src/sale_snapshot saleSnapshotRecorded abort signal", () => {
     expect(db.signals).toEqual([controller.signal]);
   });
 });
+
+describe("payments/src/sale_snapshot missing required fields fail loudly", () => {
+  it("refuses a snapshot with no tax_usd, instead of writing 0 as the tax", () => {
+    const { tax_usd: _omitted, ...withoutTax } = FULL_WHOP_SNAPSHOT;
+    expect(() => buildSaleSnapshotRow("whop", "pay_whop_notax", withoutTax as SaleSnapshotInput)).toThrow(
+      /row validation failed: tax_usd/,
+    );
+  });
+
+  it("refuses a snapshot with no settlement_currency, instead of writing USD", () => {
+    const { settlement_currency: _omitted, ...withoutCurrency } = FULL_WHOP_SNAPSHOT;
+    expect(() => buildSaleSnapshotRow("whop", "pay_whop_nocur", withoutCurrency as SaleSnapshotInput)).toThrow(
+      /row validation failed: settlement_currency/,
+    );
+  });
+});
