@@ -720,7 +720,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // A sale that carries a snapshot is acknowledged only when its snapshot row exists. Otherwise a failed snapshot
           // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
           (!saleEvent.saleSnapshot ||
-            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId))),
+            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
         ),
       async (fenceToken) => {
         // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:

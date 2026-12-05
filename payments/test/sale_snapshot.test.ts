@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({
   upserts: [] as Array<{ table: string; row: Record<string, unknown>; opts: unknown }>,
   onUpsert: null as ((row: Record<string, unknown>, opts: unknown) => Promise<{ error: { code?: string; message: string } | null }>) | null,
   selects: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
+  signals: [] as AbortSignal[],
   onSelect: null as (() => Promise<{ data: unknown; error: { code?: string; message: string } | null }>) | null,
 }));
 
@@ -19,6 +20,10 @@ vi.mock("@supabase/supabase-js", () => ({
         const filters: Array<[string, unknown]> = [];
         db.selects.push({ table, filters });
         const chain = {
+          abortSignal: (signal: AbortSignal) => {
+            db.signals.push(signal);
+            return chain;
+          },
           eq: (column: string, value: unknown) => {
             filters.push([column, value]);
             return chain;
@@ -211,6 +216,7 @@ describe("payments/src/sale_snapshot row validation", () => {
 describe("payments/src/sale_snapshot saleSnapshotRecorded (contended-sale confirm)", () => {
   beforeEach(() => {
     db.selects = [];
+    db.signals = [];
     db.onSelect = null;
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
@@ -262,5 +268,27 @@ describe("payments/src/sale_snapshot saleSnapshotRecorded (contended-sale confir
     vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", UNSET);
     vi.stubEnv("NODE_ENV", "test");
     await expect(saleSnapshotRecorded("whop", "pay_whop_local")).resolves.toBe(true);
+  });
+});
+
+describe("payments/src/sale_snapshot saleSnapshotRecorded abort signal", () => {
+  beforeEach(() => {
+    db.selects = [];
+    db.onSelect = null;
+    db.signals = [];
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("passes the request signal to the confirm query, so a stalled read is cut at the deadline", async () => {
+    const controller = new AbortController();
+    db.onSelect = async () => ({ data: { sale_id: "pay_whop_sig" }, error: null });
+    await expect(saleSnapshotRecorded("whop", "pay_whop_sig", controller.signal)).resolves.toBe(true);
+    expect(db.signals).toEqual([controller.signal]);
   });
 });
