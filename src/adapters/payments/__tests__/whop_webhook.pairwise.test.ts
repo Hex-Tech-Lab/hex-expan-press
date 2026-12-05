@@ -68,7 +68,7 @@ function expectedOutcome(row: Row): { isValid: boolean; httpStatus?: number; err
   if (row.usd_tax_vs_subtotal === "over") {
     return { isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" };
   }
-  if (row.presentment === "tax_over_total" && row.tax_behavior === "exclusive") {
+  if (row.presentment === "tax_over_total") {
     return { isValid: false, httpStatus: 400, error: "Whop presentment_tax_amount exceeds the presentment total" };
   }
   return { isValid: true };

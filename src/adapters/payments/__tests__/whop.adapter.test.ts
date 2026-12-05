@@ -274,6 +274,27 @@ describe("WhopAdapter", () => {
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: "pay_native_001" });
   });
 
+  it("refuses a presentment tax above the presentment total for an inclusive sale too, not only exclusive", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bad = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        tax_behavior: "inclusive",
+        presentment_total: localCurrency("10.00", "egp"),
+        presentment_tax_amount: localCurrency("10.01", "egp"),
+      },
+    };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({
+      isValid: false,
+      httpStatus: 400,
+      error: "Whop presentment_tax_amount exceeds the presentment total",
+    });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
+  });
+
   it("refuses a tax amount on a zero subtotal with 400, because the stored tax rate would be silently zero", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const bad = { ...SALE, data: { ...SALE.data, subtotal: usd("0.00"), tax_amount: usd("1.26") } };

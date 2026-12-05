@@ -534,9 +534,9 @@ export class WhopAdapter implements PaymentProviderPort {
         data.tax_behavior === "exclusive"
           ? subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount)
           : null;
-      // A negative presentment subtotal means the presentment tax exceeds the presentment total. It is refused with the
-      // reason, the same as the USD guard above, so a negative figure is never written to payment_sale_snapshots.
-      if (presentmentSubtotal !== null && presentmentSubtotal < 0) {
+      // Presentment tax above presentment total is refused for either tax behaviour. Inclusive sales skip the subtraction
+      // above, so this compares the two amounts directly. Otherwise inconsistent presentment figures would be stored.
+      if (presentmentTax !== undefined && presentmentTotal !== undefined && presentmentTax > presentmentTotal) {
         console.error("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
         return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
       }
