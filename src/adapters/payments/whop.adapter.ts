@@ -193,12 +193,13 @@ function validMoneyDecimals(raw: unknown): number | undefined {
 function rateBounds(presentment: number, total: number, presentmentDp: number, totalDp: number): { low: number; high: number } | null {
   const halfPresentment = 0.5 * 10 ** -presentmentDp;
   const halfTotal = 0.5 * 10 ** -totalDp;
-  if (presentment <= 0 || total - halfTotal <= 0) return null;
-  const low = (presentment - halfPresentment) / (total + halfTotal);
-  const high = (presentment + halfPresentment) / (total - halfTotal);
-  // An interval that overflows the finite range cannot be recorded; it is absent, not Infinity.
+  // The low end needs a positive presentment after its half unit is removed; a presentment at or below that has no usable low end.
+  if (presentment <= 0 || presentment - halfPresentment <= 0 || total - halfTotal <= 0) return null;
+  const low = Math.floor(((presentment - halfPresentment) / (total + halfTotal)) * 1e6) / 1e6;
+  const high = Math.ceil(((presentment + halfPresentment) / (total - halfTotal)) * 1e6) / 1e6;
+  // An interval that overflows the finite range, even after rounding, cannot be recorded. It is absent, not Infinity.
   if (!Number.isFinite(low) || !Number.isFinite(high)) return null;
-  return { low: Math.floor(low * 1e6) / 1e6, high: Math.ceil(high * 1e6) / 1e6 };
+  return { low, high };
 }
 
 interface FxRecord {
@@ -552,6 +553,15 @@ export class WhopAdapter implements PaymentProviderPort {
       }
       // Presentment tax above presentment total is refused for either tax behaviour. Inclusive sales skip the subtraction
       // above, so this compares the two amounts directly. Otherwise inconsistent presentment figures would be stored.
+      // The tax and the total are one presentment amount in one currency. A mismatch would subtract across currencies, so refuse it.
+      if (
+        data.presentment_tax_amount &&
+        data.presentment_total &&
+        data.presentment_tax_amount.currency.trim().toUpperCase() !== data.presentment_total.currency.trim().toUpperCase()
+      ) {
+        console.error("[whop.adapter] refused: presentment tax currency differs from presentment total currency");
+        return { isValid: false, error: "Whop presentment tax currency differs from the presentment total currency", httpStatus: 400 };
+      }
       if (presentmentTax !== undefined && presentmentTotal !== undefined && presentmentTax > presentmentTotal) {
         console.error("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
         return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
@@ -621,7 +631,8 @@ export class WhopAdapter implements PaymentProviderPort {
           fx_rate_low: fx.low,
           fx_rate_high: fx.high,
           fx_rate_exact: fx.exact,
-          fx_rate_source: fx.source,
+          // When the rate is not stored, the source says so, so the stored row never reads as recorded with a null rate.
+          fx_rate_source: fxRatePerUsd === null && fx.rate !== null ? `not recorded: the rate cannot be stored exactly (${fx.source})` : fx.source,
           quote_id: quoteId,
           billing_country: normalizeBillingCountry(data.billing_address?.country),
           provider_payment_id: data.id,

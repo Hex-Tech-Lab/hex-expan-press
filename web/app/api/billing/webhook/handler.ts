@@ -226,13 +226,15 @@ async function refuseSwitchedOffDelivery(
   let refusalStatus: 400 | 422 = 400;
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
-      console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}) — retrying, nothing recorded`);
+      console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}: ${result.error}) — retrying, nothing recorded`);
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) {
       // Not verified, or not claimed: answered 400 with no audit row. Logged so a refused delivery to a switched-off rail is never silent.
-      console.error(`[billing-webhook] switched-off rail ${rail.providerName} refused delivery unrecorded (httpStatus=${result.httpStatus ?? "none"}); no audit row written`);
+      console.error(
+        `[billing-webhook] switched-off rail ${rail.providerName} refused delivery unrecorded (httpStatus=${result.httpStatus ?? "none"}: ${result.error}); no audit row written`,
+      );
       return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
     }
   }
@@ -368,6 +370,8 @@ function auditContext(headers: Record<string, string | string[] | undefined>, bo
     const saleId = typeof parsed?.data?.transaction_id === "string" ? parsed.data.transaction_id : typeof parsed?.data?.id === "string" ? parsed.data.id : undefined;
     return { provider, sale_id: saleId?.slice(0, 128) };
   } catch {
+    // Logged, not silent. The body is not JSON, so no sale id can be recorded. The body itself is never logged (buyer PII).
+    console.error("[billing-webhook] audit context: body is not JSON; sale id not recorded");
     return { provider };
   }
 }
