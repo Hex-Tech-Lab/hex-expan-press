@@ -33,7 +33,7 @@
 import { WhopClient } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
-import { hashEmail, MAX_MONEY_DECIMALS, rate4 } from "../../../payments/src/provider.ts";
+import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
 import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
 import type {
@@ -196,6 +196,8 @@ function rateBounds(presentment: number, total: number, presentmentDp: number, t
   if (presentment <= 0 || total - halfTotal <= 0) return null;
   const low = (presentment - halfPresentment) / (total + halfTotal);
   const high = (presentment + halfPresentment) / (total - halfTotal);
+  // An interval that overflows the finite range cannot be recorded; it is absent, not Infinity.
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return null;
   return { low: Math.floor(low * 1e6) / 1e6, high: Math.ceil(high * 1e6) / 1e6 };
 }
 
@@ -541,12 +543,13 @@ export class WhopAdapter implements PaymentProviderPort {
       const presentmentTax = data.presentment_tax_amount
         ? parseStrictDecimalNumber(data.presentment_tax_amount.amount, MAX_MONEY_DECIMALS)
         : undefined;
-      const presentmentSubtotal =
-        data.presentment_total &&
-        data.presentment_tax_amount &&
-        data.tax_behavior === "exclusive"
-          ? subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount)
-          : null;
+      let presentmentSubtotal: number | null = null;
+      if (data.presentment_total && data.presentment_tax_amount && data.tax_behavior === "exclusive") {
+        presentmentSubtotal = subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount);
+        if (presentmentSubtotal === null) {
+          console.error("[whop.adapter] presentment subtotal could not be computed exactly; recorded as not recorded", { saleId: data.id });
+        }
+      }
       // Presentment tax above presentment total is refused for either tax behaviour. Inclusive sales skip the subtraction
       // above, so this compares the two amounts directly. Otherwise inconsistent presentment figures would be stored.
       if (presentmentTax !== undefined && presentmentTotal !== undefined && presentmentTax > presentmentTotal) {
@@ -575,12 +578,18 @@ export class WhopAdapter implements PaymentProviderPort {
       if (fxRateRounded !== null && fxRateRounded <= 0) {
         console.error("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: data.id });
       }
-      // The table requires a finite, positive rate. A derived rate can overflow to Infinity, and that would fail the insert after
-      // the order is written, so it is recorded as not recorded.
+      // The table holds a finite, positive rate no larger than numeric(14,4). Anything else would fail the insert after the order is
+      // written, so it is recorded as not recorded here, with the reason logged.
       if (fxRateRounded !== null && fxRateRounded > 0 && !Number.isFinite(fxRateRounded)) {
         console.error("[whop.adapter] FX rate is not finite; recorded as not recorded", { saleId: data.id });
       }
-      const fxRatePerUsd = fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > 0 ? fxRateRounded : null;
+      if (fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > NUMERIC_14_4_MAX) {
+        console.error("[whop.adapter] FX rate exceeds numeric(14,4); recorded as not recorded", { saleId: data.id });
+      }
+      const fxRatePerUsd =
+        fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > 0 && fxRateRounded <= NUMERIC_14_4_MAX
+          ? fxRateRounded
+          : null;
 
       const event: SaleCompletedEvent = {
         eventType: "sale_completed",

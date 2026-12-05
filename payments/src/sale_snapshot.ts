@@ -2,12 +2,7 @@ import { z } from "zod";
 import { isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { bounded } from "./webhook_budget.ts";
-
-// The largest value each numeric column in 20261203153130_payment_sale_snapshots.sql holds. The parity test in
-// payments/test/sale_snapshot.test.ts derives these from the migration's precisions and fails if they drift.
-export const NUMERIC_12_2_MAX = 9_999_999_999.99;
-export const NUMERIC_14_2_MAX = 999_999_999_999.99;
-export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
+import { NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX } from "./provider.ts";
 
 export type SaleSnapshotInput = Readonly<Record<string, string | number | boolean | null>>;
 
@@ -48,14 +43,15 @@ const SaleSnapshotRowSchema = z.strictObject({
   subtotal_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
   tax_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
   total_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
-  usd_total: z.number().finite().max(NUMERIC_12_2_MAX).nullable(),
+  usd_total: z.number().finite().min(-NUMERIC_12_2_MAX).max(NUMERIC_12_2_MAX).nullable(),
   tax_rate_pct: z.number().finite().min(0).max(100),
   tax_behavior: z.string().nullable(),
   presentment_currency: z.string().nullable(),
   presentment_subtotal: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
   presentment_tax: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
   presentment_total: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
-  fx_rate_presentment_per_usd: z.number().finite().positive().max(NUMERIC_14_4_MAX).nullable(),
+  // The column is numeric(14,4): a positive rate below 0.0001 rounds to zero and violates the table check, so the floor is 0.0001.
+  fx_rate_presentment_per_usd: z.number().finite().min(0.0001).max(NUMERIC_14_4_MAX).nullable(),
   fx_rate_source: z.string().nullable(),
   quote_id: z.string().nullable(),
   billing_country: z.string().regex(/^[A-Z]{2}$/).nullable(),

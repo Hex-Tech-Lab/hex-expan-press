@@ -38,7 +38,8 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { buildSaleSnapshotRow, NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX } from "../src/provider.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
   occurred_at: "2026-12-03T14:34:30.076Z",

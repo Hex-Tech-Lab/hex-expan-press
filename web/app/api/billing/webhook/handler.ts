@@ -41,7 +41,12 @@ export async function auditBounded(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(); }, timeoutMs);
+    timer = setTimeout(() => {
+      // Logged, never silent: the 503 answer still goes out, and the held delivery claim is what an operator reconciles.
+      console.error(`[billing-webhook] 503 audit timed out after ${timeoutMs}ms (reason=${details.reason})`);
+      controller.abort();
+      resolve();
+    }, timeoutMs);
   });
   // .finally, not try/finally: eslint-plugin-security-node crashes on a TryStatement with no catch.
   // The async wrapper turns a synchronous throw from run into a rejection, so .finally still clears the timer.
@@ -225,7 +230,11 @@ async function refuseSwitchedOffDelivery(
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    else if (result.httpStatus !== 400) {
+      // Not verified, or not claimed: answered 400 with no audit row. Logged so a refused delivery to a switched-off rail is never silent.
+      console.error(`[billing-webhook] switched-off rail ${rail.providerName} refused delivery unrecorded (httpStatus=${result.httpStatus ?? "none"}); no audit row written`);
+      return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    }
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(
@@ -272,7 +281,12 @@ function auditTerminalBounded(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(false); }, GLOBAL.payments.http_timeout_ms);
+    timer = setTimeout(() => {
+      // Logged, never silent: the caller treats a timed-out row as not written.
+      console.error(`[billing-webhook] ${event} audit timed out after ${GLOBAL.payments.http_timeout_ms}ms (reason=${reason})`);
+      controller.abort();
+      resolve(false);
+    }, GLOBAL.payments.http_timeout_ms);
   });
   return Promise.race([writeTerminalAudit(headers, bodyBuffer, reason, controller.signal, event, idempotencyKey, claimant), timeout]).finally(() => clearTimeout(timer));
 }
