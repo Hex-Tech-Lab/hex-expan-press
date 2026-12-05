@@ -2,8 +2,10 @@
 // PaymentQuote.exchange_rate is a decimal string: units of `currency` per one unit of `base_currency`, fixed until
 // expires_at, and the rate the payment is charged at. Null when nothing was converted.
 //
-// Only quote-charged payments have a quote_id. Otherwise the adapter's interval (whop.ts) is the record.
-// The lookup is injected so the adapter stays free of network calls; the webhook route supplies the SDK call.
+// Only quote-charged payments have a quote_id. Otherwise the derived interval is the record.
+// This is a standalone legacy-shape helper, exercised by payments/test/ and not wired into the webhook route. The live
+// path is WhopAdapter (src/adapters/payments/whop.adapter.ts), which calls client.paymentQuotes.retrieve itself.
+// The lookup is injected here so this helper stays free of network calls.
 import { rate4, type SaleEvent } from "../provider.ts";
 
 export interface QuoteRate {
