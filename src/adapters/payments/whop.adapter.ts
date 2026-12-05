@@ -519,6 +519,8 @@ export class WhopAdapter implements PaymentProviderPort {
         occurredAt = new Date(paidAtMs).toISOString();
         timePrecision = "milliseconds";
       } else if (Number.isFinite(timestampSeconds)) {
+        // Degraded but usable: the sale time is the delivery timestamp, at second precision. Logged so it is never silent.
+        console.error("[whop.adapter] data.paid_at missing or unparseable; sale time falls back to webhook-timestamp (seconds precision)");
         occurredAt = new Date(timestampSeconds * 1000).toISOString();
         timePrecision = "seconds";
       } else {

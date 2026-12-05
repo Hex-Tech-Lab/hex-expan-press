@@ -97,6 +97,18 @@ describe("WhopAdapter", () => {
     vi.restoreAllMocks();
   });
 
+  it("logs and falls back to webhook-timestamp (seconds precision) when data.paid_at is missing", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const noPaidAt = { ...SALE, data: { ...SALE.data, paid_at: undefined } };
+    const { raw, headers } = signed(noPaidAt);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.saleSnapshot).toMatchObject({ time_precision: "seconds" });
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("data.paid_at missing or unparseable"));
+  });
+
   it("maps a valid sale to integer cents, hashed email, ISO timestamp, and snapshot", async () => {
     const { raw, headers } = signed(SALE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
