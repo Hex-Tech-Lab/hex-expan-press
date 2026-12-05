@@ -1,0 +1,29 @@
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_66a97c8dfe555a 209-210
+  s_0c865bbd36aa90::t_5314d9dd437066 203
+  s_0c865bbd36aa90::t_233b85baafbbc7 150
+src/adapters/payments/whop.adapter.ts
+  s_0c865bbd36aa90::t_ff1a1a37fb500a 556-558
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_85252ead3c6074 349-357
+payments/src/sale_snapshot.ts
+  s_0c865bbd36aa90::t_e74c8eb0b08e36 75,77,80
+payments/test/sale_snapshot.test.ts
+  s_0c865bbd36aa90::t_2f81de81a88ff9 295-310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ae1b24be34045804516310cb34a00ca34f61ad2",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
