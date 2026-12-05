@@ -340,6 +340,32 @@ describe("WhopAdapter", () => {
     if (!res.isValid) throw new Error(res.error);
     expect((res.event as SaleCompletedEvent).saleSnapshot?.fx_rate_presentment_per_usd).toBeNull();
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate is not finite; recorded as not recorded", { saleId: "pay_native_001" });
+    // The interval overflows too, so it is absent rather than Infinity.
+    expect((res.event as SaleCompletedEvent).saleSnapshot).toMatchObject({ fx_rate_low: null, fx_rate_high: null });
+  });
+
+  it("records a null FX rate when a finite rate exceeds numeric(14,4), so the sale is not refused", async () => {
+    // presentment 100000000000.00 over total 0.01 is a finite rate of 1e13, above the 9999999999.9999 the column holds.
+    const huge = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        subtotal: usd("0.01"),
+        tax_amount: null,
+        tax_behavior: null,
+        total: usd("0.01"),
+        usd_total: usd("0.01"),
+        presentment_total: localCurrency("100000000000.00", "egp"),
+        presentment_tax_amount: null,
+      },
+    };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(huge);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot?.fx_rate_presentment_per_usd).toBeNull();
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate exceeds numeric(14,4); recorded as not recorded", { saleId: "pay_native_001" });
   });
 
   it("records a null FX rate, not zero, when the presentment total is zero", async () => {

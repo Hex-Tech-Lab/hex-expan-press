@@ -753,7 +753,12 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal),
         );
         if (existing) {
-          // Deliver first: a local-file fault must never block the buyer's email. Delivery is idempotent per sale.
+          // Heal any missed sale snapshot from a prior attempt that failed after persistSale. This runs before delivery, the same
+          // order as the first-sale path. A terminal delivery refusal (422) must never leave the booked sale without its snapshot.
+          if (saleEvent.saleSnapshot) {
+            await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+          }
+          // Then deliver. Delivery is idempotent per sale.
           await deliverWithinBudget({
             provider: saleEvent.providerName,
             saleId: saleEvent.saleId,
@@ -762,10 +767,6 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,
           });
-          // Heal any missed sale snapshot from a prior attempt that failed after persistSale.
-          if (saleEvent.saleSnapshot) {
-            await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
-          }
           // Then heal a lost local append: the sale may be durable in Supabase only, and reports read the local file.
           // A failure here rethrows (500); the provider retries, delivery returns duplicate (no second email), and the mirror is retried.
           await mirrorToLocalLedger(existing);

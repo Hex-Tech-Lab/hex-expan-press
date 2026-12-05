@@ -101,10 +101,15 @@ export function rate4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-/** The most fractional digits a presentment amount string may carry. A longer amount is not parsed (it is treated as absent, so
- *  its presentment figures are not recorded). This does not bound Money.decimals: an invalid decimals value omits the FX
- *  rounding bounds only. */
+/** The most fractional digits a presentment amount string may carry. Whop's schema refuses a longer amount as malformed (400).
+ *  This does not bound Money.decimals: an invalid decimals value omits the FX rounding bounds only. */
 export const MAX_MONEY_DECIMALS = 8;
+
+// The largest value each numeric column in payment_sale_snapshots holds (migration 20261203153130). The schema in
+// sale_snapshot.ts and the adapters refuse or record against these. The parity test derives them from the migration.
+export const NUMERIC_12_2_MAX = 9_999_999_999.99;
+export const NUMERIC_14_2_MAX = 999_999_999_999.99;
+export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");
