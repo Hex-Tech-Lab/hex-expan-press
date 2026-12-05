@@ -19,6 +19,8 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
   return {
     ...actual,
+    // Paddle is switched off in the phase-one defaults; this suite exercises the checkout rail, so Paddle is a fixture here.
+    isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name),
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
         if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {

@@ -24,6 +24,15 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
+// Whop is switched off for this suite: the rail under test is the switched-off one. Whop is on in the phase-one defaults.
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  return {
+    ...actual,
+    isEnabledPaymentProvider: (name: string) => (name === "whop" ? false : actual.isEnabledPaymentProvider(name)),
+  };
+});
+
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 const SECRET = "whop-switched-off-attribution-test-secret";
 const MSG_ID = "msg_whop_off_attr_0001";
