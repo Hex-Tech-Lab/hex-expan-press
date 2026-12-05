@@ -1,0 +1,28 @@
+vitest.config.ts
+  s_0c865bbd36aa90::t_be90cec1db5b3b 21
+  s_0c865bbd36aa90::t_9b3d1ef43ffd11 19-20
+payments/test/delivery_single_send_and_fence.test.ts
+  s_0c865bbd36aa90::t_0614150220ea3d 330,354
+payments/test/sample_listing_prod_sql.test.ts
+  s_0c865bbd36aa90::t_ed07245e8486e5 73
+web/src/lib/__tests__/consents-submit-supersedes-set.sql.test.ts
+  s_0c865bbd36aa90::t_1ca284b9729235 104
+web/src/lib/__tests__/house-title-exemption.test.ts
+  s_0c865bbd36aa90::t_4cafd2ca5cd089 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c57e672f1285d6cad27d2ab75125f959f53e892",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
