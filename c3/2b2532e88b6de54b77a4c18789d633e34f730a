@@ -1,0 +1,66 @@
+web/app/api/billing/webhook/__tests__/whop_switched_off_attribution.test.ts
+  s_0c865bbd36aa90::t_82dc3d77546fa5 1-82
+payments/src/provider.ts
+  s_0c865bbd36aa90::t_93ed181e469398 104-106
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_0c865bbd36aa90::t_2dc33d2c848e11 1-4
+  s_0c865bbd36aa90::t_08a18c0c6ac120 53
+  s_0c865bbd36aa90::t_2970fd41682e0c 66
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_6581dd82dc4280 176
+  s_0c865bbd36aa90::t_ff656359675d10 270,277
+  s_0c865bbd36aa90::t_33844c5e3812da 187
+  s_0c865bbd36aa90::t_dd7bd13e06802c 288
+  s_0c865bbd36aa90::t_3bc6d419e3430d 158
+  s_0c865bbd36aa90::t_624fd3f199f29b 301
+  s_0c865bbd36aa90::t_78ad791181f266 139
+  s_0c865bbd36aa90::t_dfec16ed2131f9 255,258
+  s_0c865bbd36aa90::t_72e70d897c88f0 335-339,341-345,347-348,351
+  s_0c865bbd36aa90::t_cfab7c95b459b3 231-238
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_c59da06a85867d 380,385-386
+  s_0c865bbd36aa90::t_b6c8467de70d80 267,269,273-342
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_0c865bbd36aa90::t_f265455152fab5 69
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_9a425517f3c58e 352-374
+payments/src/sale_snapshot.ts
+  s_0c865bbd36aa90::t_5c144d32d6b89f 6-11
+  s_0c865bbd36aa90::t_2fc69517905186 45-47
+  s_0c865bbd36aa90::t_4cf179ba7da9a6 48-51,55-58
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_4285f875611a07 12
+  s_0c865bbd36aa90::t_3d9aa1bcda75dd 735-748
+payments/test/sale_snapshot.test.ts
+  s_0c865bbd36aa90::t_4f88833868e323 1-2
+  s_0c865bbd36aa90::t_6bd3df3f9f18b2 215-246
+  s_0c865bbd36aa90::t_e0d4fc4182d2b4 207-214,247-250
+  s_0c865bbd36aa90::t_c5c0488f24b21f 41
+src/adapters/payments/whop.adapter.ts
+  s_0c865bbd36aa90::t_3b5b83db285927 495-497,499-502
+  s_0c865bbd36aa90::t_db6d249c98f66c 498
+  s_0c865bbd36aa90::t_39dcb4da298b23 533
+  s_0c865bbd36aa90::t_01d9e99bd4e92b 22-23
+  s_0c865bbd36aa90::t_053e0448490238 504-508
+  s_0c865bbd36aa90::t_48f443bdd26337 591
+  s_0c865bbd36aa90::t_b4c15c46c0335f 503,578-583
+  s_0c865bbd36aa90::t_389de747c7e6ed 529
+  s_0c865bbd36aa90::t_216b5e3846119c 492
+  s_0c865bbd36aa90::t_7c4bfba9cd21ef 488-489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c32b2532e88b6de54b77a4c18789d633e34f730a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
