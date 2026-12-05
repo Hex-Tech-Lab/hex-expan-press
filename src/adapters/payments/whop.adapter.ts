@@ -454,8 +454,10 @@ export class WhopAdapter implements PaymentProviderPort {
       if (err instanceof SyntaxError) {
         return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
       }
-      console.error("[whop.adapter] rejected delivery: webhook body could not be verified", err instanceof Error ? err.message : err);
-      return { isValid: false, error: "Webhook body could not be verified", httpStatus: 400 };
+      // Only WebhookVerificationError (401) and SyntaxError (400) are client faults. Anything else is an internal fault,
+      // so it returns 500 and the provider retries. A 400 would quarantine a valid sale as a terminal rejection.
+      console.error("[whop.adapter] internal error while verifying webhook", err instanceof Error ? err.message : err);
+      return { isValid: false, error: "Whop webhook verification failed internally", httpStatus: 500 };
     }
 
     try {
@@ -532,6 +534,12 @@ export class WhopAdapter implements PaymentProviderPort {
         data.tax_behavior === "exclusive"
           ? subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount)
           : null;
+      // A negative presentment subtotal means the presentment tax exceeds the presentment total. It is refused with the
+      // reason, the same as the USD guard above, so a negative figure is never written to payment_sale_snapshots.
+      if (presentmentSubtotal !== null && presentmentSubtotal < 0) {
+        console.error("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
+        return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
+      }
 
       const quoteId = typeof data.quote_id === "string" && data.quote_id.length > 0 ? data.quote_id : null;
       let fx = presentmentFx(

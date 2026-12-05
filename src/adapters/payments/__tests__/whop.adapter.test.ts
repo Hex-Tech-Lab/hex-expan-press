@@ -188,7 +188,7 @@ describe("WhopAdapter", () => {
       }),
     );
     expect(retrieveQuoteMock).toHaveBeenCalledTimes(1);
-    expect(retrieveQuoteMock).toHaveBeenCalledWith({ id: "pq_test_1" }, expect.objectContaining({ abortSignal: expect.anything() }));
+    expect(retrieveQuoteMock).toHaveBeenCalledWith({ id: "pq_test_1" }, expect.objectContaining({ abortSignal: expect.any(AbortSignal) }));
 
     const ev = res.event as SaleCompletedEvent;
     expect(ev.totalCents).toBe(900);
@@ -281,6 +281,35 @@ describe("WhopAdapter", () => {
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" });
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
+  });
+
+  it("refuses a presentment tax above the presentment total with 400, so no negative presentment subtotal is written", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bad = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        tax_behavior: "exclusive",
+        presentment_total: localCurrency("10.00", "egp"),
+        presentment_tax_amount: localCurrency("10.01", "egp"),
+      },
+    };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({
+      isValid: false,
+      httpStatus: 400,
+      error: "Whop presentment_tax_amount exceeds the presentment total",
+    });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
+  });
+
+  it("returns 500 for an internal verification fault, not 400, so Whop retries instead of quarantining the sale", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, 123 as unknown as string);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500, error: "Whop webhook verification failed internally" });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] internal error while verifying webhook", expect.any(String));
   });
 
   it("refuses a quote exchange_rate that is not a positive decimal, and keeps the derived interval", async () => {
