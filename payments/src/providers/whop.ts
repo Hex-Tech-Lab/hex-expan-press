@@ -1,5 +1,6 @@
-// whop.ts — Whop webhook adapter (sandbox first). Off by default: the registry entry is enabled: false,
-// so the webhook route refuses it until the sandbox sale is proven.
+// whop.ts — legacy-shape Whop webhook helper. It is NOT wired into the webhook route: the live path is WhopAdapter
+// (src/adapters/payments/whop.adapter.ts), wired in web/app/api/billing/webhook/verifiers.ts. Kept for the payments/
+// test suite until it is retired. Off by default: the registry entry is enabled: false.
 //
 // SIGNATURE: Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature). Verification is the
 // official SDK helper unwrapWebhook from @whop/sdk/helpers. No signature code is written here (ADR 0099, SDK rule).
