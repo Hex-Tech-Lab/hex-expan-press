@@ -9,7 +9,7 @@
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
-import { recordSaleSnapshot } from "../../../payments/src/sale_snapshot.ts";
+import { recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -716,7 +716,11 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
       async () =>
         withBudgetRead(deadlineAt, saleEvent.saleId, async () =>
           Boolean(await findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal)) &&
-          (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)),
+          (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)) &&
+          // A sale that carries a snapshot is acknowledged only when its snapshot row exists. Otherwise a failed snapshot
+          // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
+          (!saleEvent.saleSnapshot ||
+            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId))),
         ),
       async (fenceToken) => {
         // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:

@@ -96,6 +96,31 @@ export function buildSaleSnapshotRow(
   return parsed.data;
 }
 
+type SnapshotClient = Awaited<ReturnType<typeof getSupabaseAdmin>>;
+
+/**
+ * The admin client for payment_sale_snapshots, for one named action. Returns null only outside a money-path runtime with no
+ * database. In a money-path runtime with no database it throws, naming the action it refuses. A client-creation failure is
+ * logged and rethrown. This is the one place the money-path rule is applied to the snapshot table.
+ */
+async function snapshotClient(action: "write" | "confirm"): Promise<SnapshotClient> {
+  let supabase: SnapshotClient;
+  try {
+    supabase = await getSupabaseAdmin();
+  } catch (err) {
+    console.error(`sale_snapshot: Supabase client creation failed${action === "confirm" ? " while confirming snapshot" : ""}:`, err);
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+  if (!supabase && isMoneyPath()) {
+    const refusal =
+      action === "write" ? "refusing to drop sale snapshot" : "refusing to acknowledge a contended sale without its snapshot";
+    const err = new Error(`sale_snapshot: SUPABASE_URL/SUPABASE_SECRET_KEY missing in a money-path runtime — ${refusal}`);
+    console.error(err.message);
+    throw err;
+  }
+  return supabase;
+}
+
 /**
  * Inserts one row into public.payment_sale_snapshots on (provider, sale_id). An existing row is left unchanged
  * (ignoreDuplicates), so the first write wins. On any write failure it logs with console.error and rethrows, so the
@@ -115,22 +140,8 @@ export async function recordSaleSnapshot(
     throw err instanceof Error ? err : new Error(String(err));
   }
 
-  let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
-  try {
-    supabase = await getSupabaseAdmin();
-  } catch (err) {
-    console.error("sale_snapshot: Supabase client creation failed:", err);
-    throw err instanceof Error ? err : new Error(String(err));
-  }
-
+  const supabase = await snapshotClient("write");
   if (!supabase) {
-    if (isMoneyPath()) {
-      const err = new Error(
-        "sale_snapshot: SUPABASE_URL/SUPABASE_SECRET_KEY missing in a money-path runtime — refusing to drop sale snapshot",
-      );
-      console.error(err.message);
-      throw err;
-    }
     // Non-money runtime with no database: nothing is written, and that is logged rather than silent.
     console.error("sale_snapshot: Supabase not configured in this runtime; snapshot not written", { provider, saleId });
     return;
@@ -150,6 +161,38 @@ export async function recordSaleSnapshot(
     }
   } catch (err) {
     console.error("sale_snapshot: failed to upsert payment_sale_snapshots row:", err);
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+/**
+ * Reports whether public.payment_sale_snapshots already holds the row for (provider, sale_id). The webhook lock uses this
+ * before it acknowledges a contended sale: a sale whose snapshot write failed must not be acknowledged, or the provider
+ * stops retrying and the snapshot is lost. A read failure throws (the webhook answers 500 and the provider retries).
+ * With no database in a non-money runtime, nothing is written by design, so this reports true, and the reason is logged.
+ */
+export async function saleSnapshotRecorded(provider: string, saleId: string): Promise<boolean> {
+  const supabase = await snapshotClient("confirm");
+  if (!supabase) {
+    console.error("sale_snapshot: Supabase not configured in this runtime; snapshot confirm reports recorded", { provider, saleId });
+    return true;
+  }
+  try {
+    const { data, error } = await supabase
+      .from("payment_sale_snapshots")
+      .select("sale_id")
+      .eq("provider", provider)
+      .eq("sale_id", saleId)
+      .maybeSingle();
+    if (error) {
+      throw Object.assign(
+        new Error(`sale_snapshot: Supabase payment_sale_snapshots confirm failed: ${error.message}`),
+        { code: (error as { code?: string }).code },
+      );
+    }
+    return data !== null;
+  } catch (err) {
+    console.error("sale_snapshot: failed to confirm payment_sale_snapshots row:", err);
     throw err instanceof Error ? err : new Error(String(err));
   }
 }

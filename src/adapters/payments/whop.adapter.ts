@@ -34,7 +34,7 @@ import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
 import { hashEmail, MAX_MONEY_DECIMALS, rate4 } from "../../../payments/src/provider.ts";
 import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
-import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
+import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
 import type {
   CheckoutCommand,
   CheckoutResult,
@@ -286,9 +286,11 @@ async function fetchExactQuoteRate(
 
     let quote;
     if (deadlineAt !== undefined) {
-      // Capped at the time left in the webhook budget and at the registry HTTP timeout. The lookup never runs past
-      // the request deadline, but it can use all the time that is left.
-      const lookupMs = Math.min(budgetLeftMs(deadlineAt), GLOBAL.payments.whop_quote_timeout_ms, GLOBAL.payments.http_timeout_ms);
+      // Capped at the registry HTTP timeout and at the budget left after the registry reserve. The reserve keeps the
+      // sale's own reads and writes (lock check, lookups, persist) inside the request deadline. Without it a slow quote
+      // lookup could starve them, and the webhook would answer 503 on every retry.
+      const available = budgetLeftAfterReserveMs(deadlineAt, GLOBAL.payments.whop_quote_budget_reserve_ms);
+      const lookupMs = Math.min(available, GLOBAL.payments.whop_quote_timeout_ms, GLOBAL.payments.http_timeout_ms);
       if (lookupMs <= 0) {
         const reason = "quote lookup skipped: webhook budget exhausted";
         console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);

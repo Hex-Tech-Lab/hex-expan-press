@@ -1,5 +1,5 @@
-# Whop webhook pairwise model (order 2). Factors drive WhopAdapter.parseAndValidateWebhook refusals.
-# Regenerate: pict src/adapters/payments/__tests__/whop_webhook.pict /o:2
+# Whop webhook pairwise model (order 3). Factors drive WhopAdapter.parseAndValidateWebhook refusals.
+# Regenerate: pict src/adapters/payments/__tests__/whop_webhook.pict /o:3
 verification: valid, bad_signature, internal_fault
 tax_behavior: exclusive, inclusive
 usd_tax_vs_subtotal: within, over
