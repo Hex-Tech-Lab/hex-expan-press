@@ -238,6 +238,19 @@ describe("WhopAdapter", () => {
     expect(whopClientCtorMock).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 0 }));
   });
 
+  it("skips the quote lookup when the budget left is inside the registry reserve, so the sale's own reads keep their time", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    // 900 ms left, under the 1000 ms registry reserve: the quote lookup would leave no time for the downstream reads.
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw, { deadlineAt: Date.now() + 900 });
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    expect(retrieveQuoteMock).not.toHaveBeenCalled();
+    const ev = res.event as SaleCompletedEvent;
+    expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote lookup skipped: webhook budget exhausted");
+  });
+
   it("skips the quote lookup and keeps the interval when the webhook budget is already spent", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);

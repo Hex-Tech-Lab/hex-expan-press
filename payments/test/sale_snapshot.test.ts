@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 const db = vi.hoisted(() => ({
   upserts: [] as Array<{ table: string; row: Record<string, unknown>; opts: unknown }>,
   onUpsert: null as ((row: Record<string, unknown>, opts: unknown) => Promise<{ error: { code?: string; message: string } | null }>) | null,
+  selects: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
+  onSelect: null as (() => Promise<{ data: unknown; error: { code?: string; message: string } | null }>) | null,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -13,11 +15,23 @@ vi.mock("@supabase/supabase-js", () => ({
         if (db.onUpsert) return db.onUpsert(row, opts);
         return { error: null };
       },
+      select: (_columns: string) => {
+        const filters: Array<[string, unknown]> = [];
+        db.selects.push({ table, filters });
+        const chain = {
+          eq: (column: string, value: unknown) => {
+            filters.push([column, value]);
+            return chain;
+          },
+          maybeSingle: async () => (db.onSelect ? db.onSelect() : { data: null, error: null }),
+        };
+        return chain;
+      },
     }),
   }),
 }));
 
-import { buildSaleSnapshotRow, recordSaleSnapshot, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
   occurred_at: "2026-12-03T14:34:30.076Z",
@@ -191,5 +205,62 @@ describe("payments/src/sale_snapshot row validation", () => {
     expect(() => buildSaleSnapshotRow("whop", "pay_fx_zero", { ...FULL_WHOP_SNAPSHOT, fx_rate_presentment_per_usd: 0 })).toThrow(
       /fx_rate_presentment_per_usd/,
     );
+  });
+});
+
+describe("payments/src/sale_snapshot saleSnapshotRecorded (contended-sale confirm)", () => {
+  beforeEach(() => {
+    db.selects = [];
+    db.onSelect = null;
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("reports true when the (provider, sale_id) snapshot row exists, reading the table on both keys", async () => {
+    db.onSelect = async () => ({ data: { sale_id: "pay_whop_001" }, error: null });
+    await expect(saleSnapshotRecorded("whop", "pay_whop_001")).resolves.toBe(true);
+    expect(db.selects).toEqual([
+      { table: "payment_sale_snapshots", filters: [["provider", "whop"], ["sale_id", "pay_whop_001"]] },
+    ]);
+  });
+
+  it("reports false when no snapshot row exists, so a contended sale is not acknowledged", async () => {
+    db.onSelect = async () => ({ data: null, error: null });
+    await expect(saleSnapshotRecorded("whop", "pay_whop_missing")).resolves.toBe(false);
+  });
+
+  it("throws, logging the failure, when the confirm read errors, so the webhook answers 500 and the provider retries", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.onSelect = async () => ({ data: null, error: { code: "42501", message: "permission denied" } });
+    await expect(saleSnapshotRecorded("whop", "pay_whop_err")).rejects.toThrow(
+      /payment_sale_snapshots confirm failed: permission denied/,
+    );
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("throws in a money-path runtime with no Supabase client, never reporting recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    vi.stubEnv("VERCEL_ENV", "production");
+    await expect(saleSnapshotRecorded("whop", "pay_whop_noenv")).rejects.toThrow(/missing in a money-path runtime — refusing to acknowledge a contended sale/);
+    expect(db.selects).toHaveLength(0);
+  });
+
+  it("reports true outside a money-path runtime with no client, because nothing is written there by design", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const UNSET = undefined as unknown as string;
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    vi.stubEnv("VERCEL", UNSET);
+    vi.stubEnv("VERCEL_ENV", UNSET);
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", UNSET);
+    vi.stubEnv("NODE_ENV", "test");
+    await expect(saleSnapshotRecorded("whop", "pay_whop_local")).resolves.toBe(true);
   });
 });

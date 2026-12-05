@@ -1,4 +1,4 @@
-// Pairwise suite for WhopAdapter.parseAndValidateWebhook. The factor model is whop_webhook.pict (PICT, order 2).
+// Pairwise suite for WhopAdapter.parseAndValidateWebhook. The factor model is whop_webhook.pict (PICT, order 3).
 // Each committed row is asserted against the adapter. A drift test re-runs PICT and fails if the committed rows no longer
 // match the model, so the model and the suite cannot diverge silently. PICT must be on PATH (CI installs it).
 import { execFileSync } from "node:child_process";
@@ -82,7 +82,7 @@ function parseRows(text: string): Row[] {
 
 const COMMITTED_ROWS = parseRows(readFileSync(ROWS_FILE, "utf8"));
 
-describe("Whop webhook pairwise (PICT order 2)", () => {
+describe("Whop webhook pairwise (PICT order 3)", () => {
   beforeEach(() => {
     // The env key comes from the settings registry, the same accessor the adapter uses, so a registry change applies here too.
     const secretEnv = paymentProviderSetting("whop")?.secret_env;
@@ -109,7 +109,7 @@ describe("Whop webhook pairwise (PICT order 2)", () => {
   });
 
   it("committed rows equal a fresh PICT run on the model (no drift)", () => {
-    const fresh = execFileSync("pict", [MODEL, "/o:2"], { encoding: "utf8" });
+    const fresh = execFileSync("pict", [MODEL, "/o:3"], { encoding: "utf8" });
     const norm = (rows: Row[]) => rows.map((r) => JSON.stringify(r)).sort();
     expect(norm(parseRows(fresh))).toEqual(norm(COMMITTED_ROWS));
   });
