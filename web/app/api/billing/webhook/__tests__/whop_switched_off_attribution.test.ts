@@ -69,7 +69,10 @@ function post(headers: Record<string, string>, body: string) {
 describe("switched-off Whop rail: the audit row names Whop, not Polar", () => {
   beforeEach(() => {
     inserts.length = 0;
+    // A Vercel preview is a money path (Supabase is required) and a non-production runtime (a sandbox rail may book there).
+    // NODE_ENV=production would now refuse the sandbox sale on any production runtime, as it should.
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
