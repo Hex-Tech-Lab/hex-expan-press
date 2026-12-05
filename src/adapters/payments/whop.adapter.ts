@@ -553,8 +553,9 @@ export class WhopAdapter implements PaymentProviderPort {
         quoteId,
       );
 
-      // The quote is applied only when the presentment currency is recorded; without it the lookup cannot be used, so skip it.
-      if (quoteId !== null && presentmentCurrency !== null) {
+      // The quote is applied only to a non-USD presentment. A USD sale is already exact (presentmentFx returns rate 1), and a
+      // lookup for it would spend webhook budget for nothing. Without a recorded presentment currency the lookup cannot be used.
+      if (quoteId !== null && presentmentCurrency !== null && presentmentCurrency !== "USD") {
         const quoteOutcome = await fetchExactQuoteRate(quoteId, setting, providerMode, options?.deadlineAt);
         fx = applyQuoteToFx(fx, quoteId, presentmentCurrency, quoteOutcome);
       }

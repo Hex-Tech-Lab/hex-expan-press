@@ -147,7 +147,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // through to the generic 400 below and writes no row.
     if (err instanceof WebhookValidationError && (err as { senderVerified?: boolean }).senderVerified === false) {
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
-      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer);
+      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer, deadlineAt);
     }
     console.error("Billing webhook error:", err);
     // Ledger schema violations are permanent for the payload (e.g. sub-cent amounts):
@@ -200,12 +200,14 @@ async function refuseSwitchedOffDelivery(
   headers: Record<string, string | string[] | undefined>,
   body: string,
   bodyBuffer: Buffer,
+  deadlineAt: number,
 ): Promise<NextResponse> {
   const unavailable = () => NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   // The verifier's status decides the answer. 401 (bad signature or stale timestamp) and anything unclassified are
   // unverified: a 400 and no row. A 5xx is a server-side fault (missing secret, internal error): retry, never a
   // terminal 400. A 400 is signed but malformed: it is recorded like any verified delivery, then refused.
-  const outcome = await rail.parseAndValidateWebhook(headers, body).then(
+  // The request deadline is passed on, so this verify-only path cannot run an optional quote lookup past the webhook budget.
+  const outcome = await rail.parseAndValidateWebhook(headers, body, { deadlineAt }).then(
     (r) => ({ ok: true as const, r }),
     (err: unknown) => {
       console.error(`[billing-webhook] switched-off verifier ${rail.providerName} threw:`, err);

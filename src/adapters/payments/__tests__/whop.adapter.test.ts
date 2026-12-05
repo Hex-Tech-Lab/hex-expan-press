@@ -346,6 +346,15 @@ describe("WhopAdapter", () => {
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] internal error while verifying webhook", expect.any(String));
   });
 
+  it("does not call the quote API for a USD presentment, which is already exact, even when a quote_id is attached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const usdWithQuote = { ...SALE, data: { ...SALE.data, id: "pay_usd_quote_001", quote_id: "pq_test_usd" } };
+    const { raw, headers } = signed(usdWithQuote);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    expect(retrieveQuoteMock).not.toHaveBeenCalled();
+  });
+
   it("refuses a quote exchange_rate that is not a positive decimal, and keeps the derived interval", async () => {
     retrieveQuoteMock.mockResolvedValueOnce({ id: "pq_test_1", base_currency: "usd", currency: "egp", exchange_rate: "0" });
     vi.spyOn(console, "error").mockImplementation(() => {});
