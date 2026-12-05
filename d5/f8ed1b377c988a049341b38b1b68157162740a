@@ -1,0 +1,21 @@
+web/app/api/billing/webhook/whop/route.ts
+  s_0c865bbd36aa90::t_f82a5610fe4cbc 6-10
+web/app/api/billing/webhook/__tests__/whop_route_post.test.ts
+  s_0c865bbd36aa90::t_0c009f5eb98b60 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5f8ed1b377c988a049341b38b1b68157162740a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
