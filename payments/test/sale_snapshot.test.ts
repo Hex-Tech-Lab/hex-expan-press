@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
@@ -36,7 +38,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
   occurred_at: "2026-12-03T14:34:30.076Z",
@@ -202,6 +204,50 @@ describe("payments/src/sale_snapshot", () => {
 });
 
 describe("payments/src/sale_snapshot row validation", () => {
+  it("refuses an amount the numeric(12,2) column cannot hold, before any write", () => {
+    // numeric(12,2) holds up to 9999999999.99; 10000000000 is one unit past it.
+    expect(() => buildSaleSnapshotRow("whop", "pay_col_over", { ...FULL_WHOP_SNAPSHOT, subtotal_usd: 10_000_000_000 })).toThrow(/subtotal_usd/);
+    expect(() => buildSaleSnapshotRow("whop", "pay_col_over", { ...FULL_WHOP_SNAPSHOT, fx_rate_presentment_per_usd: 10_000_000_000 })).toThrow(
+      /fx_rate_presentment_per_usd/,
+    );
+  });
+
+  // Parity between the schema bounds and the migration. Each bounded numeric column's maximum is derived from its precision in
+  // the migration, and the schema must accept that maximum and refuse one unit above it. A drift fails here.
+  it("the schema bounds match the numeric precisions of the migration", () => {
+    const MIGRATION = fileURLToPath(new URL("../../supabase/migrations/20261203153130_payment_sale_snapshots.sql", import.meta.url));
+    const BOUNDED_COLUMNS = [
+      "subtotal_usd",
+      "tax_usd",
+      "total_usd",
+      "usd_total",
+      "presentment_subtotal",
+      "presentment_tax",
+      "presentment_total",
+      "fx_rate_presentment_per_usd",
+    ];
+    const expectedByPrecision: Record<string, number> = { "12,2": NUMERIC_12_2_MAX, "14,2": NUMERIC_14_2_MAX, "14,4": NUMERIC_14_4_MAX };
+    const sql = readFileSync(MIGRATION, "utf8");
+    for (const column of BOUNDED_COLUMNS) {
+      const match = new RegExp(`^\\s+${column}\\s+numeric\\((\\d+),(\\d+)\\)`, "m").exec(sql);
+      expect(match, `${column} is a numeric column in the migration`).not.toBeNull();
+      const [, digits, scaleText] = match!;
+      const scale = Number(scaleText);
+      const precision = `${digits},${scaleText}`;
+      const derivedMax = Number((10 ** (Number(digits) - scale) - 10 ** -scale).toFixed(scale));
+      expect(derivedMax, `${column} ${precision} maximum`).toBe(expectedByPrecision[precision]);
+      expect(() => buildSaleSnapshotRow("whop", "pay_parity", { ...FULL_WHOP_SNAPSHOT, [column]: derivedMax }), column).not.toThrow();
+      expect(
+        () => buildSaleSnapshotRow("whop", "pay_parity", { ...FULL_WHOP_SNAPSHOT, [column]: Number((derivedMax + 10 ** -scale).toFixed(scale)) }),
+        column,
+      ).toThrow();
+    }
+  });
+
+  it("accepts an amount at the column's exact upper bound", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_col_edge", { ...FULL_WHOP_SNAPSHOT, subtotal_usd: 9_999_999_999.99 })).not.toThrow();
+  });
+
   it("refuses a tax rate above 100 percent at the schema, not only at the adapter", () => {
     expect(() => buildSaleSnapshotRow("whop", "pay_rate_over", { ...FULL_WHOP_SNAPSHOT, tax_rate_pct: 100.01 })).toThrow(/tax_rate_pct/);
   });

@@ -9,7 +9,7 @@
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
-import { recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -731,6 +731,20 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has no buyer email; refused, no download link can be sent`,
             422,
           );
+        }
+        // Validate the sale snapshot before anything is written. A snapshot the table would refuse is a permanent fault of this
+        // payload. Refusing it here (422, quarantined) books no order and sends no link. Otherwise the order is booked, the
+        // snapshot write fails on every retry, and the download link is sent on the duplicate path while the sale is never healed.
+        if (saleEvent.saleSnapshot) {
+          try {
+            buildSaleSnapshotRow(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+          } catch (err) {
+            console.error(`[billing-webhook] sale ${saleEvent.saleId} from ${saleEvent.providerName}: snapshot refused before write`, err);
+            throw new WebhookValidationError(
+              `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has a sale snapshot the table would refuse; refused before any write`,
+              422,
+            );
+          }
         }
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have
         // failed after the ledger write, so re-attempt delivery; it is idempotent per sale, and a

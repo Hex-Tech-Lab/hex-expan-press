@@ -66,7 +66,7 @@ function expectedOutcome(row: Row): { isValid: boolean; httpStatus?: number; err
   if (row.verification === "bad_signature") return { isValid: false, httpStatus: 401 };
   if (row.verification === "internal_fault") return { isValid: false, httpStatus: 500 };
   if (row.usd_tax_vs_subtotal === "over") {
-    return { isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" };
+    return { isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the pre-tax amount" };
   }
   if (row.presentment === "tax_over_total") {
     return { isValid: false, httpStatus: 400, error: "Whop presentment_tax_amount exceeds the presentment total" };

@@ -19,7 +19,8 @@
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
- *    isAllowedCurrency("USD"). totalCents carries the pre-tax USD subtotal (Whop remits MoR tax).
+ *    isAllowedCurrency("USD"). totalCents carries the net pre-tax USD amount: total minus tax_amount, so a discount and inclusive
+ *    tax are both removed (Whop remits MoR tax). subtotal_usd keeps the pre-discount subtotal for the snapshot record.
  * 6. Event routing in parseAndValidateWebhook: emit eventType "sale_completed" only for type
  *    "payment.succeeded"; any other string event type logs a line and returns eventType "ignored".
  * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a
@@ -484,17 +485,27 @@ export class WhopAdapter implements PaymentProviderPort {
       }
 
       const subtotalCents = parseUsdDecimalToCents(data.subtotal.amount);
-      const totalCents = parseUsdDecimalToCents(data.total.amount);
+      // grossCents is the amount before tax is removed. The event's totalCents below is the net figure.
+      const grossCents = parseUsdDecimalToCents(data.total.amount);
       const taxCents = data.tax_amount ? parseUsdDecimalToCents(data.tax_amount.amount) : 0;
       const usdTotalCents = data.usd_total ? parseUsdDecimalToCents(data.usd_total.amount) : undefined;
-      if (subtotalCents === undefined || totalCents === undefined || taxCents === undefined) {
+      if (subtotalCents === undefined || grossCents === undefined || taxCents === undefined) {
         return { isValid: false, error: "Invalid USD settlement amount in Whop payload", httpStatus: 400 };
       }
-      // Tax above the subtotal cannot be an exclusive sales tax. It would store a tax rate above 100, which the table refuses
-      // after the order is written, so refuse it here with the reason.
-      if (taxCents > 0 && taxCents > subtotalCents) {
-        console.error("[whop.adapter] refused: tax_amount exceeds subtotal");
-        return { isValid: false, error: "Whop tax_amount exceeds the subtotal", httpStatus: 400 };
+      // Net pre-tax revenue: the amount collected (total: the price after discounts, plus any exclusive tax) less the tax
+      // Whop remits as merchant of record. Subtracting the tax also covers inclusive tax, which is already inside total.
+      // A discount is already out of total, so a promo-code sale is booked at what the buyer paid, not the pre-discount subtotal.
+      const netCents = grossCents - taxCents;
+      // Tax above the net amount means a tax rate above 100, which the table refuses after the order is written. Refuse it here.
+      if (taxCents > netCents) {
+        console.error("[whop.adapter] refused: tax_amount exceeds pre-tax amount");
+        return { isValid: false, error: "Whop tax_amount exceeds the pre-tax amount", httpStatus: 400 };
+      }
+      // A discount only lowers the price, so the net amount cannot exceed the pre-discount subtotal. A payload where it does is
+      // inconsistent, and it would be booked at a figure above the price, so it is refused.
+      if (netCents > subtotalCents) {
+        console.error("[whop.adapter] refused: total less tax exceeds subtotal");
+        return { isValid: false, error: "Whop total less tax exceeds the subtotal", httpStatus: 400 };
       }
 
       const paidAtMs = typeof data.paid_at === "string" ? Date.parse(data.paid_at) : Number.NaN;
@@ -515,11 +526,11 @@ export class WhopAdapter implements PaymentProviderPort {
         };
       }
 
-      const totalUsd = totalCents / 100;
+      const totalUsd = grossCents / 100;
       const subtotalUsd = subtotalCents / 100;
       const taxUsd = taxCents / 100;
       const usdTotal = usdTotalCents !== undefined ? usdTotalCents / 100 : null;
-      const taxRatePct = subtotalCents > 0 && data.tax_amount ? Math.round((taxCents * 10000) / subtotalCents) / 100 : 0;
+      const taxRatePct = netCents > 0 && data.tax_amount ? Math.round((taxCents * 10000) / netCents) / 100 : 0;
 
       const presentmentTotal = data.presentment_total
         ? parseStrictDecimalNumber(data.presentment_total.amount, MAX_MONEY_DECIMALS)
@@ -564,7 +575,12 @@ export class WhopAdapter implements PaymentProviderPort {
       if (fxRateRounded !== null && fxRateRounded <= 0) {
         console.error("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: data.id });
       }
-      const fxRatePerUsd = fxRateRounded !== null && fxRateRounded > 0 ? fxRateRounded : null;
+      // The table requires a finite, positive rate. A derived rate can overflow to Infinity, and that would fail the insert after
+      // the order is written, so it is recorded as not recorded.
+      if (fxRateRounded !== null && fxRateRounded > 0 && !Number.isFinite(fxRateRounded)) {
+        console.error("[whop.adapter] FX rate is not finite; recorded as not recorded", { saleId: data.id });
+      }
+      const fxRatePerUsd = fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > 0 ? fxRateRounded : null;
 
       const event: SaleCompletedEvent = {
         eventType: "sale_completed",
@@ -572,7 +588,7 @@ export class WhopAdapter implements PaymentProviderPort {
         saleId: data.id,
         productId: data.product_id,
         providerMode,
-        totalCents: subtotalCents,
+        totalCents: netCents,
         currency: "USD",
         buyerEmailHash: hashEmail(data.customer_email),
         buyerEmail: data.customer_email,

@@ -3,6 +3,12 @@ import { isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { bounded } from "./webhook_budget.ts";
 
+// The largest value each numeric column in 20261203153130_payment_sale_snapshots.sql holds. The parity test in
+// payments/test/sale_snapshot.test.ts derives these from the migration's precisions and fails if they drift.
+export const NUMERIC_12_2_MAX = 9_999_999_999.99;
+export const NUMERIC_14_2_MAX = 999_999_999_999.99;
+export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
+
 export type SaleSnapshotInput = Readonly<Record<string, string | number | boolean | null>>;
 
 export interface PaymentSaleSnapshotRow {
@@ -36,17 +42,20 @@ const SaleSnapshotRowSchema = z.strictObject({
   }),
   time_precision: z.enum(["milliseconds", "seconds"]),
   settlement_currency: z.literal("USD"),
-  subtotal_usd: z.number().finite().min(0),
-  tax_usd: z.number().finite().min(0),
-  total_usd: z.number().finite().min(0),
-  usd_total: z.number().finite().nullable(),
+  // The bounds mirror the column precisions in 20261203153130_payment_sale_snapshots.sql, so a value the table would refuse is
+  // refused here, before any order is written. numeric(12,2) holds up to 9999999999.99; numeric(14,2) up to 999999999999.99;
+  // numeric(14,4) up to 9999999999.9999.
+  subtotal_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
+  tax_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
+  total_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
+  usd_total: z.number().finite().max(NUMERIC_12_2_MAX).nullable(),
   tax_rate_pct: z.number().finite().min(0).max(100),
   tax_behavior: z.string().nullable(),
   presentment_currency: z.string().nullable(),
-  presentment_subtotal: z.number().finite().min(0).nullable(),
-  presentment_tax: z.number().finite().min(0).nullable(),
-  presentment_total: z.number().finite().min(0).nullable(),
-  fx_rate_presentment_per_usd: z.number().finite().positive().nullable(),
+  presentment_subtotal: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
+  presentment_tax: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
+  presentment_total: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
+  fx_rate_presentment_per_usd: z.number().finite().positive().max(NUMERIC_14_4_MAX).nullable(),
   fx_rate_source: z.string().nullable(),
   quote_id: z.string().nullable(),
   billing_country: z.string().regex(/^[A-Z]{2}$/).nullable(),

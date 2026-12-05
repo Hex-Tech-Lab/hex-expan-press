@@ -1,5 +1,7 @@
-// Polar and Whop both send Standard Webhooks headers. Polar is tried before Whop in the verifier list, so Polar must
-// decline a Whop delivery by its event type, or the Whop sale never reaches the Whop adapter.
+// Polar and Whop both send Standard Webhooks headers. The default registry order is [whop, polar], but PolarAdapter claims
+// refund.created by event type alone, so it also claims a Whop refund.created whichever order the verifiers run in. The
+// last block below fixes the order to [Polar, Whop] to pin the sale routing. The refund.created collision is a tracked
+// KYC-path item, not solved here.
 import { describe, it, expect } from "vitest";
 import { PolarAdapter } from "../polar.adapter";
 import { WhopAdapter } from "../whop.adapter";
@@ -48,7 +50,7 @@ describe("routing: Polar claims only its own event types", () => {
   });
 });
 
-describe("routing: Whop's wrapper needs the signature header, not only the body", () => {
+describe("routing: WhopAdapter needs the signature header, not only the body", () => {
   it("does not claim a Whop-shaped body that arrives without its signature header", () => {
     const body = JSON.stringify({ type: "payment.succeeded", data: {} });
     expect(new WhopAdapter().canHandleWebhook({}, body)).toBe(false);
@@ -61,7 +63,7 @@ describe("routing: Whop's wrapper needs the signature header, not only the body"
 });
 
 describe("routing: a Whop sale is claimed by Whop, not Polar", () => {
-  it("Whop's wrapper claims payment.succeeded after Polar declines it", () => {
+  it("WhopAdapter claims payment.succeeded after Polar declines it", () => {
     const body = JSON.stringify({ type: "payment.succeeded", data: {} });
     const adapters = [new PolarAdapter(), new WhopAdapter()];
     const winner = adapters.find((a) => a.canHandleWebhook(STANDARD_HEADERS, body));

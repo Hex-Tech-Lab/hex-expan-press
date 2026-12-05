@@ -349,6 +349,29 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     }
   });
 
+  // A snapshot the table would refuse is refused before any write: no order is booked and no link is sent. Without this the
+  // order is booked, the snapshot write fails on every retry, and the download link goes out on the duplicate path.
+  it("a sale whose snapshot the table would refuse is refused 422 before any write or delivery", async () => {
+    delivery.deliverSaleForWebhook.mockClear();
+    setnx.mockResolvedValue(1);
+    const outOfRange: SaleCompletedEvent = {
+      ...SALE,
+      saleId: "sale_snapshot_range_1",
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 100_000_000_000,
+        tax_usd: 0,
+        total_usd: 100_000_000_000,
+        tax_rate_pct: 0,
+      },
+    };
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(outOfRange)])).rejects.toMatchObject({ httpStatus: 422 });
+    expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // ledger never written
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
   // A recorded sale is not proof of delivery: the lock holder may still be sending the receipt, or may have
   // failed it. Contention on a recorded sale is therefore retryable (503), never an acknowledgement.
   it("lock held while the sale is durably recorded → rejects as in-flight, never acknowledged, no re-write", async () => {
