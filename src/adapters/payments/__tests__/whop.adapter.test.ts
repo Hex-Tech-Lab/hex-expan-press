@@ -168,6 +168,25 @@ describe("WhopAdapter", () => {
     expect(res.error).toContain("production");
   });
 
+  it("refuses a sandbox sale on a non-Vercel production runtime (NODE_ENV=production, VERCEL_ENV unset) with 500", async () => {
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(false);
+    if (res.isValid) throw new Error("expected refusal");
+    expect(res.httpStatus).toBe(500);
+    expect(res.error).toContain("refused on the production deployment");
+  });
+
+  it("accepts a sandbox sale on a Vercel preview, a non-production runtime", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NODE_ENV", "production");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+  });
+
   it("records the exact FX rate on a successful paymentQuotes.retrieve lookup", async () => {
     retrieveQuoteMock.mockResolvedValueOnce({
       id: "pq_test_1",
