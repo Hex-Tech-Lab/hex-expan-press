@@ -17,6 +17,11 @@ const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
 }));
 
+// Paddle is switched off in the phase-one defaults; the Paddle checkout rail is a fixture in this suite.
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name) };
+});
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
 }));

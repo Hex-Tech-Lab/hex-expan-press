@@ -22,6 +22,11 @@ vi.mock("../../src/infrastructure/redis/redis.client.ts", async (importOriginal)
   },
 }));
 vi.mock("../src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn() }));
+// Paddle is switched off in the phase-one defaults. These suites test resolution of a Paddle sale, so Paddle is enabled here as a fixture.
+vi.mock("../src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/settings_registry")>();
+  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name) };
+});
 
 import { withIdempotencyLock, resolveProductByAlias } from "../src/webhook_core";
 import { getSupabaseAdmin } from "../src/supabase_admin";

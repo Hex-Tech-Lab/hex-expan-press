@@ -41,7 +41,8 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   return {
     ...actual,
     // Test world only: creem is routable so its rows reach the rail. Production settings keep creem switched off.
-    isEnabledPaymentProvider: (name: string) => name === "creem" || actual.isEnabledPaymentProvider(name),
+    // Paddle is switched off in the phase-one defaults; the Paddle checkout rail is a fixture in this suite.
+    isEnabledPaymentProvider: (name: string) => name === "creem" || name === "paddle" || actual.isEnabledPaymentProvider(name),
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
         if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {

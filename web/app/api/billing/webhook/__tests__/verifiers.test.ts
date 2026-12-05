@@ -11,11 +11,11 @@ import { WhopAdapter } from "../../../../../../src/adapters/payments/whop.adapte
 import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 
 // Pins the real switch through the route's verifier list (not a mocked switch): with the inline defaults,
-// only Paddle is offered requests. Registered switched-off providers are still built from PAYMENT_PROVIDERS
+// only Whop is offered requests (phase one). Registered switched-off providers are still built from PAYMENT_PROVIDERS
 // so config-only activation works and switched-off deliveries can be audited for manual review.
 describe("webhook verifier list follows the launch switch and registry (B-03)", () => {
-  it("offers only Paddle, and not the switched-off providers", () => {
-    expect(routableVerifiers().map((a) => a.providerName)).toEqual(["paddle"]);
+  it("offers only Whop, and not the switched-off providers", () => {
+    expect(routableVerifiers().map((a) => a.providerName)).toEqual(["whop"]);
   });
 
   // Invariant: a provider switched on in the defaults must have a verifier here, or buyers would be sent to a

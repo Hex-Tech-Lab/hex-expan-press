@@ -12,14 +12,15 @@ import type { ProviderName } from "../src/provider";
 
 // Every configured provider stays defined (code, route and config are kept). Only an enabled one takes sales.
 const EXPECTED_ENABLED: Record<ProviderName, boolean> = {
-  paddle: true,
+  // Phase one is Whop alone (WAP first). Paddle is switched off and gets its own route later.
+  paddle: false,
   creem: false,
   fungies: false,
   polar: false,
   lemonsqueezy: false,
   payhip: false,
   fastspring: false,
-  whop: false,
+  whop: true,
 };
 
 describe("provider launch switch (inline defaults, local file ignored)", () => {

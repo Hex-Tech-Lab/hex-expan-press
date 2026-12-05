@@ -60,9 +60,10 @@ describe("providers.json: pure normalisation", () => {
 });
 
 describe("providers.json: loader precedence through the real module", () => {
-  it("no file: the inline defaults apply (Paddle on, Fungies and Polar off)", async () => {
+  it("no file: the inline defaults apply (Whop on, Paddle, Fungies and Polar off)", async () => {
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("paddle")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
     expect(m.isEnabledPaymentProvider("polar")).toBe(false);
   });
@@ -77,7 +78,7 @@ describe("providers.json: loader precedence through the real module", () => {
   it("a file with no payments section switches every provider off", async () => {
     fsState.files = { "providers.json": JSON.stringify({ other: {} }) };
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
   });
 
   it("a file that switches Fungies off is honoured over the inline default", async () => {

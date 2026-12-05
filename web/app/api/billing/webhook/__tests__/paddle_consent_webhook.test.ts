@@ -75,6 +75,8 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOrig
       paths: { ...actual.GLOBAL.paths, sales_ledger: `${ledgerDir}/sales.jsonl` },
     },
     isMoneyPath: () => false,
+    // Paddle is switched off in the phase-one defaults. This suite is the Paddle consent contract, so Paddle is enabled as a fixture.
+    isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name),
   };
 });
 

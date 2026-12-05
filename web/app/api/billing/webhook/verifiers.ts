@@ -56,6 +56,22 @@ export function switchedOffVerifiers() {
   return buildWebhookVerifiers().filter((a) => !isEnabledPaymentProvider(a.providerName));
 }
 
+/** Per-provider route verifiers for `route` (the registry's `route` field, e.g. "whop"). The route names the provider, so the
+ *  set holds that provider's connector alone and nothing is searched for. Routable when the provider is switched on;
+ *  otherwise it is the switched-off verifier that records a signed delivery for manual review. Empty when the route is unknown. */
+export function routeVerifiers(
+  route: string,
+  providers: Record<string, PaymentProviderSetting> = PAYMENT_PROVIDERS,
+): { routable: PaymentProviderPort[]; switchedOff: PaymentProviderPort[] } {
+  const name = Object.keys(providers).find((p) => providers[p].route === route);
+  const factory = name ? VERIFIER_FACTORIES[name] : undefined;
+  if (!name || !factory) return { routable: [], switchedOff: [] };
+  const verifier = factory();
+  return providers[name].enabled === true
+    ? { routable: [verifier], switchedOff: [] }
+    : { routable: [], switchedOff: [verifier] };
+}
+
 /** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer. */
 export function verifiedProviderNames(): Set<string> {
   return new Set(buildWebhookVerifiers().map((a) => a.providerName));

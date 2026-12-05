@@ -2506,7 +2506,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    enabled: true,
+    // Off for phase one (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
+    enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
     signature_header: "paddle-signature",
@@ -2532,8 +2533,9 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   whop: {
-    // Off until the sandbox sale is proven. Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
-    enabled: false,
+    // Sole phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
+    // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
+    enabled: true,
     route: "whop",
     signature_header: "webhook-signature",
     signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
