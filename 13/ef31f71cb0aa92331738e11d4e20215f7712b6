@@ -1,0 +1,25 @@
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_b92c088b0fec43 277-297
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_0c865bbd36aa90::t_97ae817757ff50 71
+src/adapters/payments/whop.adapter.ts
+  s_0c865bbd36aa90::t_14bab4bb36076e 537-539
+payments/src/providers/whop.ts
+  s_0c865bbd36aa90::t_417b669e0c0b0c 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "13ef31f71cb0aa92331738e11d4e20215f7712b6",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
