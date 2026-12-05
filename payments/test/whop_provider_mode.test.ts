@@ -128,6 +128,44 @@ describe("whop sale: a sandbox registry entry never books a sale on production",
   });
 });
 
+describe("whop sale: the sandbox refusal covers every production runtime, not only Vercel", () => {
+  const ENV_KEYS = ["VERCEL_ENV", "NODE_ENV"] as const;
+  function withEnv(env: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>>, run: () => void): void {
+    const before = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+    try {
+      for (const k of ENV_KEYS) {
+        if (env[k] === undefined) delete process.env[k];
+        else process.env[k] = env[k];
+      }
+      run();
+    } finally {
+      for (const k of ENV_KEYS) {
+        if (before[k] === undefined) delete process.env[k];
+        else process.env[k] = before[k];
+      }
+    }
+  }
+
+  it("refuses a sandbox sale when NODE_ENV is production and VERCEL_ENV is unset (non-Vercel production)", () => {
+    withEnv({ VERCEL_ENV: undefined, NODE_ENV: "production" }, () => {
+      const { raw, headers } = signed(SALE);
+      const r = whopProvider.parseWebhook(headers, raw, SECRET);
+      expect(r.ok).toBe(false);
+      if (r.ok) throw new Error("expected a refusal");
+      expect(r.status).toBe(500);
+      expect(r.error).toContain("refused on the production deployment");
+    });
+  });
+
+  it("does not refuse a sandbox sale on a Vercel preview, which is a non-production runtime", () => {
+    withEnv({ VERCEL_ENV: "preview", NODE_ENV: "production" }, () => {
+      const { raw, headers } = signed(SALE);
+      const r = whopProvider.parseWebhook(headers, raw, SECRET);
+      expect(r.ok === false && String(r.error).includes("refused on the production deployment")).toBe(false);
+    });
+  });
+});
+
 describe("whop sale: provider_mode comes from the registry", () => {
   it("stamps the registry's sandbox mode on a verified sale", () => {
     const { raw, headers } = signed(SALE);

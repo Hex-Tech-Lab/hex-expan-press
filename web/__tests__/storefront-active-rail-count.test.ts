@@ -16,6 +16,11 @@ vi.mock("../../payments/src/supabase_admin", () => ({
 }));
 
 // Enable a rail whose provider has no verifier (active and enabled, not usable) when the test needs it.
+// Paddle is switched off in the phase-one defaults; this suite counts an active Paddle rail, so Paddle is a fixture here.
+vi.mock("../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../payments/src/settings_registry")>();
+  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name) };
+});
 vi.mock("../app/api/billing/webhook/verifiers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../app/api/billing/webhook/verifiers")>();
   return {

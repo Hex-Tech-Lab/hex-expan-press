@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
+  isNonProductionRuntime,
   paymentProviderSetting,
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
@@ -78,13 +79,6 @@ export function creatorHandleOf(product: ProductRow, productRef: string): string
     if (fromRef) return fromRef;
   }
   return undefined;
-}
-
-function isNonProductionRuntime(): boolean {
-  const v = process.env.VERCEL_ENV;
-  if (v === "preview" || v === "development") return true;
-  if (v) return false;
-  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
 }
 
 export function sandboxAllowed(): boolean {
