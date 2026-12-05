@@ -1,0 +1,27 @@
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_0c865bbd36aa90::t_2b206018148fd9 87-90
+  s_0c865bbd36aa90::t_eebc805613b55e 86,91-96
+  s_0c865bbd36aa90::t_5b9c57912578fa 1-6,8-16,18-85,97-116
+  s_0c865bbd36aa90::t_d1c73422557b7d 7
+  s_0c865bbd36aa90::t_f4879e0a72ab8b 17
+src/adapters/payments/__tests__/whop_webhook.pairwise.rows.txt
+  s_0c865bbd36aa90::t_5003927ce2aa44 1-10
+src/adapters/payments/__tests__/whop_webhook.pict
+  s_0c865bbd36aa90::t_e95d9cacde194d 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e8b35668325c037983f932dd63e4420f878c2fc",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
