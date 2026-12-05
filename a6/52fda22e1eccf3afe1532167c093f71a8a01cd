@@ -1,0 +1,27 @@
+payments/src/providers/whop_quote.ts
+  s_0c865bbd36aa90::t_27486b4bb13de5 5-8
+payments/src/sale_snapshot.ts
+  s_0c865bbd36aa90::t_d058e5bb3d02ca 45-47
+src/adapters/payments/whop.adapter.ts
+  s_0c865bbd36aa90::t_cb5809c534ee2a 457-460
+  s_0c865bbd36aa90::t_e8d50d1bbbc7a5 537-542
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_fde0600773934e 191
+  s_0c865bbd36aa90::t_e9a853958a37ae 286-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a652fda22e1eccf3afe1532167c093f71a8a01cd",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
