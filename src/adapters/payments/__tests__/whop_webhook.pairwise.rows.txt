@@ -1,0 +1,10 @@
+verification	tax_behavior	usd_tax_vs_subtotal	presentment	presentment_currency
+bad_signature	inclusive	within	tax_over_total	egp
+internal_fault	exclusive	over	none	usd
+valid	inclusive	over	none	egp
+valid	exclusive	within	tax_over_total	usd
+internal_fault	exclusive	within	within	egp
+bad_signature	inclusive	over	within	usd
+valid	exclusive	over	within	usd
+bad_signature	exclusive	within	none	egp
+internal_fault	inclusive	over	tax_over_total	usd
