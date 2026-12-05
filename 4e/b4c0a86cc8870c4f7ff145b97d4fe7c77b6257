@@ -1,0 +1,59 @@
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_e873f304339c6c 63,65-66
+  s_0c865bbd36aa90::t_07bd3f50a27c0a 81
+web/app/api/billing/webhook/__tests__/whop_switched_off_attribution.test.ts
+  s_0c865bbd36aa90::t_e60e4ff97bb5b5 27-35
+web/app/api/billing/webhook/__tests__/verifiers.test.ts
+  s_0c865bbd36aa90::t_7acc4ffdbb1b01 14,17-18
+web/app/api/billing/webhook/whop/route.ts
+  s_0c865bbd36aa90::t_218563c3a8a8c5 1-12
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_0c865bbd36aa90::t_67faf522824e1e 18-22
+payments/test/wave1_budget_lock_rails.test.ts
+  s_0c865bbd36aa90::t_c12a594e21016c 25-29
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_bce2f5a24385b1 2509-2510
+  s_0c865bbd36aa90::t_24dab810cf6085 2536-2538
+payments/test/webhook_alias_provider_scope.test.ts
+  s_0c865bbd36aa90::t_13639bf11ea687 29-33
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  s_0c865bbd36aa90::t_b4b9059c7f7ab2 22-23
+payments/test/provider_launch_switch.test.ts
+  s_0c865bbd36aa90::t_380e0403d398f1 15-16,23
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_0c865bbd36aa90::t_556eb845c1f5d9 13-17
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_fb9254731239ca 23,25
+web/app/api/billing/webhook/__tests__/whop_route_pinned.test.ts
+  s_0c865bbd36aa90::t_6cd00d461de532 1-41
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_d5d7691b5da27e 44-45
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_0c865bbd36aa90::t_6c26480c29e246 14-18
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_0c865bbd36aa90::t_5a2ea912af7a55 12-16
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_8b1b773f390faf 20-24
+payments/test/webhook_resolve_provider_mode.test.ts
+  s_0c865bbd36aa90::t_b205699a9c02b3 8-12
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_0c865bbd36aa90::t_729a8fdc3149bd 78-79
+web/app/api/billing/webhook/verifiers.ts
+  s_0c865bbd36aa90::t_d14421e2512255 59-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4eb4c0a86cc8870c4f7ff145b97d4fe7c77b6257",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
