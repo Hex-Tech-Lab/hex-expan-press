@@ -451,7 +451,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
     await pg.exec(loadMigration("20261118120000_delivery_claim_link.sql"));
     await import("@supabase/supabase-js");
     pgliteRef.db = pg;
-  }, 30_000);
+  });
 
   beforeEach(async () => {
     savedStoredSince = GLOBAL.delivery.stored_message_since;
@@ -508,7 +508,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
       }
       throw new Error(`Unexpected outbound fetch in test: ${String(url)}`);
     });
-  }, 120_000); // PGlite cold start exceeds the 30 s default under full-suite load
+  });
 
   afterEach(() => {
     GLOBAL.delivery.stored_message_since = savedStoredSince;

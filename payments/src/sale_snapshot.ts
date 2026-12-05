@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
+import { bounded } from "./webhook_budget.ts";
 
 export type SaleSnapshotInput = Readonly<Record<string, string | number | boolean | null>>;
 
@@ -171,19 +172,21 @@ export async function recordSaleSnapshot(
  * stops retrying and the snapshot is lost. A read failure throws (the webhook answers 500 and the provider retries).
  * With no database in a non-money runtime, nothing is written by design, so this reports true, and the reason is logged.
  */
-export async function saleSnapshotRecorded(provider: string, saleId: string): Promise<boolean> {
+export async function saleSnapshotRecorded(provider: string, saleId: string, signal?: AbortSignal): Promise<boolean> {
   const supabase = await snapshotClient("confirm");
   if (!supabase) {
     console.error("sale_snapshot: Supabase not configured in this runtime; snapshot confirm reports recorded", { provider, saleId });
     return true;
   }
   try {
-    const { data, error } = await supabase
+    // The read takes the request signal like every other Supabase read on the webhook path, so a stalled confirm is cut at
+    // the deadline instead of holding the response (the same budget rule as findSaleAsync and saleDeliveryConfirmed).
+    const query = supabase
       .from("payment_sale_snapshots")
       .select("sale_id")
       .eq("provider", provider)
-      .eq("sale_id", saleId)
-      .maybeSingle();
+      .eq("sale_id", saleId);
+    const { data, error } = await bounded(query, signal).maybeSingle();
     if (error) {
       throw Object.assign(
         new Error(`sale_snapshot: Supabase payment_sale_snapshots confirm failed: ${error.message}`),
