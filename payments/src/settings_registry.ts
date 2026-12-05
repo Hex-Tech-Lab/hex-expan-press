@@ -2393,6 +2393,15 @@ export function isMoneyPath(): boolean {
   );
 }
 
+/** True for runtimes where sandbox rails may book (preview, development, test). The single rule for sandbox refusal:
+ *  checkout and the webhook both use it, so a sandbox sale is refused on every production runtime, not only on Vercel. */
+export function isNonProductionRuntime(): boolean {
+  const v = process.env.VERCEL_ENV;
+  if (v === "preview" || v === "development") return true;
+  if (v) return false;
+  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+}
+
 // ---------------------------------------------------------------------------
 // providers.json — payment providers (route tokens, signature, events, secrets)
 // ---------------------------------------------------------------------------

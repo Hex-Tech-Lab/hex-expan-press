@@ -82,7 +82,7 @@ export interface Outcome {
   code?: string;
 }
 
-/** True when the request runs where sandbox checkout may open: a preview or development deploy, or no VERCEL_ENV outside production. */
+/** True when the request runs where sandbox checkout may open: a Vercel preview or development deploy, or a local run with VERCEL_ENV unset under NODE_ENV test or development (isNonProductionRuntime in settings_registry). Independent of that helper by design. */
 function sandboxOpen(row: PairwiseRow): boolean {
   const nonProd = row.vercel_env === "preview" || row.vercel_env === "development" || row.vercel_env === "unset_node_test";
   return nonProd && row.sandbox_flag === "true";

@@ -15,7 +15,7 @@
  *    log with console.error, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
  * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
- *    (500) if missing/unknown, and refusing "sandbox" when process.env.VERCEL_ENV === "production".
+ *    (500) if missing/unknown, and refusing "sandbox" on any production runtime (isNonProductionRuntime, the same rule checkout uses).
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
@@ -34,7 +34,7 @@ import { WhopClient } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
 import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
-import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, isAllowedCurrency, isNonProductionRuntime, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
 import type {
   CheckoutCommand,
@@ -427,7 +427,7 @@ export class WhopAdapter implements PaymentProviderPort {
         httpStatus: 500,
       };
     }
-    if (providerMode === "sandbox" && process.env.VERCEL_ENV === "production") {
+    if (providerMode === "sandbox" && !isNonProductionRuntime()) {
       return {
         isValid: false,
         error: `provider_mode sandbox for ${this.providerName} is refused on the production deployment`,

@@ -21,7 +21,7 @@ import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName, SaleEvent } from "../provider.ts";
 import { hashEmail, MAX_MONEY_DECIMALS, rate4, strictAmount } from "../provider.ts";
-import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
+import { getPath, isAllowedCurrency, isNonProductionRuntime, paymentProviderSetting } from "../settings_registry.ts";
 
 const NAME: ProviderName = "whop";
 
@@ -156,7 +156,7 @@ export const whopProvider: CheckoutProvider = {
       return { ok: false, status: 500, error: `provider not configured: provider_mode for ${NAME} is missing or not live/sandbox in the settings registry` };
     }
     // Defence in depth: a sandbox registry entry must never book a sale on the production deployment.
-    if (providerMode === "sandbox" && process.env.VERCEL_ENV === "production") {
+    if (providerMode === "sandbox" && !isNonProductionRuntime()) {
       return { ok: false, status: 500, error: `provider_mode sandbox for ${NAME} is refused on the production deployment` };
     }
 
