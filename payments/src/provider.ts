@@ -101,7 +101,9 @@ export function rate4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-/** The most decimal places a Money object's `decimals` may declare; anything larger is refused as a malformed payload. */
+/** The most fractional digits a presentment amount string may carry. A longer amount is not parsed (it is treated as absent, so
+ *  its presentment figures are not recorded). This does not bound Money.decimals: an invalid decimals value omits the FX
+ *  rounding bounds only. */
 export const MAX_MONEY_DECIMALS = 8;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {

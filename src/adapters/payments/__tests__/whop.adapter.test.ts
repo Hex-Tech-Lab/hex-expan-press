@@ -264,13 +264,82 @@ describe("WhopAdapter", () => {
     expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote lookup skipped: webhook budget exhausted");
   });
 
-  it("refuses a tax amount above the subtotal with 400 and never writes the row", async () => {
+  it("refuses a tax amount above the pre-tax amount with 400 and never writes the row", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // total 10.26 less tax 9.01 leaves 1.25 pre-tax, so the tax is above it (a rate above 100).
     const bad = { ...SALE, data: { ...SALE.data, subtotal: usd("9.00"), tax_amount: usd("9.01") } };
     const { raw, headers } = signed(bad);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" });
-    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the pre-tax amount" });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds pre-tax amount");
+  });
+
+  it("books an inclusive-tax sale at the pre-tax amount, not the gross price (tax is already inside the total)", async () => {
+    // Whop: subtotal 10.00 with 1.67 tax inside it. The buyer paid 10.00, of which 1.67 is tax Whop remits.
+    const inclusive = {
+      ...SALE,
+      data: { ...SALE.data, subtotal: usd("10.00"), tax_amount: usd("1.67"), tax_behavior: "inclusive", total: usd("10.00"), usd_total: usd("10.00") },
+    };
+    const { raw, headers } = signed(inclusive);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(833);
+    expect(ev.saleSnapshot).toMatchObject({ subtotal_usd: 10, tax_usd: 1.67, total_usd: 10, tax_rate_pct: 20.05, tax_behavior: "inclusive" });
+  });
+
+  it("books a discounted exclusive-tax sale at the price the buyer paid, not the pre-discount subtotal", async () => {
+    // Whop: subtotal 10.00 before a 1.00 discount. total 9.90 is the discounted price plus 0.90 exclusive tax.
+    const discounted = {
+      ...SALE,
+      data: { ...SALE.data, subtotal: usd("10.00"), tax_amount: usd("0.90"), tax_behavior: "exclusive", total: usd("9.90"), usd_total: usd("9.90") },
+    };
+    const { raw, headers } = signed(discounted);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(900);
+    expect(ev.saleSnapshot).toMatchObject({ subtotal_usd: 10, tax_usd: 0.9, total_usd: 9.9, tax_rate_pct: 10 });
+  });
+
+  it("books a discounted sale with no tax at the discounted total", async () => {
+    const promoNoTax = {
+      ...SALE,
+      data: { ...SALE.data, subtotal: usd("10.00"), tax_amount: null, tax_behavior: null, total: usd("9.00"), usd_total: usd("9.00") },
+    };
+    const { raw, headers } = signed(promoNoTax);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(900);
+    expect(ev.saleSnapshot).toMatchObject({ subtotal_usd: 10, tax_usd: 0, total_usd: 9, tax_rate_pct: 0 });
+  });
+
+  it("records a null FX rate, not Infinity, when the derived rate overflows", async () => {
+    // presentment ~1e307 over total 0.01 makes the derived rate exceed the finite range. Recording Infinity would fail the insert.
+    const overflow = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        subtotal: usd("0.01"),
+        tax_amount: null,
+        tax_behavior: null,
+        total: usd("0.01"),
+        usd_total: usd("0.01"),
+        presentment_total: { amount: `1${"0".repeat(307)}`, currency: "egp", decimals: 2, display_decimals: 2 },
+        presentment_tax_amount: null,
+      },
+    };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(overflow);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot?.fx_rate_presentment_per_usd).toBeNull();
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate is not finite; recorded as not recorded", { saleId: "pay_native_001" });
   });
 
   it("records a null FX rate, not zero, when the presentment total is zero", async () => {
@@ -308,13 +377,13 @@ describe("WhopAdapter", () => {
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
   });
 
-  it("refuses a tax amount on a zero subtotal with 400, because the stored tax rate would be silently zero", async () => {
+  it("refuses a pre-tax amount above a zero subtotal with 400, because a discount cannot raise the price", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const bad = { ...SALE, data: { ...SALE.data, subtotal: usd("0.00"), tax_amount: usd("1.26") } };
     const { raw, headers } = signed(bad);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the subtotal" });
-    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: tax_amount exceeds subtotal");
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Whop total less tax exceeds the subtotal" });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: total less tax exceeds subtotal");
   });
 
   it("refuses a presentment tax above the presentment total with 400, so no negative presentment subtotal is written", async () => {
