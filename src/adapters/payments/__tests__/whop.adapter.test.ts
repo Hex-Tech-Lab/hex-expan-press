@@ -368,6 +368,44 @@ describe("WhopAdapter", () => {
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate exceeds numeric(14,4); recorded as not recorded", { saleId: "pay_native_001" });
   });
 
+  it("records no FX interval when the presentment is at or below its half unit, so no negative low bound is stored", async () => {
+    // presentment 0.01 with 0 decimals has a half unit of 0.5, which is above the amount. The low bound would be negative.
+    const tiny = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        subtotal: usd("10.00"),
+        tax_amount: null,
+        tax_behavior: null,
+        total: usd("10.00"),
+        usd_total: usd("10.00"),
+        presentment_total: { amount: "0.01", currency: "egp", decimals: 0, display_decimals: 0 },
+        presentment_tax_amount: null,
+      },
+    };
+    const { raw, headers } = signed(tiny);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot).toMatchObject({ fx_rate_low: null, fx_rate_high: null });
+  });
+
+  it("refuses a presentment tax in a different currency from the presentment total, with 400", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const mismatch = {
+      ...SALE,
+      data: { ...SALE.data, presentment_total: localCurrency("565.22", "egp"), presentment_tax_amount: usd("1.26") },
+    };
+    const { raw, headers } = signed(mismatch);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({
+      isValid: false,
+      httpStatus: 400,
+      error: "Whop presentment tax currency differs from the presentment total currency",
+    });
+    expect(errSpy).toHaveBeenCalledWith("[whop.adapter] refused: presentment tax currency differs from presentment total currency");
+  });
+
   it("records a null FX rate, not zero, when the presentment total is zero", async () => {
     const zeroPresentment = {
       ...SALE,
