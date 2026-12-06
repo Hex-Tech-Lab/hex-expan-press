@@ -47,6 +47,9 @@ import type {
 
 const STANDARD_WEBHOOK_HEADERS = ["webhook-id", "webhook-timestamp", "webhook-signature"] as const;
 const SALE_EVENT_TYPE = "payment.succeeded";
+// Refund events are claimed so they are recorded (quarantined, manual review), never silently ignored. They are not applied
+// automatically: a refund is decided by the seller and processed by Whop, and the sale record is changed only by a reviewed step.
+const REFUND_EVENT_TYPES: ReadonlySet<string> = new Set(["refund.created", "refund.updated"]);
 const STRICT_DECIMAL_RE = /^(\d+)(?:\.(\d+))?$/;
 
 /** Parse a non-negative major-unit decimal string to integer cents without floating-point math. */
@@ -388,8 +391,16 @@ function applyQuoteToFx(fx: FxRecord, quoteId: string, presentmentCurrency: stri
   };
 }
 
+export interface WhopAdapterOptions {
+  /** Claim refund events. Only the per-provider Whop route sets this. The shared route leaves it off, because Polar uses the
+   *  same Standard Webhooks headers and the same refund event names, and a Whop claim there would take Polar's refunds. */
+  claimRefunds?: boolean;
+}
+
 export class WhopAdapter implements PaymentProviderPort {
   readonly providerName = "whop";
+
+  constructor(private readonly options: WhopAdapterOptions = {}) {}
 
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body: string): boolean {
     // The header name comes from the registry only. A missing setting refuses the delivery rather than guessing a header.
@@ -401,12 +412,9 @@ export class WhopAdapter implements PaymentProviderPort {
 
     try {
       const parsed: unknown = JSON.parse(body);
-      return (
-        parsed !== null &&
-        typeof parsed === "object" &&
-        !Array.isArray(parsed) &&
-        (parsed as { type?: unknown }).type === SALE_EVENT_TYPE
-      );
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+      const type = (parsed as { type?: unknown }).type;
+      return typeof type === "string" && (type === SALE_EVENT_TYPE || (this.options.claimRefunds === true && REFUND_EVENT_TYPES.has(type)));
     } catch (err) {
       console.error("[whop-claim] body is not JSON; not claimed by Whop", err instanceof Error ? err.name : "unknown error");
       return false;
@@ -468,6 +476,15 @@ export class WhopAdapter implements PaymentProviderPort {
 
     try {
       const minimal = MinimalWhopEventSchema.safeParse(verified);
+      if (minimal.success && REFUND_EVENT_TYPES.has(minimal.data.type)) {
+        // A verified refund is refused with 422 (terminal, provider stops retrying). The handler quarantines it, so the
+        // delivery is recorded for manual review and nothing is applied to the sale.
+        return {
+          isValid: false,
+          error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
+          httpStatus: 422,
+        };
+      }
       if (minimal.success && minimal.data.type !== SALE_EVENT_TYPE) {
         console.info(`[whop.adapter] ignoring non-sale event type=${minimal.data.type}`);
         return {

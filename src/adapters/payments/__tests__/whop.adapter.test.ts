@@ -589,15 +589,30 @@ describe("WhopAdapter", () => {
     expect(infoSpy).toHaveBeenCalled();
   });
 
-  it("canHandleWebhook requires webhook-signature header and type payment.succeeded", () => {
+  it("canHandleWebhook requires webhook-signature header and a sale or refund event type", () => {
     const adapter = new WhopAdapter();
     const saleBody = JSON.stringify({ type: "payment.succeeded", data: {} });
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, saleBody)).toBe(true);
     expect(adapter.canHandleWebhook({}, saleBody)).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": ["v1,a", "v1,b"] }, saleBody)).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "order.paid", data: {} }))).toBe(false);
+    // The shared route does not claim refund events (Polar uses the same names). Only the per-provider Whop route does.
+    const refundBody = JSON.stringify({ type: "refund.created", data: {} });
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(false);
+    const routeAdapter = new WhopAdapter({ claimRefunds: true });
+    expect(routeAdapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(true);
+    expect(routeAdapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "refund.updated", data: {} }))).toBe(true);
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, "{bad json")).toBe(false);
+  });
+
+  it("a verified refund event is refused with 422 for manual review and never becomes a sale", async () => {
+    const { raw, headers } = signed({ type: "refund.created", data: { id: "pay_refund_001", payment_id: "pay_native_001" } });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(false);
+    if (res.isValid) throw new Error("expected a refusal");
+    expect(res.httpStatus).toBe(422);
+    expect(res.error).toContain("recorded for manual review");
   });
 
   it("createCheckout returns empty checkoutUrl for whop", async () => {
