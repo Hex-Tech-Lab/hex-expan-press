@@ -5,6 +5,7 @@ import { SupabaseAdapter } from "../../../../../src/adapters/database/supabase.a
 import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process_esign_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { clientIp } from "../../../../src/lib/client-ip";
 
 export const runtime = "nodejs";
@@ -17,11 +18,12 @@ const MAX_BODY_BYTES = 1_048_576;
  *  the caller can bound a stalled Supabase request. */
 async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signal: AbortSignal): Promise<void> {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) return;
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, key);
+    // getSupabaseAdmin() verifies the database target first; a refusal is reported to Sentry and thrown to the catch.
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) {
+      console.error("[esign-webhook] terminal-reject audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset");
+      return;
+    }
     const { error } = await supabase
       .from("audit_log")
       .insert({

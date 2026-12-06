@@ -5,6 +5,7 @@ import { WebhookValidationError } from "../../../../../src/domain/webhook/webhoo
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
+import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
@@ -15,15 +16,13 @@ import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/web
  */
 async function record503Audit(details: { provider?: string; sale_id?: string; reason: string }, signal: AbortSignal): Promise<void> {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) {
+    // getSupabaseAdmin() verifies the database target first; a refusal is reported to Sentry and thrown to the catch below.
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) {
       // Unconfigured Supabase: nothing durable to write. Logged so the missing row is visible to operators.
       console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=WEBHOOK_503_RETRYING reason=${details.reason})`);
       return;
     }
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
     if (error) console.error("[billing-webhook] 503 audit insert failed:", error.message);
   } catch (err) {
@@ -276,14 +275,12 @@ async function writeTerminalAudit(
   idempotencyKey?: string,
 ): Promise<boolean> {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) {
+    // getSupabaseAdmin() verifies the database target first; a refusal is reported to Sentry and thrown to the catch below.
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) {
       console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=${event} reason=${reason})`);
       return false;
     }
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, key);
     const row = {
       event,
       details: { ...auditContext(headers, bodyBuffer.toString("utf8")), reason, payload_sha256: createHash("sha256").update(bodyBuffer).digest("hex") },

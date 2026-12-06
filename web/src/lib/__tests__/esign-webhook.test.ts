@@ -130,7 +130,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("FIRMA_API_BASE", "https://api.firma.test/functions/v1/signing-request-api");
     vi.stubEnv("FIRMA_API_KEY", "unit-test-firma-key");
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
 
@@ -320,7 +320,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const [signedUrl] = fetchMock.mock.calls[1] as unknown as [string];
     expect(signedUrl).toContain("/object/sign/");
     const [putUrl, putInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
-    expect(putUrl).toBe(`https://unit.test.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
+    expect(putUrl).toBe(`https://wmagphohfsbjolssqctf.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
     expect(putInit.method).toBe("PUT");
     expect(putInit.headers).toMatchObject({
       "Content-Type": "application/pdf",
@@ -331,7 +331,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const uploadedBytes = new Uint8Array(putInit.body as Uint8Array);
     expect(uploadedBytes).toEqual(AGREEMENT_PDF_BYTES);
     const [verifyUrl] = fetchMock.mock.calls[3] as unknown as [string];
-    expect(verifyUrl).toBe(`https://unit.test.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
+    expect(verifyUrl).toBe(`https://wmagphohfsbjolssqctf.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
   });
 
   it("emits a command that satisfies the submit_consent RPC contract (real Firma-shaped ids)", async () => {
@@ -439,7 +439,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         }),
       }),
     }));
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
     const { POST } = await import("../../../app/api/esign/webhook/route");
@@ -490,7 +490,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         }),
       }),
     }));
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
     const { POST } = await import("../../../app/api/esign/webhook/route");
@@ -522,7 +522,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         }),
       }),
     }));
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "");
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -560,7 +560,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         }),
       }),
     }));
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
     const { POST } = await import("../../../app/api/esign/webhook/route");

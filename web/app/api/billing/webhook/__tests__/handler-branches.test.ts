@@ -60,7 +60,7 @@ describe("billing webhook handler: edge branches", () => {
     state.signals = [];
     state.insertImpl = async () => ({ error: null });
     state.upsertImpl = async () => ({ error: null });
-    vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-key");
   });
 

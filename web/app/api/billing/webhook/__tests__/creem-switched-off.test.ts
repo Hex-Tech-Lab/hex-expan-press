@@ -56,7 +56,7 @@ describe("switched-off Creem rail: validly signed refund (F-17)", () => {
     insertFails.on = false;
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("CREEM_WEBHOOK_SECRET", SECRET);
-    vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
   });
   afterEach(() => vi.unstubAllEnvs());

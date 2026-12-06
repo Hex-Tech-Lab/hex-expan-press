@@ -45,7 +45,7 @@ describe("Polar switched off (launch switch)", () => {
 
   it("refuses a correctly signed Polar sale while the switch is off", async () => {
     // The 400 is only given once the switched-off audit row is written, so the audit write must succeed here.
-    vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);

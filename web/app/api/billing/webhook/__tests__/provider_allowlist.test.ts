@@ -121,7 +121,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
     supa.writes = [];
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");

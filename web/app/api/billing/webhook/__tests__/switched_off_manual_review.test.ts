@@ -44,7 +44,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     insertFails.on = false;
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
-    vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
   });
   afterEach(() => vi.unstubAllEnvs());
