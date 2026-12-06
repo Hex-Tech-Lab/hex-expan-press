@@ -5,7 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }));
 vi.mock("@sentry/core", () => ({ captureMessage }));
 
-import { DEFAULT_GLOBAL, loadEndpointsSection, loadStorefrontSection } from "../src/settings_registry";
+import {
+  DEFAULT_GLOBAL,
+  loadBookPreviewSection,
+  loadBrandingSection,
+  loadDeliverySection,
+  loadEmailAddressSection,
+  loadEndpointsSection,
+  loadPaymentsSection,
+  loadStorefrontSection,
+  loadUsageWatchSection,
+} from "../src/settings_registry";
 
 describe("registry fallback warnings are sent to Sentry", () => {
   beforeEach(() => {
@@ -29,6 +39,25 @@ describe("registry fallback warnings are sent to Sentry", () => {
   it("an absent section sends nothing to Sentry", () => {
     loadEndpointsSection(undefined);
     expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  // Regression: a truthy scalar section used to reach the `in` operator and throw a TypeError. Each loader must fall back to
+  // its defaults, not throw, and report the problem.
+  it.each([
+    ["payments", () => loadPaymentsSection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.payments],
+    ["branding", () => loadBrandingSection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.branding],
+    ["usage_watch", () => loadUsageWatchSection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.usage_watch],
+    ["delivery", () => loadDeliverySection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.delivery],
+    ["email_address", () => loadEmailAddressSection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.email_address],
+    ["book_preview", () => loadBookPreviewSection("bad" as unknown as Record<string, unknown>), DEFAULT_GLOBAL.book_preview],
+    ["paddle.overlay", () => loadPaymentsSection({ paddle: { overlay: "bad" } } as unknown as Record<string, unknown>).paddle.overlay, DEFAULT_GLOBAL.payments.paddle.overlay],
+  ])("a scalar %s section falls back to its defaults without throwing, and is reported", (section, load, defaults) => {
+    const out = load();
+    expect(out).toEqual(defaults);
+    expect(captureMessage).toHaveBeenCalledWith(
+      "settings-registry fallback",
+      expect.objectContaining({ extra: expect.objectContaining({ reason: expect.stringContaining(section) }) }),
+    );
   });
 
   // Regression: a truthy scalar storefront section used to reach the `in` operator and throw a TypeError.
