@@ -26,7 +26,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { POST } from "../route";
+import { POST } from "./shared-route-handler";
 
 const post = () =>
   POST(new Request("https://expanpress.com/api/billing/webhook", {

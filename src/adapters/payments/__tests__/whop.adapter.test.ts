@@ -596,12 +596,10 @@ describe("WhopAdapter", () => {
     expect(adapter.canHandleWebhook({}, saleBody)).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": ["v1,a", "v1,b"] }, saleBody)).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "order.paid", data: {} }))).toBe(false);
-    // The shared route does not claim refund events (Polar uses the same names). Only the per-provider Whop route does.
+    // Refund notices come from the registry (refund_events) and are claimed so they are recorded, never ignored.
     const refundBody = JSON.stringify({ type: "refund.created", data: {} });
-    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(false);
-    const routeAdapter = new WhopAdapter({ claimRefunds: true });
-    expect(routeAdapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(true);
-    expect(routeAdapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "refund.updated", data: {} }))).toBe(true);
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(true);
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "refund.updated", data: {} }))).toBe(true);
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, "{bad json")).toBe(false);
   });

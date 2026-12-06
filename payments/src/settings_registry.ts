@@ -2549,6 +2549,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     signature_header: "webhook-signature",
     signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
     sale_event: "payment.succeeded",
+    // Refund notices the Whop route claims and refuses for manual review (never applied automatically).
+    refund_events: ["refund.created", "refund.updated"],
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
