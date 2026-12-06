@@ -1,0 +1,26 @@
+scripts/__tests__/test_check_workflow_events.py
+  s_0c865bbd36aa90::t_26a77b77c4e3c4 15-16,18-23,25-26,31-32,35-36,39-40,46-47,50-51,54-55,58,60-67,70-73,76-86
+  s_0c865bbd36aa90::t_1c50692f19e795 1-14,17,24,27-30,33-34,37-38,41-45,48-49,52-53,56-57,59,68-69,74-75,87-90
+scripts/ci/check_workflow_events.py
+  s_0c865bbd36aa90::t_b865b778c8f5a0 47-48,50,52,58,64-65,68,81
+  s_0c865bbd36aa90::t_bad9de5dab31c3 9-11,25-26,29
+  s_0c865bbd36aa90::t_0057cf615de42c 1-8,12-24,27-28,30-46,49,51,53-57,59-63,66-67,69-80,82-86
+.github/security/allowed-events.json
+  s_0c865bbd36aa90::t_9234a9af450221 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bedc62b43b5feb7a82c69d0d454eca30cd1e50fd",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
