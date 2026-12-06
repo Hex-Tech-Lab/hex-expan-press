@@ -14,3 +14,14 @@ const TEST_PROJECT_HEALTH = "https://wmagphohfsbjolssqctf.supabase.co/auth/v1/he
 process.env.SUPABASE_TARGET_ENV = "test";
 
 setDatabaseTargetFetch(async (url) => ({ status: url === TEST_PROJECT_HEALTH ? 200 : 401 }));
+
+// A test must never reach a real Supabase project. Any other request to a *.supabase.co host that is not mocked fails here,
+// loudly, instead of touching the sandbox database.
+const realFetch = globalThis.fetch;
+globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (/^https:\/\/[a-z0-9-]+\.supabase\.co(\/|$)/.test(url)) {
+    return Promise.reject(new Error(`test attempted an unmocked Supabase request: ${url.split("?")[0]}`));
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
