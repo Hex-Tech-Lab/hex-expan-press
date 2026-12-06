@@ -19,7 +19,7 @@ type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; da
 /** Reads a settings file across candidate directories. If any candidate exists but cannot be
  *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
  *  fall back to a secondary copy). */
-function readRegistryResult(name: string): RegistryRead {
+export function readRegistryResult(name: string): RegistryRead {
   let sawInvalid = false;
   let firstOk: Record<string, unknown> | null = null;
   for (const dir of CANDIDATE_DIRS) {
@@ -88,7 +88,7 @@ function reportToSentry(
   });
 }
 
-function warnFallback(file: string, why: string): void {
+export function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
   reportToSentry(file, why, { expected_dir: CANDIDATE_DIRS[0] }, isMissingFault(why) ? "missing" : "invalid");
 }
@@ -2713,11 +2713,13 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   for (const [name, value] of Object.entries(payments)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       console.error(`[settings-registry] providers.json '${name}' is not an object — dropped (off)`);
+      reportToSentry("providers.json", `'${name}' is not an object — dropped (off)`);
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
       console.error(`[settings-registry] providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`);
+      reportToSentry("providers.json", `'${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`);
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2734,11 +2736,13 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   }
   if (read.kind === "invalid") {
     console.error("[settings-registry] providers.json exists but cannot be used — ALL providers OFF (fail closed)");
+    reportToSentry("providers.json", "exists but cannot be used — ALL providers OFF (fail closed)");
     return allProvidersOff();
   }
   const payments = read.data["payments"];
   if (!payments || typeof payments !== "object" || Array.isArray(payments)) {
     console.error("[settings-registry] providers.json has no usable 'payments' section — ALL providers OFF (fail closed)");
+    reportToSentry("providers.json", "has no usable 'payments' section — ALL providers OFF (fail closed)");
     return allProvidersOff();
   }
   return parsePaymentProviders(payments as Record<string, unknown>);

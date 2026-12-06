@@ -2,7 +2,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isMissingFault, loadEndpointsSection, resetRegistryInvalidFaultsForTest } from "../src/settings_registry";
+import {
+  loadEndpointsSection,
+  registryInvalidFaults,
+  resetRegistryInvalidFaultsForTest,
+  warnFallback,
+} from "../src/settings_registry";
 import { runScript } from "../src/script_runtime";
 
 const savedExitCode = process.exitCode;
@@ -40,11 +45,28 @@ describe("runScript", () => {
   });
 
   it("a missing settings file is reported but does not fail the script", async () => {
-    expect(isMissingFault("missing/unreadable")).toBe(true);
-    expect(isMissingFault("missing")).toBe(true);
-    expect(isMissingFault("invalid endpoints section (expected object)")).toBe(false);
+    // The real missing path: the loader calls warnFallback with a missing reason, which must not be recorded as a fault.
+    warnFallback("providers.json", "missing");
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("providers.json missing"));
+    expect(registryInvalidFaults()).toEqual([]);
     await runScript(() => undefined);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it("an invalid settings value through warnFallback fails the script", async () => {
+    warnFallback("global.json", "invalid endpoints section (expected object)");
+    await runScript(() => undefined);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("errorExitCode replaces the default code 1 for a thrown error", async () => {
+    await runScript(
+      () => {
+        throw new Error("cannot run");
+      },
+      { errorExitCode: 2 },
+    );
+    expect(process.exitCode).toBe(2);
   });
 });
 

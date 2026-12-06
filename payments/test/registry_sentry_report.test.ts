@@ -36,6 +36,21 @@ describe("registry fallback warnings are sent to Sentry", () => {
     );
   });
 
+  it("an array section is reported and falls back to its defaults", () => {
+    const out = loadBrandingSection([1, 2] as unknown as Record<string, unknown>);
+    expect(out).toEqual(loadBrandingSection({}));
+    expect(captureMessage).toHaveBeenCalledWith(
+      "settings-registry fallback",
+      expect.objectContaining({ extra: expect.objectContaining({ reason: "invalid branding section (expected object)" }) }),
+    );
+  });
+
+  it("a null section is absent: defaults and no Sentry event", () => {
+    const out = loadBrandingSection(null as unknown as Record<string, unknown>);
+    expect(out).toEqual(DEFAULT_GLOBAL.branding);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
   it("an absent section sends nothing to Sentry", () => {
     loadEndpointsSection(undefined);
     expect(captureMessage).not.toHaveBeenCalled();
