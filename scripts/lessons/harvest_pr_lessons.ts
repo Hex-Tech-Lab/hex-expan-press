@@ -21,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO, fetchPrPayload, type Exec, type RawPayload } from "./gh_payload.ts";
 import { classifyVector, type Vector } from "./vectors.ts";
+import { runScript } from "../../payments/src/script_runtime";
 
 export { REPO, fetchPrPayload, parseConcatenatedJsonArrays } from "./gh_payload.ts";
 export type { Exec, RawPayload } from "./gh_payload.ts";
@@ -455,10 +456,7 @@ function main(argv: string[]): number {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
+  void runScript(() => {
     process.exitCode = main(process.argv.slice(2));
-  } catch (err) {
-    console.error(`harvest_pr_lessons: ${(err as Error).message}`);
-    process.exitCode = 1;
-  }
+  });
 }

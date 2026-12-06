@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
+import { runScript } from "../payments/src/script_runtime";
 
 export type EmailRoleKey = "support" | "billing" | "privacy" | "legal";
 
@@ -82,5 +83,5 @@ function main(): void {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  main();
+  void runScript(main);
 }

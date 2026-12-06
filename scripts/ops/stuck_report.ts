@@ -24,6 +24,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
+import { runScript } from "../../payments/src/script_runtime";
 
 export type Env = Record<string, string | undefined>;
 export type HttpFetch = typeof fetch;
@@ -260,13 +261,9 @@ const isEntry = isDirectRun(process.argv[1], import.meta.url);
 if (isEntry) {
   dotenv.config({ quiet: true, override: true });
   const settings = settingsFromGlobal();
-  collectStuck(process.env, fetch, Date.now(), settings)
-    .then((report) => {
-      process.stdout.write(renderStuck(report, settings.stuck_claim_after_seconds));
-      process.exitCode = exitCodeForStuck(report);
-    })
-    .catch((err: unknown) => {
-      process.stderr.write(`stuck_report could not decide: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exitCode = 2;
-    });
+  void runScript(async () => {
+    const report = await collectStuck(process.env, fetch, Date.now(), settings);
+    process.stdout.write(renderStuck(report, settings.stuck_claim_after_seconds));
+    process.exitCode = exitCodeForStuck(report);
+  }, { errorExitCode: 2 });
 }

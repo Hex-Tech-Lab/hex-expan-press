@@ -4,6 +4,7 @@ dotenv.config();
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { putR2ObjectIf, statR2Object, type StatR2ObjectResult } from "../src/adapters/storage/r2.adapter";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
+import { runScript } from "../payments/src/script_runtime";
 
 export interface SyncOptions {
   supabaseUrl?: string;
@@ -409,15 +410,10 @@ export async function syncSupabaseToR2(options: SyncOptions = {}): Promise<SyncR
 // Direct execution via CLI (e.g. `pnpm dlx tsx scripts/sync-supabase-to-r2.ts` or `tsx scripts/sync-supabase-to-r2.ts`)
 if (process.argv[1] && process.argv[1].includes("sync-supabase-to-r2")) {
   // parsePrefixArg runs inside the promise chain so a malformed --prefix reaches the .catch handler.
-  Promise.resolve()
-    .then(() => syncSupabaseToR2({ prefix: parsePrefixArg(process.argv) }))
-    .then((result) => {
-      if (result.failed > 0) {
-        process.exitCode = 1;
-      }
-    })
-    .catch((err) => {
-      console.error("💥 Fatal error during sync script execution:", err);
-      process.exit(1);
-    });
+  void runScript(async () => {
+    const result = await syncSupabaseToR2({ prefix: parsePrefixArg(process.argv) });
+    if (result.failed > 0) {
+      process.exitCode = 1;
+    }
+  });
 }

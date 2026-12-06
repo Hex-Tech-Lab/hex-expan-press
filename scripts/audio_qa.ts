@@ -22,6 +22,7 @@ import {
   type OnionLayerResult,
   type PersonaScore,
 } from "./audio_qa_layers";
+import { runScript } from "../payments/src/script_runtime";
 
 function decodeAudioSegmentPcm(ffmpegBin: string, inputPath: string, startMs: number, endMs: number): Float32Array {
   const args = [
@@ -274,8 +275,5 @@ async function main(): Promise<void> {
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
-  main().catch((err) => {
-    console.error("[audio_qa] Fatal error:", err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
+  void runScript(main);
 }

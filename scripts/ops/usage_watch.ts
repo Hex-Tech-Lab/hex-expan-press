@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import dotenv from "dotenv";
 import { GLOBAL, type UsageWatchSettings } from "../../payments/src/settings_registry.ts";
+import { runScript } from "../../payments/src/script_runtime";
 
 export type Status = "OK" | "WARN" | "UNKNOWN";
 export type Unit = "count" | "bytes" | "hours";
@@ -345,8 +346,5 @@ async function main(): Promise<void> {
 
 const isEntry = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntry) {
-  main().catch((err) => {
-    process.stderr.write(`usage_watch failed: ${err instanceof Error ? err.message : String(err)}\n`);
-    process.exitCode = 2;
-  });
+  void runScript(main, { errorExitCode: 2 });
 }

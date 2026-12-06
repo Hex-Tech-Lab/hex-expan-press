@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import { buildPaddleCheckoutStylesPayload } from "../../payments/src/checkout_branding.ts";
+import { runScript } from "../../payments/src/script_runtime";
 
 export interface SyncPaddleStylesResult {
   apiBase: string;
@@ -65,8 +66,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  main().catch((err: unknown) => {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exitCode = 1;
-  });
+  void runScript(main);
 }

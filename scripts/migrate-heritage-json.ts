@@ -33,6 +33,7 @@ import dotenv from "dotenv";
 import { getSupabaseAdmin } from "../payments/src/supabase_admin.ts";
 import { currentTierPriceUsd } from "../payments/src/pricing_tier_cascade.ts";
 import { portRails } from "./lib/heritage-rails.ts";
+import { runScript } from "../payments/src/script_runtime";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -308,7 +309,4 @@ async function main(): Promise<void> {
   console.log(`[port] ${dryRun ? "DRY RUN complete — no writes performed" : "heritage port complete (idempotent)"}`);
 }
 
-main().catch((err) => {
-  console.error(`[port] FATAL: ${(err as Error).message}`);
-  process.exitCode = 1;
-});
+void runScript(main);

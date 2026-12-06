@@ -52,10 +52,35 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
+/** Invalid-value problems seen in this process. A one-shot payments script (payments/src/script_runtime.ts) exits 1 when this
+ *  is non-empty. A missing file is reported but not recorded here: production runs with no file. */
+const invalidFaults: string[] = [];
+const MISSING_REASONS = new Set(["missing/unreadable", "missing"]);
+
+/** True when a registry warning means the file is absent or unreadable, which is a normal production state. */
+export function isMissingFault(reason: string): boolean {
+  return MISSING_REASONS.has(reason);
+}
+
+export function registryInvalidFaults(): readonly string[] {
+  return [...invalidFaults];
+}
+
+/** Test-only: clears the recorded faults between cases. */
+export function resetRegistryInvalidFaultsForTest(): void {
+  invalidFaults.length = 0;
+}
+
 /** Sends one registry problem to Sentry (CLAUDE rule 11: nothing fails silently). The message is fixed so every fallback groups
  *  into one Sentry issue; the detail goes in `extra`. Without an initialised client (scripts, tests) the call is a no-op and
  *  the console line still records the problem. */
-function reportToSentry(file: string, reason: string, extra: Record<string, unknown> = {}): void {
+function reportToSentry(
+  file: string,
+  reason: string,
+  extra: Record<string, unknown> = {},
+  kind: "missing" | "invalid" = "invalid",
+): void {
+  if (kind === "invalid") invalidFaults.push(`${file}: ${reason}`);
   Sentry.captureMessage("settings-registry fallback", {
     level: "warning",
     tags: { component: "settings-registry", file },
@@ -65,7 +90,7 @@ function reportToSentry(file: string, reason: string, extra: Record<string, unkn
 
 function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
-  reportToSentry(file, why, { expected_dir: CANDIDATE_DIRS[0] });
+  reportToSentry(file, why, { expected_dir: CANDIDATE_DIRS[0] }, isMissingFault(why) ? "missing" : "invalid");
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of

@@ -51,6 +51,7 @@ import {
   writeAudioBytesAtomically,
   type NarrationLock,
 } from "./narrate_book_preview_cache";
+import { runScript } from "../payments/src/script_runtime";
 
 export {
   acquireNarrationLock,
@@ -486,8 +487,5 @@ async function main(): Promise<void> {
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
-  main().catch((err) => {
-    console.error("[narrate_book_preview] Fatal error:", err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
+  void runScript(main);
 }
