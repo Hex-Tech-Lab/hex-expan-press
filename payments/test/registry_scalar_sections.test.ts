@@ -129,6 +129,34 @@ describe("paddle and paddle.api_base inside the payments section", () => {
   });
 });
 
+// Nested objects that were read without a shape check (branding.colors, usage_watch.vercel/supabase/upstash/endpoints):
+// a scalar must resolve to the same result as an absent value and be reported.
+describe("nested objects read without a shape check were silent: now reported", () => {
+  it("a scalar branding.colors resolves like an absent one and is reported", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadBrandingSection({ colors: "bad" } as unknown as Record<string, unknown>);
+    expect(out).toEqual(loadBrandingSection({}));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section branding.colors is not an object"));
+  });
+
+  it.each(["vercel", "supabase", "upstash", "endpoints"] as const)(
+    "a scalar usage_watch.%s resolves like an absent one and is reported",
+    (key) => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const out = loadUsageWatchSection({ [key]: "bad" } as unknown as Record<string, unknown>);
+      expect(out).toEqual(loadUsageWatchSection({}));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`section usage_watch.${key} is not an object`));
+    },
+  );
+
+  it("an absent usage_watch.vercel is silent", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    loadUsageWatchSection({});
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+});
+
 describe("sectionOverlay: the eight top-level global.json sections merged over their defaults", () => {
   it.each([
     ["a string", "bad"],

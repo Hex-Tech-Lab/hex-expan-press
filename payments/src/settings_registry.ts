@@ -1438,9 +1438,7 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     return fallback;
   };
   const isHex = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim());
-  const rawColors = (raw.colors && typeof raw.colors === "object" && !Array.isArray(raw.colors)
-    ? raw.colors
-    : {}) as Record<string, unknown>;
+  const rawColors = sectionOverlay("branding.colors", raw.colors);
   const hex = (key: keyof BrandCheckoutSettings["colors"]): string => {
     const candidate = rawColors[key];
     if (isHex(candidate)) return candidate.trim();
@@ -1605,12 +1603,11 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
     return fallback;
   };
   const positive = (value: number): boolean => value > 0;
-  const sub = (name: "vercel" | "supabase" | "upstash"): Record<string, unknown> =>
-    (raw[name] && typeof raw[name] === "object" ? raw[name] : {}) as Record<string, unknown>;
+  const sub = (name: "vercel" | "supabase" | "upstash"): Record<string, unknown> => sectionOverlay(`usage_watch.${name}`, raw[name]);
   const v = sub("vercel");
   const s = sub("supabase");
   const u = sub("upstash");
-  const endpoints = (raw.endpoints && typeof raw.endpoints === "object" ? raw.endpoints : {}) as Record<string, unknown>;
+  const endpoints = sectionOverlay("usage_watch.endpoints", raw.endpoints);
   const str = (candidate: unknown, fallback: string, key: string): string => {
     if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
     if (candidate !== undefined) fallbacks.push(key);
@@ -1692,7 +1689,7 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
   // A scalar admin section is reported and read as empty, so the env overrides below still apply (env wins over the file).
-  const r = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : sectionFallback("admin", raw, {})) as Partial<
+  const r = sectionOverlay("admin", raw) as Partial<
     GlobalSettings["admin"]
   > &
     Record<string, unknown>;
@@ -1835,8 +1832,7 @@ export function loadEmailAddressSection(raw: Record<string, unknown> | undefined
  *  `.includes` a substring match; a number would throw inside sendEmail's error path). */
 export function loadEmailSection(raw: Record<string, unknown> | undefined): GlobalSettings["email"] {
   const defaults = DEFAULT_GLOBAL.email;
-  const rawEmail: Record<string, unknown> =
-    raw && typeof raw === "object" && !Array.isArray(raw) ? raw : sectionFallback("email", raw, {} as Record<string, unknown>);
+  const rawEmail = sectionOverlay("email", raw);
   const merged = { ...defaults, ...rawEmail } as GlobalSettings["email"];
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
