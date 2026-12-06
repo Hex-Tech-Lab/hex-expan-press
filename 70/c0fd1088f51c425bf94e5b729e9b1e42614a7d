@@ -1,0 +1,21 @@
+transcribe.ts
+  s_0c865bbd36aa90::t_007a35bb28fc7f 197-200
+payments/test/registry_sentry_report.test.ts
+  s_0c865bbd36aa90::t_6a6590eb094215 299-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70c0fd1088f51c425bf94e5b729e9b1e42614a7d",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
