@@ -4,8 +4,8 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 
 /**
- * Retired shared billing webhook endpoint (retired 2026-12-06). Every provider now has its own route; Whop's is
- * /api/billing/webhook/whop. This endpoint processes nothing and writes nothing. It answers 410 Gone and sends a Sentry
+ * Retired shared billing webhook endpoint (retired 2026-12-06). Providers are served by their own routes; at present the only
+ * one is Whop's, /api/billing/webhook/whop. This endpoint processes nothing and writes nothing. It answers 410 Gone and sends a Sentry
  * event for every hit, so a provider still pointed here is visible instead of silently dropped.
  * The body is neither read nor stored (it can carry buyer data). Only the presence of a signature header is used, as a
  * coarse provider hint for the operator.
