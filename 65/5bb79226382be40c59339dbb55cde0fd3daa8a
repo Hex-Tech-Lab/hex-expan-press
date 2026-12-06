@@ -1,0 +1,37 @@
+payments/test/registry_file_reports.test.ts
+  s_0c865bbd36aa90::t_35bfbf7bbbc317 192-200
+  s_0c865bbd36aa90::t_dbd259c598a9e9 109-113
+  s_0c865bbd36aa90::t_4aede3663f3139 103-108
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_d0a6760debb5d4 2894,2896-2897
+payments/test/registry_sentry_report.test.ts
+  s_0c865bbd36aa90::t_0f0ce18d73df3c 188-195
+payments/src/reports.ts
+  s_0c865bbd36aa90::t_a037f19f89bf01 324-326
+  s_0c865bbd36aa90::t_0b193c3d893ab9 345-346
+scripts/qa-intel/engine/rules/quality.ts
+  s_0c865bbd36aa90::t_5f75377b81c36e 372
+  s_0c865bbd36aa90::t_137bd102352bd6 342-345
+transcribe.ts
+  s_0c865bbd36aa90::t_cd9f7b57b78f8c 52
+  s_0c865bbd36aa90::t_61b097d6fad5b2 49
+  s_0c865bbd36aa90::t_ebe81e3d9d7951 6
+scripts/qa-intel/engine/__tests__/quality-error-rules.test.ts
+  s_0c865bbd36aa90::t_e67959e3f9f740 49-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "655bb79226382be40c59339dbb55cde0fd3daa8a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
