@@ -41,6 +41,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@sentry/core": "11.0.0",
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",
     "cheerio": "1.2.0",
