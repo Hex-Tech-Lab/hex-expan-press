@@ -2877,5 +2877,133 @@
     "why": "Using 'type' as a variable/test name causes parse errors. JavaScript reserves this keyword.",
     "fix": "Rename to a non-reserved alternative: 'typetest', 'testType', etc.",
     "reason": "false positive: 'type' is a contextual keyword, not reserved; flagged identifier is the callback parameter (type: string) at line 79, not the 'import type' modifier"
+  },
+  {
+    "file": "scripts/lessons/harvest_pr_lessons.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(args.pr)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof args.pr === 'number' || typeof args.pr === 'string' ? Number(args.pr) : fallback",
+    "reason": "Pre-existing in the lessons harvester CLI. The PR number comes from the operator's own argv. Not changed by this PR. KYC-wave action: validate the argument before coercion."
+  },
+  {
+    "file": "scripts/lessons/harvest_pr_lessons.ts",
+    "severity": "low",
+    "title": "Data Quality: String truncation without ellipsis indicator",
+    "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
+    "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')",
+    "reason": "Pre-existing cosmetic truncation in harvester log output. No data is stored from it. KYC-wave action: add an ellipsis marker."
+  },
+  {
+    "file": "scripts/lessons/harvest_pr_lessons.ts",
+    "severity": "low",
+    "title": "Data Quality: String truncation without ellipsis indicator",
+    "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
+    "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')",
+    "reason": "Pre-existing cosmetic truncation in harvester log output. No data is stored from it. KYC-wave action: add an ellipsis marker."
+  },
+  {
+    "file": "scripts/lessons/harvest_pr_lessons.ts",
+    "severity": "low",
+    "title": "Data Quality: String truncation without ellipsis indicator",
+    "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
+    "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')",
+    "reason": "Pre-existing cosmetic truncation in harvester log output. No data is stored from it. KYC-wave action: add an ellipsis marker."
+  },
+  {
+    "file": "scripts/migrate-heritage-json.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv.config() leaves stale shell environment variables in control when they already exist in process.env (PR #136 usage_watch.ts:330).",
+    "fix": "Pass { override: true } to dotenv.config(...).",
+    "reason": "Pre-existing: dotenv call in a one-off migration script. Run by the operator, once. Not changed by this PR. KYC-wave action: add override: true."
+  },
+  {
+    "file": "scripts/ops/usage_watch.ts",
+    "severity": "medium",
+    "title": "Cross-Platform: LF-only string splitting",
+    "why": "1 instance(s) of .split('\\n') detected. CRLF line endings (Windows) will not be handled.",
+    "fix": "Replace .split('\\n') with .split(/\\r?\\n/) for cross-platform compatibility.",
+    "reason": "Pre-existing: usage_watch splits text on LF only. Not changed by this PR. Not yet verified whether its input can contain CRLF. KYC-wave action: verify the input, then split on /\\r?\\n/."
+  },
+  {
+    "file": "scripts/ops/usage_watch.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv.config() leaves stale shell environment variables in control when they already exist in process.env (PR #136 usage_watch.ts:330).",
+    "fix": "Pass { override: true } to dotenv.config(...).",
+    "reason": "Pre-existing: dotenv call in the usage watch cron script. Not changed by this PR. KYC-wave action: add override: true."
+  },
+  {
+    "file": "scripts/ops/usage_watch.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(value)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof value === 'number' || typeof value === 'string' ? Number(value) : fallback",
+    "reason": "Pre-existing: usage_watch coerces a value with Number() without a finiteness check. Not changed by this PR. Not yet verified whether a bad value reaches the threshold logic. KYC-wave action: verify, then guard with Number.isFinite."
+  },
+  {
+    "file": "scripts/sync-supabase-to-r2.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv.config() leaves stale shell environment variables in control when they already exist in process.env (PR #136 usage_watch.ts:330).",
+    "fix": "Pass { override: true } to dotenv.config(...).",
+    "reason": "Pre-existing: dotenv call in the R2 sync script. Operator-run. Not changed by this PR. KYC-wave action: add override: true."
+  },
+  {
+    "file": "scripts/sync-supabase-to-r2.ts",
+    "severity": "medium",
+    "title": "ARTAS V10: response body buffered whole without a byte cap",
+    "why": "res.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
+    "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole.",
+    "reason": "Pre-existing: the sync script reads a whole response body into memory with no byte cap. Not changed by this PR. Not yet verified how large the response can be. KYC-wave action: verify the size, then add a streaming byte cap."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Pre-existing: a response body is discarded in a catch with no log. Not changed by this PR. KYC-wave action: log the discarded error (rule 11)."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Pre-existing: a second response body is discarded in a catch with no log. Not changed by this PR. KYC-wave action: log the discarded error (rule 11)."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "ARTAS V10: response body buffered whole without a byte cap",
+    "why": "postRes.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
+    "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole.",
+    "reason": "Pre-existing: the upload script reads a whole response body into memory with no byte cap. Not changed by this PR. Not yet verified how large the response can be. KYC-wave action: verify the size, then add a streaming byte cap."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "ARTAS V10: response body buffered whole without a byte cap",
+    "why": "postRes.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
+    "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole.",
+    "reason": "Pre-existing: the upload script reads a whole response body into memory with no byte cap. Not changed by this PR. Not yet verified how large the response can be. KYC-wave action: verify the size, then add a streaming byte cap."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "ARTAS V10: response body buffered whole without a byte cap",
+    "why": "getRes.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
+    "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole.",
+    "reason": "Pre-existing: the upload script reads a whole response body into memory with no byte cap. Not changed by this PR. Not yet verified how large the response can be. KYC-wave action: verify the size, then add a streaming byte cap."
+  },
+  {
+    "file": "scripts/upload_sample_release.ts",
+    "severity": "medium",
+    "title": "ARTAS V10: response body buffered whole without a byte cap",
+    "why": "getRes.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
+    "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole.",
+    "reason": "Pre-existing: the upload script reads a whole response body into memory with no byte cap. Not changed by this PR. Not yet verified how large the response can be. KYC-wave action: verify the size, then add a streaming byte cap."
   }
 ]
