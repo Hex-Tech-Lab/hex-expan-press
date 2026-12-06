@@ -1,0 +1,29 @@
+payments/src/supabase_target.ts
+  s_0c865bbd36aa90::t_46dc57b7618a60 80-87
+payments/test/supabase_admin_target.test.ts
+  s_0c865bbd36aa90::t_a961727b1763da 83-92
+payments/src/supabase_admin.ts
+  s_0c865bbd36aa90::t_38914dfe2f611c 41-46
+  s_0c865bbd36aa90::t_063df0c72544a4 116,123
+  s_0c865bbd36aa90::t_f90840db46817e 36
+  s_0c865bbd36aa90::t_6c7b2e94502205 55-56
+  s_0c865bbd36aa90::t_7e6f1b93dae1f3 80,94-95,97-99
+payments/test/supabase_target.test.ts
+  s_0c865bbd36aa90::t_9927857231746c 62-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a83e04739910698d4d317973d82cbf9b74a39da6",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
