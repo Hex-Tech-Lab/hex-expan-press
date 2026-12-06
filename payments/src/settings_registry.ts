@@ -53,6 +53,13 @@ function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
 }
 
+/** A section that is present but not a JSON object (a string, number, boolean or array) falls back to its defaults and is
+ *  reported to the warning log. An absent section (undefined or null) falls back silently, as before. */
+function sectionFallback<T>(name: string, raw: unknown, defaults: T): T {
+  if (raw !== undefined && raw !== null) warnFallback("global.json", `section ${name} is not an object`);
+  return defaults;
+}
+
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
  *  environment variables, never values. The client token and the environment are read on the server with these names, because
  *  a NEXT_PUBLIC_* value is only inlined into the client bundle when it is referenced by its literal name. */
@@ -984,7 +991,7 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("paddle.overlay", raw, defaults);
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1006,7 +1013,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("payments", raw, defaults);
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1228,7 +1235,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("storefront", raw, defaults);
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1406,7 +1413,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("branding", raw, defaults);
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1573,7 +1580,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("usage_watch", raw, defaults);
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1709,7 +1716,7 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("delivery", raw, defaults);
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1793,7 +1800,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
 function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("email_address", raw, base);
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1807,7 +1814,8 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
  *  `.includes` a substring match; a number would throw inside sendEmail's error path). */
 export function loadEmailSection(raw: Record<string, unknown> | undefined): GlobalSettings["email"] {
   const defaults = DEFAULT_GLOBAL.email;
-  const rawEmail = raw ?? {};
+  const rawEmail: Record<string, unknown> =
+    raw && typeof raw === "object" && !Array.isArray(raw) ? raw : sectionFallback("email", raw, {} as Record<string, unknown>);
   const merged = { ...defaults, ...rawEmail } as GlobalSettings["email"];
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
@@ -1936,7 +1944,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("book_preview", raw, defaults);
   const fallbacks: string[] = [];
   const intField = (
     key:
