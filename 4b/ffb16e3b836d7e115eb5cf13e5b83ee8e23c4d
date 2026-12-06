@@ -1,0 +1,29 @@
+payments/src/launch_gate.ts
+  s_0c865bbd36aa90::t_0b3770a1931054 19,43-44
+payments/src/supabase_admin.ts
+  s_0c865bbd36aa90::t_c2093221ea115e 83-87
+payments/test/audit_bake_c2_hash.test.ts
+  s_0c865bbd36aa90::t_ff50b269e9e30b 12
+payments/test/launch_gate_house.test.ts
+  s_0c865bbd36aa90::t_157b984513a6cd 12
+web/app/api/admin/audit-log/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_9a4e0dd8f836fc 18-21,40
+web/src/lib/admin.ts
+  s_0c865bbd36aa90::t_7d255253eeaa9b 4,40-42,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bffb16e3b836d7e115eb5cf13e5b83ee8e23c4d",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
