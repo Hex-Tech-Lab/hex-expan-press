@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listManualReviewRefunds } from "../src/ledger.ts";
 
-const URL_BASE = "https://unit.test.supabase.co";
+const URL_BASE = "https://wmagphohfsbjolssqctf.supabase.co";
 
 function jsonRes(body: unknown, status = 200): Response {
   return {

@@ -1,20 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSupabaseAdmin, setDatabaseTargetReporter } from "../src/supabase_admin";
+import { getSupabaseAdmin, setDatabaseTargetFetch, setDatabaseTargetReporter } from "../src/supabase_admin";
 
 // The test project ref and host are the expected test ref in the settings registry (payments.database_target).
 const TEST_REF = "wmagphohfsbjolssqctf";
 const TEST_URL = `https://${TEST_REF}.supabase.co`;
 const PROD_REF = "hywqftbcjhfjegypzpzd";
 
-// The shared harness (tests/stubs/supabase-target-harness.ts) replaces fetch globally; these tests install their own counter.
+// The shared harness installs the guard's transport; these tests replace it with their own counter.
 function stubHealth(answer: (host: string, key: string) => number): { calls: string[] } {
   const calls: string[] = [];
-  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
-    const url = String(input);
-    calls.push(url);
-    const key = (init?.headers as Record<string, string> | undefined)?.apikey ?? "";
-    return new Response("{}", { status: answer(new URL(url).hostname, key) });
+  setDatabaseTargetFetch(async (input, init) => {
+    calls.push(input);
+    const key = init?.headers?.apikey ?? "";
+    return { status: answer(new URL(input).hostname, key) };
   });
   return { calls };
 }
@@ -31,6 +30,7 @@ describe("getSupabaseAdmin database target wiring", () => {
   });
 
   afterEach(() => {
+    setDatabaseTargetFetch(async (url) => ({ status: url === `${TEST_URL}/auth/v1/health` ? 200 : 401 }));
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     setDatabaseTargetReporter((err) => console.error(String(err)));

@@ -113,6 +113,13 @@ function evidenceFetchMock(): Mock {
   });
 }
 
+// vi.resetModules() gives the route a fresh guard module with the default transport, so the harness's health answer is lost.
+// Install it again on the fresh module (the test project health endpoint only).
+async function installTargetHealth(): Promise<void> {
+  const { setDatabaseTargetFetch } = await import("../../../../payments/src/supabase_admin");
+  setDatabaseTargetFetch(async (url) => ({ status: url === "https://wmagphohfsbjolssqctf.supabase.co/auth/v1/health" ? 200 : 401 }));
+}
+
 describe("esign webhook (Firma HMAC contract)", () => {
   it("rejects non-object metadata on a completed envelope", async () => {
     const { body, headers } = signedBody({
@@ -420,6 +427,7 @@ void _shapeCheck;
 describe("esign webhook route — terminal-reject quarantine (compiled sweep)", () => {
   it("a validation-failed delivery returns 400 and quarantines the event (sha256, no raw body)", async () => {
     vi.resetModules();
+    await installTargetHealth();
     // Import the error class from the same (post-reset) module graph the route uses;
     // the top-level import is a different class instance, so instanceof would miss.
     const { WebhookValidationError: FreshValidationError } = await import("../../../../src/domain/webhook/webhook_errors");
@@ -471,6 +479,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
 
   it("an unauthenticated (401) reject returns 401 and does NOT quarantine", async () => {
     vi.resetModules();
+    await installTargetHealth();
     // Import the error class from the same (post-reset) module graph the route uses;
     // the top-level import is a different class instance, so instanceof would miss.
     const { WebhookValidationError: FreshValidationError } = await import("../../../../src/domain/webhook/webhook_errors");
@@ -508,6 +517,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
 
   it("a missing FIRMA_WEBHOOK_SECRET is a server fault: 500 (retryable), logged as one, no terminal reject row", async () => {
     vi.resetModules();
+    await installTargetHealth();
     // Run the real use case and Firma adapter: undo the use-case mock that earlier tests in this block registered.
     vi.doUnmock("../../../../src/use_cases/process_esign_webhook");
     const inserts: Array<{ event?: string }> = [];
@@ -548,6 +558,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
 
   it("takes the audit IP from x-real-ip ahead of a spoofed x-forwarded-for", async () => {
     vi.resetModules();
+    await installTargetHealth();
     const processSpy = vi.fn(async () => undefined);
     vi.doMock("../../../../src/use_cases/process_esign_webhook", () => ({ processEsignWebhookUseCase: processSpy }));
     vi.doMock("@supabase/supabase-js", () => ({

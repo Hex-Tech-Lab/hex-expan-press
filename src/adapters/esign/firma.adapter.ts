@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { assertDatabaseTarget } from "../../../payments/src/supabase_admin";
 import { lookup } from "node:dns/promises";
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici";
 
@@ -156,6 +157,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) throw new Error("SUPABASE_URL/SUPABASE_SECRET_KEY are not configured");
+    await assertDatabaseTarget(url, key);
     const res = await this.fetchWithRelease(`${url}/storage/v1/object/${bucket}/${objectPath}`, {
       headers: { apikey: key, Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(15_000),
@@ -466,6 +468,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) throw new Error("SUPABASE_URL/SUPABASE_SECRET_KEY are not configured");
+    await assertDatabaseTarget(url, key);
     const objectUrl = `${url}/storage/v1/object/consents/${objectPath}`;
     const headers = { apikey: key, Authorization: `Bearer ${key}` };
     const put = await this.fetchWithRelease(objectUrl, {

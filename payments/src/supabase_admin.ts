@@ -35,6 +35,14 @@ export function setDatabaseTargetReporter(fn: DatabaseTargetReporter): void {
 // target is refused and reported on every call until it is fixed. The key enters the cache only as a SHA-256 digest.
 const verified = new Map<string, Promise<void>>();
 
+/** The transport for the one-time key check. Production uses global fetch; the test harness installs its own answer for the
+ *  test project, so a suite that stubs global fetch with sequential mocks does not receive the health call. */
+export type DatabaseTargetFetch = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number }>;
+let targetFetch: DatabaseTargetFetch = (input, init) => fetch(input, init);
+export function setDatabaseTargetFetch(fn: DatabaseTargetFetch): void {
+  targetFetch = fn;
+}
+
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -66,7 +74,7 @@ async function verifyTarget(url: string, key: string): Promise<void> {
         url,
         key,
         expectedRef,
-        fetchImpl: (input, init) => fetch(input, init),
+        fetchImpl: (input, init) => targetFetch(input, init),
         timeoutMs: db.health_timeout_ms,
       });
     } catch (err) {

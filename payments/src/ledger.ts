@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { bounded } from "./webhook_budget.ts";
 import { GLOBAL, isMoneyPath } from "./settings_registry.ts";
-import { getSupabaseAdmin } from "./supabase_admin.ts";
+import { assertDatabaseTarget, getSupabaseAdmin } from "./supabase_admin.ts";
 import { StaleFenceError } from "./delivery_errors.ts";
 
 export { StaleFenceError };
@@ -896,7 +896,12 @@ export async function listManualReviewRefunds(opts?: {
   const limit = opts?.limit ?? GLOBAL.payments.review_queue_page_size;
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) return [];
+  if (!url || !key) {
+    console.error("[ledger] review-queue read skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset");
+    return [];
+  }
+  // The review-queue read sends the secret key over REST, so the target is checked first; a refusal throws.
+  await assertDatabaseTarget(url, key);
   const base = url.replace(/\/+$/, "");
   const endpoint = `${base}/rest/v1/audit_log?select=id,created_at:at,event,details&event=eq.MANUAL_REVIEW_REQUIRED_REFUND&order=at.desc,id.desc&limit=${encodeURIComponent(String(limit))}`;
   const res = await fetchImpl(endpoint, {

@@ -127,7 +127,7 @@ describe("FirmaAdapter.parseAndValidateWebhook (fail-closed HMAC gate)", () => {
 // consent-evidence object must upload + verify in Supabase Storage before any
 // consent row is persisted. All fetches are stubbed — never hit the network.
 // ---------------------------------------------------------------------------
-const SUPABASE_URL = "https://unit.test.supabase.co";
+const SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
 const SUPABASE_KEY = "unit-test-key";
 const EVIDENCE_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]); // "%PDF-1"
 
