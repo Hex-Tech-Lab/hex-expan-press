@@ -160,3 +160,14 @@ describe("database target: concurrency, key rotation, callers and transport", ()
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("getSupabaseAdmin without a secret key", () => {
+  it("returns null with no check and no request when SUPABASE_SECRET_KEY is empty", async () => {
+    vi.stubEnv("SUPABASE_URL", TEST_URL);
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    const { calls } = stubHealth(() => 200);
+    expect(await getSupabaseAdmin()).toBeNull();
+    expect(calls).toHaveLength(0);
+    vi.unstubAllEnvs();
+  });
+});

@@ -152,3 +152,21 @@ describe("checkUrlMatchesRef: no port, credentials, query or fragment", () => {
     expect(checkUrlMatchesRef(`${TEST_URL}/`, TEST_REF)).toBe(TEST_URL);
   });
 });
+
+describe("checkKeyAcceptedBy: the timeout aborts a stalled health request", () => {
+  it("a health request that never answers is aborted at timeoutMs and reported as health_unreachable", async () => {
+    let aborted = false;
+    const stalled: FetchLike = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      });
+    expect(await reasonOf(checkKeyAcceptedBy(TEST_URL, "key-of-test", stalled, 50))).toBe("health_unreachable");
+    expect(aborted).toBe(true);
+  });
+  it("a malformed SUPABASE_URL is refused as url_missing, not as an uncaught TypeError", () => {
+    expect(() => checkUrlMatchesRef("not a url", TEST_REF)).toThrow(expect.objectContaining({ reason: "url_missing" }));
+  });
+});
