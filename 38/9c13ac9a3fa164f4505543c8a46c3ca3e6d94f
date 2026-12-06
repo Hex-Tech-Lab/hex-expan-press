@@ -1,0 +1,54 @@
+payments/src/supabase_admin.ts
+  s_0c865bbd36aa90::t_2457e52309ab2b 17-20,27,29-66,75
+  s_0c865bbd36aa90::t_024fce63d841c3 23-26,28
+tests/stubs/supabase-target-harness.ts
+  s_0c865bbd36aa90::t_a433fd0ae696a5 1-22
+vitest.config.ts
+  s_0c865bbd36aa90::t_468cab89a77376 20
+payments/test/delivery_single_send_and_fence.test.ts
+  s_0c865bbd36aa90::t_6fb98c4902d7f1 350
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_0c865bbd36aa90::t_837635a895227d 509-512
+  s_0c865bbd36aa90::t_4d98300e0b41eb 494
+web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts
+  s_0c865bbd36aa90::t_1b0708f3efc889 52-57
+  s_0c865bbd36aa90::t_bc45f6d5c4f025 90
+payments/test/ledger.test.ts
+  s_0c865bbd36aa90::t_d0ee8835989a6e 124,185,209,258,364,380,399,427,479,715,758
+payments/test/ledger_fail_closed.test.ts
+  s_0c865bbd36aa90::t_31b461f3e80b18 114
+payments/test/ledger_fence_and_local_dedupe.test.ts
+  s_0c865bbd36aa90::t_f1a2979f5e3c21 101
+payments/test/ledger_orders_schema.test.ts
+  s_0c865bbd36aa90::t_bf8d24e1b05855 43
+payments/test/supabase_admin_target.test.ts
+  s_0c865bbd36aa90::t_82921fbeb79a4a 1-83
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_0c865bbd36aa90::t_f748ab728eb855 360,374,398,625,680,750,820,843,861,892,955,1017,1090,1132,1152,1176,1194,1221,1238,1260,1330,1951,2025,2176
+web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts
+  s_0c865bbd36aa90::t_397cdac29a9214 130
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_0c865bbd36aa90::t_9af76cdeb24ae7 96
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_0c865bbd36aa90::t_92436741e6f2af 119
+web/app/api/billing/webhook/__tests__/total-budget.test.ts
+  s_0c865bbd36aa90::t_e74ca32cf295e3 102
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_0c865bbd36aa90::t_4c1039ae5cec64 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "389c13ac9a3fa164f4505543c8a46c3ca3e6d94f",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
