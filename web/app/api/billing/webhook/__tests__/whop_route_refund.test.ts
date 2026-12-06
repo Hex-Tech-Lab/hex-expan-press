@@ -77,7 +77,8 @@ describe("Whop refund routing: the per-provider route claims a refund; the share
     const body = (await res.json()) as { ok?: unknown };
     expect(body.ok).toBe(false);
     // Negative control: no row that books a sale, and nothing reported to Sentry as a fault for a client refusal.
-    expect(inserts.some((r) => r.event === "sale" || r.event === "SALE")).toBe(false);
+    // Ledger rows (orders) carry event_type; audit rows carry event. A booked sale must fail this check under either key.
+    expect(inserts.some((r) => r.event === "sale" || r.event === "SALE" || r.event_type === "sale" || r.event_type === "SALE")).toBe(false);
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
@@ -87,7 +88,8 @@ describe("Whop refund routing: the per-provider route claims a refund; the share
   it("the same signed refund.created on the retired shared route is 410 Gone, never booked, and reported to Sentry", async () => {
     const res = await post(sharedPost, SHARED_URL, signedHeaders(REFUND_PAYLOAD), REFUND_PAYLOAD);
     expect(res.status).toBe(410);
-    expect(inserts.some((r) => r.event === "sale" || r.event === "SALE")).toBe(false);
+    // Ledger rows (orders) carry event_type; audit rows carry event. A booked sale must fail this check under either key.
+    expect(inserts.some((r) => r.event === "sale" || r.event === "SALE" || r.event_type === "sale" || r.event_type === "SALE")).toBe(false);
     expect(sentry.captureException).toHaveBeenCalledWith(
       expect.any(Error),
       { tags: { surface: "billing_webhook", reason: "shared_route_retired", provider_hint: "standard_webhooks" } },
