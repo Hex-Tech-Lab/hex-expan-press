@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  * coarse provider hint for the operator.
  * Delete this file once the Sentry event shows no hits for the agreed window.
  */
-export async function POST(request: Request) {
+export function POST(request: Request) {
   const hint = request.headers.has("paddle-signature")
     ? "paddle"
     : request.headers.has("webhook-signature")
