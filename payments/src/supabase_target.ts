@@ -1,0 +1,69 @@
+/**
+ * Database target guard. Proves, before any client is built, that the Supabase URL and the secret key belong to the project
+ * the environment expects. Two checks, both must pass:
+ *   1. The URL host is exactly `<expected_ref>.supabase.co` (the expected ref is declared by the caller from the registry).
+ *   2. The secret key is accepted by that project's auth health endpoint (200). A key from another project is rejected (401),
+ *      so a URL and a key from different projects cannot pass.
+ * A failure throws SupabaseTargetError with a named reason; callers must not catch it silently.
+ */
+
+export type SupabaseTargetReason =
+  | "url_missing"
+  | "url_not_https"
+  | "url_ref_mismatch"
+  | "key_missing"
+  | "key_rejected"
+  | "health_unreachable";
+
+export class SupabaseTargetError extends Error {
+  readonly reason: SupabaseTargetReason;
+  constructor(reason: SupabaseTargetReason, detail: string) {
+    super(`Supabase target check failed (${reason}): ${detail}`);
+    this.name = "SupabaseTargetError";
+    this.reason = reason;
+  }
+}
+
+/** Checks the URL's host against the expected project ref. Pure; no network. Returns the normalised origin. */
+export function checkUrlMatchesRef(url: string | undefined, expectedRef: string): string {
+  if (!url) throw new SupabaseTargetError("url_missing", "SUPABASE_URL is not set");
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new SupabaseTargetError("url_missing", "SUPABASE_URL is not a valid URL");
+  }
+  if (parsed.protocol !== "https:") throw new SupabaseTargetError("url_not_https", `protocol ${parsed.protocol} is not https`);
+  if (parsed.hostname !== `${expectedRef}.supabase.co`) {
+    throw new SupabaseTargetError("url_ref_mismatch", `host ${parsed.hostname} is not ${expectedRef}.supabase.co`);
+  }
+  return parsed.origin;
+}
+
+export type FetchLike = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number }>;
+
+/** Proves the key is accepted by the project at `origin`. A key from another project returns 401 and is refused. */
+export async function checkKeyAcceptedBy(origin: string, key: string | undefined, fetchImpl: FetchLike, timeoutMs: number): Promise<void> {
+  if (!key) throw new SupabaseTargetError("key_missing", "SUPABASE_SECRET_KEY is not set");
+  const signal = AbortSignal.timeout(timeoutMs);
+  let status: number;
+  try {
+    ({ status } = await fetchImpl(`${origin}/auth/v1/health`, { headers: { apikey: key }, signal }));
+  } catch (err) {
+    throw new SupabaseTargetError("health_unreachable", `health request failed: ${err instanceof Error ? err.name : "unknown error"}`);
+  }
+  if (status !== 200) throw new SupabaseTargetError("key_rejected", `health returned ${status}; the key is not accepted by this project`);
+}
+
+/** The full check: URL matches the expected ref, then the key is accepted by that project. Returns the origin. */
+export async function assertSupabaseTarget(opts: {
+  url: string | undefined;
+  key: string | undefined;
+  expectedRef: string;
+  fetchImpl: FetchLike;
+  timeoutMs: number;
+}): Promise<string> {
+  const origin = checkUrlMatchesRef(opts.url, opts.expectedRef);
+  await checkKeyAcceptedBy(origin, opts.key, opts.fetchImpl, opts.timeoutMs);
+  return origin;
+}
