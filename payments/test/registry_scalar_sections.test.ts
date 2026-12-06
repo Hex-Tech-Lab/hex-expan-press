@@ -12,6 +12,7 @@ import {
   loadPaymentsSection,
   loadStorefrontSection,
   loadUsageWatchSection,
+  sectionOverlay,
   type GlobalSettings,
 } from "../src/settings_registry";
 
@@ -99,5 +100,35 @@ describe("paddle.overlay inside the payments section", () => {
     const out = loadPaymentsSection({ paddle: { overlay: "bad" } } as unknown as Record<string, unknown>);
     expect(out.paddle.overlay).toEqual(DEFAULT_GLOBAL.payments.paddle.overlay);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section paddle.overlay is not an object"));
+  });
+});
+
+describe("sectionOverlay: the eight top-level global.json sections merged over their defaults", () => {
+  it.each([
+    ["a string", "bad"],
+    ["a number", 7],
+    ["a boolean", true],
+    ["an array", ["a", "b"]],
+    ["an empty string", ""],
+    ["zero", 0],
+    ["false", false],
+  ])("merges nothing for %s and reports it", (_label, value) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(sectionOverlay("server", value)).toEqual({});
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section server is not an object"));
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+  ])("merges nothing for an absent section (%s) without reporting it", (_label, value) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(sectionOverlay("server", value)).toEqual({});
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns an object section as given, so its keys merge over the defaults", () => {
+    const section = { port: 3000 };
+    expect(sectionOverlay("server", section)).toBe(section);
   });
 });

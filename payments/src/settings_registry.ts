@@ -60,6 +60,14 @@ function sectionFallback<T>(name: string, raw: unknown, defaults: T): T {
   return defaults;
 }
 
+/** A top-level section merged over its defaults. A present non-object value is reported and merges nothing; an absent
+ *  section merges nothing and is silent. */
+export function sectionOverlay(name: string, raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : sectionFallback(name, raw, {} as Record<string, unknown>);
+}
+
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
  *  environment variables, never values. The client token and the environment are read on the server with these names, because
  *  a NEXT_PUBLIC_* value is only inlined into the client bundle when it is referenced by its literal name. */
@@ -1532,24 +1540,24 @@ function loadGlobal(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL,
     ...g,
-    paths: { ...DEFAULT_GLOBAL.paths, ...(g.paths ?? {}) },
+    paths: { ...DEFAULT_GLOBAL.paths, ...sectionOverlay("paths", g.paths) },
     endpoints: loadEndpointsSection(g.endpoints),
-    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
-    server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
-    defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
+    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...sectionOverlay("tool_paths", g.tool_paths) },
+    server: { ...DEFAULT_GLOBAL.server, ...sectionOverlay("server", g.server) },
+    defaults: { ...DEFAULT_GLOBAL.defaults, ...sectionOverlay("defaults", g.defaults) },
     payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
     delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
-    handles: { ...DEFAULT_GLOBAL.handles, ...(g.handles ?? {}) },
-    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...(g.product_slug ?? {}) },
+    handles: { ...DEFAULT_GLOBAL.handles, ...sectionOverlay("handles", g.handles) },
+    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...sectionOverlay("product_slug", g.product_slug) },
     email_address: loadEmailAddressSection(g.email_address as Record<string, unknown> | undefined),
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
     branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
-    portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
+    portal: { ...DEFAULT_GLOBAL.portal, ...sectionOverlay("portal", g.portal) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
-    consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
+    consent: { ...DEFAULT_GLOBAL.consent, ...sectionOverlay("consent", g.consent) },
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
