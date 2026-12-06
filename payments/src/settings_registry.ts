@@ -1000,7 +1000,7 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1022,7 +1022,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;

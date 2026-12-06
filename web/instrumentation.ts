@@ -11,7 +11,7 @@ export async function register() {
     ]);
     setDatabaseTargetReporter((err) => {
       const reason = err instanceof SupabaseTargetError ? err.reason : "unexpected_error";
-      console.error(`[database-target] ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`[database-target] ${err.message}`);
       Sentry.captureException(err, { tags: { surface: "database_target", reason } });
     });
   }

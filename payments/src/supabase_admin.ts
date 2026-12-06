@@ -23,9 +23,9 @@ type SupabaseClient = import("@supabase/supabase-js").SupabaseClient;
 /** Receives every database target failure: a refusal (SupabaseTargetError) and any other error raised while checking the target,
  *  such as a missing registry section. The web layer installs the Sentry reporter at boot (setDatabaseTargetReporter).
  *  The default writes to console.error, so a failure is never silent even when no reporter is installed. */
-export type DatabaseTargetReporter = (err: unknown) => void;
+export type DatabaseTargetReporter = (err: Error) => void;
 let reporter: DatabaseTargetReporter = (err) => {
-  console.error(`[database-target] ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`[database-target] ${err.message}`);
 };
 export function setDatabaseTargetReporter(fn: DatabaseTargetReporter): void {
   reporter = fn;
@@ -56,8 +56,9 @@ async function verifyTarget(url: string, key: string): Promise<void> {
       });
     } catch (err) {
       verified.delete(cacheKey);
-      reporter(err);
-      throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      reporter(error);
+      throw error;
     }
   })();
   verified.set(cacheKey, attempt);
