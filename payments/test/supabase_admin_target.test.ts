@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSupabaseAdmin, setDatabaseTargetFetch, setDatabaseTargetReporter } from "../src/supabase_admin";
+import {
+  assertDatabaseTarget,
+  defaultTargetFetch,
+  getSupabaseAdmin,
+  setDatabaseTargetFetch,
+  setDatabaseTargetReporter,
+} from "../src/supabase_admin";
 
 // The test project ref and host are the expected test ref in the settings registry (payments.database_target).
 const TEST_REF = "wmagphohfsbjolssqctf";
@@ -98,5 +104,59 @@ describe("getSupabaseAdmin database target wiring", () => {
     await expect(fresh.getSupabaseAdmin()).rejects.toThrow(TypeError);
     expect(reported).toHaveLength(1);
     vi.doUnmock("../src/settings_registry");
+  });
+});
+
+describe("database target: concurrency, key rotation, callers and transport", () => {
+  let reported: unknown[];
+
+  beforeEach(() => {
+    reported = [];
+    setDatabaseTargetReporter((err) => reported.push(err));
+    vi.stubEnv("SUPABASE_URL", TEST_URL);
+    vi.stubEnv("SUPABASE_TARGET_ENV", "test");
+  });
+
+  afterEach(() => {
+    setDatabaseTargetFetch(async (url) => ({ status: url === `${TEST_URL}/auth/v1/health` ? 200 : 401 }));
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    setDatabaseTargetReporter((err) => console.error(String(err)));
+  });
+
+  it("two simultaneous calls share one health check", async () => {
+    vi.stubEnv("SUPABASE_SECRET_KEY", "key-concurrent");
+    const { calls } = stubHealth((host) => (host === `${TEST_REF}.supabase.co` ? 200 : 401));
+    const [a, b] = await Promise.all([getSupabaseAdmin(), getSupabaseAdmin()]);
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(calls.filter((u) => u.endsWith("/auth/v1/health"))).toHaveLength(1);
+  });
+
+  it("a rotated key on an already verified URL is checked again and refused", async () => {
+    vi.stubEnv("SUPABASE_SECRET_KEY", "key-rot-a");
+    const { calls } = stubHealth((_host, key) => (key === "key-rot-a" ? 200 : 401));
+    expect(await getSupabaseAdmin()).not.toBeNull();
+    vi.stubEnv("SUPABASE_SECRET_KEY", "key-rot-b");
+    await expect(getSupabaseAdmin()).rejects.toThrow(/key_rejected/);
+    expect(calls.filter((u) => u.endsWith("/auth/v1/health"))).toHaveLength(2);
+    expect(reported).toHaveLength(1);
+  });
+
+  it("assertDatabaseTarget refuses an empty URL or key, reports it, and sends no request", async () => {
+    const { calls } = stubHealth(() => 200);
+    await expect(assertDatabaseTarget("", "key-of-test")).rejects.toThrow(/url_missing/);
+    await expect(assertDatabaseTarget(TEST_URL, "")).rejects.toThrow(/key_missing/);
+    expect(calls).toHaveLength(0);
+    expect(reported).toHaveLength(2);
+  });
+
+  it("the default transport reads only the status and cancels the body", async () => {
+    const cancel = vi.fn(async () => {});
+    const fetchSpy = vi.fn(async () => ({ status: 200, body: { cancel } }));
+    vi.stubGlobal("fetch", fetchSpy);
+    expect(await defaultTargetFetch(`${TEST_URL}/auth/v1/health`, { headers: { apikey: "k" } })).toEqual({ status: 200 });
+    expect(fetchSpy).toHaveBeenCalledWith(`${TEST_URL}/auth/v1/health`, { headers: { apikey: "k" } });
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

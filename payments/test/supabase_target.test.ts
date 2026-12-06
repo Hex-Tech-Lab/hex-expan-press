@@ -138,3 +138,17 @@ describe("selectExpectedRef (environment selector, fails closed)", () => {
     );
   });
 });
+
+describe("checkUrlMatchesRef: no port, credentials, query or fragment", () => {
+  it.each([
+    ["a query", `${TEST_URL}/?x=1`],
+    ["a fragment", `${TEST_URL}/#x`],
+    ["a port", `${TEST_URL}:8443`],
+    ["credentials", `https://user:pw@${TEST_REF}.supabase.co`],
+  ])("refuses a URL with %s as url_not_origin", (_label, url) => {
+    expect(() => checkUrlMatchesRef(url, TEST_REF)).toThrow(expect.objectContaining({ reason: "url_not_origin" }));
+  });
+  it("accepts the bare origin with a trailing slash", () => {
+    expect(checkUrlMatchesRef(`${TEST_URL}/`, TEST_REF)).toBe(TEST_URL);
+  });
+});

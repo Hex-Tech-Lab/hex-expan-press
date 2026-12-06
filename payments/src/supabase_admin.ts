@@ -39,11 +39,12 @@ const verified = new Map<string, Promise<string>>();
  *  test project, so a suite that stubs global fetch with sequential mocks does not receive the health call. */
 export type DatabaseTargetFetch = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number }>;
 // Only the status is read, so the body is cancelled to release the connection; a failure here is a failed check (health_unreachable).
-let targetFetch: DatabaseTargetFetch = async (input, init) => {
+export const defaultTargetFetch: DatabaseTargetFetch = async (input, init) => {
   const res = await fetch(input, init);
   await res.body?.cancel();
   return { status: res.status };
 };
+let targetFetch: DatabaseTargetFetch = defaultTargetFetch;
 export function setDatabaseTargetFetch(fn: DatabaseTargetFetch): void {
   targetFetch = fn;
 }

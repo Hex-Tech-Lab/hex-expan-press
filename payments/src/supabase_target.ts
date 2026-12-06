@@ -11,6 +11,7 @@ export type SupabaseTargetReason =
   | "url_missing"
   | "url_not_https"
   | "url_ref_mismatch"
+  | "url_not_origin"
   | "key_missing"
   | "key_rejected"
   | "health_unreachable"
@@ -58,6 +59,11 @@ export function checkUrlMatchesRef(url: string | undefined, expectedRef: string)
     throw new SupabaseTargetError("url_missing", "SUPABASE_URL is not a valid URL", { cause: err });
   }
   if (parsed.protocol !== "https:") throw new SupabaseTargetError("url_not_https", `protocol ${parsed.protocol} is not https`);
+  // The health check runs against the origin, so a port or credentials would name a different endpoint than the one checked.
+  // A path is allowed (callers append REST paths); a query or fragment is not part of a Supabase base URL.
+  if (parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new SupabaseTargetError("url_not_origin", "SUPABASE_URL must not carry a port, credentials, query or fragment");
+  }
   if (parsed.hostname !== `${expectedRef}.supabase.co`) {
     throw new SupabaseTargetError("url_ref_mismatch", `host ${parsed.hostname} is not ${expectedRef}.supabase.co`);
   }
