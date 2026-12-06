@@ -1,0 +1,25 @@
+payments/test/registry_file_reports.test.ts
+  s_0c865bbd36aa90::t_c8098c8569ec25 11-13,26,31,36-43,46,51-57,60,64,79-90,92-137
+  s_0c865bbd36aa90::t_80d22177e9b6c2 91
+  s_0c865bbd36aa90::t_250a3c033d2951 5-8
+payments/test/script_runtime.test.ts
+  s_0c865bbd36aa90::t_6f015accd99737 5-8
+  s_0c865bbd36aa90::t_7984add7ac8b9e 56-77
+  s_0c865bbd36aa90::t_d4824930a9f79d 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e0c4f65daa1f23243fb1708df8329541168d715",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
