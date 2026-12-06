@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
+import * as Sentry from "@sentry/nextjs";
 import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billing/process_billing_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
+
+/** Server-side fault on the billing webhook path. The caller has already logged it; this sends it to Sentry, so no
+ *  fault on this path fails silently. Tagged with the path and a reason, never with the request body or buyer data. */
+function captureWebhookFault(err: unknown, reason: string): void {
+  Sentry.captureException(err instanceof Error ? err : new Error(String(err)), { tags: { surface: "billing_webhook", reason } });
+}
 
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
@@ -20,14 +27,19 @@ async function record503Audit(details: { provider?: string; sale_id?: string; re
     if (!url || !key) {
       // Unconfigured Supabase: nothing durable to write. Logged so the missing row is visible to operators.
       console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=WEBHOOK_503_RETRYING reason=${details.reason})`);
+      captureWebhookFault(new Error("billing webhook 503 audit skipped: Supabase not configured"), "503_audit_config_missing");
       return;
     }
     const { createClient } = await import("@supabase/supabase-js");
     const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
-    if (error) console.error("[billing-webhook] 503 audit insert failed:", error.message);
+    if (error) {
+      console.error("[billing-webhook] 503 audit insert failed:", error.message);
+      captureWebhookFault(new Error(`billing webhook 503 audit insert failed: ${error.message}`), "503_audit_insert_failed");
+    }
   } catch (err) {
     console.error("[billing-webhook] 503 audit insert exception:", err);
+    captureWebhookFault(err, "503_audit_exception");
   }
 }
 
@@ -44,6 +56,7 @@ export async function auditBounded(
     timer = setTimeout(() => {
       // Logged, never silent: the 503 answer still goes out, and the held delivery claim is what an operator reconciles.
       console.error(`[billing-webhook] 503 audit timed out after ${timeoutMs}ms (reason=${details.reason})`);
+      captureWebhookFault(new Error(`billing webhook 503 audit timed out after ${timeoutMs}ms`), "503_audit_timeout");
       controller.abort();
       resolve();
     }, timeoutMs);
@@ -59,6 +72,7 @@ async function audit503(details: { provider?: string; sale_id?: string; reason: 
   const left = budgetLeftMs(deadlineAt);
   if (left <= 0) {
     console.error(`[billing-webhook] 503 audit skipped: webhook budget spent (event=WEBHOOK_503_RETRYING reason=${details.reason})`);
+    captureWebhookFault(new Error("billing webhook 503 audit skipped: webhook budget spent"), "503_audit_budget_spent");
     return;
   }
   await auditBounded(details, record503Audit, Math.min(GLOBAL.payments.http_timeout_ms, left));
@@ -176,6 +190,9 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // httpStatus is a number or undefined here, so a validation error without an adapter hint maps to 400 and anything else to 500.
     const status = httpStatus ?? (isValidationErr ? 400 : 500);
     const error = status === 401 ? "Unauthorized" : status === 503 ? "Temporarily unavailable — retry" : status === 500 ? "Internal Server Error" : "Bad Request";
+    // Every server-side answer (5xx) is a fault: logged above and sent to Sentry. A 4xx is a client fault, recorded in the
+    // quarantine audit below, so it is not sent to Sentry.
+    if (status >= 500) captureWebhookFault(err, `response_${status}`);
     if (status === 503) {
       // Error name only: messages can carry buyer data (e.g. an email lookup failure).
       await audit503({ ...auditContext(headers, body, claimantOf(adapters, headers, body)), reason: err instanceof Error ? err.name : "unknown" }, deadlineAt);
@@ -216,6 +233,7 @@ async function refuseSwitchedOffDelivery(
     (r) => ({ ok: true as const, r }),
     (err: unknown) => {
       console.error(`[billing-webhook] switched-off verifier ${rail.providerName} threw:`, err);
+      captureWebhookFault(err, "switched_off_verifier_threw");
       return { ok: false as const };
     },
   );
@@ -227,6 +245,7 @@ async function refuseSwitchedOffDelivery(
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
       console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}: ${result.error}) — retrying, nothing recorded`);
+      captureWebhookFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus})`), "switched_off_verifier_server_fault");
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
@@ -265,8 +284,10 @@ async function quarantineTerminalEvent(
   reason: string,
   claimant?: string,
 ): Promise<void> {
-  // Bounded write; the quarantine outcome is not reported to the provider.
-  await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", undefined, claimant);
+  // Bounded write; the quarantine outcome is not reported to the provider. A row that was not written is a fault:
+  // the terminal rejection leaves no durable trace, so it goes to Sentry.
+  const written = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", undefined, claimant);
+  if (!written) captureWebhookFault(new Error(`terminal reject quarantine not written (reason=${reason})`), "quarantine_not_written");
 }
 
 /** Same bounded write as the quarantine, but reports whether the audit row was actually written. A switched-off
@@ -286,6 +307,7 @@ function auditTerminalBounded(
     timer = setTimeout(() => {
       // Logged, never silent: the caller treats a timed-out row as not written.
       console.error(`[billing-webhook] ${event} audit timed out after ${GLOBAL.payments.http_timeout_ms}ms (reason=${reason})`);
+      captureWebhookFault(new Error(`${event} audit timed out after ${GLOBAL.payments.http_timeout_ms}ms`), "terminal_audit_timeout");
       controller.abort();
       resolve(false);
     }, GLOBAL.payments.http_timeout_ms);
@@ -308,6 +330,7 @@ async function writeTerminalAudit(
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) {
       console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=${event} reason=${reason})`);
+      captureWebhookFault(new Error(`${event} audit skipped: Supabase not configured`), "terminal_audit_config_missing");
       return false;
     }
     const { createClient } = await import("@supabase/supabase-js");
@@ -323,11 +346,13 @@ async function writeTerminalAudit(
       : await supabase.from("audit_log").insert(row).abortSignal(signal);
     if (error) {
       console.error(`[billing-webhook] ${event} audit insert failed:`, error.message);
+      captureWebhookFault(new Error(`${event} audit insert failed: ${error.message}`), "terminal_audit_insert_failed");
       return false;
     }
     return true;
   } catch (err) {
     console.error(`[billing-webhook] ${event} audit exception:`, err);
+    captureWebhookFault(err, "terminal_audit_exception");
     return false;
   }
 }
