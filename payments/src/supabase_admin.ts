@@ -33,12 +33,17 @@ export function setDatabaseTargetReporter(fn: DatabaseTargetReporter): void {
 
 // A verified (URL, key) pair is checked once per process. A refusal is never cached, so a misconfigured
 // target is refused and reported on every call until it is fixed. The key enters the cache only as a SHA-256 digest.
-const verified = new Map<string, Promise<void>>();
+const verified = new Map<string, Promise<string>>();
 
 /** The transport for the one-time key check. Production uses global fetch; the test harness installs its own answer for the
  *  test project, so a suite that stubs global fetch with sequential mocks does not receive the health call. */
 export type DatabaseTargetFetch = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number }>;
-let targetFetch: DatabaseTargetFetch = (input, init) => fetch(input, init);
+// Only the status is read, so the body is cancelled to release the connection; a failure here is a failed check (health_unreachable).
+let targetFetch: DatabaseTargetFetch = async (input, init) => {
+  const res = await fetch(input, init);
+  await res.body?.cancel();
+  return { status: res.status };
+};
 export function setDatabaseTargetFetch(fn: DatabaseTargetFetch): void {
   targetFetch = fn;
 }
@@ -47,7 +52,8 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-async function verifyTarget(url: string, key: string): Promise<void> {
+/** Returns the verified origin. The caller builds its client from this origin, the one the health check was run against. */
+async function verifyTarget(url: string, key: string): Promise<string> {
   // The registry read sits inside the guard too: a broken registry section is a failure to report, not a silent throw.
   let cacheKey: string;
   try {
@@ -71,7 +77,7 @@ async function verifyTarget(url: string, key: string): Promise<void> {
         envValue: process.env[db.environment_env],
         refs: { test: db.expected_ref_test, production: db.expected_ref_production },
       });
-      await assertSupabaseTarget({
+      return await assertSupabaseTarget({
         url,
         key,
         expectedRef,
@@ -79,14 +85,18 @@ async function verifyTarget(url: string, key: string): Promise<void> {
         timeoutMs: db.health_timeout_ms,
       });
     } catch (err) {
-      verified.delete(cacheKey);
       const error = toError(err);
       console.error(`[database-target] ${error.message}`);
       reporter(error);
       throw error;
     }
   })();
+  // The entry is stored before the attempt can settle: a synchronous refusal runs inside the IIFE above, so no delete may run
+  // before this set. A refusal drops its own entry once it has settled, so the next call checks again and reports again.
   verified.set(cacheKey, attempt);
+  attempt.catch(() => {
+    if (verified.get(cacheKey) === attempt) verified.delete(cacheKey);
+  });
   return attempt;
 }
 
@@ -103,12 +113,12 @@ export async function getSupabaseAdmin(): Promise<SupabaseClient | null> {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
-  await verifyTarget(url, key);
+  const origin = await verifyTarget(url, key);
   if (!inflightSupabaseImport) {
     inflightSupabaseImport = import("@supabase/supabase-js").finally(() => {
       inflightSupabaseImport = null;
     });
   }
   const { createClient } = await inflightSupabaseImport;
-  return createClient(url, key);
+  return createClient(origin, key);
 }

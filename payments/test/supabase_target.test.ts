@@ -59,6 +59,14 @@ describe("checkKeyAcceptedBy", () => {
     const f = fakeProject(TEST_REF, ["key-of-test"]);
     expect(await reasonOf(checkKeyAcceptedBy(TEST_URL, "key-of-production", f, 1000))).toBe("key_rejected");
   });
+  it("refuses a 403 Forbidden health answer as a rejected key", async () => {
+    const f: FetchLike = async () => ({ status: 403 });
+    expect(await reasonOf(checkKeyAcceptedBy(TEST_URL, "key-of-test", f, 1000))).toBe("key_rejected");
+  });
+  it("reports a 503 Service Unavailable health answer as unreachable, not as a rejected key", async () => {
+    const f: FetchLike = async () => ({ status: 503 });
+    expect(await reasonOf(checkKeyAcceptedBy(TEST_URL, "key-of-test", f, 1000))).toBe("health_unreachable");
+  });
   it("refuses a missing key without calling the network", async () => {
     const calls: string[] = [];
     const f = fakeProject(TEST_REF, ["key-of-test"], calls);

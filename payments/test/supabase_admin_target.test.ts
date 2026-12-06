@@ -80,6 +80,16 @@ describe("getSupabaseAdmin database target wiring", () => {
     expect(reported).toHaveLength(1);
   });
 
+  it("a synchronous refusal is reported on every call and never served from the cache", async () => {
+    // An unset selector refuses before any await. Each call must refuse, and each must be reported: a cached refusal would
+    // silence every repeat alert after the first.
+    vi.stubEnv("SUPABASE_TARGET_ENV", "");
+    stubHealth(() => 200);
+    await expect(getSupabaseAdmin()).rejects.toThrow(/target_env_unset/);
+    await expect(getSupabaseAdmin()).rejects.toThrow(/target_env_unset/);
+    expect(reported).toHaveLength(2);
+  });
+
   it("reports a non-refusal failure too, such as a missing registry section, and rethrows it", async () => {
     vi.doMock("../src/settings_registry", () => ({ GLOBAL: { payments: {} } }));
     vi.resetModules();

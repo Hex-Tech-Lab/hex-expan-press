@@ -77,7 +77,14 @@ export async function checkKeyAcceptedBy(origin: string, key: string | undefined
     console.error(`[database-target] health request failed: ${err instanceof Error ? err.name : "unknown error"}`);
     throw new SupabaseTargetError("health_unreachable", `health request failed: ${err instanceof Error ? err.name : "unknown error"}`, { cause: err });
   }
-  if (status !== 200) throw new SupabaseTargetError("key_rejected", `health returned ${status}; the key is not accepted by this project`);
+  // 401 Unauthorized and 403 Forbidden are the project refusing this key. Any other non-200 (for example 503 Service Unavailable)
+  // means the project could not confirm the key, so it is reported as unreachable, not as a rejected key.
+  if (status === 401 || status === 403) {
+    throw new SupabaseTargetError("key_rejected", `health returned ${status}; the key is not accepted by this project`);
+  }
+  if (status !== 200) {
+    throw new SupabaseTargetError("health_unreachable", `health returned ${status}; the project did not confirm the key`);
+  }
 }
 
 /** The full check: URL matches the expected ref, then the key is accepted by that project. Returns the origin. */
