@@ -128,6 +128,17 @@ class CheckWorkflowEvents(unittest.TestCase):
             cwe.main(["--allow-list", str(allow), "--workflows", str(wf)])
         self.assertIn("::error::rel.yml: trigger 'release'", err.getvalue())
 
+    def test_duplicate_on_key_exits_2_not_a_pass(self):
+        # PyYAML would keep only the last `on:` and pass a blocked `release`; the checker must refuse the file.
+        allow, wf = make_repo({"dup.yml": "on: release\non: push\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_non_object_allow_list_exits_2_not_a_traceback(self):
+        _, wf = make_repo({"ci.yml": "on: push\njobs: {}\n"})
+        bad = Path(_TMP.name) / "list-allow-list.json"
+        bad.write_text("[1]", encoding="utf-8")
+        self.assertEqual(cwe.main(["--allow-list", str(bad), "--workflows", str(wf)]), 2)
+
     def test_repo_as_committed_passes(self):
         self.assertEqual(
             cwe.main(

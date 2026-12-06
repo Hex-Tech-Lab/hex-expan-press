@@ -23,8 +23,32 @@ from pathlib import Path
 import yaml
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects a duplicate mapping key. PyYAML otherwise keeps the last one silently, so a second
+    `on:` could hide a blocked trigger. GitHub's handling of duplicate keys is unverified, so the checker fails closed."""
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> dict:
+    seen: set = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            duplicate = key in seen
+        except TypeError as err:
+            raise ValueError(f"mapping key at line {key_node.start_mark.line + 1} is not a scalar") from err
+        if duplicate:
+            raise ValueError(f"duplicate key {key!r} at line {key_node.start_mark.line + 1}")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping)
+
+
 def load_allowed(allow_list: Path) -> set[str]:
     data = json.loads(allow_list.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{allow_list} must be a JSON object with an 'allowed_events' list")
     events = data.get("allowed_events")
     if not isinstance(events, list) or not all(isinstance(e, str) for e in events):
         raise ValueError(f"{allow_list} must have an 'allowed_events' list of strings")
@@ -55,7 +79,7 @@ def check(allow_list: Path, workflows: Path) -> list[str]:
     if not files:
         raise ValueError(f"no workflow files under {workflows}")
     for path in files:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
         if not isinstance(doc, dict):
             raise ValueError(f"{path} is not a mapping")
         for event in sorted(triggers(doc) - allowed):
