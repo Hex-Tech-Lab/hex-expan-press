@@ -1,0 +1,4 @@
+{
+  "_comment": "Events that may start workflows in this repo. Must match the repo Actions event policy (restrict_action_events, policy id 24828). Change this file and the policy in the same change. Checked by scripts/ci/check_workflow_events.py.",
+  "allowed_events": ["pull_request", "pull_request_target", "push", "schedule", "workflow_dispatch"]
+}

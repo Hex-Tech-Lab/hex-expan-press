@@ -1,0 +1,90 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+
+import check_workflow_events as cwe  # noqa: E402
+
+ALLOWED = ["pull_request", "pull_request_target", "push", "schedule", "workflow_dispatch"]
+
+
+def make_repo(files: dict[str, str], allowed_text: str | None = None) -> tuple[Path, Path]:
+    """Returns (allow_list_file, workflows_dir) in a temp dir."""
+    root = Path(tempfile.mkdtemp())
+    allow_list = root / "allowed-events.json"
+    allow_list.write_text(
+        allowed_text if allowed_text is not None else json.dumps({"allowed_events": ALLOWED}), encoding="utf-8"
+    )
+    workflows = root / "workflows"
+    workflows.mkdir()
+    for name, body in files.items():
+        (workflows / name).write_text(body, encoding="utf-8")
+    return allow_list, workflows
+
+
+class CheckWorkflowEvents(unittest.TestCase):
+    def test_allowed_triggers_pass(self):
+        allow, wf = make_repo({"ci.yml": "on:\n  push:\n  pull_request:\njobs: {}\n"})
+        self.assertEqual(cwe.check(allow, wf), [])
+
+    def test_list_form_trigger_is_read(self):
+        allow, wf = make_repo({"a.yml": "on: [push, schedule]\njobs: {}\n"})
+        self.assertEqual(cwe.check(allow, wf), [])
+
+    def test_unlisted_trigger_is_reported_with_file_and_event(self):
+        allow, wf = make_repo({"rel.yml": "on:\n  release:\n    types: [published]\njobs: {}\n"})
+        problems = cwe.check(allow, wf)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("rel.yml", problems[0])
+        self.assertIn("'release'", problems[0])
+
+    def test_bare_string_trigger(self):
+        allow, wf = make_repo({"x.yml": "on: issue_comment\njobs: {}\n"})
+        self.assertIn("'issue_comment'", cwe.check(allow, wf)[0])
+
+    def test_yaml_extension_is_checked(self):
+        allow, wf = make_repo({"w.yaml": "on: workflow_run\njobs: {}\n"})
+        self.assertIn("'workflow_run'", cwe.check(allow, wf)[0])
+
+    def test_missing_on_key_has_no_triggers(self):
+        allow, wf = make_repo({"n.yml": "jobs: {}\n"})
+        self.assertEqual(cwe.check(allow, wf), [])
+
+    def test_bad_allow_list_is_an_error_not_a_pass(self):
+        allow, wf = make_repo({"ci.yml": "on: push\njobs: {}\n"}, allowed_text='{"allowed_events": "push"}')
+        with self.assertRaises(ValueError):
+            cwe.check(allow, wf)
+
+    def test_pr_side_workflow_cannot_widen_the_trusted_allow_list(self):
+        # The trusted allow-list (base branch) does not list `release`; the PR adds a release workflow and cannot
+        # change the list it is checked against, because the list is a separate argument read from the base.
+        trusted_allow, _ = make_repo({})
+        _, pr_workflows = make_repo({"rel.yml": "on: release\njobs: {}\n"})
+        self.assertEqual(len(cwe.check(trusted_allow, pr_workflows)), 1)
+
+    def test_main_returns_1_for_a_blocked_trigger_and_2_for_unreadable_input(self):
+        allow, wf = make_repo({"rel.yml": "on: release\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 1)
+        allow2, wf2 = make_repo({})
+        self.assertEqual(cwe.main(["--allow-list", str(allow2), "--workflows", str(wf2)]), 2)
+
+    def test_repo_as_committed_passes(self):
+        self.assertEqual(
+            cwe.main(
+                [
+                    "--allow-list",
+                    str(ROOT / ".github/security/allowed-events.json"),
+                    "--workflows",
+                    str(ROOT / ".github/workflows"),
+                ]
+            ),
+            0,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
