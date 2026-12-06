@@ -1,5 +1,6 @@
-import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { ConsentDatabasePort, ConsentManualReviewFlag, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
+import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
 
 /**
  * Consent database adapter (service-role). The Supabase client is created
@@ -7,19 +8,25 @@ import { ConsentDatabasePort, ConsentManualReviewFlag, SubmitConsentCommand } fr
  * be able to reject unsigned requests (HMAC fail-closed) BEFORE any env /
  * DB dependency is touched — an unconfigured environment must surface as a
  * clean error at the point of real DB work, never as a pre-auth 500.
+ *
+ * The client comes from getSupabaseAdmin(), so the database target is verified
+ * (URL ref and key) before any consent or audit row is written.
  */
 export class SupabaseAdapter implements ConsentDatabasePort {
   private client: SupabaseClient | null = null;
 
-  private ensureClient(): SupabaseClient {
+  private async ensureClient(): Promise<SupabaseClient> {
     if (!this.client) {
-      this.client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
+      const admin = await getSupabaseAdmin();
+      if (!admin) throw new Error("consent database: SUPABASE_URL or SUPABASE_SECRET_KEY is not configured");
+      this.client = admin;
     }
     return this.client;
   }
 
   async submitConsent(command: SubmitConsentCommand): Promise<void> {
-    const { error } = await this.ensureClient().rpc("submit_consent", {
+    const supabase = await this.ensureClient();
+    const { error } = await supabase.rpc("submit_consent", {
       p_product_id: command.productId,
       p_kind: command.kind,
       p_decision: command.decision,
@@ -55,7 +62,8 @@ export class SupabaseAdapter implements ConsentDatabasePort {
     // makes those redeliveries upsert to a no-op instead of spamming duplicate
     // MANUAL_REVIEW_REQUIRED_CONSENT review tasks.
     const idempotencyKey = `MANUAL_REVIEW_REQUIRED_CONSENT:${flag.kind}:${flag.envelope_id}:${flag.reason}`;
-    const { error } = await this.ensureClient()
+    const supabase = await this.ensureClient();
+    const { error } = await supabase
       .from("audit_log")
       .upsert(
         { event: "MANUAL_REVIEW_REQUIRED_CONSENT", details: flag, idempotency_key: idempotencyKey },
@@ -65,7 +73,8 @@ export class SupabaseAdapter implements ConsentDatabasePort {
   }
 
   async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {
-    const { data, error } = await this.ensureClient()
+    const supabase = await this.ensureClient();
+    const { data, error } = await supabase
       .from("consents")
       .select("id")
       .eq("kind", kind)

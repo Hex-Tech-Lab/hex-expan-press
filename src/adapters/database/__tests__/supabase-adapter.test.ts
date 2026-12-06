@@ -51,11 +51,11 @@ describe("SupabaseAdapter lazy client (webhook pre-auth contract)", () => {
         externalRef: "e1",
         evidencePath: "p",
       }),
-    ).rejects.toThrow("supabaseKey is required.");
+    ).rejects.toThrow("consent database: SUPABASE_URL or SUPABASE_SECRET_KEY is not configured");
   });
 
   it("extracts constraint name from error.message with error.constraint fallback", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "secret");
     createClientMock.mockImplementation(() => ({
       rpc: vi.fn(async () => ({
