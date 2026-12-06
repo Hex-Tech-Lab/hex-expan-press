@@ -12,7 +12,7 @@ vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () =>
   }),
 }));
 
-import { POST } from "../route";
+import { POST } from "./shared-route-handler";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 const post = () =>

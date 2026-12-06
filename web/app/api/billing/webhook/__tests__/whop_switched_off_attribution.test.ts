@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import { Webhook } from "standardwebhooks";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "./shared-route-handler";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 

@@ -76,3 +76,43 @@ describe("billing webhook: server faults reach Sentry", () => {
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
 });
+
+/** A handler on the shared route where no adapter claims the delivery (the route the Whop refunds reach by mistake). */
+function handlerUnclaimed() {
+  const adapter = {
+    providerName: "whop",
+    canHandleWebhook: () => false,
+    parseAndValidateWebhook: async () => {
+      throw new Error("not reached: an unclaimed delivery is never parsed");
+    },
+    createCheckout: undefined as never,
+  };
+  return createWebhookHandler(() => [adapter as never]);
+}
+
+const callWithBody = (POST: ReturnType<typeof createWebhookHandler>, body: string) =>
+  POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body, headers }) as unknown as NextRequest);
+
+describe("billing webhook: an unclaimed delivery is a client fault, never a server fault", () => {
+  beforeEach(() => {
+    sentry.captureException.mockClear();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
+  });
+
+  // Decided in the 2026-12-06 review: the generic handler does not inspect an unauthenticated body. Unclaimed traffic,
+  // refund-shaped or not, is answered 400 and not sent to Sentry. Hits on the retired shared route are reported by that
+  // route itself (route.ts, reason shared_route_retired).
+  it("an unclaimed refund-shaped body is answered 400 and NOT sent to Sentry", async () => {
+    const res = await callWithBody(handlerUnclaimed(), JSON.stringify({ type: "refund.created", data: {} }));
+    expect(res.status).toBe(400);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("an unclaimed sale notice is answered 400 and NOT sent to Sentry (a client fault, not a money event)", async () => {
+    const res = await callWithBody(handlerUnclaimed(), JSON.stringify({ type: "payment.succeeded", data: {} }));
+    expect(res.status).toBe(400);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+});

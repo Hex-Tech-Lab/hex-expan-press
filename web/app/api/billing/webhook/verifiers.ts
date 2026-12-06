@@ -25,12 +25,6 @@ const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
   whop: () => new WhopAdapter(),
 };
 
-/** Per-provider route variants. The Whop route claims its own refund events (recorded for manual review); the shared route
- *  uses VERIFIER_FACTORIES, where Whop claims sales only, so Polar's refund events keep their owner. */
-const ROUTE_VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
-  whop: () => new WhopAdapter({ claimRefunds: true }),
-};
-
 // Every registered provider with a reviewed verifier is instantiated from PAYMENT_PROVIDERS. The launch switch
 // (providers.json "enabled", or the inline defaults) decides which ones are offered a request. A switched-off
 // provider's verifier is offered a request only to recognise a signed delivery for manual-review recording.
@@ -72,8 +66,7 @@ export function routeVerifiers(
   const name = Object.keys(providers).find((p) => providers[p].route === route);
   const factory = name ? VERIFIER_FACTORIES[name] : undefined;
   if (!name || !factory) return { routable: [], switchedOff: [] };
-  // A per-provider route may claim the provider's refund events; the shared route never does (see ROUTE_VERIFIER_FACTORIES).
-  const verifier = (ROUTE_VERIFIER_FACTORIES[name] ?? factory)();
+  const verifier = factory();
   return providers[name].enabled === true
     ? { routable: [verifier], switchedOff: [] }
     : { routable: [], switchedOff: [verifier] };

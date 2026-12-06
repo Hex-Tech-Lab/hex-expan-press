@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "./shared-route-handler";
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 

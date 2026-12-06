@@ -8,7 +8,7 @@ import { fungiesSignatureHeader } from "./support/webhook_signer";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { appendSale, SaleRecord } from "../../../../../../payments/src/ledger.ts";
-import { POST as billingPost } from "../route";
+import { POST as billingPost } from "./shared-route-handler";
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 

@@ -15,7 +15,7 @@ vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () =>
   }),
 }));
 
-import { POST } from "../route";
+import { POST } from "./shared-route-handler";
 
 const post = () =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body: "{}" }) as unknown as NextRequest);
