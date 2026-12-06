@@ -127,7 +127,7 @@ describe("fungies refund via real webhook route (amount_unverifiable → manual 
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("FUNGIES_WEBHOOK_SECRET", HMAC_TEST_KEY);
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");

@@ -99,7 +99,7 @@ describe("webhook total budget (payments.webhook_total_budget_ms)", () => {
     db.audits = [];
     db.hangAudit = false;
     deliver.fn = () => Promise.resolve();
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
   afterEach(() => {

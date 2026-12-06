@@ -49,6 +49,12 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", () => ({
       webhook_total_budget_ms: 3000,
       sync_http_timeout_ms: 30000,
       retry_after_seconds: 30,
+      database_target: {
+        expected_ref_test: "wmagphohfsbjolssqctf",
+        expected_ref_production: "hywqftbcjhfjegypzpzd",
+        environment_env: "SUPABASE_TARGET_ENV",
+        health_timeout_ms: 2000,
+      },
     },
   },
   expandHome: (p: string) => p,
@@ -81,7 +87,7 @@ describe("billing webhook: idempotency lock contention (setnx -> 0), real use ca
     db.upserts = []; db.audits = [];
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
   afterEach(() => { vi.unstubAllEnvs(); rmSync(ledgerDir, { recursive: true, force: true }); });

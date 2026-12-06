@@ -90,7 +90,7 @@ const call = (body: string, signature: string) =>
 describe("billing webhook: valid signature + malformed ledger payload", () => {
   beforeEach(() => {
     db.upserts = []; db.audits = []; db.terminalRejects = [];
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
   afterEach(() => { vi.unstubAllEnvs(); rmSync(ledgerDir, { recursive: true, force: true }); });

@@ -347,7 +347,7 @@ beforeEach(async () => {
     "insert into public.products (id, store_product_id, title, release_path) values ($1, $2, $3, $4)",
     [PRODUCT_ID, "alias-1", "Playbook", "releases/playbook.pdf"],
   );
-  vi.stubEnv("SUPABASE_URL", "https://pglite.unit.test");
+  vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
   vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-secret");
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.unit.test");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");

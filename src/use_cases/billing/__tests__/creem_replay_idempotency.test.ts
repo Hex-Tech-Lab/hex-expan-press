@@ -491,7 +491,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
     );
 
     vi.stubEnv("CREEM_WEBHOOK_SECRET", CREEM_SECRET);
-    vi.stubEnv("SUPABASE_URL", "https://pglite.creem-replay.test");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "pglite-secret");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.creem-replay.test");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "redis-token");
@@ -505,6 +505,10 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
           status: 200,
           headers: { "content-type": "application/json" },
         });
+      }
+      // The database target guard's one-time key check for the test project (see tests/stubs/supabase-target-harness.ts).
+      if (String(url) === "https://wmagphohfsbjolssqctf.supabase.co/auth/v1/health") {
+        return new Response("{}", { status: 200 });
       }
       throw new Error(`Unexpected outbound fetch in test: ${String(url)}`);
     });

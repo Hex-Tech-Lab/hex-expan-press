@@ -111,7 +111,7 @@ describe("payments/src/ledger fail-closed reads and retry heal", () => {
   });
 
   const useSupabase = () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.doMock("@supabase/supabase-js", () => ({ createClient: () => makeOrdersClient(rows) }));
   };

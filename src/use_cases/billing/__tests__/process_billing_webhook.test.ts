@@ -357,7 +357,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
 
   it("mismatched refund writes a durable MANUAL_REVIEW_REQUIRED_REFUND audit row before rejecting", async () => {
     await appendSale(BASE_SALE, salesFilePath); // recorded locally before Supabase env is on
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     setnx.mockResolvedValue(1);
     const partial: RefundIssuedEvent = { ...REFUND, totalCents: 1000, refundId: "rf_1" };
@@ -371,7 +371,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
 
   it("dead-letter write failure → infra error (500 path, provider retries), not a silent 400", async () => {
     await appendSale(BASE_SALE, salesFilePath);
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     supa.auditError = { message: "db down" };
     setnx.mockResolvedValue(1);
@@ -395,7 +395,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   // contending delivery's durable lookup errors → it must NOT be acknowledged.
   it("refund contention while the durable lookup fails → rejected, never acknowledged", async () => {
     await appendSale(BASE_SALE, salesFilePath);
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     supa.lookupResult = { data: null, error: { message: "timeout" } };
     setnx.mockResolvedValue(0);
@@ -622,7 +622,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("Defect B: a EUR 3900c refund against a USD 3900c sale gets flagged currency_mismatch and not recorded", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -677,7 +677,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("Defect A: a reversal with no recorded refund is flagged reversal_without_refund and acked 200 (no retry storm, no clock heuristic)", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -747,7 +747,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("item 8: refund after refund_reversal flags refund_after_reversal and returns 200 { ok: true, recorded: false, reason: 'manual_review' }", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -817,7 +817,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("a contended refund that would fail the in-lock checks (partial / foreign currency / unverifiable) retries instead of being confirmed", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale(
@@ -840,7 +840,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("after a won dispute, a NEW chargeback hitting the held lock is not confirmed from the old refund row (retries)", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale(
@@ -858,7 +858,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("an unsettled Polar refund (pending, failed or canceled) is never applied: flagged refund_not_settled, rejected 400, no refund row", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale(
@@ -889,7 +889,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("Defect C: reversal with mismatched amount returns 200 recorded:false and flags reversal_amount_mismatch", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -952,7 +952,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("Defect C: reversal with missing totalCents returns 200 recorded:false and flags reversal_amount_unverifiable", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -1014,7 +1014,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("Defect C: reversal with currency mismatch returns 200 recorded:false and flags currency_mismatch", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
 
@@ -1087,7 +1087,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("adjustment-id dedupe: chargeback -> refund row stores provider_adjustment_id; replayed chargeback -> 200, no new row", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1129,7 +1129,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("contended replay whose adjustment-id confirm lookup errors -> rethrows the lookup error (500, retried), never not-persisted (503)", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1149,7 +1149,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("a retry for a sale held only in Supabase (local append lost) delivers, then mirrors it into the local ledger", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     setnx.mockResolvedValue(1);
     delivery.deliverSaleForWebhook.mockClear();
@@ -1173,7 +1173,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("adjustment-id lookup failure with a refund already recorded -> throws (provider retries), no manual-review flag", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1191,7 +1191,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("won dispute (chargeback_reverse) -> refund_reversal row with adjustment id, net restored; replayed chargeback after the reversal -> 200 duplicate, no manual-review flag", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1218,7 +1218,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("adjustment.created pending (ignored) then adjustment.updated approved records ONCE; a later .updated replay does not duplicate", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1235,7 +1235,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("23505 on orders_provider_adjustment_id_uniq during insert is a replay -> 200, no throw", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1257,7 +1257,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it("23505 on an UNRELATED constraint is NOT a replay -> error propagates (500/retry)", async () => {
-    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
     setnx.mockResolvedValue(1);
     await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1327,7 +1327,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
 
   describe("23505 adjustment-id collision contract (refund + reversal)", () => {
     beforeEach(async () => {
-      process.env.SUPABASE_URL = "https://example.supabase.co";
+      process.env.SUPABASE_URL = "https://wmagphohfsbjolssqctf.supabase.co";
       process.env.SUPABASE_SECRET_KEY = "mock-secret-key";
       setnx.mockResolvedValue(1);
       await appendSale({ ...CB_SALE }, salesFilePath);
@@ -1948,7 +1948,7 @@ describe("sale mirror order: delivery runs before the local mirror (mirror-order
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     delivery.deliverSaleForWebhook.mockClear();
     delivery.deliverSaleForWebhook.mockImplementation(async (input: unknown) => {
@@ -2022,7 +2022,7 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     supa.lookupResult = { data: null, error: null };
     supa.adjLookupResult = null;
@@ -2173,7 +2173,7 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
   it("Creem: replaying the same checkout.completed confirmation (sale_id = data.order.id) creates 1 order and triggers 1 delivery", async () => {
     const creemSecret = "whsec_test_creem_replay_unit";
     vi.stubEnv("CREEM_WEBHOOK_SECRET", creemSecret);
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     supa.trackOrdersByKey = true;
 

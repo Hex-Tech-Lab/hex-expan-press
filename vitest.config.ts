@@ -17,7 +17,7 @@ export default defineConfig({
     ],
     environment: "node",
     // Raises testTimeout for scripts/qa-intel and scripts/contract-auditor files only (see the file).
-    setupFiles: ["scripts/qa-intel/vitest.setup.ts"],
+    setupFiles: ["scripts/qa-intel/vitest.setup.ts", "tests/stubs/supabase-target-harness.ts"],
     coverage: {
       // The V8 uncovered-file pass parses every file under the include glob;
       // calibration/fetch-smellycode.sh is a shell script and aborts the report.

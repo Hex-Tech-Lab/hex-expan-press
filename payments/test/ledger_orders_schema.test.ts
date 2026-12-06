@@ -40,7 +40,7 @@ describe("orders upsert Zod boundary", () => {
     dir = mkdtempSync(join(tmpdir(), "orders-zod-"));
     db.upserts = [];
     db.onUpsert = null;
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
   afterEach(() => {

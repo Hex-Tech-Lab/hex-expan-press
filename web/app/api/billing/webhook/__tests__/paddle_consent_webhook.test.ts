@@ -93,7 +93,7 @@ function signPaddle(ts: string, body: string): string {
 describe("Paddle webhook handler -> orders.buyer_email_consent persistence", () => {
   beforeEach(() => {
     db.upserts = [];
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("PADDLE_WEBHOOK_SECRET", PADDLE_SECRET);
     vi.stubEnv("PADDLE_ENVIRONMENT", "production");

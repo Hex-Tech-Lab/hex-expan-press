@@ -121,7 +121,7 @@ describe("payments/src/ledger", () => {
   // Supabase dual-write fail-closed (P1): when env is configured, an upsert error
   // must THROW so the webhook route returns 500 and the provider retries.
   it("Supabase upsert error → throws when SUPABASE env set", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     const upsertErr = { message: "unit-test upsert failure" };
     vi.doMock("@supabase/supabase-js", () => ({
@@ -182,7 +182,7 @@ describe("payments/src/ledger", () => {
   // Fail-closed lookups (P1): a Supabase read ERROR must throw, never read as
   // "not found" — otherwise a transient outage lets a duplicate sale through.
   it("findSaleAsync / findRefundAsync throw on a Supabase lookup error", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
@@ -206,7 +206,7 @@ describe("payments/src/ledger", () => {
   // Supabase duplicate-check fallback (P1): findRefundAsync queries public.orders
   // with event_type='refund' when Supabase is configured.
   it("findRefundAsync queries public.orders for refunds when Supabase env set", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     const queriedEq: Record<string, string> = {};
     const refundRow = { provider: "polar", sale_id: "sale_q1", event_type: "refund" };
@@ -255,7 +255,7 @@ describe("payments/src/ledger", () => {
     const { writeFileSync } = await import("node:fs");
     writeFileSync(salesFile, JSON.stringify(refundRecord) + "\n", "utf8");
 
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
 
     const saleRow = {
@@ -361,7 +361,7 @@ describe("payments/src/ledger", () => {
 
   describe("persistToSupabaseOrder error and fenced retry paths", () => {
     it("wraps getSupabaseAdmin construction failure in dual-write error", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       vi.doMock("@supabase/supabase-js", () => ({
         createClient: () => {
@@ -377,7 +377,7 @@ describe("payments/src/ledger", () => {
     });
 
     it("wraps unexpected runtime errors inside persistToSupabaseOrder try-block", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       vi.doMock("@supabase/supabase-js", () => ({
         createClient: () => ({
@@ -396,7 +396,7 @@ describe("payments/src/ledger", () => {
     });
 
     it("throws StaleFenceError on 40001 and preserves error code on non-40001 update error", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       let updateErr: { code: string; message: string } = { code: "40001", message: "stale fence" };
       vi.doMock("@supabase/supabase-js", () => ({
@@ -424,7 +424,7 @@ describe("payments/src/ledger", () => {
     });
 
     it("succeeds on conditional update retry after 23505 insert race, and throws on checkErr", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       let updateAttempt = 0;
       let retryWins = true;
@@ -476,7 +476,7 @@ describe("payments/src/ledger", () => {
 
   describe("queryOrderRowFromSupabase, rowToSaleRecord, and isAdjustmentIdUniqueViolation", () => {
     it("formats Date occurred_at via toISOString and wraps non-Error rejections", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       let mode: "date" | "string_reject" = "date";
       vi.doMock("@supabase/supabase-js", () => ({
@@ -712,7 +712,7 @@ describe("payments/src/ledger", () => {
     });
 
     it("parses numeric string rpc id and rejects invalid/missing rpc ids", async () => {
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       let rpcResult: unknown = "42";
       vi.doMock("@supabase/supabase-js", () => ({
@@ -755,7 +755,7 @@ describe("payments/src/ledger", () => {
       // Local sale with email_hash, refund stored only in Supabase -> exercises findRefundAsync fallback
       await appendSale({ ...baseSale, sale_id: "sale_rev_async", email_hash: "sha256_buyer_2" }, salesFile);
 
-      vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+      vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
       vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
       let queriedEventType: string | undefined;
       let fenceUpdates = 0;

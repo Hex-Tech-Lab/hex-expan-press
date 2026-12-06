@@ -98,7 +98,7 @@ describe("ledger: existing orders key takes only the fence; local JSONL line is 
     tmpDir = mkdtempSync(join(tmpdir(), "ledger-fence-"));
     salesFile = join(tmpDir, "sales.jsonl");
     orders.clear();
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.doMock("@supabase/supabase-js", () => ({ createClient: () => ({ from: (table: string) => new Query(table) }) }));
   });
