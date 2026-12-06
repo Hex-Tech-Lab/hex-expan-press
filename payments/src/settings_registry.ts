@@ -1677,10 +1677,11 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
  *  ADMIN_USER_IDS (comma-separated), ADMIN_AUDIT_LOG_PAGE_SIZE. */
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
-  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
-    return sectionFallback("admin", raw, defaults);
-  }
-  const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // A scalar admin section is reported and read as empty, so the env overrides below still apply (env wins over the file).
+  const r = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : sectionFallback("admin", raw, {})) as Partial<
+    GlobalSettings["admin"]
+  > &
+    Record<string, unknown>;
   const fallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).

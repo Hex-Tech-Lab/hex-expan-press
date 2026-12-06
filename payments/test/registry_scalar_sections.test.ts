@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_GLOBAL,
@@ -49,7 +49,23 @@ const ABSENT: Array<[string, unknown]> = [
   ["null", null],
 ];
 
+// The admin loader reads two env overrides. They are cleared for every case so the expected defaults do not depend on the
+// runner's environment, and restored afterwards.
+const ADMIN_ENV = ["ADMIN_USER_IDS", "ADMIN_AUDIT_LOG_PAGE_SIZE"] as const;
+const savedAdminEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const key of ADMIN_ENV) {
+    savedAdminEnv[key] = process.env[key];
+    delete process.env[key];
+  }
+});
+
 afterEach(() => {
+  for (const key of ADMIN_ENV) {
+    if (savedAdminEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedAdminEnv[key];
+  }
   vi.restoreAllMocks();
 });
 
@@ -64,6 +80,16 @@ describe.each(LOADERS)("%s", (_name, load, section) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(load(value)).toEqual(DEFAULT_GLOBAL[section]);
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("env overrides still apply when the admin section is a scalar", () => {
+  it("reads ADMIN_USER_IDS from the env, and reports the scalar section", () => {
+    process.env.ADMIN_USER_IDS = "11111111-1111-4111-8111-111111111111";
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadAdminSection("bad" as unknown as Record<string, unknown>);
+    expect(out.admin_user_ids).toEqual(["11111111-1111-4111-8111-111111111111"]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section admin is not an object"));
   });
 });
 
