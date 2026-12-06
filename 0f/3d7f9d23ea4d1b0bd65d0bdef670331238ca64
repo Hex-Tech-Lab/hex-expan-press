@@ -1,0 +1,21 @@
+scripts/__tests__/test_check_workflow_events.py
+  s_0c865bbd36aa90::t_4865a7aee0dbf0 131-141
+scripts/ci/check_workflow_events.py
+  s_0c865bbd36aa90::t_fba8480ad3df6c 26-47,50-51,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f3d7f9d23ea4d1b0bd65d0bdef670331238ca64",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
