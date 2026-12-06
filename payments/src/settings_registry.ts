@@ -1020,6 +1020,9 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
   };
 }
 
+/** Bounds for database_target.health_timeout_ms: the one-time key check must stay well inside the webhook total budget. */
+export const DATABASE_TARGET_LIMITS = { health_timeout_ms: { min: 100, max: 2000 } } as const;
+
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
@@ -1147,22 +1150,28 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     }
   }
   // database_target: each value is checked on its own; an invalid one falls back to its default and is reported.
-  const dtRaw = (p.database_target ?? {}) as Partial<GlobalSettings["payments"]["database_target"]>;
+  // A section that is not an object (null, a scalar, an array) is reported as a whole.
+  const dtRaw = (p.database_target !== null && typeof p.database_target === "object" && !Array.isArray(p.database_target) ? p.database_target : {}) as Partial<GlobalSettings["payments"]["database_target"]>;
   const isRef = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{20}$/.test(v);
   const isEnvName = (v: unknown): v is string => typeof v === "string" && /^[A-Z][A-Z0-9_]*$/.test(v);
-  const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+  const isTimeoutMs = (v: unknown): v is number =>
+    typeof v === "number" && Number.isInteger(v) && v >= DATABASE_TARGET_LIMITS.health_timeout_ms.min && v <= DATABASE_TARGET_LIMITS.health_timeout_ms.max;
   const dtFallback = defaults.database_target;
   const databaseTarget: GlobalSettings["payments"]["database_target"] = {
     expected_ref_test: isRef(dtRaw.expected_ref_test) ? dtRaw.expected_ref_test : dtFallback.expected_ref_test,
     expected_ref_production: isRef(dtRaw.expected_ref_production) ? dtRaw.expected_ref_production : dtFallback.expected_ref_production,
     environment_env: isEnvName(dtRaw.environment_env) ? dtRaw.environment_env : dtFallback.environment_env,
-    health_timeout_ms: isPositiveInt(dtRaw.health_timeout_ms) ? dtRaw.health_timeout_ms : dtFallback.health_timeout_ms,
+    health_timeout_ms: isTimeoutMs(dtRaw.health_timeout_ms) ? dtRaw.health_timeout_ms : dtFallback.health_timeout_ms,
   };
   if (p.database_target !== undefined) {
-    const bad = (["expected_ref_test", "expected_ref_production", "environment_env", "health_timeout_ms"] as const).filter(
-      (k) => dtRaw[k] !== undefined && dtRaw[k] !== databaseTarget[k],
-    );
-    if (bad.length > 0) fallbacks.push(`database_target.${bad.join(", database_target.")}`);
+    if (dtRaw !== p.database_target) {
+      fallbacks.push("database_target");
+    } else {
+      const bad = (["expected_ref_test", "expected_ref_production", "environment_env", "health_timeout_ms"] as const).filter(
+        (k) => dtRaw[k] !== undefined && dtRaw[k] !== databaseTarget[k],
+      );
+      if (bad.length > 0) fallbacks.push(`database_target.${bad.join(", database_target.")}`);
+    }
   }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {

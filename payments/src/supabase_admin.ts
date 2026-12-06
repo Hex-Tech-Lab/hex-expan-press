@@ -35,13 +35,28 @@ export function setDatabaseTargetReporter(fn: DatabaseTargetReporter): void {
 // target is refused and reported on every call until it is fixed. The key enters the cache only as a SHA-256 digest.
 const verified = new Map<string, Promise<void>>();
 
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
 async function verifyTarget(url: string, key: string): Promise<void> {
-  const cacheKey = `${url}|${createHash("sha256").update(key).digest("hex")}`;
+  // The registry read sits inside the guard too: a broken registry section is a failure to report, not a silent throw.
+  let cacheKey: string;
+  try {
+    const db = GLOBAL.payments.database_target;
+    // The selected target is part of the key, so a changed SUPABASE_TARGET_ENV is checked again rather than served from cache.
+    const target = process.env[db.environment_env] ?? "";
+    cacheKey = `${target}|${url}|${createHash("sha256").update(key).digest("hex")}`;
+  } catch (err) {
+    const error = toError(err);
+    reporter(error);
+    throw error;
+  }
   const cached = verified.get(cacheKey);
   if (cached) return cached;
-  const db = GLOBAL.payments.database_target;
   const attempt = (async () => {
     try {
+      const db = GLOBAL.payments.database_target;
       const expectedRef = selectExpectedRef({
         envName: db.environment_env,
         envValue: process.env[db.environment_env],
@@ -56,7 +71,7 @@ async function verifyTarget(url: string, key: string): Promise<void> {
       });
     } catch (err) {
       verified.delete(cacheKey);
-      const error = err instanceof Error ? err : new Error(String(err));
+      const error = toError(err);
       reporter(error);
       throw error;
     }

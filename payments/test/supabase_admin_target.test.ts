@@ -51,6 +51,15 @@ describe("getSupabaseAdmin database target wiring", () => {
     expect(reported).toHaveLength(0);
   });
 
+  it("checks again when the selected target changes in the same process", async () => {
+    // A key no earlier test verified, so the verified-pair cache is not already warm for this (URL, key).
+    vi.stubEnv("SUPABASE_SECRET_KEY", "key-target-change");
+    stubHealth((host) => (host === `${TEST_REF}.supabase.co` ? 200 : 401));
+    expect(await getSupabaseAdmin()).not.toBeNull();
+    vi.stubEnv("SUPABASE_TARGET_ENV", "production");
+    await expect(getSupabaseAdmin()).rejects.toThrow(/url_ref_mismatch/);
+  });
+
   it("refuses a production URL when the test target is selected, reports it, and sends no key", async () => {
     vi.stubEnv("SUPABASE_URL", `https://${PROD_REF}.supabase.co`);
     const { calls } = stubHealth(() => 200);
