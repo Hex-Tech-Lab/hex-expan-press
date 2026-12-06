@@ -46,7 +46,12 @@ function signedHeaders(payload: string): Record<string, string> {
   return { "webhook-id": MSG_ID, "webhook-timestamp": String(ts), "webhook-signature": sig };
 }
 
-function post(handler: typeof whopPost, url: string, headers: Record<string, string>, body: string) {
+function post(
+  handler: (request: Parameters<typeof whopPost>[0]) => Response | Promise<Response>,
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+) {
   return handler(asNextRequest(new Request(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body })));
 }
 
