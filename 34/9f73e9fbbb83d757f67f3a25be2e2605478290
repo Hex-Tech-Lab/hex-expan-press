@@ -1,0 +1,25 @@
+scripts/__tests__/test_check_workflow_events.py
+  s_0c865bbd36aa90::t_55da13da7cc23f 1,14-15
+  s_0c865bbd36aa90::t_8d8d001ed29373 90-130
+  s_0c865bbd36aa90::t_0ad02934d91ce4 19-21
+.github/security/allowed-events.json
+  s_0c865bbd36aa90::t_0e6e06cbab2bd6 2
+scripts/ci/check_workflow_events.py
+  s_0c865bbd36aa90::t_ec868e751d415f 4-6,9-13,36,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "349f73e9fbbb83d757f67f3a25be2e2605478290",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
