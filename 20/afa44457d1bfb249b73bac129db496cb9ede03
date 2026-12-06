@@ -1,0 +1,23 @@
+payments/test/registry_scalar_sections.test.ts
+  s_0c865bbd36aa90::t_03d864d3314cde 1
+  s_0c865bbd36aa90::t_aa949e034e84ea 52-63,65-68
+  s_0c865bbd36aa90::t_08c3038a1ce976 86-95
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_05bb64d92a52e8 1680-1684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "20afa44457d1bfb249b73bac129db496cb9ede03",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
