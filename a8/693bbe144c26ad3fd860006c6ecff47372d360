@@ -1,0 +1,35 @@
+web/app/api/billing/webhook/__tests__/audit-503.test.ts
+  s_0c865bbd36aa90::t_05f30e8e51c7f0 42
+web/app/api/billing/webhook/__tests__/creem-switched-off.test.ts
+  s_0c865bbd36aa90::t_da441751a29157 59
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_0c865bbd36aa90::t_a6b8dfe8642e2f 63
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_0c865bbd36aa90::t_63c8f7e762b890 48
+web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts
+  s_0c865bbd36aa90::t_85394961e35e24 124
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_0c865bbd36aa90::t_149f3cb1ae125d 47
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_1c9a388e2751dc 8,19-21,278-280
+web/app/api/esign/webhook/route.ts
+  s_0c865bbd36aa90::t_e04a8d0146d10d 8,21-26
+web/src/lib/__tests__/esign-webhook.test.ts
+  s_0c865bbd36aa90::t_f2672c5bf8a337 133,323,334,442,493,525,563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8693bbe144c26ad3fd860006c6ecff47372d360",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
