@@ -1,0 +1,21 @@
+supabase/migrations/20261202115308_sale_environment.sql
+  s_0c865bbd36aa90::t_27d248b43a4d16 1-16
+supabase/migrations/20261128114449_sale_contacts.sql
+  s_0c865bbd36aa90::t_268411a24ec4dc 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d595e575734125f8a77c7ae088bfa490b9de36d8",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
