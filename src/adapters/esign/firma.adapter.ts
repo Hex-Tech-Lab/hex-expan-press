@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import { assertDatabaseTarget } from "../../../payments/src/supabase_admin";
 import { lookup } from "node:dns/promises";
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici";
 
@@ -9,6 +8,7 @@ function truncate(text: string, max: number): string {
 }
 
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { assertDatabaseTarget } from "../../../payments/src/supabase_admin";
 
 /** Host-resolution seam (sprint-12 closure, Cubic P2): injectable so hermetic
  *  tests never touch the platform resolver; production defaults to DNS. */
