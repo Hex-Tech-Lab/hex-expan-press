@@ -1390,6 +1390,9 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
  *  text and names every required category; otherwise the default set wins, with a warning. */
 export function loadLandingSection(raw: Record<string, unknown> | undefined): GlobalSettings["landing"] {
   const defaults = DEFAULT_GLOBAL.landing;
+  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+    return sectionFallback("landing", raw, defaults);
+  }
   const required = defaults.disclaimer_required_terms;
   const candidate = raw?.disclaimers;
   const hasStrings =
@@ -1674,6 +1677,9 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
  *  ADMIN_USER_IDS (comma-separated), ADMIN_AUDIT_LOG_PAGE_SIZE. */
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
+  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+    return sectionFallback("admin", raw, defaults);
+  }
   const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
@@ -1798,7 +1804,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
 }
 
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
-function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
+export function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("email_address", raw, base);
   const domains = raw.typo_domains;
