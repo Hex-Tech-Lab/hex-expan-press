@@ -1023,8 +1023,9 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const defaults = DEFAULT_GLOBAL.payments;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("payments", raw, defaults);
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
-  const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
-  const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
+  // Nested objects get the same guard as the top-level sections: absent stays silent, a present non-object is reported.
+  const paddle = sectionOverlay("paddle", p.paddle) as Partial<GlobalSettings["payments"]["paddle"]>;
+  const apiBase = sectionOverlay("paddle.api_base", paddle.api_base) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
   const fallbacks: string[] = [];
   // Warn ONLY for keys explicitly present and invalid; omitted keys default silently.
   const num = (key: keyof typeof PAYMENTS_LIMITS): number => {

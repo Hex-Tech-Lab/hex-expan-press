@@ -104,6 +104,31 @@ describe("paddle.overlay inside the payments section", () => {
   });
 });
 
+// paddle and paddle.api_base are nested inside the payments section. A scalar at either level must fall back and be reported,
+// the same as paddle.overlay, not be read as an empty object.
+describe("paddle and paddle.api_base inside the payments section", () => {
+  it("a scalar paddle section falls back to its default and is reported", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadPaymentsSection({ paddle: "bad" } as unknown as Record<string, unknown>);
+    expect(out.paddle).toEqual(DEFAULT_GLOBAL.payments.paddle);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section paddle is not an object"));
+  });
+
+  it("a scalar paddle.api_base falls back to its default and is reported", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadPaymentsSection({ paddle: { api_base: "bad" } } as unknown as Record<string, unknown>);
+    expect(out.paddle.api_base).toEqual(DEFAULT_GLOBAL.payments.paddle.api_base);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section paddle.api_base is not an object"));
+  });
+
+  it("an absent paddle.api_base falls back silently", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadPaymentsSection({ paddle: {} } as unknown as Record<string, unknown>);
+    expect(out.paddle).toEqual(DEFAULT_GLOBAL.payments.paddle);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe("sectionOverlay: the eight top-level global.json sections merged over their defaults", () => {
   it.each([
     ["a string", "bad"],
@@ -167,11 +192,18 @@ describe("loadGlobalFrom: every section wired in loadGlobal falls back to its de
     "usage_watch", "endpoints", "voice_narration",
   ] as const;
 
-  it.each(ALL_SECTIONS)("a scalar %s resolves to the defaults, with no indexed keys", (section) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  // endpoints and voice_narration report through their own loaders, so their messages differ from the sectionOverlay wording.
+  const REPORTED: Record<string, string> = {
+    endpoints: "invalid endpoints section",
+    voice_narration: "invalid voice_narration section",
+  };
+
+  it.each(ALL_SECTIONS)("a scalar %s resolves to the defaults, with no indexed keys, and is reported", (section) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const out = loadGlobalFrom({ [section]: "bad" }) as unknown as Record<string, unknown>;
     expect(out[section]).toEqual(DEFAULT_GLOBAL[section]);
     expect(Object.keys(out[section] as object)).not.toContain("0");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(REPORTED[section] ?? `section ${section} is not an object`));
     vi.restoreAllMocks();
   });
 });
