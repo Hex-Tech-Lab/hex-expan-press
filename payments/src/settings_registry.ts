@@ -1268,7 +1268,11 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  // A truthy scalar must not reach the `in` operator below (it throws a TypeError): a present non-object is reported and falls back.
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    if (raw !== undefined && raw !== null) warnFallback("global.json", "invalid storefront section (expected object)");
+    return defaults;
+  }
   const fallbacks: string[] = [];
   const strField = (
     key:
