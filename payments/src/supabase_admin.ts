@@ -80,6 +80,11 @@ async function verifyTarget(url: string, key: string): Promise<void> {
   return attempt;
 }
 
+/** Checks the (URL, key) pair against the selected target, for callers that make their own REST requests with the key. */
+export async function assertDatabaseTarget(url: string, key: string): Promise<void> {
+  await verifyTarget(url, key);
+}
+
 // Coalesce simultaneous dynamic imports on the same tick without caching across sequential calls
 // (preserves per-test vi.doMock("@supabase/supabase-js") overrides while avoiding concurrent SSR loader deadlocks).
 let inflightSupabaseImport: Promise<typeof import("@supabase/supabase-js")> | null = null;

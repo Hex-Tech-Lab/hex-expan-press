@@ -9,7 +9,7 @@ const row = (id: string, kind: string, sha: string | null) =>
   ({ id, kind, decision: "given", product_id: "p1", signed_at: "2026-10-01T00:00:00Z", supersedes: null, document_sha256: sha });
 
 const env = () => {
-  vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+  vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
   vi.stubEnv("SUPABASE_SECRET_KEY", "test");
 };
 afterEach(() => vi.unstubAllEnvs());

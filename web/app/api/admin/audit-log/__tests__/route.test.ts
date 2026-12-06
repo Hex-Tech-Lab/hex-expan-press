@@ -15,7 +15,10 @@ vi.mock("../../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: async () => (h.user ? { user: h.user, supabase: {} } : null),
 }));
 vi.mock("../../../../../../payments/src/settings_registry", () => ({
-  GLOBAL: { admin: { get admin_user_ids() { return h.allowlist; }, audit_log_page_size: 2 } },
+  GLOBAL: {
+    admin: { get admin_user_ids() { return h.allowlist; }, audit_log_page_size: 2 },
+    payments: { database_target: { expected_ref_test: "wmagphohfsbjolssqctf", expected_ref_production: "hywqftbcjhfjegypzpzd", environment_env: "SUPABASE_TARGET_ENV", health_timeout_ms: 2000 } },
+  },
 }));
 vi.mock("@supabase/supabase-js", () => {
   const q = {
@@ -34,7 +37,7 @@ const row = (id: number) => ({ id, at: "2026-10-03T00:00:00Z", event: "MANUAL_RE
 beforeEach(() => {
   h.user = null; h.allowlist = []; h.range = [];
   h.result = { data: [], error: null };
-  vi.stubEnv("SUPABASE_URL", "http://supabase.test");
+  vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
   vi.stubEnv("SUPABASE_SECRET_KEY", "test");
 });
 

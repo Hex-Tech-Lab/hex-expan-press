@@ -9,7 +9,7 @@ const HOUSE_CREATOR = "cr-house";
 const CREATOR = "cr-creator";
 
 const env = () => {
-  vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+  vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
   vi.stubEnv("SUPABASE_SECRET_KEY", "test");
 };
 afterEach(() => vi.unstubAllEnvs());
