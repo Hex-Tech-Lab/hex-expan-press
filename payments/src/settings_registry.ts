@@ -1525,7 +1525,12 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 }
 
 function loadGlobal(): GlobalSettings {
-  const raw = readRegistryFile("global.json");
+  return loadGlobalFrom(readRegistryFile("global.json"));
+}
+
+/** Builds the settings from an already-parsed global.json (or undefined). Exported so the section wiring is testable
+ *  without a file on disk; loadGlobal is the only production caller. */
+export function loadGlobalFrom(raw: unknown): GlobalSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     warnFallback("global.json", "missing/unreadable");
     // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.

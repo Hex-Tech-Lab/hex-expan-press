@@ -12,6 +12,7 @@ import {
   loadPaymentsSection,
   loadStorefrontSection,
   loadUsageWatchSection,
+  loadGlobalFrom,
   sectionOverlay,
   type GlobalSettings,
 } from "../src/settings_registry";
@@ -130,5 +131,31 @@ describe("sectionOverlay: the eight top-level global.json sections merged over t
   it("returns an object section as given, so its keys merge over the defaults", () => {
     const section = { port: 3000 };
     expect(sectionOverlay("server", section)).toBe(section);
+  });
+});
+
+describe("loadGlobalFrom: the top-level wiring with a scalar section in global.json", () => {
+  const OVERLAY_SECTIONS = ["paths", "tool_paths", "server", "defaults", "handles", "product_slug", "portal", "consent"] as const;
+
+  it.each(OVERLAY_SECTIONS)("a scalar %s keeps the defaults and is reported, with no indexed keys", (section) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadGlobalFrom({ [section]: "bad" });
+    expect(out[section]).toEqual(DEFAULT_GLOBAL[section]);
+    expect(Object.keys(out[section])).not.toContain("0");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`section ${section} is not an object`));
+    vi.restoreAllMocks();
+  });
+
+  it("an object section merges over its defaults, keeping the default keys", () => {
+    const out = loadGlobalFrom({ paths: { custom_marker: "x" } });
+    expect(out.paths).toEqual({ ...DEFAULT_GLOBAL.paths, custom_marker: "x" });
+  });
+
+  it("a non-object global.json (a scalar top-level file) falls back to the whole defaults", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadGlobalFrom("bad");
+    expect(out.server).toEqual(DEFAULT_GLOBAL.server);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("missing/unreadable"));
+    vi.restoreAllMocks();
   });
 });
