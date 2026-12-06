@@ -40,8 +40,8 @@ export function selectExpectedRef(opts: {
 
 export class SupabaseTargetError extends Error {
   readonly reason: SupabaseTargetReason;
-  constructor(reason: SupabaseTargetReason, detail: string) {
-    super(`Supabase target check failed (${reason}): ${detail}`);
+  constructor(reason: SupabaseTargetReason, detail: string, options?: { cause?: unknown }) {
+    super(`Supabase target check failed (${reason}): ${detail}`, options);
     this.name = "SupabaseTargetError";
     this.reason = reason;
   }
@@ -53,8 +53,9 @@ export function checkUrlMatchesRef(url: string | undefined, expectedRef: string)
   let parsed: URL;
   try {
     parsed = new URL(url);
-  } catch {
-    throw new SupabaseTargetError("url_missing", "SUPABASE_URL is not a valid URL");
+  } catch (err) {
+    console.error("[database-target] SUPABASE_URL is not a valid URL");
+    throw new SupabaseTargetError("url_missing", "SUPABASE_URL is not a valid URL", { cause: err });
   }
   if (parsed.protocol !== "https:") throw new SupabaseTargetError("url_not_https", `protocol ${parsed.protocol} is not https`);
   if (parsed.hostname !== `${expectedRef}.supabase.co`) {
@@ -73,7 +74,8 @@ export async function checkKeyAcceptedBy(origin: string, key: string | undefined
   try {
     ({ status } = await fetchImpl(`${origin}/auth/v1/health`, { headers: { apikey: key }, signal }));
   } catch (err) {
-    throw new SupabaseTargetError("health_unreachable", `health request failed: ${err instanceof Error ? err.name : "unknown error"}`);
+    console.error(`[database-target] health request failed: ${err instanceof Error ? err.name : "unknown error"}`);
+    throw new SupabaseTargetError("health_unreachable", `health request failed: ${err instanceof Error ? err.name : "unknown error"}`, { cause: err });
   }
   if (status !== 200) throw new SupabaseTargetError("key_rejected", `health returned ${status}; the key is not accepted by this project`);
 }

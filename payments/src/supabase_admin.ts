@@ -57,6 +57,7 @@ async function verifyTarget(url: string, key: string): Promise<void> {
     cacheKey = `${target}|${url}|${createHash("sha256").update(key).digest("hex")}`;
   } catch (err) {
     const error = toError(err);
+    console.error(`[database-target] ${error.message}`);
     reporter(error);
     throw error;
   }
@@ -80,6 +81,7 @@ async function verifyTarget(url: string, key: string): Promise<void> {
     } catch (err) {
       verified.delete(cacheKey);
       const error = toError(err);
+      console.error(`[database-target] ${error.message}`);
       reporter(error);
       throw error;
     }
