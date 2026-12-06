@@ -186,8 +186,8 @@ describe("loadGlobalFrom: every non-object top-level file falls back whole", () 
   ])("%s falls back to the defaults with the missing-or-unreadable warning", (_label, value) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const out = loadGlobalFrom(value);
-    expect(out.server).toEqual(DEFAULT_GLOBAL.server);
-    expect(out.payments.paddle.overlay).toEqual(DEFAULT_GLOBAL.payments.paddle.overlay);
+    // The whole result, not two fields: a regression that corrupts any other setting must fail here too.
+    expect(out).toEqual(DEFAULT_GLOBAL);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("missing/unreadable"));
     vi.restoreAllMocks();
   });
