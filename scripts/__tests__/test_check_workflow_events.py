@@ -76,7 +76,7 @@ class CheckWorkflowEvents(unittest.TestCase):
     def test_allow_list_argument_is_the_only_source_of_allowed_events(self):
         # This proves the checker's contract only: the allow-list is an argument, and a file the PR side supplies
         # (the workflows) cannot change it. It does NOT prove the CI trust boundary. The boundary holds only once the
-        # lint-ci job reads the allow-list from the base branch checkout; that wiring is a separate, open step.
+        # The lint-ci.yml workflow would read the allow-list from the base branch checkout; that wiring is a separate, open step.
         trusted_allow, _ = make_repo({})
         _, pr_workflows = make_repo({"rel.yml": "on: release\njobs: {}\n"})
         self.assertEqual(len(cwe.check(trusted_allow, pr_workflows)), 1)

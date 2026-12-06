@@ -7,10 +7,10 @@ trigger with the allow-list. A trigger that is not on the list is an error, and 
 
 Usage: check_workflow_events.py --allow-list FILE --workflows DIR
 The allow-list and the workflow directory are separate arguments on purpose. Intended CI wiring, not yet live: the
-allow-list comes from the base branch and the workflows from the PR head, so a PR cannot widen the list. This function
-checks only the files it is passed.
+allow-list comes from the base branch and the workflows from the PR head, so a PR would not be able to widen the list.
+Nothing in CI runs this yet. This function checks only the files it is passed.
 Exit codes: 0 all triggers allowed; 1 a trigger is not allowed; 2 the check could not run: an input could not be read or
-parsed, or a workflow has no valid `on` trigger.
+parsed, the workflows directory has no .yml or .yaml file, or a workflow has no valid `on` trigger.
 """
 
 from __future__ import annotations
