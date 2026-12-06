@@ -1,0 +1,45 @@
+.qa-intel/baseline.json
+  s_0c865bbd36aa90::t_3b2a702a00a6c6 2881-3008
+payments/test/entrypoint_exit.test.ts
+  s_0c865bbd36aa90::t_bf0162c5b9fb38 57-64
+payments/test/script_runtime.test.ts
+  s_0c865bbd36aa90::t_c0af261d4fc2d4 149,161-193
+scripts/audio_qa.ts
+  s_0c865bbd36aa90::t_51fa46e66c0477 25,278
+scripts/lessons/harvest_pr_lessons.ts
+  s_0c865bbd36aa90::t_4d118c17d5e4df 24,459,461
+scripts/migrate-heritage-json.ts
+  s_0c865bbd36aa90::t_0b9fcf11e1377a 36,312
+scripts/narrate_book_preview.ts
+  s_0c865bbd36aa90::t_857be7acbe6fbc 54,490
+scripts/ops/stuck_report.ts
+  s_0c865bbd36aa90::t_5e5109baad1692 27,264-268
+scripts/ops/sync_paddle_checkout_styles.ts
+  s_0c865bbd36aa90::t_a15031bd31b72e 5,69
+scripts/ops/usage_watch.ts
+  s_0c865bbd36aa90::t_6c2eb67a120750 18,349
+scripts/sync-supabase-to-r2.ts
+  s_0c865bbd36aa90::t_565dd0ce192ab2 7,412-418
+scripts/sync_email_roles.ts
+  s_0c865bbd36aa90::t_f316d6d487a10f 5,86
+scripts/upload_sample_release.ts
+  s_0c865bbd36aa90::t_97de6b2905a965 20,367
+transcribe.ts
+  s_0c865bbd36aa90::t_5722dde7791c5b 4,6-7,25-26,49-51,54,81-85,94-95,155,164,182,185-191,212-215,226-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d77223508490c851fb268f2513479873dff07e94",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}

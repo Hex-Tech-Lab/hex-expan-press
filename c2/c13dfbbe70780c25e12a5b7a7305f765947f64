@@ -1,0 +1,32 @@
+payments/test/entrypoint_exit.test.ts
+  s_0c865bbd36aa90::t_5c444d421a5103 43-45,48,50,53,55-57
+  s_0c865bbd36aa90::t_a10d0f20365b58 2
+docs/adr/0068-payments-scripts-fail-loud.md
+  s_0c865bbd36aa90::t_5a346511a7d33f 38
+  s_0c865bbd36aa90::t_c880a0abe22002 1-37,39-77
+payments/src/reports.ts
+  s_0c865bbd36aa90::t_7f1a7b6af65cd0 4
+  s_0c865bbd36aa90::t_57914c00892fe4 102
+  s_0c865bbd36aa90::t_46cfa454cca7e5 129,132-138
+  s_0c865bbd36aa90::t_a365ee6583fc77 139
+payments/test/transcribe_loop.test.ts
+  s_0c865bbd36aa90::t_6e92ca0ec63ac1 1-75
+transcribe.ts
+  s_0c865bbd36aa90::t_243ad77bbdd38d 63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c2c13dfbbe70780c25e12a5b7a7305f765947f64",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}

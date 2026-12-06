@@ -1,0 +1,27 @@
+scripts/audio_qa.ts
+  s_0c865bbd36aa90::t_71b88b0fedef98 25,273-274
+scripts/migrate-heritage-json.ts
+  s_0c865bbd36aa90::t_b97bb29f4022de 36
+scripts/sync-supabase-to-r2.ts
+  s_0c865bbd36aa90::t_33e48ade2fe663 7
+scripts/sync_email_roles.ts
+  s_0c865bbd36aa90::t_5213de2fa6159a 5
+scripts/upload_sample_release.ts
+  s_0c865bbd36aa90::t_f6c79969e02953 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "26286df7cd90312c2072068a8b226eb1729f206a",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
