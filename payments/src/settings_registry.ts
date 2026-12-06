@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as Sentry from "@sentry/core";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CANDIDATE_DIRS = [
@@ -33,9 +34,11 @@ function readRegistryResult(name: string): RegistryRead {
         continue;
       }
       console.error(`[settings-registry] ${p} is not a JSON object — skipped`);
+      reportToSentry(name, "is not a JSON object — skipped", { path: p });
       sawInvalid = true;
     } catch (err) {
       console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
+      reportToSentry(name, "unreadable/invalid JSON — skipped", { path: p });
       sawInvalid = true;
     }
   }
@@ -49,8 +52,20 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
+/** Sends one registry problem to Sentry (CLAUDE rule 11: nothing fails silently). The message is fixed so every fallback groups
+ *  into one Sentry issue; the detail goes in `extra`. Without an initialised client (scripts, tests) the call is a no-op and
+ *  the console line still records the problem. */
+function reportToSentry(file: string, reason: string, extra: Record<string, unknown> = {}): void {
+  Sentry.captureMessage("settings-registry fallback", {
+    level: "warning",
+    tags: { component: "settings-registry", file },
+    extra: { reason, ...extra },
+  });
+}
+
 function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
+  reportToSentry(file, why, { expected_dir: CANDIDATE_DIRS[0] });
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
