@@ -1,0 +1,21 @@
+payments/sync_book_identity.ts
+  s_0c865bbd36aa90::t_7ff426e2348866 375-383,385,391
+payments/test/sync_entry_exit.test.ts
+  s_0c865bbd36aa90::t_05ff5d5fab5e49 33-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a5549175007554f2a5e31abf4748c6c46ef232ea",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
