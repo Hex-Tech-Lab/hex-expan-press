@@ -159,3 +159,46 @@ describe("loadGlobalFrom: the top-level wiring with a scalar section in global.j
     vi.restoreAllMocks();
   });
 });
+
+describe("loadGlobalFrom: every section wired in loadGlobal falls back to its defaults for a scalar", () => {
+  const ALL_SECTIONS = [
+    "paths", "tool_paths", "server", "defaults", "handles", "product_slug", "portal", "consent",
+    "payments", "delivery", "landing", "storefront", "book_preview", "email_address", "email", "branding", "admin",
+    "usage_watch", "endpoints", "voice_narration",
+  ] as const;
+
+  it.each(ALL_SECTIONS)("a scalar %s resolves to the defaults, with no indexed keys", (section) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadGlobalFrom({ [section]: "bad" }) as unknown as Record<string, unknown>;
+    expect(out[section]).toEqual(DEFAULT_GLOBAL[section]);
+    expect(Object.keys(out[section] as object)).not.toContain("0");
+    vi.restoreAllMocks();
+  });
+});
+
+describe("loadGlobalFrom: every non-object top-level file falls back whole", () => {
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+    ["an empty string", ""],
+    ["an array", [1, 2]],
+    ["a number", 7],
+  ])("%s falls back to the defaults with the missing-or-unreadable warning", (_label, value) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = loadGlobalFrom(value);
+    expect(out.server).toEqual(DEFAULT_GLOBAL.server);
+    expect(out.payments.paddle.overlay).toEqual(DEFAULT_GLOBAL.payments.paddle.overlay);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("missing/unreadable"));
+    vi.restoreAllMocks();
+  });
+});
+
+describe("loadGlobalFrom: the admin section keeps the env overrides at the top level", () => {
+  it("a missing global.json still applies ADMIN_USER_IDS from the env (production runs with no file)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    process.env.ADMIN_USER_IDS = "33333333-3333-4333-8333-333333333333";
+    const out = loadGlobalFrom(undefined);
+    expect(out.admin.admin_user_ids).toEqual(["33333333-3333-4333-8333-333333333333"]);
+    vi.restoreAllMocks();
+  });
+});
