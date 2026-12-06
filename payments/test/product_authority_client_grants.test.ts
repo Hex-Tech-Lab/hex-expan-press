@@ -19,13 +19,15 @@ const REVOKE_MIGRATIONS = [
 const BASE_SCHEMA = `
   create role anon;
   create role authenticated;
+  create role product_owner nologin;
   create table public.product_authority_source (product_id text primary key);
   create view public.product_authority as select product_id from public.product_authority_source;
-  grant select, insert, update, delete, truncate, references, trigger on public.product_authority to anon, authenticated;
+  alter view public.product_authority owner to product_owner;
+  grant select, insert, update, delete, truncate, references, trigger, maintain on public.product_authority to anon, authenticated;
 `;
 
 // Privileges the public API roles must not hold once the revoke migrations are applied.
-const CLIENT_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"] as const;
+const CLIENT_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"] as const;
 
 async function privilegeMap(db: PGlite, role: string): Promise<Record<string, boolean>> {
   const out: Record<string, boolean> = {};
@@ -68,11 +70,12 @@ describe("product_authority: client-role grants are revoked by the migrations", 
     }
   });
 
-  it("the owner keeps its privileges after the revoke (negative control)", async () => {
-    const owner = await db.query<{ current_user: string }>("select current_user");
-    const after = await privilegeMap(db, owner.rows[0].current_user);
-    expect(after.INSERT).toBe(true);
-    expect(after.SELECT).toBe(true);
+  it("the owner keeps its privileges after the revoke (negative control, non-superuser owner)", async () => {
+    // The session runs as postgres, a superuser, for which has_table_privilege is always true, so a check on it
+    // cannot fail. The view is owned by product_owner (not a superuser), so this control is falsifiable.
+    const owner = await privilegeMap(db, "product_owner");
+    expect(owner.INSERT).toBe(true);
+    expect(owner.SELECT).toBe(true);
   });
 
   it("replaying the revoke migrations a second time is harmless (idempotent)", async () => {
