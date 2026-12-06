@@ -50,18 +50,29 @@ class CheckWorkflowEvents(unittest.TestCase):
         allow, wf = make_repo({"w.yaml": "on: workflow_run\njobs: {}\n"})
         self.assertIn("'workflow_run'", cwe.check(allow, wf)[0])
 
-    def test_missing_on_key_has_no_triggers(self):
+    def test_missing_on_key_is_an_error_not_a_pass(self):
         allow, wf = make_repo({"n.yml": "jobs: {}\n"})
-        self.assertEqual(cwe.check(allow, wf), [])
+        with self.assertRaises(ValueError):
+            cwe.check(allow, wf)
+
+    def test_empty_on_key_is_an_error_not_a_pass(self):
+        allow, wf = make_repo({"e.yml": "on:\njobs: {}\n"})
+        with self.assertRaises(ValueError):
+            cwe.check(allow, wf)
+
+    def test_nested_trigger_list_exits_2_not_a_traceback(self):
+        allow, wf = make_repo({"nested.yml": "on: [[push]]\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
 
     def test_bad_allow_list_is_an_error_not_a_pass(self):
         allow, wf = make_repo({"ci.yml": "on: push\njobs: {}\n"}, allowed_text='{"allowed_events": "push"}')
         with self.assertRaises(ValueError):
             cwe.check(allow, wf)
 
-    def test_pr_side_workflow_cannot_widen_the_trusted_allow_list(self):
-        # The trusted allow-list (base branch) does not list `release`; the PR adds a release workflow and cannot
-        # change the list it is checked against, because the list is a separate argument read from the base.
+    def test_allow_list_argument_is_the_only_source_of_allowed_events(self):
+        # This proves the checker's contract only: the allow-list is an argument, and a file the PR side supplies
+        # (the workflows) cannot change it. It does NOT prove the CI trust boundary. The boundary holds only once the
+        # lint-ci job reads the allow-list from the base branch checkout; that wiring is a separate, open step.
         trusted_allow, _ = make_repo({})
         _, pr_workflows = make_repo({"rel.yml": "on: release\njobs: {}\n"})
         self.assertEqual(len(cwe.check(trusted_allow, pr_workflows)), 1)

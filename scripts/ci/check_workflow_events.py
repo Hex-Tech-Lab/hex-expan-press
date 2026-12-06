@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail loudly when a workflow is triggered by an event the repo's Actions event policy does not allow.
 
-GitHub's event policy silently skips any workflow whose trigger is not in the allowed list, so a new workflow
-on, say, `release` would never run and nothing would say so. This check reads every workflow file and compares
+A workflow whose trigger is not in the repo Actions event policy may never run, and GitHub's visible signal for that
+is not verified (see the commit notes). So a new workflow on, say, `release` could sit idle unnoticed. This check reads every workflow file and compares
 its triggers with the allow-list in .github/security/allowed-events.json. A trigger that is not on the list is
 an error, and the error names the file and the event.
 
@@ -32,16 +32,19 @@ def load_allowed(allow_list: Path) -> set[str]:
 
 def triggers(doc: dict) -> set[str]:
     # PyYAML (YAML 1.1) reads the bare key `on` as the boolean True, so accept both.
+    # A workflow with no trigger is an error, not a pass: it would never run, and that is the silent skip this check stops.
     on = doc.get(True, doc.get("on"))
-    if on is None:
-        return set()
     if isinstance(on, str):
-        return {on}
-    if isinstance(on, list):
-        return set(on)
-    if isinstance(on, dict):
-        return set(on)
-    raise ValueError("the `on` key must be a string, a list or a mapping")
+        names = [on]
+    elif isinstance(on, list):
+        names = on
+    elif isinstance(on, dict):
+        names = list(on)
+    else:
+        raise ValueError("the `on` key is missing, empty, or not a string, a list or a mapping")
+    if not names or not all(isinstance(n, str) for n in names):
+        raise ValueError("the `on` key must name at least one event, each as a string")
+    return set(names)
 
 
 def check(allow_list: Path, workflows: Path) -> list[str]:
