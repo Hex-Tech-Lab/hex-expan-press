@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Fail loudly when a workflow is triggered by an event the repo's Actions event policy does not allow.
 
-A workflow whose trigger is not in the repo Actions event policy may never run, and GitHub's visible signal for that
-is not verified (see the commit notes). So a new workflow on, say, `release` could sit idle unnoticed. This check reads every workflow file and compares
-its triggers with the allow-list in .github/security/allowed-events.json. A trigger that is not on the list is
-an error, and the error names the file and the event.
+A workflow whose trigger is not in the repo Actions event policy may not run. GitHub's handling of that case is
+unverified. This check reads every top-level .yml and .yaml file in the workflows directory and compares each
+trigger with the allow-list. A trigger that is not on the list is an error, and the error names the file and the event.
 
 Usage: check_workflow_events.py --allow-list FILE --workflows DIR
-The allow-list and the workflow directory are separate arguments on purpose. In CI the allow-list comes from the trusted
-base branch and the workflows come from the PR head, so a PR cannot widen the list it is checked against.
-Exit codes: 0 all triggers allowed; 1 a trigger is not allowed; 2 a file or the allow-list could not be read.
+The allow-list and the workflow directory are separate arguments on purpose. Intended CI wiring, not yet live: the
+allow-list comes from the base branch and the workflows from the PR head, so a PR cannot widen the list. This function
+checks only the files it is passed.
+Exit codes: 0 all triggers allowed; 1 a trigger is not allowed; 2 the check could not run: an input could not be read or
+parsed, or a workflow has no valid `on` trigger.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def load_allowed(allow_list: Path) -> set[str]:
 
 def triggers(doc: dict) -> set[str]:
     # PyYAML (YAML 1.1) reads the bare key `on` as the boolean True, so accept both.
-    # A workflow with no trigger is an error, not a pass: it would never run, and that is the silent skip this check stops.
+    # A workflow with no trigger is an error, not a pass; the check fails it.
     on = doc.get(True, doc.get("on"))
     if isinstance(on, str):
         names = [on]
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{problem}", file=sys.stderr)
     if problems:
         print(
-            "::error::a workflow trigger is not allowed by the repo event policy, so GitHub would skip that workflow silently. "
+            "::error::a workflow trigger is not allowed by the repo event policy, so the workflow may not run (GitHub's handling is unverified). "
             "Add the event to .github/security/allowed-events.json and to the repo Actions policy, or remove the trigger.",
             file=sys.stderr,
         )

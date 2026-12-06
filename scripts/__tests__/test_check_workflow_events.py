@@ -1,3 +1,4 @@
+import itertools
 import json
 import sys
 import tempfile
@@ -10,11 +11,14 @@ sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 import check_workflow_events as cwe  # noqa: E402
 
 ALLOWED = ["pull_request", "pull_request_target", "push", "schedule", "workflow_dispatch"]
+_TMP = tempfile.TemporaryDirectory()
+_COUNTER = itertools.count()
 
 
 def make_repo(files: dict[str, str], allowed_text: str | None = None) -> tuple[Path, Path]:
-    """Returns (allow_list_file, workflows_dir) in a temp dir."""
-    root = Path(tempfile.mkdtemp())
+    """Returns (allow_list_file, workflows_dir) in a temp dir that is removed when the test process exits."""
+    root = Path(_TMP.name) / f"case{next(_COUNTER)}"
+    root.mkdir()
     allow_list = root / "allowed-events.json"
     allow_list.write_text(
         allowed_text if allowed_text is not None else json.dumps({"allowed_events": ALLOWED}), encoding="utf-8"
@@ -82,6 +86,47 @@ class CheckWorkflowEvents(unittest.TestCase):
         self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 1)
         allow2, wf2 = make_repo({})
         self.assertEqual(cwe.main(["--allow-list", str(allow2), "--workflows", str(wf2)]), 2)
+
+    def test_missing_allow_list_exits_2_and_is_never_a_default(self):
+        _, wf = make_repo({"ci.yml": "on: push\njobs: {}\n"})
+        missing = Path(_TMP.name) / "no-such-allow-list.json"
+        self.assertEqual(cwe.main(["--allow-list", str(missing), "--workflows", str(wf)]), 2)
+
+    def test_malformed_yaml_exits_2(self):
+        allow, wf = make_repo({"bad.yml": "on: [push\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_empty_workflow_file_exits_2_not_a_skip(self):
+        allow, wf = make_repo({"empty.yml": ""})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_top_level_list_exits_2(self):
+        allow, wf = make_repo({"list.yml": "- push\n- schedule\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_non_string_event_in_list_exits_2(self):
+        allow, wf = make_repo({"int.yml": "on: [push, 1]\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_scalar_non_string_on_exits_2(self):
+        allow, wf = make_repo({"scalar.yml": "on: 1\njobs: {}\n"})
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(wf)]), 2)
+
+    def test_workflows_path_that_is_a_file_exits_2(self):
+        allow, _ = make_repo({})
+        not_a_dir = Path(_TMP.name) / "a-file.yml"
+        not_a_dir.write_text("on: push\n", encoding="utf-8")
+        self.assertEqual(cwe.main(["--allow-list", str(allow), "--workflows", str(not_a_dir)]), 2)
+
+    def test_error_lines_name_the_file_and_the_event(self):
+        import io
+        import contextlib
+
+        allow, wf = make_repo({"rel.yml": "on: release\njobs: {}\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            cwe.main(["--allow-list", str(allow), "--workflows", str(wf)])
+        self.assertIn("::error::rel.yml: trigger 'release'", err.getvalue())
 
     def test_repo_as_committed_passes(self):
         self.assertEqual(
