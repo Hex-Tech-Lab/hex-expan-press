@@ -1,0 +1,21 @@
+payments/test/supabase_admin_target.test.ts
+  s_0c865bbd36aa90::t_4bc4be6de4e6d1 163-173
+payments/test/supabase_target.test.ts
+  s_0c865bbd36aa90::t_c5474c9cd58234 155-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "80de98c33bbfeef9a733a2502712cfb3ba70dfab",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
