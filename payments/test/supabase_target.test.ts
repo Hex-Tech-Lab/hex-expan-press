@@ -3,6 +3,7 @@ import {
   assertSupabaseTarget,
   checkKeyAcceptedBy,
   checkUrlMatchesRef,
+  selectExpectedRef,
   SupabaseTargetError,
   type FetchLike,
 } from "../src/supabase_target";
@@ -92,5 +93,40 @@ describe("assertSupabaseTarget (URL and key together)", () => {
       await reasonOf(assertSupabaseTarget({ url: `https://${PROD_REF}.supabase.co`, key: "key-of-production", expectedRef: TEST_REF, fetchImpl: f, timeoutMs: 1000 })),
     ).toBe("url_ref_mismatch");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("selectExpectedRef (environment selector, fails closed)", () => {
+  const refs = { test: TEST_REF, production: PROD_REF };
+  const pick = (envValue: string | undefined) => selectExpectedRef({ envName: "SUPABASE_TARGET_ENV", envValue, refs });
+
+  it("selects the test ref for test", () => {
+    expect(pick("test")).toBe(TEST_REF);
+  });
+  it("selects the production ref for production", () => {
+    expect(pick("production")).toBe(PROD_REF);
+  });
+  it("trims surrounding whitespace from the selector", () => {
+    expect(pick("  production \n")).toBe(PROD_REF);
+  });
+  it("refuses an unset selector instead of defaulting to either project", () => {
+    expect(() => pick(undefined)).toThrow(/target_env_unset/);
+    expect(() => pick("   ")).toThrow(/target_env_unset/);
+  });
+  it("refuses an unknown selector and does not echo its value", () => {
+    let caught: unknown;
+    try {
+      pick("staging-secret-looking-value");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(SupabaseTargetError);
+    expect((caught as SupabaseTargetError).reason).toBe("target_env_unknown");
+    expect(String(caught)).not.toContain("staging-secret-looking-value");
+  });
+  it("refuses when the selected ref is empty in the registry", () => {
+    expect(() => selectExpectedRef({ envName: "SUPABASE_TARGET_ENV", envValue: "production", refs: { test: TEST_REF, production: "" } })).toThrow(
+      /expected_ref_unset/,
+    );
   });
 });

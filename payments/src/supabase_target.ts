@@ -13,7 +13,30 @@ export type SupabaseTargetReason =
   | "url_ref_mismatch"
   | "key_missing"
   | "key_rejected"
-  | "health_unreachable";
+  | "health_unreachable"
+  | "target_env_unset"
+  | "target_env_unknown"
+  | "expected_ref_unset";
+
+export type DatabaseTargetName = "test" | "production";
+
+/** Picks the expected project ref for the environment named by the selector env var. Pure; no network. Fails closed: an unset,
+ *  unknown or empty selector refuses, so a missing setting can never fall through to the other project's ref. The env value is
+ *  not echoed into the error, only its name. */
+export function selectExpectedRef(opts: {
+  envName: string;
+  envValue: string | undefined;
+  refs: { test: string; production: string };
+}): string {
+  const value = opts.envValue?.trim();
+  if (!value) throw new SupabaseTargetError("target_env_unset", `${opts.envName} is not set; expected "test" or "production"`);
+  if (value !== "test" && value !== "production") {
+    throw new SupabaseTargetError("target_env_unknown", `${opts.envName} is not "test" or "production"`);
+  }
+  const ref = value === "test" ? opts.refs.test : opts.refs.production;
+  if (!ref) throw new SupabaseTargetError("expected_ref_unset", `no expected project ref is declared for ${value}`);
+  return ref;
+}
 
 export class SupabaseTargetError extends Error {
   readonly reason: SupabaseTargetReason;

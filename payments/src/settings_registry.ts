@@ -174,6 +174,15 @@ export interface GlobalSettings {
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
+    /** Database target guard (payments/src/supabase_target.ts). The expected project ref per environment; the URL host and the
+     *  secret key must both belong to the ref selected by the env var named in `environment_env` ("test" or "production").
+     *  `health_timeout_ms` bounds the one-time key check; it must stay well inside the webhook total budget. */
+    database_target: {
+      expected_ref_test: string;
+      expected_ref_production: string;
+      environment_env: string;
+      health_timeout_ms: number;
+    };
     /** Explicit opt-in for sandbox checkout acceptance (sandbox checkout_mode and sandbox.* rail hosts)
      *  on non-production runtimes. Default false (fail closed); production always refuses regardless. */
     sandbox_checkout_enabled: boolean;
@@ -560,6 +569,13 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     rail_label_log_max_chars: 64,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
+    // Project refs are public identifiers (they appear in every project URL). The env var selects which one applies.
+    database_target: {
+      expected_ref_test: "wmagphohfsbjolssqctf",
+      expected_ref_production: "hywqftbcjhfjegypzpzd",
+      environment_env: "SUPABASE_TARGET_ENV",
+      health_timeout_ms: 2000,
+    },
     sandbox_checkout_enabled: false,
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     paddle: {
@@ -1130,8 +1146,27 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("routing");
     }
   }
+  // database_target: each value is checked on its own; an invalid one falls back to its default and is reported.
+  const dtRaw = (p.database_target ?? {}) as Partial<GlobalSettings["payments"]["database_target"]>;
+  const isRef = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{20}$/.test(v);
+  const isEnvName = (v: unknown): v is string => typeof v === "string" && /^[A-Z][A-Z0-9_]*$/.test(v);
+  const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+  const dtFallback = defaults.database_target;
+  const databaseTarget: GlobalSettings["payments"]["database_target"] = {
+    expected_ref_test: isRef(dtRaw.expected_ref_test) ? dtRaw.expected_ref_test : dtFallback.expected_ref_test,
+    expected_ref_production: isRef(dtRaw.expected_ref_production) ? dtRaw.expected_ref_production : dtFallback.expected_ref_production,
+    environment_env: isEnvName(dtRaw.environment_env) ? dtRaw.environment_env : dtFallback.environment_env,
+    health_timeout_ms: isPositiveInt(dtRaw.health_timeout_ms) ? dtRaw.health_timeout_ms : dtFallback.health_timeout_ms,
+  };
+  if (p.database_target !== undefined) {
+    const bad = (["expected_ref_test", "expected_ref_production", "environment_env", "health_timeout_ms"] as const).filter(
+      (k) => dtRaw[k] !== undefined && dtRaw[k] !== databaseTarget[k],
+    );
+    if (bad.length > 0) fallbacks.push(`database_target.${bad.join(", database_target.")}`);
+  }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {
+    database_target: databaseTarget,
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
     webhook_lock_ttl_seconds: webhookLockTtl,
