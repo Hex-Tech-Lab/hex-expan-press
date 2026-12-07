@@ -8,6 +8,21 @@ const { init, captureException, flush } = vi.hoisted(() => ({
 }));
 vi.mock("@sentry/node", () => ({ init, captureException, flush }));
 
+// The registry reads data/settings/global.json from disk. fsOverride lets one test load a different flush budget;
+// every other read passes through to the real filesystem.
+const { fsOverride } = vi.hoisted(() => ({ fsOverride: { globalJson: null as string | null } }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const overridden = (p: unknown): boolean =>
+    fsOverride.globalJson !== null && /[\\/]data[\\/]settings[\\/]global\.json$/.test(String(p));
+  return {
+    ...actual,
+    existsSync: (p: string) => overridden(p) || actual.existsSync(p),
+    readFileSync: (p: string, enc: BufferEncoding) =>
+      overridden(p) ? (fsOverride.globalJson as string) : actual.readFileSync(p, enc),
+  };
+});
+
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 
 const FAKE_DSN = "https://fake-public-key@example.test/1";
@@ -85,5 +100,18 @@ describe("reportScriptFailure", () => {
     expect(console.error).toHaveBeenCalledWith(
       `[sentry] flush did not complete within ${GLOBAL.script_sentry.flush_timeout_ms} ms: demo_script`,
     );
+  });
+
+  it("flushes with the timeout from the loaded registry, not the default", async () => {
+    fsOverride.globalJson = JSON.stringify({ script_sentry: { flush_timeout_ms: 1234 } });
+    try {
+      process.env.SCRIPT_SENTRY_DSN = FAKE_DSN;
+      const report = await loadHelper();
+      await report(new Error("boom"), "demo_script");
+      expect(flush).toHaveBeenCalledWith(1234);
+      expect(flush).not.toHaveBeenCalledWith(2000);
+    } finally {
+      fsOverride.globalJson = null;
+    }
   });
 });

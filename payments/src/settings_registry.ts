@@ -36,8 +36,8 @@ function readRegistryResult(name: string): RegistryRead {
       console.error(`[settings-registry] ${p} is not a JSON object — skipped`);
       reportToSentry(name, "is not a JSON object — skipped", { path: p });
       sawInvalid = true;
-    } catch (err) {
-      console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
+    } catch {
+      console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped`);
       reportToSentry(name, "unreadable/invalid JSON — skipped", { path: p });
       sawInvalid = true;
     }
@@ -1550,25 +1550,25 @@ function loadGlobal(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL,
     ...g,
-    paths: { ...DEFAULT_GLOBAL.paths, ...(g.paths ?? {}) },
+    paths: { ...DEFAULT_GLOBAL.paths, ...(sectionObject("paths", g.paths) ?? {}) },
     endpoints: loadEndpointsSection(g.endpoints),
-    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
-    server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
-    defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
+    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(sectionObject("tool_paths", g.tool_paths) ?? {}) },
+    server: { ...DEFAULT_GLOBAL.server, ...(sectionObject("server", g.server) ?? {}) },
+    defaults: { ...DEFAULT_GLOBAL.defaults, ...(sectionObject("defaults", g.defaults) ?? {}) },
     payments: loadPaymentsSection(sectionObject("payments", g.payments)),
     delivery: loadDeliverySection(sectionObject("delivery", g.delivery)),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(sectionObject("storefront", g.storefront)),
     book_preview: loadBookPreviewSection(sectionObject("book_preview", g.book_preview)),
-    handles: { ...DEFAULT_GLOBAL.handles, ...(g.handles ?? {}) },
-    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...(g.product_slug ?? {}) },
+    handles: { ...DEFAULT_GLOBAL.handles, ...(sectionObject("handles", g.handles) ?? {}) },
+    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...(sectionObject("product_slug", g.product_slug) ?? {}) },
     email_address: loadEmailAddressSection(sectionObject("email_address", g.email_address)),
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
     branding: loadBrandingSection(sectionObject("branding", g.branding)),
-    portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
-    script_sentry: { ...DEFAULT_GLOBAL.script_sentry, ...(g.script_sentry ?? {}) },
+    portal: { ...DEFAULT_GLOBAL.portal, ...(sectionObject("portal", g.portal) ?? {}) },
+    script_sentry: loadScriptSentrySection(sectionObject("script_sentry", g.script_sentry)),
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
-    consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
+    consent: { ...DEFAULT_GLOBAL.consent, ...(sectionObject("consent", g.consent) ?? {}) },
     usage_watch: loadUsageWatchSection(sectionObject("usage_watch", g.usage_watch)),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
@@ -2376,6 +2376,22 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     read_aloud: readAloud,
     text_structure: textStructure,
   };
+}
+
+/** Bounds for the script_sentry tunables. A flush budget of 0 or null would defeat the bounded flush in scripts/script_sentry.ts. */
+export const SCRIPT_SENTRY_LIMITS = {
+  flush_timeout_ms: { min: 1, max: 60000 },
+} as const;
+
+/** script_sentry: flush_timeout_ms must be a positive integer up to the limit; otherwise the default is used and reported. */
+export function loadScriptSentrySection(raw: Record<string, unknown> | undefined): GlobalSettings["script_sentry"] {
+  const defaults = DEFAULT_GLOBAL.script_sentry;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !("flush_timeout_ms" in raw)) return defaults;
+  const candidate = raw.flush_timeout_ms;
+  const { min, max } = SCRIPT_SENTRY_LIMITS.flush_timeout_ms;
+  if (intInRange(candidate, min, max)) return { flush_timeout_ms: candidate };
+  warnFallback("global.json", "invalid script_sentry values for flush_timeout_ms");
+  return defaults;
 }
 
 export const GLOBAL: GlobalSettings = loadGlobal();
