@@ -1,0 +1,27 @@
+payments/test/registry_sentry_report.test.ts
+  s_0c865bbd36aa90::t_cd7027b8517a03 1-33
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_a5ae02faf99cbc 9
+  s_0c865bbd36aa90::t_743aa20d30cc92 55-65,68
+  s_0c865bbd36aa90::t_cd7f443c24c08d 37,41
+package.json
+  s_0c865bbd36aa90::t_f69f2deef63437 44
+pnpm-lock.yaml
+  s_0c865bbd36aa90::t_1e25f80357d2a3 112-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "014f282c0fc4336dac2140c93f6efdbfaaa93890",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
