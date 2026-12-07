@@ -71,15 +71,19 @@ describe("Whop refund routing: the per-provider route claims a refund; the share
     vi.restoreAllMocks();
   });
 
-  it("a signed refund.created on /whop is refused 422 for manual review and writes no sale", async () => {
+  it("a signed refund.created on /whop is acknowledged 200 once kept for manual review, and writes no sale", async () => {
     const res = await post(whopPost, WHOP_URL, signedHeaders(REFUND_PAYLOAD), REFUND_PAYLOAD);
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(200);
     const body = (await res.json()) as { ok?: unknown };
-    expect(body.ok).toBe(false);
+    expect(body.ok).toBe(true);
     // Negative control: no row that books a sale, and nothing reported to Sentry as a fault for a client refusal.
     // Ledger rows (orders) carry event_type; audit rows carry event. A booked sale must fail this check under either key.
     expect(inserts.some((r) => r.event === "sale" || r.event === "SALE" || r.event_type === "sale" || r.event_type === "SALE")).toBe(false);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    // The only Sentry event is the acknowledged-reject warning, never a fault for a write that failed.
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+      tags: { surface: "billing_webhook", reason: "verified_reject_acknowledged" },
+    });
   });
 
   // The shared route is retired (route.ts answers 410 Gone and reports to Sentry). A Whop refund that still arrives there

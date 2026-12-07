@@ -47,7 +47,7 @@ test.describe("whop sandbox sale: webhook leg", () => {
     const raw = JSON.stringify(payload);
     const signature = new Webhook(Buffer.from(secret, "utf8").toString("base64")).sign(msgId, new Date(tsSeconds * 1000), raw);
 
-    const res = await request.post(`${BASE}/api/billing/webhook`, {
+    const res = await request.post(`${BASE}/api/billing/webhook/whop`, {
       headers: {
         "content-type": "application/json",
         "webhook-id": msgId,
