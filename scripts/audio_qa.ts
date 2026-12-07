@@ -269,7 +269,7 @@ export async function main(run: typeof runAudioQa = runAudioQa): Promise<void> {
       console.log(`[${personaRes.passed ? "PASS" : "FAIL"}] Persona: ${personaRes.persona} (${personaRes.notes.join("; ")})`);
     }
   }
-  // process.exitCode, not process.exit: exit() would skip runScript's check for invalid settings faults.
+  // process.exitCode, not process.exit: a direct exit() would skip any cleanup or reporting that runs after main returns.
   if (!report.passed) process.exitCode = 1;
 }
 
