@@ -269,7 +269,8 @@ async function main(): Promise<void> {
       console.log(`[${personaRes.passed ? "PASS" : "FAIL"}] Persona: ${personaRes.persona} (${personaRes.notes.join("; ")})`);
     }
   }
-  if (!report.passed) process.exit(1);
+  // process.exitCode, not process.exit: exit() would skip runScript's check for invalid settings faults.
+  if (!report.passed) process.exitCode = 1;
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
