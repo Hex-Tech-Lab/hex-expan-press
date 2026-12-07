@@ -1,0 +1,23 @@
+payments/test/book_preview_settings.test.ts
+  s_0c865bbd36aa90::t_0f1228f255ef41 489-490
+payments/test/entrypoint_exit.test.ts
+  s_0c865bbd36aa90::t_7bf4c81551a804 9-12,81-94
+payments/test/transcribe_loop.test.ts
+  s_0c865bbd36aa90::t_5e0b4acb3df5c1 146-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54dc8eb3d289d4aaed1b996e8882c4d226f3c678",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
