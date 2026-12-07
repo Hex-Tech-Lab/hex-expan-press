@@ -269,7 +269,7 @@ export async function main(run: typeof runAudioQa = runAudioQa): Promise<void> {
       console.log(`[${personaRes.passed ? "PASS" : "FAIL"}] Persona: ${personaRes.persona} (${personaRes.notes.join("; ")})`);
     }
   }
-  // process.exitCode, not process.exit: a direct exit() would skip any cleanup or reporting that runs after main returns.
+  // process.exitCode, not process.exit: process.exit() ends the process at once, so stdout still pending when output is piped can be truncated.
   if (!report.passed) process.exitCode = 1;
 }
 

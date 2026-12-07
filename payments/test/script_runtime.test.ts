@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AudioQaReport } from "../../scripts/audio_qa_layers";
 
 // Behavioural pin for scripts/audio_qa.ts (K-A13a). A failing gate must set process.exitCode, never call process.exit():
-// exit() would skip any exit-time handling. main() takes the runner as a parameter, so the test feeds a fixed report.
+// process.exit() ends the process at once, so stdout still pending when output is piped can be truncated; exitCode lets it flush. main() takes the runner as a parameter, so the test feeds a fixed report.
 describe("audio_qa exit path (K-A13a)", () => {
   const originalExitCode = process.exitCode;
   const restores: Array<() => void> = [];
