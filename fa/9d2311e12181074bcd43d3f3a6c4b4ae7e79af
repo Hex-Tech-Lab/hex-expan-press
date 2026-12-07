@@ -1,0 +1,29 @@
+docs/adr/0068-payments-scripts-fail-loud.md
+  s_0c865bbd36aa90::t_182718046450e8 84-92,96
+payments/src/script_runtime.ts
+  s_0c865bbd36aa90::t_fc0c7b7050ffaf 15-16
+payments/test/entrypoint_exit.test.ts
+  s_0c865bbd36aa90::t_71abb7cd9026bf 60-76
+payments/test/script_runtime.test.ts
+  s_0c865bbd36aa90::t_c5131a04b06164 106-113
+payments/test/transcribe_loop.test.ts
+  s_0c865bbd36aa90::t_11cd0bf8c759a0 111-116
+scripts/upload_sample_release.ts
+  s_0c865bbd36aa90::t_20a9c463487c15 114-116,284,292-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa9d2311e12181074bcd43d3f3a6c4b4ae7e79af",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
