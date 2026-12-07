@@ -1,6 +1,6 @@
 // Error classification is typed, never by message text. A transient failure whose message happens to contain
 // "validation failed" must stay retryable (500): a 400 is terminal and the provider would stop retrying.
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
 import { DeliveryBlockedError } from "../../../../../../payments/src/delivery_errors";
@@ -49,6 +49,13 @@ const call = (POST: ReturnType<typeof createWebhookHandler>) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body: "{}", headers }) as unknown as NextRequest);
 
 describe("billing webhook: error classification is typed, not by message text", () => {
+  // A terminal 422 is answered only once its quarantine row is written, so the audit store must be configured here.
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it("a transient error whose message contains 'validation failed' is retryable (500), not terminal 400", async () => {
     const res = await call(handlerThrowing(new Error("Webhook validation failed: supabase lookup timed out")));
     expect(res.status).toBe(500);

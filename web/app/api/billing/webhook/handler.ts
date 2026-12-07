@@ -126,11 +126,29 @@ type TerminalAuditEvent = "WEBHOOK_TERMINAL_REJECT" | "WEBHOOK_PROVIDER_SWITCHED
 export function createWebhookHandler(
   buildAdapters: () => WebhookAdapters,
   buildSwitchedOffAdapters: () => WebhookAdapters = () => [],
+  options: { acknowledgeVerifiedRejects?: boolean } = {},
 ): (request: NextRequest) => Promise<NextResponse> {
-  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters());
+  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters(), options.acknowledgeVerifiedRejects === true);
 }
 
-async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, switchedOffAdapters: WebhookAdapters): Promise<NextResponse> {
+/** A verified, terminal 4xx on a route that acknowledges them (the Whop route). Whop retries every non-2xx response, so a
+ *  4xx would be redelivered. Once the terminal-reject row is durably written the delivery is acknowledged 200 and the row
+ *  is kept for manual review, with a Sentry warning so it is never silent. If the row is not written, the delivery is the
+ *  only trace of it, so the answer is a retryable 503 with Retry-After. */
+function acknowledgeVerifiedReject(quarantined: boolean, reason: string): NextResponse {
+  if (!quarantined) {
+    return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
+  }
+  captureWebhookFault(new Error(`verified terminal reject acknowledged 200 for manual review (reason=${reason})`), "verified_reject_acknowledged");
+  return NextResponse.json({ ok: true, quarantined: true }, { status: 200 });
+}
+
+async function handleWebhook(
+  request: NextRequest,
+  adapters: WebhookAdapters,
+  switchedOffAdapters: WebhookAdapters,
+  acknowledgeVerifiedRejects: boolean,
+): Promise<NextResponse> {
   // One overall deadline for this request, counted from its start (payments.webhook_total_budget_ms). The sale write is never cut
   // short; the lookup, link and receipt take only what is left, and past it the answer is a 503 with Retry-After.
   const deadlineAt = webhookDeadlineAt();
@@ -174,7 +192,8 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // the raw event is quarantined durably (sha256 + provider + sale id — the raw body
     // itself is NOT stored: webhook bodies carry buyer PII and audit_log must not).
     if (err instanceof OrderSchemaError) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err.name, claimantOf(adapters, headers, body));
+      const quarantined = await quarantineTerminalEvent(headers, bodyBuffer, err.name, claimantOf(adapters, headers, body));
+      if (acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, err.name);
       return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
     }
     // Typed classification only. Message text is never inspected: a transient failure can mention
@@ -206,7 +225,9 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // audit_log inserts per request (external review PR #78). 503s are already
     // audited via auditBounded above.
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", claimantOf(adapters, headers, body));
+      const reason = err instanceof Error ? err.name : "unknown";
+      const quarantined = await quarantineTerminalEvent(headers, bodyBuffer, reason, claimantOf(adapters, headers, body));
+      if (acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, reason);
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
@@ -283,11 +304,12 @@ async function quarantineTerminalEvent(
   bodyBuffer: Buffer,
   reason: string,
   claimant?: string,
-): Promise<void> {
-  // Bounded write; the quarantine outcome is not reported to the provider. A row that was not written is a fault:
-  // the terminal rejection leaves no durable trace, so it goes to Sentry.
+): Promise<boolean> {
+  // Bounded write. Resolves whether the row was written, so a caller that must not lose a terminal refusal can answer
+  // retryable. A row that was not written is a fault: the terminal rejection leaves no durable trace, so it goes to Sentry.
   const written = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", undefined, claimant);
   if (!written) captureWebhookFault(new Error(`terminal reject quarantine not written (reason=${reason})`), "quarantine_not_written");
+  return written;
 }
 
 /** Same bounded write as the quarantine, but reports whether the audit row was actually written. A switched-off

@@ -8,9 +8,12 @@ export const runtime = "nodejs";
 // Webhooks signature header and a sale or refund event type) and verify it (parseAndValidateWebhook) before anything is
 // processed. An unclaimed delivery is refused with 400 and writes no row. A claimed delivery that fails verification
 // returns 401 for an invalid signature, or 500 for an internal verification fault (the provider retries). A signed
-// delivery that fails the schema or money checks is a terminal 400 and is quarantined.
+// delivery that fails the schema or money checks is quarantined.
 // Routable while Whop is switched on; switched off, a claimed delivery is recorded for manual review instead of processed.
+// A verified terminal 4xx (refund, malformed or sample payload) is acknowledged 200 once its quarantine row is written, because
+// Whop redelivers every non-2xx. The row is kept for manual review. An unwritten row answers 503 with Retry-After.
 export const POST = createWebhookHandler(
   () => routeVerifiers("whop").routable,
   () => routeVerifiers("whop").switchedOff,
+  { acknowledgeVerifiedRejects: true },
 );
