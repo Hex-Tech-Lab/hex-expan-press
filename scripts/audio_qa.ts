@@ -251,11 +251,11 @@ export async function runAudioQa(bookArg: string, repoRoot: string): Promise<Aud
   };
 }
 
-async function main(): Promise<void> {
+export async function main(run: typeof runAudioQa = runAudioQa): Promise<void> {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const bookArg = process.argv.find((arg) => arg.startsWith("--book="))?.slice(7) ?? "books/sample_the_quiet_workshop.json";
   const jsonOut = process.argv.includes("--json");
-  const report = await runAudioQa(bookArg, repoRoot);
+  const report = await run(bookArg, repoRoot);
 
   if (jsonOut) {
     console.log(JSON.stringify(report, null, 2));
