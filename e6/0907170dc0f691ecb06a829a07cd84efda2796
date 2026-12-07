@@ -1,0 +1,39 @@
+payments/src/settings_registry.ts
+  s_108f43702def43::t_d47672c57221ac 312-315
+  s_108f43702def43::t_b67a08f477522e 862
+  s_108f43702def43::t_bec2402858385b 863-864
+  s_108f43702def43::t_3218b495310eff 1561
+scripts/__tests__/script_sentry.test.ts
+  s_108f43702def43::t_e4d2ceb66f9e93 66-68
+  s_108f43702def43::t_377c8d2a1cedff 1-65,69-89
+scripts/script_sentry.ts
+  s_108f43702def43::t_e7723fa6bf8e11 1-27
+package.json
+  s_108f43702def43::t_c9dd578021c59d 45
+pnpm-lock.yaml
+  s_ed507e3aba14f2::t_a7ee634af0ebcc 115-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e60907170dc0f691ecb06a829a07cd84efda2796",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_ed507e3aba14f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a06b9a46eae2c8189",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
