@@ -1,0 +1,32 @@
+payments/test/registry_sentry_report.test.ts
+  s_0c865bbd36aa90::t_7cb22fc4296b1d 225,230-240
+  s_0c865bbd36aa90::t_c6177f2f7d750c 241
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_e962d45bc0c98c 1469,1472
+  s_0c865bbd36aa90::t_15cf46fe588309 1773-1774
+transcribe.ts
+  s_0c865bbd36aa90::t_cd90bf8c00dd58 66-67
+  s_0c865bbd36aa90::t_219e40d01a43c2 33-34,37-38,42
+docs/adr/0068-payments-scripts-fail-loud.md
+  s_0c865bbd36aa90::t_351c8266d7e5b2 77
+  s_0c865bbd36aa90::t_f95c5c442cca26 93-106
+  s_0c865bbd36aa90::t_fe8b3171f28f70 114-115
+payments/src/script_runtime.ts
+  s_0c865bbd36aa90::t_c32491d95aa23a 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "531acd997d9e576ff7a6c1a1a1fc265ec779d8b8",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
