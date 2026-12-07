@@ -1,0 +1,19 @@
+scripts/audio_qa.ts
+  s_f3b5c4bd4a1c19::t_e9e566441657b8 272-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "84146b4e559bb742e706108f49737d6d27695241",
+  "prompts": {},
+  "sessions": {
+    "s_f3b5c4bd4a1c19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-afb0f00fb057f2942",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
