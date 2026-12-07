@@ -112,6 +112,9 @@ importers:
       '@sentry/core':
         specifier: 11.0.0
         version: 11.0.0
+      '@sentry/node':
+        specifier: 11.0.0
+        version: 11.0.0(rollup@4.63.5)
       '@supabase/supabase-js':
         specifier: 2.117.1
         version: 2.117.1(@opentelemetry/api@1.9.1)

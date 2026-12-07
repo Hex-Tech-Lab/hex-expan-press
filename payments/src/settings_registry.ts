@@ -309,7 +309,10 @@ product_slug: { min_length: number; max_length: number; separator: string };
   /** Versioned MoR checkout branding tokens (PROVIDER_CHECKOUT_BRANDING.md). */
   branding: BrandCheckoutSettings;
   portal: { jwt_clock_skew_retry_delay_ms: number };
-  consent: { text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
+  /** CLI scripts' Sentry reporting (scripts/script_sentry.ts). flush_timeout_ms bounds how long a script waits for the
+   *  failure event to leave the process before it exits; a slow or unreachable Sentry cannot hang a script. */
+  script_sentry: { flush_timeout_ms: number };
+  consent:{ text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
   usage_watch: UsageWatchSettings;
@@ -856,7 +859,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     button_border_radius_px: 24,
   },
   portal: { jwt_clock_skew_retry_delay_ms: 350 },
-  admin: { admin_user_ids: [], audit_log_page_size: 50 },
+  // Sentry flush budget (ms) for a failing CLI script. Bounds the wait so a slow Sentry cannot hang the script.
+  script_sentry: { flush_timeout_ms: 2000 },
+  admin:{ admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
     text_version: "v1.1",
     // Object-path rules for consent evidence (`<userId>/<envelopeId>.pdf`). Enforced before any upload.
@@ -1553,6 +1558,7 @@ function loadGlobal(): GlobalSettings {
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
     branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
     portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
+    script_sentry: { ...DEFAULT_GLOBAL.script_sentry, ...(g.script_sentry ?? {}) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
