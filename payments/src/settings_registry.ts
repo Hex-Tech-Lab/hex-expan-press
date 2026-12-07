@@ -68,6 +68,14 @@ function warnFallback(file: string, why: string): void {
   reportToSentry(file, why, { expected_dir: CANDIDATE_DIRS[0] });
 }
 
+/** A config section must be a plain object. A scalar or an array is reported as a fallback and treated as missing. */
+function sectionObject(section: string, value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  warnFallback("global.json", `${section} is not an object; defaults used`);
+  return undefined;
+}
+
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
  *  environment variables, never values. The client token and the environment are read on the server with these names, because
  *  a NEXT_PUBLIC_* value is only inlined into the client bundle when it is referenced by its literal name. */
@@ -1004,7 +1012,7 @@ function isHttpsUrl(value: unknown): value is string {
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!(key in raw)) return defaults[key];
     const candidate = raw[key];
@@ -1026,7 +1034,7 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
   const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
   const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
@@ -1078,7 +1086,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     (x) => isCanonicalPaddleApiUrl(x, "https://sandbox-api.paddle.com") ? (x as string).replace(/\/+$/, "") : null,
   );
   const jsCdn = paddleUrl(paddle.js_cdn_url, defaults.paddle.js_cdn_url, "paddle.js_cdn_url", (x) => (isPaddleJsCdnUrl(x) ? (x as string) : null));
-  const overlay = loadPaddleOverlay(paddle.overlay as Record<string, unknown> | undefined, fallbacks);
+  const overlay = loadPaddleOverlay(sectionObject("paddle.overlay", paddle.overlay), fallbacks);
   let currencies = defaults.allowed_currencies;
   if (p.allowed_currencies !== undefined) {
     const list = Array.isArray(p.allowed_currencies)
@@ -1248,7 +1256,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1426,7 +1434,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1547,21 +1555,21 @@ function loadGlobal(): GlobalSettings {
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
     server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
-    payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
-    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
+    payments: loadPaymentsSection(sectionObject("payments", g.payments)),
+    delivery: loadDeliverySection(sectionObject("delivery", g.delivery)),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
-    storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
-    book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
+    storefront: loadStorefrontSection(sectionObject("storefront", g.storefront)),
+    book_preview: loadBookPreviewSection(sectionObject("book_preview", g.book_preview)),
     handles: { ...DEFAULT_GLOBAL.handles, ...(g.handles ?? {}) },
     product_slug: { ...DEFAULT_GLOBAL.product_slug, ...(g.product_slug ?? {}) },
-    email_address: loadEmailAddressSection(g.email_address as Record<string, unknown> | undefined),
+    email_address: loadEmailAddressSection(sectionObject("email_address", g.email_address)),
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
-    branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
+    branding: loadBrandingSection(sectionObject("branding", g.branding)),
     portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
     script_sentry: { ...DEFAULT_GLOBAL.script_sentry, ...(g.script_sentry ?? {}) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
-    usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
+    usage_watch: loadUsageWatchSection(sectionObject("usage_watch", g.usage_watch)),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
 }
@@ -1594,7 +1602,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1730,7 +1738,7 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1957,7 +1965,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaults;
   const fallbacks: string[] = [];
   const intField = (
     key:
