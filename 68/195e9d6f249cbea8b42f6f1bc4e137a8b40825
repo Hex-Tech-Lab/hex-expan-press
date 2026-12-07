@@ -1,0 +1,22 @@
+payments/test/script_runtime.test.ts
+  s_108f43702def43::t_928b228729e064 16
+  s_108f43702def43::t_816742020ed096 227-228,230-244,246-251,254-259
+scripts/audio_qa.ts
+  s_108f43702def43::t_3c18eb8c479dbe 255,259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "68195e9d6f249cbea8b42f6f1bc4e137a8b40825",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
