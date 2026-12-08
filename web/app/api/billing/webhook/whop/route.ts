@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 // returns 401 for an invalid signature, or 500 for an internal verification fault (the provider retries). A signed
 // delivery that fails the schema or money checks is quarantined.
 // Routable while Whop is switched on; switched off, a claimed delivery is recorded for manual review instead of processed.
-// A verified terminal 4xx is acknowledged 200 (while routable) once its quarantine row is written, because Whop redelivers every non-2xx:
+// A verified terminal 4xx is acknowledged 200 once its quarantine row is written, on both the routable and the switched-off path, because Whop redelivers every non-2xx:
 // a refund notice is refused with 422 Unprocessable Entity, and a malformed sale is refused with 400 Bad Request. The row is
 // kept for manual review. An unwritten row answers 503 Service Unavailable with Retry-After.
 export const POST = createWebhookHandler(

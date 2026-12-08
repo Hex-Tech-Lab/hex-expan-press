@@ -249,7 +249,8 @@ async function handleWebhook(
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
- *  recorded (WEBHOOK_PROVIDER_SWITCHED_OFF, shown in the admin queue) and then answered with a terminal 400 or 422 (on the Whop route, 200 once the row is written), so the
+ *  recorded (WEBHOOK_PROVIDER_SWITCHED_OFF, shown in the admin queue) and then answered with a terminal 400 or 422
+ *  (on the Whop route, 200 once the row is written), so the
  *  provider stops retrying a rail we are not taking. If that record cannot be written, the delivery is the only
  *  trace of a real sale, so the answer is a 503 with Retry-After and the provider redelivers. An unverified
  *  delivery gets a 400 and writes no row. A verifier that throws is logged and answered 503 (retry), never a 400. */
@@ -315,8 +316,10 @@ async function refuseSwitchedOffDelivery(
  *  rejected event must live somewhere besides the provider's redelivery queue. Durable
  *  audit row keyed by the payload sha256 of the RAW BYTES (NOT the body itself — buyer
  *  PII; and not the decoded string — distinct invalid-UTF-8 payloads must not collapse
- *  to one digest). Best-effort: a quarantine write failure must never change the
- *  already-computed response. */
+ *  to one digest). Resolves true only when the row was written. A row that is not written is reported to Sentry
+ *  (quarantine_not_written). On a route that acknowledges verified rejects (the Whop route), an unwritten row answers
+ *  503 with Retry-After (see acknowledgeVerifiedReject). On the other routes the answer stays the same terminal 400 or
+ *  422 whatever the row outcome, because their callers ignore the result. */
 async function quarantineTerminalEvent(
   headers: Record<string, string | string[] | undefined>,
   bodyBuffer: Buffer,
@@ -385,7 +388,13 @@ async function writeTerminalAudit(
     // A keyed row is written with ON CONFLICT DO NOTHING (same pattern as the manual-review refund flag), so a retry
     // after a timeout that still committed does not duplicate the record. The audit row is append-only: no UPDATE.
     const { error } = idempotencyKey
-      ? await supabase.from("audit_log").upsert({ ...row, idempotency_key: idempotencyKey }, { onConflict: "idempotency_key", ignoreDuplicates: true }).abortSignal(signal)
+      ? await supabase
+          .from("audit_log")
+          .upsert(
+            { ...row, idempotency_key: idempotencyKey },
+            { onConflict: "idempotency_key", ignoreDuplicates: true },
+          )
+          .abortSignal(signal)
       : await supabase.from("audit_log").insert(row).abortSignal(signal);
     if (error) {
       console.error(`[billing-webhook] ${event} audit insert failed:`, error.message);
