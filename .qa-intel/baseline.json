@@ -2908,6 +2908,86 @@
     "title": "Schema: Refinement on required field may reject valid requests",
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "line 151, customer_email must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
+    "reason": "line 156, customer_email (refine at whop.adapter.ts:156; the founder's list calls it line 151) must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
+  },
+  {
+    "file": "payments/src/providers/whop_quote.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "payments/src/providers/whop_quote.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(quote.exchange_rate)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof quote.exchange_rate === 'number' || typeof quote.exchange_rate === 'string' ? Number(quote.exchange_rate) : fallback",
+    "reason": "Reviewed: the coerced value is guarded before the call (regex match, then Number.isFinite on the result). Recorded false positive (08 Dec 2026)."
+  },
+  {
+    "file": "scripts/whop-sandbox-setup.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "src/adapters/payments/polar.adapter.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Complexity: Monolithic File",
+    "why": "File exceeds 500 lines (698 lines).",
+    "fix": "Decompose into smaller, domain-specific modules.",
+    "reason": "Scheduled wave item (732 lines), not a false positive: the adapter is one large file. Split after PR-2 in the KYC wave (08 Dec 2026 plan)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
+    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(raw)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : fallback",
+    "reason": "Reviewed: the coerced value is guarded before the call (regex match, then Number.isFinite on the result). Recorded false positive (08 Dec 2026)."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Validation: Manual range check duplicates Zod schema",
+    "why": "Zod already enforces .min()/.max() bounds. Manual if-check after schema parse is redundant and can drift.",
+    "fix": "Remove manual range validation after schema.safeParse() — Zod handles it. Keep only post-parse semantic checks.",
+    "reason": "Real duplication, accepted for this PR: a post-parse money bound repeats the Zod bound as defence in depth. Removal with a test is a KYC-wave item (08 Dec 2026 plan)."
   }
 ]
