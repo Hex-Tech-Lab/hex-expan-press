@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reportPaymentFault } from "./fault_reporter.ts";
 import { isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { bounded } from "./webhook_budget.ts";
@@ -114,14 +115,14 @@ async function snapshotClient(action: "write" | "confirm"): Promise<SnapshotClie
   try {
     supabase = await getSupabaseAdmin();
   } catch (err) {
-    console.error(`sale_snapshot: Supabase client creation failed${action === "confirm" ? " while confirming snapshot" : ""}:`, err);
+    reportPaymentFault(err, { area: "sale_snapshot.client", extra: { action } });
     throw err instanceof Error ? err : new Error(String(err));
   }
   if (!supabase && isMoneyPath()) {
     const refusal =
       action === "write" ? "refusing to drop sale snapshot" : "refusing to acknowledge a contended sale without its snapshot";
     const err = new Error(`sale_snapshot: SUPABASE_URL/SUPABASE_SECRET_KEY missing in a money-path runtime — ${refusal}`);
-    console.error(err.message);
+    reportPaymentFault(err, { area: "sale_snapshot.client", extra: { action } });
     throw err;
   }
   return supabase;
@@ -142,14 +143,18 @@ export async function recordSaleSnapshot(
   try {
     row = buildSaleSnapshotRow(provider, saleId, saleSnapshot);
   } catch (err) {
-    console.error("sale_snapshot: invalid payment_sale_snapshots payload:", err);
+    reportPaymentFault(err, { area: "sale_snapshot.build_row", extra: { provider, saleId } });
     throw err instanceof Error ? err : new Error(String(err));
   }
 
   const supabase = await snapshotClient("write");
   if (!supabase) {
     // Non-money runtime with no database: nothing is written, and that is logged rather than silent.
-    console.error("sale_snapshot: Supabase not configured in this runtime; snapshot not written", { provider, saleId });
+    reportPaymentFault("Supabase not configured in this runtime; snapshot not written", {
+      area: "sale_snapshot.write",
+      level: "warning",
+      extra: { provider, saleId },
+    });
     return;
   }
 
@@ -166,7 +171,7 @@ export async function recordSaleSnapshot(
       );
     }
   } catch (err) {
-    console.error("sale_snapshot: failed to upsert payment_sale_snapshots row:", err);
+    reportPaymentFault(err, { area: "sale_snapshot.write", extra: { provider, saleId } });
     throw err instanceof Error ? err : new Error(String(err));
   }
 }
@@ -180,7 +185,11 @@ export async function recordSaleSnapshot(
 export async function saleSnapshotRecorded(provider: string, saleId: string, signal?: AbortSignal): Promise<boolean> {
   const supabase = await snapshotClient("confirm");
   if (!supabase) {
-    console.error("sale_snapshot: Supabase not configured in this runtime; snapshot confirm reports recorded", { provider, saleId });
+    reportPaymentFault("Supabase not configured in this runtime; snapshot confirm reports recorded", {
+      area: "sale_snapshot.confirm",
+      level: "warning",
+      extra: { provider, saleId },
+    });
     return true;
   }
   try {
@@ -200,7 +209,7 @@ export async function saleSnapshotRecorded(provider: string, saleId: string, sig
     }
     return data !== null;
   } catch (err) {
-    console.error("sale_snapshot: failed to confirm payment_sale_snapshots row:", err);
+    reportPaymentFault(err, { area: "sale_snapshot.confirm", extra: { provider, saleId } });
     throw err instanceof Error ? err : new Error(String(err));
   }
 }

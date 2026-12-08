@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WhopClient, WhopEnvironment, WhopError, type Whop } from "@whop/sdk";
 import dotenv from "dotenv";
+import { reportPaymentFault } from "../payments/src/fault_reporter.ts";
 
 const PRODUCT_TITLE = "Hex Expan Sandbox Test";
 const VARIANT_TITLE = "Sandbox 9.00 USD One-Time";
@@ -37,6 +38,8 @@ function loadEnvConfig(): EnvConfig {
       throw new Error(`Unsupported protocol: ${parsed.protocol}`);
     }
   } catch (err) {
+    // Logged and sent to Sentry before the rethrow, so the bad URL is never a silent failure.
+    reportPaymentFault(err, { area: "whop.sandbox_setup", extra: { variable: "WHOP_SANDBOX_WEBHOOK_URL" } });
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`Invalid WHOP_SANDBOX_WEBHOOK_URL: ${detail}`);
   }
@@ -199,6 +202,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
+  reportPaymentFault(err, { area: "whop.sandbox_setup" });
   console.error(formatError(err));
   process.exit(1);
 });

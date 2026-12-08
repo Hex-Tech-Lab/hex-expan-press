@@ -78,7 +78,7 @@ describe("exactRateFromQuote", () => {
     }
   });
 
-  it("logs the failure reason with [whop-quote] prefix on lookup error without changing refusal shape", async () => {
+  it("reports the failure through reportPaymentFault (area whop.quote) on lookup error without changing refusal shape", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const err = new Error("upstream 503");
@@ -88,10 +88,8 @@ describe("exactRateFromQuote", () => {
       });
       expect(out).toEqual({ ok: false, reason: "quote lookup failed: ServiceUnavailableError" });
       expect(errSpy).toHaveBeenCalledTimes(1);
-      const [prefix, detail] = errSpy.mock.calls[0] ?? [];
-      expect(String(prefix)).toContain("[whop-quote]");
-      expect(String(prefix)).toContain("ServiceUnavailableError");
-      expect(String(detail)).toContain("upstream 503");
+      const [line] = errSpy.mock.calls[0] ?? [];
+      expect(String(line)).toBe("[whop.quote] ServiceUnavailableError: upstream 503");
     } finally {
       errSpy.mockRestore();
     }

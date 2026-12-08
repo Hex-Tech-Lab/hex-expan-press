@@ -998,11 +998,19 @@ function isHttpsUrl(value: unknown): value is string {
 }
 
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
+/**
+ * True when raw is an object and holds key, with the same `in` semantics the section loaders always used.
+ * A scalar, null or undefined raw holds no keys, so it returns false instead of throwing a TypeError.
+ */
+function hasOwn(raw: unknown, key: string): boolean {
+  return typeof raw === "object" && raw !== null && key in raw;
+}
+
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
   if (!raw) return defaults;
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const candidate = raw[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
     fallbacks.push(`paddle.overlay.${key}`);
@@ -1272,7 +1280,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     return defaults[key];
   };
   let browseBooksPath = defaults.browse_books_path;
-  if ("browse_books_path" in raw) {
+  if (hasOwn(raw, "browse_books_path")) {
     if (raw.browse_books_path === "/books" || isSafeBooksPrefix(raw.browse_books_path)) {
       browseBooksPath = raw.browse_books_path;
     } else {
@@ -1280,28 +1288,28 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     }
   }
   let browseBooksEnabled = defaults.browse_books_enabled;
-  if ("browse_books_enabled" in raw) {
+  if (hasOwn(raw, "browse_books_enabled")) {
     if (typeof raw.browse_books_enabled === "boolean") browseBooksEnabled = raw.browse_books_enabled;
     else fallbacks.push("browse_books_enabled");
   }
   let hideEmptyCreatorHubs = defaults.hide_empty_creator_hubs;
-  if ("hide_empty_creator_hubs" in raw) {
+  if (hasOwn(raw, "hide_empty_creator_hubs")) {
     if (typeof raw.hide_empty_creator_hubs === "boolean") hideEmptyCreatorHubs = raw.hide_empty_creator_hubs;
     else fallbacks.push("hide_empty_creator_hubs");
   }
   let alwaysShowBuyerLegal = defaults.always_show_buyer_legal;
-  if ("always_show_buyer_legal" in raw) {
+  if (hasOwn(raw, "always_show_buyer_legal")) {
     if (typeof raw.always_show_buyer_legal === "boolean") alwaysShowBuyerLegal = raw.always_show_buyer_legal;
     else fallbacks.push("always_show_buyer_legal");
   }
   let showNonLiveSamples = defaults.show_non_live_samples;
-  if ("show_non_live_samples" in raw) {
+  if (hasOwn(raw, "show_non_live_samples")) {
     if (typeof raw.show_non_live_samples === "boolean") showNonLiveSamples = raw.show_non_live_samples;
     else fallbacks.push("show_non_live_samples");
   }
   const NON_LIVE_MODES = new Set(["gated", "sandbox", "paddle"]);
   let allowedNonLiveSampleModes = defaults.allowed_non_live_sample_modes;
-  if ("allowed_non_live_sample_modes" in raw) {
+  if (hasOwn(raw, "allowed_non_live_sample_modes")) {
     const rawModes = raw.allowed_non_live_sample_modes;
     if (
       Array.isArray(rawModes) &&
@@ -1328,22 +1336,22 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   const thanksTpl = tplOk ? (raw.thanks_path_template as string) : defaults.thanks_path_template;
   if (raw.thanks_path_template !== undefined && !tplOk) fallbacks.push("thanks_path_template");
   let coversBasePath = defaults.covers_base_path;
-  if ("covers_base_path" in raw) {
+  if (hasOwn(raw, "covers_base_path")) {
     if (isSafeBooksPrefix(raw.covers_base_path)) coversBasePath = raw.covers_base_path;
     else fallbacks.push("covers_base_path");
   }
   let previewsBasePath = defaults.previews_base_path;
-  if ("previews_base_path" in raw) {
+  if (hasOwn(raw, "previews_base_path")) {
     if (isSafeBooksPrefix(raw.previews_base_path)) previewsBasePath = raw.previews_base_path;
     else fallbacks.push("previews_base_path");
   }
   let audioBasePath = defaults.audio_base_path;
-  if ("audio_base_path" in raw) {
+  if (hasOwn(raw, "audio_base_path")) {
     if (isSafeBooksPrefix(raw.audio_base_path)) audioBasePath = raw.audio_base_path;
     else fallbacks.push("audio_base_path");
   }
   let bookAssets = defaults.book_assets;
-  if ("book_assets" in raw) {
+  if (hasOwn(raw, "book_assets")) {
     if (raw.book_assets && typeof raw.book_assets === "object" && !Array.isArray(raw.book_assets)) {
       const merged: GlobalSettings["storefront"]["book_assets"] = { ...defaults.book_assets };
       for (const [slug, entry] of Object.entries(raw.book_assets as Record<string, unknown>)) {
@@ -1974,7 +1982,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       | "visibility_margin_px"
       | "resize_min_delta_px",
   ): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (intInRange(rawValue, min, max)) return rawValue;
@@ -1982,7 +1990,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const floatField = (key: "render_scale" | "max_shadow_opacity"): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (typeof rawValue === "number" && Number.isFinite(rawValue) && rawValue >= min && rawValue <= max) return rawValue;
@@ -1990,21 +1998,21 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const boolField = (key: "show_cover" | "use_portrait"): boolean => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "boolean") return rawValue;
     fallbacks.push(key);
     return defaults[key];
   };
   const strField = (key: "heading" | "subheading"): string => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "string" && rawValue.trim() !== "") return rawValue.trim();
     fallbacks.push(key);
     return defaults[key];
   };
   let pdfWorkerSrc = defaults.pdf_worker_src;
-  if ("pdf_worker_src" in raw) {
+  if (hasOwn(raw, "pdf_worker_src")) {
     if (typeof raw.pdf_worker_src === "string" && /^\/[a-z0-9/_.-]+\.mjs$/.test(raw.pdf_worker_src) && !raw.pdf_worker_src.includes("..")) {
       pdfWorkerSrc = raw.pdf_worker_src;
     } else {
@@ -2017,7 +2025,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   const maxH = Math.max(minH, intField("max_height_px"));
 
   let zoomLevels: ReadonlyArray<number> = defaults.zoom_levels;
-  if ("zoom_levels" in raw) {
+  if (hasOwn(raw, "zoom_levels")) {
     const candidate = raw.zoom_levels;
     const validZoomArray =
       Array.isArray(candidate) &&
@@ -2036,7 +2044,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let toolbarLabels: BookPreviewToolbarLabels = defaults.toolbar_labels;
-  if ("toolbar_labels" in raw) {
+  if (hasOwn(raw, "toolbar_labels")) {
     const tlRaw = raw.toolbar_labels;
     if (tlRaw && typeof tlRaw === "object" && !Array.isArray(tlRaw)) {
       const rec = tlRaw as Record<string, unknown>;
@@ -2064,7 +2072,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let readAloud: BookPreviewReadAloudSettings = defaults.read_aloud;
-  if ("read_aloud" in raw) {
+  if (hasOwn(raw, "read_aloud")) {
     const raRaw = raw.read_aloud;
     if (raRaw && typeof raRaw === "object" && !Array.isArray(raRaw)) {
       const rec = raRaw as Record<string, unknown>;
@@ -2204,7 +2212,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let textStructure: BookPreviewTextStructureSettings = defaults.text_structure;
-  if ("text_structure" in raw) {
+  if (hasOwn(raw, "text_structure")) {
     const tsRaw = raw.text_structure;
     if (tsRaw && typeof tsRaw === "object" && !Array.isArray(tsRaw)) {
       const rec = tsRaw as Record<string, unknown>;
@@ -2562,7 +2570,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
       sale_id: "data.id",
-      // Sale amount is the pre-tax subtotal: Whop collects and remits VAT as merchant of record, so tax is not revenue.
+      // Sale amount is net pre-tax revenue = total minus tax, as whop.adapter.ts books it: Whop collects and remits VAT as merchant of record, so tax is not revenue.
       // Settlement currency must be USD on subtotal and total. presentment_* is the buyer's own currency (any ISO 4217 code).
       subtotal_amount: "data.subtotal.amount",
       subtotal_currency: "data.subtotal.currency",

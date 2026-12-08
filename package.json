@@ -41,6 +41,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@sentry/node": "^11.22.0",
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",
     "@whop/sdk": "2.8.1",

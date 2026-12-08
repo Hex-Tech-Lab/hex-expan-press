@@ -1,6 +1,6 @@
 // whop.ts — legacy-shape Whop webhook helper. It is NOT wired into the webhook route: the live path is WhopAdapter
 // (src/adapters/payments/whop.adapter.ts), wired in web/app/api/billing/webhook/verifiers.ts. Kept for the payments/
-// test suite until it is retired. Off by default: the registry entry is enabled: false.
+// test suite until it is retired. The registry entry is enabled: true, but this helper is not the route path.
 //
 // SIGNATURE: Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature). Verification is the
 // official SDK helper unwrapWebhook from @whop/sdk/helpers. No signature code is written here (ADR 0099, SDK rule).
@@ -10,7 +10,8 @@
 // amount is a major-unit decimal string ("10.26" = ten dollars and 26 cents), currency is lowercase ISO 4217.
 // Settlement is USD. The buyer's own currency (any ISO 4217 code, set by the buyer's location) is presentment_*.
 //
-// SALE AMOUNT: subtotal (pre-tax price), in USD. Whop collects and remits tax as merchant of record, so tax is not revenue.
+// SALE AMOUNT: net pre-tax revenue = total minus tax, in USD, as whop.adapter.ts books it. Whop collects and remits tax as
+// merchant of record, so tax is not revenue.
 // SNAPSHOT: every figure as it stood at the moment of sale, including the paid_at instant to the millisecond, so a later
 // question about the sale is answered from the record and not from current rates. No selling-country restriction:
 // any buyer may purchase; the snapshot records the billing country.

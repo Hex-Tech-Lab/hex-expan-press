@@ -12,7 +12,7 @@
  * 3. Exact FX rate: when data.quote_id is present on a verified sale, await client.paymentQuotes.retrieve({ id })
  *    via @whop/sdk WhopClient. On success (USD base_currency and matching presentment currency), record
  *    fx_rate_exact and collapse the interval to that exact rate; on any lookup or validation failure,
- *    log with console.error, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
+ *    report with reportPaymentFault, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
  * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
  *    (500) if missing/unknown, and refusing "sandbox" on any production runtime (isNonProductionRuntime, the same rule checkout uses).
@@ -38,6 +38,7 @@ import { z } from "zod";
 import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
 import { GLOBAL, isAllowedCurrency, isNonProductionRuntime, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import type {
   CheckoutCommand,
   CheckoutResult,
@@ -52,6 +53,17 @@ const SALE_EVENT_TYPE = "payment.succeeded";
 // Refund events are claimed so they are recorded (quarantined, manual review), never silently ignored. They are not applied
 // automatically: a refund is decided by the seller and processed by Whop, and the sale record is changed only by a reviewed step.
 const STRICT_DECIMAL_RE = /^(\d+)(?:\.(\d+))?$/;
+// A seconds field followed by a fractional part, as in 14:34:30.076 (ISO 8601 time with fractional seconds).
+const FRACTIONAL_SECONDS_RE = /:\d{2}[.,]\d+/;
+
+/**
+ * Finite number from a non-empty string. Null, undefined, "" and non-numeric input give undefined, never 0 or NaN.
+ */
+function toFiniteNumber(raw: unknown): number | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
 
 /** Parse a non-negative major-unit decimal string to integer cents without floating-point math. */
 export function parseUsdDecimalToCents(raw: unknown): number | undefined {
@@ -61,8 +73,18 @@ export function parseUsdDecimalToCents(raw: unknown): number | undefined {
   const whole = match[1];
   const frac = match[2] ?? "";
   if (frac.length > 2) return undefined;
-  const cents = Number(whole + frac.padEnd(2, "0"));
-  return Number.isSafeInteger(cents) ? cents : undefined;
+  const cents = toFiniteNumber(whole + frac.padEnd(2, "0"));
+  return cents !== undefined && Number.isSafeInteger(cents) ? cents : undefined;
+}
+
+/**
+ * Integer cents for a USD Money amount that the Zod schema has already validated. A failure here means the schema and the
+ * parser disagree, which is an internal fault, so it throws (the caller answers 500) rather than returning a client 400.
+ */
+function validatedUsdCents(raw: string): number {
+  const cents = parseUsdDecimalToCents(raw);
+  if (cents === undefined) throw new Error("validated USD Money amount no longer parses to cents");
+  return cents;
 }
 
 /** Parse a non-negative major-unit decimal string with bounded fractional precision. */
@@ -72,8 +94,7 @@ function parseStrictDecimalNumber(raw: unknown, maxDecimals: number = MAX_MONEY_
   if (!match) return undefined;
   const frac = match[2] ?? "";
   if (frac.length > maxDecimals) return undefined;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  return toFiniteNumber(raw);
 }
 
 /** Subtract two non-negative decimal strings using integer minor units, rounded to 2 decimal places. */
@@ -85,9 +106,9 @@ function subtractDecimalsTo2Dp(aStr: string, bStr: string): number | null {
   const bFrac = bMatch[2] ?? "";
   const dp = Math.max(aFrac.length, bFrac.length, 2);
   if (dp > MAX_MONEY_DECIMALS) return null;
-  const aUnits = Number(aMatch[1] + aFrac.padEnd(dp, "0"));
-  const bUnits = Number(bMatch[1] + bFrac.padEnd(dp, "0"));
-  if (!Number.isSafeInteger(aUnits) || !Number.isSafeInteger(bUnits)) return null;
+  const aUnits = toFiniteNumber(aMatch[1] + aFrac.padEnd(dp, "0"));
+  const bUnits = toFiniteNumber(bMatch[1] + bFrac.padEnd(dp, "0"));
+  if (aUnits === undefined || bUnits === undefined || !Number.isSafeInteger(aUnits) || !Number.isSafeInteger(bUnits)) return null;
   const diffUnits = aUnits - bUnits;
   if (dp === 2) return diffUnits / 100;
   return Math.round((diffUnits * 100) / 10 ** dp) / 100;
@@ -180,9 +201,9 @@ function normalizeBillingCountry(raw: unknown): string | null {
   return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
-/** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is NaN. */
-function unixSeconds(raw: string | undefined): number {
-  return typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+/** Unix seconds from the Standard Webhooks timestamp header. Only plain digits count; anything else is undefined. */
+function unixSeconds(raw: string | undefined): number | undefined {
+  return typeof raw === "string" && /^\d+$/.test(raw) ? toFiniteNumber(raw) : undefined;
 }
 
 /** Decimal places a Money object carries (Money.decimals), or undefined when omitted or out of bounds. */
@@ -265,20 +286,20 @@ async function fetchExactQuoteRate(
   const apiKeyEnv = setting?.api_key_env;
   if (!apiKeyEnv) {
     const reason = "quote lookup skipped: api_key_env is not set in the settings registry";
-    console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+    reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
   const apiKey = process.env[apiKeyEnv];
   if (!apiKey) {
     const reason = `quote lookup skipped: missing ${apiKeyEnv}`;
-    console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+    reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
 
   const baseUrl = setting?.base_urls?.[providerMode];
   if (!baseUrl) {
     const reason = `quote lookup skipped: base_urls.${providerMode} is not set in the settings registry`;
-    console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+    reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
 
@@ -301,7 +322,7 @@ async function fetchExactQuoteRate(
       const lookupMs = Math.min(available, GLOBAL.payments.whop_quote_timeout_ms, GLOBAL.payments.http_timeout_ms);
       if (lookupMs <= 0) {
         const reason = "quote lookup skipped: webhook budget exhausted";
-        console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+        reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
         return { ok: false, reason };
       }
       quote = await client.paymentQuotes.retrieve({ id: quoteId }, { abortSignal: AbortSignal.timeout(lookupMs) });
@@ -312,22 +333,22 @@ async function fetchExactQuoteRate(
 
     if (!quote || typeof quote !== "object") {
       const reason = "quote lookup returned an invalid quote object";
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
     if (typeof quote.id !== "string" || quote.id !== quoteId) {
       const reason = "quote lookup returned a different quote id";
-      console.error(`[whop.adapter] ${reason} requested=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { requestedQuoteId: quoteId } });
       return { ok: false, reason };
     }
     if (typeof quote.base_currency !== "string" || quote.base_currency.trim() === "") {
       const reason = "quote base_currency is missing or not a string";
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
     if (typeof quote.currency !== "string" || quote.currency.trim() === "") {
       const reason = "quote currency is missing or not a string";
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
 
@@ -335,7 +356,7 @@ async function fetchExactQuoteRate(
     const currency = quote.currency.trim().toUpperCase();
     if (base !== "USD") {
       const reason = `quote base currency is ${base}, not USD`;
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
     if (quote.exchange_rate === null) {
@@ -343,24 +364,24 @@ async function fetchExactQuoteRate(
         return { ok: true, rate: 1, exact: "1", currency };
       }
       const reason = `quote converted to ${currency} but carries no exchange_rate`;
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
     if (typeof quote.exchange_rate !== "string" || !POSITIVE_DECIMAL_RE.test(quote.exchange_rate)) {
       const reason = "quote exchange_rate is not a positive decimal string";
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
-    const rate = Number(quote.exchange_rate);
-    if (!Number.isFinite(rate) || rate <= 0) {
+    const rate = toFiniteNumber(quote.exchange_rate);
+    if (rate === undefined || rate <= 0) {
       const reason = "quote exchange_rate is not a positive finite number";
-      console.error(`[whop.adapter] ${reason} quote_id=${quoteId}`);
+      reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
       return { ok: false, reason };
     }
     return { ok: true, rate, exact: quote.exchange_rate, currency };
   } catch (err) {
     const reason = `quote lookup failed: ${err instanceof Error ? err.name : "unknown error"}`;
-    console.error(`[whop.adapter] ${reason} quote_id=${quoteId}:`, err instanceof Error ? err.message : err);
+    reportPaymentFault(err, { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
 }
@@ -377,7 +398,7 @@ function applyQuoteToFx(fx: FxRecord, quoteId: string, presentmentCurrency: stri
       presentmentCurrency === null
         ? "presentment currency not recorded, so the quote currency cannot be checked"
         : `quote currency ${outcome.currency} differs from presentment ${presentmentCurrency}`;
-    console.error(`[whop.adapter] quote not used quote_id=${quoteId}: ${reason}`);
+    reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
     return {
       ...fx,
       source: `${fx.source}; quote not used: ${reason}`,
@@ -414,7 +435,7 @@ export class WhopAdapter implements PaymentProviderPort {
       const type = (parsed as { type?: unknown }).type;
       return typeof type === "string" && (type === SALE_EVENT_TYPE || this.refundEvents().has(type));
     } catch (err) {
-      console.error("[whop-claim] body is not JSON; not claimed by Whop", err instanceof Error ? err.name : "unknown error");
+      reportPaymentFault(err, { area: "whop.claim", level: "warning" });
       return false;
     }
   }
@@ -460,7 +481,7 @@ export class WhopAdapter implements PaymentProviderPort {
       verified = unwrapWebhook<unknown>(body, { headers: verifyHeaders, key: secret });
     } catch (err) {
       if (err instanceof WebhookVerificationError) {
-        console.error("[whop.adapter] rejected delivery: invalid webhook signature", err.message);
+        reportPaymentFault(err, { area: "whop.verify", level: "warning" });
         return { isValid: false, error: "Invalid Whop webhook signature", httpStatus: 401 };
       }
       if (err instanceof SyntaxError) {
@@ -468,7 +489,7 @@ export class WhopAdapter implements PaymentProviderPort {
       }
       // Only WebhookVerificationError (401) and SyntaxError (400) are client faults. Anything else is an internal fault,
       // so it returns 500 and the provider retries. A 400 would quarantine a valid sale as a terminal rejection.
-      console.error("[whop.adapter] internal error while verifying webhook", err instanceof Error ? err.message : err);
+      reportPaymentFault(err, { area: "whop.verify" });
       return { isValid: false, error: "Whop webhook verification failed internally", httpStatus: 500 };
     }
 
@@ -499,43 +520,44 @@ export class WhopAdapter implements PaymentProviderPort {
       const data = validated.data;
 
       if (!isAllowedCurrency("USD")) {
-        return { isValid: false, error: "USD not allowed by the currency gate", httpStatus: 400 };
+        // A closed gate is a configuration fault, not a bad payload: 500 so the provider retries once the gate is open.
+        return { isValid: false, error: "USD not allowed by the currency gate", httpStatus: 500 };
       }
 
-      const subtotalCents = parseUsdDecimalToCents(data.subtotal.amount);
+      // The Zod refine on each USD Money amount is the one check. These calls only convert the validated strings to cents.
+      const subtotalCents = validatedUsdCents(data.subtotal.amount);
       // grossCents is the amount before tax is removed. The event's totalCents below is the net figure.
-      const grossCents = parseUsdDecimalToCents(data.total.amount);
-      const taxCents = data.tax_amount ? parseUsdDecimalToCents(data.tax_amount.amount) : 0;
-      const usdTotalCents = data.usd_total ? parseUsdDecimalToCents(data.usd_total.amount) : undefined;
-      if (subtotalCents === undefined || grossCents === undefined || taxCents === undefined) {
-        return { isValid: false, error: "Invalid USD settlement amount in Whop payload", httpStatus: 400 };
-      }
+      const grossCents = validatedUsdCents(data.total.amount);
+      const taxCents = data.tax_amount ? validatedUsdCents(data.tax_amount.amount) : 0;
+      const usdTotalCents = data.usd_total ? validatedUsdCents(data.usd_total.amount) : undefined;
       // Net pre-tax revenue: the amount collected (total: the price after discounts, plus any exclusive tax) less the tax
       // Whop remits as merchant of record. Subtracting the tax also covers inclusive tax, which is already inside total.
       // A discount is already out of total, so a promo-code sale is booked at what the buyer paid, not the pre-discount subtotal.
       const netCents = grossCents - taxCents;
       // Tax above the net amount means a tax rate above 100, which the table refuses after the order is written. Refuse it here.
       if (taxCents > netCents) {
-        console.error("[whop.adapter] refused: tax_amount exceeds pre-tax amount");
+        reportPaymentFault(new Error("refused: tax_amount exceeds pre-tax amount"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop tax_amount exceeds the pre-tax amount", httpStatus: 400 };
       }
       // A discount only lowers the price, so the net amount cannot exceed the pre-discount subtotal. A payload where it does is
       // inconsistent, and it would be booked at a figure above the price, so it is refused.
       if (netCents > subtotalCents) {
-        console.error("[whop.adapter] refused: total less tax exceeds subtotal");
+        reportPaymentFault(new Error("refused: total less tax exceeds subtotal"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop total less tax exceeds the subtotal", httpStatus: 400 };
       }
 
-      const paidAtMs = typeof data.paid_at === "string" ? Date.parse(data.paid_at) : Number.NaN;
+      const paidAtText = typeof data.paid_at === "string" ? data.paid_at : null;
+      const paidAtMs = paidAtText !== null ? Date.parse(paidAtText) : Number.NaN;
       const timestampSeconds = unixSeconds(verifyHeaders["webhook-timestamp"]);
       let occurredAt: string;
       let timePrecision: "milliseconds" | "seconds";
       if (Number.isFinite(paidAtMs)) {
         occurredAt = new Date(paidAtMs).toISOString();
-        timePrecision = "milliseconds";
-      } else if (Number.isFinite(timestampSeconds)) {
+        // Precision follows the text Whop sent: a fractional-seconds part is milliseconds, a whole-second stamp is seconds.
+        timePrecision = paidAtText !== null && FRACTIONAL_SECONDS_RE.test(paidAtText) ? "milliseconds" : "seconds";
+      } else if (timestampSeconds !== undefined) {
         // Degraded but usable: the sale time is the delivery timestamp, at second precision. Logged so it is never silent.
-        console.error("[whop.adapter] data.paid_at missing or unparseable; sale time falls back to webhook-timestamp (seconds precision)");
+        reportPaymentFault(new Error("data.paid_at missing or unparseable; sale time falls back to webhook-timestamp (seconds precision)"), { area: "whop.time", level: "warning" });
         occurredAt = new Date(timestampSeconds * 1000).toISOString();
         timePrecision = "seconds";
       } else {
@@ -565,7 +587,7 @@ export class WhopAdapter implements PaymentProviderPort {
       if (data.presentment_total && data.presentment_tax_amount && data.tax_behavior === "exclusive") {
         presentmentSubtotal = subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount);
         if (presentmentSubtotal === null) {
-          console.error("[whop.adapter] presentment subtotal could not be computed exactly; recorded as not recorded", { saleId: data.id });
+          reportPaymentFault(new Error("presentment subtotal could not be computed exactly; recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
         }
       }
       // Presentment tax above presentment total is refused for either tax behaviour. Inclusive sales skip the subtraction
@@ -576,11 +598,11 @@ export class WhopAdapter implements PaymentProviderPort {
         data.presentment_total &&
         data.presentment_tax_amount.currency.trim().toUpperCase() !== data.presentment_total.currency.trim().toUpperCase()
       ) {
-        console.error("[whop.adapter] refused: presentment tax currency differs from presentment total currency");
+        reportPaymentFault(new Error("refused: presentment tax currency differs from presentment total currency"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop presentment tax currency differs from the presentment total currency", httpStatus: 400 };
       }
       if (presentmentTax !== undefined && presentmentTotal !== undefined && presentmentTax > presentmentTotal) {
-        console.error("[whop.adapter] refused: presentment_tax_amount exceeds presentment_total");
+        reportPaymentFault(new Error("refused: presentment_tax_amount exceeds presentment_total"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
       }
 
@@ -603,15 +625,15 @@ export class WhopAdapter implements PaymentProviderPort {
 
       const fxRateRounded = fx.rate === null ? null : rate4(fx.rate);
       if (fxRateRounded !== null && fxRateRounded <= 0) {
-        console.error("[whop.adapter] FX rate rounds to zero; recorded as not recorded", { saleId: data.id });
+        reportPaymentFault(new Error("FX rate rounds to zero; recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
       }
       // The table holds a finite, positive rate no larger than numeric(14,4). Anything else would fail the insert after the order is
       // written, so it is recorded as not recorded here, with the reason logged.
       if (fxRateRounded !== null && fxRateRounded > 0 && !Number.isFinite(fxRateRounded)) {
-        console.error("[whop.adapter] FX rate is not finite; recorded as not recorded", { saleId: data.id });
+        reportPaymentFault(new Error("FX rate is not finite; recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
       }
       if (fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > NUMERIC_14_4_MAX) {
-        console.error("[whop.adapter] FX rate exceeds numeric(14,4); recorded as not recorded", { saleId: data.id });
+        reportPaymentFault(new Error("FX rate exceeds numeric(14,4); recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
       }
       const fxRatePerUsd =
         fxRateRounded !== null && Number.isFinite(fxRateRounded) && fxRateRounded > 0 && fxRateRounded <= NUMERIC_14_4_MAX
@@ -661,7 +683,7 @@ export class WhopAdapter implements PaymentProviderPort {
       if (err instanceof z.ZodError) {
         return { isValid: false, error: `Schema validation failed: ${err.message}`, httpStatus: 400 };
       }
-      console.error("[whop.adapter] internal error while parsing a verified delivery:", err);
+      reportPaymentFault(err, { area: "whop.parse" });
       return { isValid: false, error: "Internal Whop adapter error", httpStatus: 500 };
     }
   }

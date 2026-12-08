@@ -7,6 +7,7 @@
 // path is WhopAdapter (src/adapters/payments/whop.adapter.ts), which calls client.paymentQuotes.retrieve itself.
 // The lookup is injected here so this helper stays free of network calls.
 import { rate4, type SaleEvent } from "../provider.ts";
+import { reportPaymentFault } from "../fault_reporter.ts";
 
 export interface QuoteRate {
   id: string;
@@ -53,14 +54,19 @@ export async function exactRateFromQuote(quoteId: string, retrieve: RetrieveQuot
     if (typeof quote.exchange_rate !== "string" || !DECIMAL.test(quote.exchange_rate)) {
       return { ok: false, reason: "quote exchange_rate is not a positive decimal string" };
     }
-    const rate = Number(quote.exchange_rate);
+    // Refuse null, undefined and the empty string before parsing, so no silent 0 or NaN can come from Number().
+    const rawRate: unknown = quote.exchange_rate;
+    if (rawRate === null || rawRate === undefined || rawRate === "") {
+      return { ok: false, reason: "quote exchange_rate is not a positive finite number" };
+    }
+    const rate = Number(rawRate);
     if (!Number.isFinite(rate) || rate <= 0) {
       return { ok: false, reason: "quote exchange_rate is not a positive finite number" };
     }
     return { ok: true, rate, exact: quote.exchange_rate, currency };
   } catch (err) {
     const reason = `quote lookup failed: ${err instanceof Error ? err.name : "unknown error"}`;
-    console.error(`[whop-quote] ${reason}`, err instanceof Error ? err.message : err);
+    reportPaymentFault(err, { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
 }
