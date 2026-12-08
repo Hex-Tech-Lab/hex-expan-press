@@ -1,0 +1,20 @@
+web/app/api/billing/webhook/__tests__/whop_route_switched_off.test.ts
+  s_108f43702def43::t_c0fd2abf6249d4 1-27,30-33,35-107
+  s_108f43702def43::t_6d099a5dd32f38 28-29,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a7ec48f08685af53ad5ef934473b768ea70278d4",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
