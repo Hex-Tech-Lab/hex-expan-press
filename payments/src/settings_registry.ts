@@ -143,7 +143,14 @@ export interface GlobalSettings {
     webhook_lock_sale_prefix: string;
     webhook_lock_refund_prefix: string;
     webhook_lock_fence_suffix: string;
-    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup AND the 503 audit insert (must stay short)
+    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup, the Whop exact-rate quote lookup, AND the 503 audit insert (must stay short)
+    /** SDK retries for the Whop exact-rate quote lookup. 0: a failed lookup keeps the derived interval, and a retry only spends the webhook budget. */
+    whop_quote_max_retries: number;
+    /** Upper bound on the Whop exact-rate quote lookup, in ms. Capped by the remaining webhook budget as well. */
+    whop_quote_timeout_ms: number;
+    /** Webhook budget held back for the sale's own reads and writes (lock check, lookups, persist) before the Whop quote
+     *  lookup may run. The lookup gets budget left minus this reserve. A tunable starting point; set from measured read times. */
+    whop_quote_budget_reserve_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
@@ -550,6 +557,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     webhook_lock_refund_prefix: "lock:refund:",
     webhook_lock_fence_suffix: ":fence",
     http_timeout_ms: 5000,
+    whop_quote_max_retries: 0,
+    whop_quote_timeout_ms: 1000,
+    whop_quote_budget_reserve_ms: 1000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
     review_queue_page_size: 200,
@@ -928,6 +938,12 @@ export const PAYMENTS_LIMITS = {
   http_timeout_ms: { min: 1000, max: 30000 },
   // Paddle needs an answer within 5 s; the max leaves 500 ms headroom. The default is 3000 (see GlobalSettings).
   webhook_total_budget_ms: { min: 1000, max: 4500 },
+  // SDK retries for the Whop exact-rate quote lookup; 0 keeps a failed lookup from spending the webhook budget.
+  // Held at 0 until the SDK's retry backoff is verified to honour the abort signal; a retry could otherwise run past the webhook budget.
+  whop_quote_max_retries: { min: 0, max: 0 },
+  whop_quote_timeout_ms: { min: 500, max: 2000 },
+  // Up to the whole webhook budget: a reserve at or above the budget simply skips the quote lookup.
+  whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
@@ -1035,6 +1051,9 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const webhookLockFenceSuffix = keyToken("webhook_lock_fence_suffix");
   const httpTimeout = num("http_timeout_ms");
   const webhookTotalBudget = num("webhook_total_budget_ms");
+  const whopQuoteMaxRetries = num("whop_quote_max_retries");
+  const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
+  const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
   const reviewQueuePageSize = num("review_queue_page_size");
@@ -1141,6 +1160,9 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     webhook_lock_fence_suffix: webhookLockFenceSuffix,
     http_timeout_ms: httpTimeout,
     webhook_total_budget_ms: webhookTotalBudget,
+    whop_quote_max_retries: whopQuoteMaxRetries,
+    whop_quote_timeout_ms: whopQuoteTimeoutMs,
+    whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
     retry_after_seconds: retryAfterSeconds,
@@ -2371,6 +2393,15 @@ export function isMoneyPath(): boolean {
   );
 }
 
+/** True for runtimes where sandbox rails may book (preview, development, test). The single rule for sandbox refusal:
+ *  checkout and the webhook both use it, so a sandbox sale is refused on every production runtime, not only on Vercel. */
+export function isNonProductionRuntime(): boolean {
+  const v = process.env.VERCEL_ENV;
+  if (v === "preview" || v === "development") return true;
+  if (v) return false;
+  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+}
+
 // ---------------------------------------------------------------------------
 // providers.json — payment providers (route tokens, signature, events, secrets)
 // ---------------------------------------------------------------------------
@@ -2387,8 +2418,11 @@ export interface PaymentProviderSetting {
   live_gate?: string | null;
   checkout_param?: string;
   secret_env?: string;
+  api_key_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
+  /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
+  provider_mode?: "live" | "sandbox";
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;
   status?: string;
@@ -2481,7 +2515,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    enabled: true,
+    // Off for phase one (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
+    enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
     signature_header: "paddle-signature",
@@ -2504,6 +2539,49 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
       currency: "data.currency_code",
       ts_epoch_s: "data.changed_at",
       email: "data.custom_data.email",
+    },
+  },
+  whop: {
+    // Sole phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
+    // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
+    enabled: true,
+    route: "whop",
+    signature_header: "webhook-signature",
+    signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
+    sale_event: "payment.succeeded",
+    // Refund notices the Whop route claims and refuses for manual review (never applied automatically).
+    refund_events: ["refund.created", "refund.updated"],
+    secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
+    api_key_env: "WHOP_SANDBOX_API_KEY",
+    base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
+    // This entry is the sandbox rail. Going live is a registry change made with the founder's go, never a code change.
+    provider_mode: "sandbox",
+    // The merchant-of-record line a buyer reads on checkout.
+    display_name: "Whop",
+    // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
+    // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
+    field_map: {
+      sale_id: "data.id",
+      // Sale amount is the pre-tax subtotal: Whop collects and remits VAT as merchant of record, so tax is not revenue.
+      // Settlement currency must be USD on subtotal and total. presentment_* is the buyer's own currency (any ISO 4217 code).
+      subtotal_amount: "data.subtotal.amount",
+      subtotal_currency: "data.subtotal.currency",
+      total_amount: "data.total.amount",
+      total_currency: "data.total.currency",
+      total_decimals: "data.total.decimals",
+      usd_total_amount: "data.usd_total.amount",
+      tax_amount: "data.tax_amount.amount",
+      tax_currency: "data.tax_amount.currency",
+      tax_behavior: "data.tax_behavior",
+      presentment_total_amount: "data.presentment_total.amount",
+      presentment_total_currency: "data.presentment_total.currency",
+      presentment_total_decimals: "data.presentment_total.decimals",
+      presentment_tax_amount: "data.presentment_tax_amount.amount",
+      billing_country: "data.billing_address.country",
+      paid_at: "data.paid_at",
+      quote_id: "data.quote_id",
+      email: "data.customer_email",
+      product_id: "data.product_id",
     },
   },
   fastspring: {

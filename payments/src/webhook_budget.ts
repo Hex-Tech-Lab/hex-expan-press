@@ -41,3 +41,10 @@ export function requestSignal(deadlineAt: number | undefined): AbortSignal | und
 export function bounded<B extends { abortSignal(signal: AbortSignal): B }>(query: B, signal: AbortSignal | undefined): B {
   return signal === undefined ? query : query.abortSignal(signal);
 }
+
+/**
+ * Budget left for an optional lookup (the Whop exact-rate quote), after the reserve held back for the sale's own reads and
+ * writes. Owned here because the deadline is owned here. Never negative: zero means the optional lookup is skipped.
+ */
+export const budgetLeftAfterReserveMs = (deadlineAt: number, reserveMs: number, now: number = Date.now()): number =>
+  Math.max(0, budgetLeftMs(deadlineAt, now) - reserveMs);

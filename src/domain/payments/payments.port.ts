@@ -129,6 +129,13 @@ export interface SaleCompletedEvent {
   // --- Time ---
   occurredAt: IsoTimestamp;      // Provider event timestamp, not our receipt timestamp
 
+  /**
+   * Optional point-in-time snapshot of the sale (tax, buyer-currency figures, exchange rate and its interval, billing
+   * country, time precision). When present, the use case persists it to payment_sale_snapshots next to the order.
+   * Plain scalars only; the adapter fills it from the verified payload.
+   */
+  saleSnapshot?: Readonly<Record<string, string | number | boolean | null>>;
+
   // --- Audit ---
   rawPayload: unknown;           // Full provider payload preserved for forensic audit
 }

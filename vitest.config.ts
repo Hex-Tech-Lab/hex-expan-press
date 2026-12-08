@@ -16,6 +16,9 @@ export default defineConfig({
       "scripts/**/__tests__/**/*.test.ts",
     ],
     environment: "node",
+    // PGlite cold start in beforeAll exceeded the default hook timeout under full-suite load (observed on 13ef31f7 and this tree).
+    // This is the suite-wide hook timeout. Test files must not set their own hook timeouts, because a per-hook value overrides it.
+    hookTimeout: 120_000,
     // Raises testTimeout for scripts/qa-intel and scripts/contract-auditor files only (see the file).
     setupFiles: ["scripts/qa-intel/vitest.setup.ts"],
     coverage: {

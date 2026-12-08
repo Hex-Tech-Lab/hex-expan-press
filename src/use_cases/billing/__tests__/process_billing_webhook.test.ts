@@ -23,6 +23,21 @@ const delivery = vi.hoisted(() => ({
 }));
 vi.mock("../../../../payments/src/delivery.ts", () => delivery);
 
+// Snapshot row presence for the contended-sale acknowledgement. Recording stays real; only the confirm read is controlled.
+const snapshot = vi.hoisted(() => ({ recorded: true, writeFails: false }));
+vi.mock("../../../../payments/src/sale_snapshot.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../../../payments/src/sale_snapshot.ts")>();
+  return {
+    ...orig,
+    // The write can be made to fail, to test the order of the heal and the delivery. Otherwise it is the real write.
+    recordSaleSnapshot: async (...args: Parameters<typeof orig.recordSaleSnapshot>) => {
+      if (snapshot.writeFails) throw new Error("payment_sale_snapshots unavailable");
+      return orig.recordSaleSnapshot(...args);
+    },
+    saleSnapshotRecorded: async (_provider: string, _saleId: string) => snapshot.recorded,
+  };
+});
+
 // Local ledger mirror fault: when set, mirrorToLocalLedger throws before writing (ENOSPC-style local-file failure).
 // Other exports stay real; with the fault clear the mirror behaves exactly as before.
 const mirrorFault = vi.hoisted(() => ({ fail: false, calls: 0 }));
@@ -317,6 +332,89 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     });
     expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // ledger never written
     expect(setnx.mock.calls[0]?.[0]).toBe("lock:sale:polar:sale_dup_1");
+  });
+
+  // A sale that carries a snapshot is acknowledged under contention only when its snapshot row exists. A failed snapshot
+  // write must answer 503 (retry), not 200, or the provider stops retrying and the snapshot is never written.
+  it("contended, delivery-confirmed sale with a snapshot is acknowledged only once the snapshot row exists", async () => {
+    const withSnapshot: SaleCompletedEvent = {
+      ...SALE,
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 39,
+        total_usd: 39,
+        tax_usd: 0,
+        tax_rate_pct: 0,
+      },
+    };
+    await appendSale(BASE_SALE, salesFilePath);
+    setnx.mockResolvedValue(0);
+    delivery.saleDeliveryConfirmed.mockResolvedValue(true);
+    try {
+      snapshot.recorded = false;
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).rejects.toMatchObject({
+        name: "WebhookInFlightError",
+      });
+      snapshot.recorded = true;
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).resolves.toBeUndefined();
+    } finally {
+      snapshot.recorded = true;
+      delivery.saleDeliveryConfirmed.mockResolvedValue(false);
+    }
+  });
+
+  // A snapshot the table would refuse is refused before any write: no order is booked and no link is sent. Without this the
+  // order is booked, the snapshot write fails on every retry, and the download link goes out on the duplicate path.
+  it("a sale whose snapshot the table would refuse is refused 422 before any write or delivery", async () => {
+    delivery.deliverSaleForWebhook.mockClear();
+    setnx.mockResolvedValue(1);
+    const outOfRange: SaleCompletedEvent = {
+      ...SALE,
+      saleId: "sale_snapshot_range_1",
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 100_000_000_000,
+        tax_usd: 0,
+        total_usd: 100_000_000_000,
+        tax_rate_pct: 0,
+      },
+    };
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(outOfRange)])).rejects.toMatchObject({ httpStatus: 422 });
+    expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // ledger never written
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  // On a retry of a booked sale the snapshot heal runs before delivery. If the heal fails, no download link is sent, so the
+  // sale never reaches the buyer while its snapshot is still missing.
+  it("duplicate of a booked sale: a failed snapshot heal stops delivery, so no link goes out without its snapshot", async () => {
+    delivery.deliverSaleForWebhook.mockClear();
+    await appendSale(BASE_SALE, salesFilePath);
+    setnx.mockResolvedValue(1);
+    const withSnapshot: SaleCompletedEvent = {
+      ...SALE,
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 39,
+        total_usd: 39,
+        tax_usd: 0,
+        tax_rate_pct: 0,
+      },
+    };
+    snapshot.writeFails = true;
+    try {
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).rejects.toThrow(
+        "payment_sale_snapshots unavailable",
+      );
+      expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    } finally {
+      snapshot.writeFails = false;
+    }
   });
 
   // A recorded sale is not proof of delivery: the lock holder may still be sending the receipt, or may have

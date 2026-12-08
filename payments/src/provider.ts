@@ -32,6 +32,9 @@ export interface SaleEvent {
   // The provider's own live/test flag, read from an authenticated field. Absent when the parser found none:
   // the sale is then refused (fail closed) before it is recorded. Set only from a verified field, never a default.
   provider_mode?: ProviderMode;
+  // Full historical snapshot of the transaction at the moment of sale (amounts, tax rate, FX, billing country).
+  // Recorded so any later question about the sale can be answered from the record, not from current rates.
+  sale_snapshot?: Record<string, string | number | boolean | null>;
 }
 
 export interface RefundEvent {
@@ -56,6 +59,11 @@ export interface CheckoutProvider {
    * Returns a rejected ParseResult (with an HTTP status to reply) on anything that must not be recorded.
    */
   parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined): ParseResult;
+  /**
+   * Optional. True only when the body is this provider's delivery. Used where the signature header alone cannot tell
+   * providers apart (for example Standard Webhooks, which Whop and Polar both use). Without it, the header decides.
+   */
+  claimsWebhook?(rawBody: string): boolean;
 }
 
 // Attribution labels are buyer-controlled (set client-side at checkout), so the
@@ -87,6 +95,21 @@ export function strictAmount(raw: unknown): number | undefined {
 export function hashEmail(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 }
+
+/** Rounds to 4 decimal places: the precision of the sale snapshot's exchange-rate column (numeric(14,4)). */
+export function rate4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** The most fractional digits a presentment amount string may carry. Whop's schema refuses a longer amount as malformed (400).
+ *  This does not bound Money.decimals: an invalid decimals value omits the FX rounding bounds only. */
+export const MAX_MONEY_DECIMALS = 8;
+
+// The largest value each numeric column in payment_sale_snapshots holds (migration 20261203153130). The schema in
+// sale_snapshot.ts and the adapters refuse or record against these. The parity test derives them from the migration.
+export const NUMERIC_12_2_MAX = 9_999_999_999.99;
+export const NUMERIC_14_2_MAX = 999_999_999_999.99;
+export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");

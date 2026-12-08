@@ -451,7 +451,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
     await pg.exec(loadMigration("20261118120000_delivery_claim_link.sql"));
     await import("@supabase/supabase-js");
     pgliteRef.db = pg;
-  }, 30_000);
+  });
 
   beforeEach(async () => {
     savedStoredSince = GLOBAL.delivery.stored_message_since;
