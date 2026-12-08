@@ -1,0 +1,41 @@
+src/adapters/payments/whop.adapter.ts
+  s_108f43702def43::t_ae4c305b6d625c 690
+  s_108f43702def43::t_002fe50c2b9043 502-506
+  s_108f43702def43::t_86710083ad06dc 488
+package.json
+  s_108f43702def43::t_d87b595d84ad64 44
+payments/src/fault_reporter.ts
+  s_108f43702def43::t_ddbfb88b689220 5-7,35-43
+payments/src/providers/whop.ts
+  s_108f43702def43::t_a7cb1fb5ba5547 1-2,26,61-66,148,154-155,177,204-207,213,215,217,219,222,224-225,240
+payments/src/sale_snapshot.ts
+  s_108f43702def43::t_e289ff4307c2f5 133-134
+payments/test/fault_reporter.test.ts
+  s_108f43702def43::t_69f873acdea557 55-79
+pnpm-lock.yaml
+  s_108f43702def43::t_da4f4724809777 113-114,129,157,175,6145,6149,6158,6168-6169,7251,7254,7288,7290,7322,7325,7336,7339-7341,7354,7357,7366,7370,7406,7409,7418,7421-7422,7444,7447,7456,7459,7468,7471,7477,7479,7496,7504,7552,7555,7566,7570,7854,7858,7997,7999,8064,8068,8611,8613-8614,8619,8622,8627,8632,8643-8645,8702,8704,8901,8904,9935,9937,9970,9974,9998,10000,10016,10021,10528,10530,10537-10540,10542-10543,10545-10548,10552-10553,10562
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_108f43702def43::t_919180369eb913 44-56,114,733-770
+src/adapters/payments/__tests__/whop_webhook.pairwise.rows.txt
+  s_108f43702def43::t_a3d7503ae94b3e 1-29
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_108f43702def43::t_f9f26600bf50e1 16-26,42-43,59,81,107,115,122-123
+src/adapters/payments/__tests__/whop_webhook.pict
+  s_108f43702def43::t_85acd79bd2473c 8-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e9c6f2934b473b9cfe120b0aac3391587606d4c",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
