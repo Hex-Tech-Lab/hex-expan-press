@@ -249,7 +249,7 @@ async function handleWebhook(
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
- *  recorded (WEBHOOK_PROVIDER_SWITCHED_OFF, shown in the admin queue) and then answered with a terminal 400, so the
+ *  recorded (WEBHOOK_PROVIDER_SWITCHED_OFF, shown in the admin queue) and then answered with a terminal 400 or 422 (on the Whop route, 200 once the row is written), so the
  *  provider stops retrying a rail we are not taking. If that record cannot be written, the delivery is the only
  *  trace of a real sale, so the answer is a 503 with Retry-After and the provider redelivers. An unverified
  *  delivery gets a 400 and writes no row. A verifier that throws is logged and answered 503 (retry), never a 400. */
@@ -325,7 +325,10 @@ async function quarantineTerminalEvent(
 ): Promise<boolean> {
   // Bounded write. Resolves whether the row was written, so a caller that must not lose a terminal refusal can answer
   // retryable. A row that was not written is a fault: the terminal rejection leaves no durable trace, so it goes to Sentry.
-  const written = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", undefined, claimant);
+  // Keyed on the raw-byte sha256 (same derivation as the switched-off path): a provider redelivery of the same bytes after a
+  // timed-out write upserts the same row instead of inserting a second one. The reason stays in the row details, not the key.
+  const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
+  const written = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", `WEBHOOK_TERMINAL_REJECT:${payloadSha256}`, claimant);
   if (!written) captureWebhookFault(new Error(`terminal reject quarantine not written (reason=${reason})`), "quarantine_not_written");
   return written;
 }

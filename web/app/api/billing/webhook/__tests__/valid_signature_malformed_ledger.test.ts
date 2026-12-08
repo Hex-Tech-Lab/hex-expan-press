@@ -18,7 +18,18 @@ vi.mock("@supabase/supabase-js", () => ({
         select: async () => ({ data: [] as unknown[], error: null }),
       });
       return {
-        upsert: async (row: unknown) => { db.upserts.push(row); return { error: null }; },
+        // A keyed terminal-reject audit row is written by upsert (ON CONFLICT idempotency_key DO NOTHING), so it is
+        // recorded as an audit row exactly as the insert path records one. Other upserts keep their original bucket.
+        upsert: async (row: unknown) => {
+          if (table === "audit_log") {
+            const r = row as { event?: string; details?: Record<string, unknown> };
+            if (r.event === "WEBHOOK_TERMINAL_REJECT") db.terminalRejects.push(r);
+            db.audits.push({ table, row });
+          } else {
+            db.upserts.push(row);
+          }
+          return { error: null };
+        },
         update: () => makeUpdate(),
         insert: (row: unknown) => {
           const r = row as { event?: string; details?: Record<string, unknown> };
