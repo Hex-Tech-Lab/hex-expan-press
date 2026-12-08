@@ -1,0 +1,21 @@
+scripts/__tests__/test_commit_guard.py
+  s_108f43702def43::t_35b2cf9acc8bc0 195-204
+scripts/jev.py
+  s_108f43702def43::t_738e0dcc985691 57-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1a77c9b95c65a91cd235d37d838b3041118834c",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
