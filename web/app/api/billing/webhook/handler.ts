@@ -120,15 +120,32 @@ export type WebhookAdapters = Parameters<typeof processBillingWebhookUseCase>[1]
 /** Audit events written for a terminal 4xx: a rejected payload, or a verified delivery for a switched-off rail. */
 type TerminalAuditEvent = "WEBHOOK_TERMINAL_REJECT" | "WEBHOOK_PROVIDER_SWITCHED_OFF";
 
+/** Per-route policy for a webhook handler. Routes opt in explicitly; an omitted field keeps the generic route's answers. */
+export interface WebhookHandlerOptions {
+  /** A verified terminal 4xx is acknowledged 200 once its audit row is written (see acknowledgeVerifiedReject). */
+  acknowledgeVerifiedRejects?: boolean;
+}
+
+/** The resolved form of WebhookHandlerOptions, used inside the handler after defaults are applied. */
+interface ResolvedWebhookOptions {
+  readonly acknowledgeVerifiedRejects: boolean;
+}
+
 /** Handler factory: production wires the real providers below; tests inject a signed fixture adapter.
  *  `buildSwitchedOffAdapters` are the verifiers of switched-off rails: they only recognise a signed delivery
  *  for a switched-off rail so it can be recorded for manual review. */
 export function createWebhookHandler(
   buildAdapters: () => WebhookAdapters,
   buildSwitchedOffAdapters: () => WebhookAdapters = () => [],
-  options: { acknowledgeVerifiedRejects?: boolean } = {},
+  options: WebhookHandlerOptions = {},
 ): (request: NextRequest) => Promise<NextResponse> {
-  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters(), options.acknowledgeVerifiedRejects === true);
+  const resolved: ResolvedWebhookOptions = { acknowledgeVerifiedRejects: options.acknowledgeVerifiedRejects === true };
+  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters(), resolved);
+}
+
+/** The retryable answer: 503 Temporarily unavailable with Retry-After, so the provider redelivers. */
+function temporarilyUnavailable(): NextResponse {
+  return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
 }
 
 /** A verified, terminal 4xx on a route that acknowledges them (the Whop route). Whop retries every non-2xx response, so a
@@ -136,9 +153,7 @@ export function createWebhookHandler(
  *  is kept for manual review, with a Sentry warning so it is never silent. If the row is not written, the delivery is the
  *  only trace of it, so the answer is a retryable 503 with Retry-After. */
 function acknowledgeVerifiedReject(quarantined: boolean, reason: string): NextResponse {
-  if (!quarantined) {
-    return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
-  }
+  if (!quarantined) return temporarilyUnavailable();
   captureWebhookFault(new Error(`verified terminal reject acknowledged 200 for manual review (reason=${reason})`), "verified_reject_acknowledged");
   return NextResponse.json({ ok: true, quarantined: true }, { status: 200 });
 }
@@ -147,7 +162,7 @@ async function handleWebhook(
   request: NextRequest,
   adapters: WebhookAdapters,
   switchedOffAdapters: WebhookAdapters,
-  acknowledgeVerifiedRejects: boolean,
+  options: ResolvedWebhookOptions,
 ): Promise<NextResponse> {
   // One overall deadline for this request, counted from its start (payments.webhook_total_budget_ms). The sale write is never cut
   // short; the lookup, link and receipt take only what is left, and past it the answer is a 503 with Retry-After.
@@ -184,7 +199,7 @@ async function handleWebhook(
     // through to the generic 400 below and writes no row.
     if (err instanceof WebhookValidationError && (err as { senderVerified?: boolean }).senderVerified === false) {
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
-      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer, deadlineAt);
+      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer, deadlineAt, options);
     }
     console.error("Billing webhook error:", err);
     // Ledger schema violations are permanent for the payload (e.g. sub-cent amounts):
@@ -193,7 +208,7 @@ async function handleWebhook(
     // itself is NOT stored: webhook bodies carry buyer PII and audit_log must not).
     if (err instanceof OrderSchemaError) {
       const quarantined = await quarantineTerminalEvent(headers, bodyBuffer, err.name, claimantOf(adapters, headers, body));
-      if (acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, err.name);
+      if (options.acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, err.name);
       return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
     }
     // Typed classification only. Message text is never inspected: a transient failure can mention
@@ -227,7 +242,7 @@ async function handleWebhook(
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
       const reason = err instanceof Error ? err.name : "unknown";
       const quarantined = await quarantineTerminalEvent(headers, bodyBuffer, reason, claimantOf(adapters, headers, body));
-      if (acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, reason);
+      if (options.acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(quarantined, reason);
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
@@ -244,8 +259,8 @@ async function refuseSwitchedOffDelivery(
   body: string,
   bodyBuffer: Buffer,
   deadlineAt: number,
+  options: ResolvedWebhookOptions,
 ): Promise<NextResponse> {
-  const unavailable = () => NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   // The verifier's status decides the answer. 401 (bad signature or stale timestamp) and anything unclassified are
   // unverified: a 400 and no row. A 5xx is a server-side fault (missing secret, internal error): retry, never a
   // terminal 400. A 400 is signed but malformed: it is recorded like any verified delivery, then refused.
@@ -258,7 +273,7 @@ async function refuseSwitchedOffDelivery(
       return { ok: false as const };
     },
   );
-  if (!outcome.ok) return unavailable();
+  if (!outcome.ok) return temporarilyUnavailable();
   const result = outcome.r;
   // The answer the adapter gives a verified, refused delivery: 400 for a malformed one, 422 for a validly signed money event
   // it does not map (Creem refund/dispute). Both are audited before the answer goes out, so the answer never drops the row.
@@ -267,7 +282,7 @@ async function refuseSwitchedOffDelivery(
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
       console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}: ${result.error}) — retrying, nothing recorded`);
       captureWebhookFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus})`), "switched_off_verifier_server_fault");
-      return unavailable();
+      return temporarilyUnavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) {
@@ -287,7 +302,10 @@ async function refuseSwitchedOffDelivery(
     `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`,
     rail.providerName,
   );
-  if (!recorded) return unavailable();
+  // A route that acknowledges verified rejects (Whop) answers the same way as for a switched-on rail: 200 once the row is
+  // written, 503 with Retry-After if it is not. Other routes keep the terminal 400 or 422 below.
+  if (options.acknowledgeVerifiedRejects) return acknowledgeVerifiedReject(recorded, "provider_switched_off");
+  if (!recorded) return temporarilyUnavailable();
   return refusalStatus === 422
     ? NextResponse.json({ ok: false, error: "Unprocessable Entity" }, { status: 422 })
     : NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });

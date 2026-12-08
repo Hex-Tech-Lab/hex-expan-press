@@ -5,6 +5,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import { POST as billingPost } from "./shared-route-handler";
 import { standardWebhookHeaders } from "./support/webhook_signer";
+import { createWebhookHandler } from "../handler";
+import { switchedOffVerifiers } from "../verifiers";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const insertFails = vi.hoisted(() => ({ on: false }));
@@ -59,6 +61,28 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
       details: { provider: "polar", reason: "provider_switched_off", sale_id: "ord_off_mr_0001" },
     });
     expect(String((inserts[0].details as { payload_sha256?: unknown }).payload_sha256)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  // Route policy, flag on: a route that acknowledges verified rejects (Whop) answers 200 once the row is written, so the
+  // provider stops redelivering. The handler is built with the flag explicitly on, over the same switched-off verifiers.
+  it("flag on: a genuine signed sale for the off rail is 200 once its row is written, and the row is kept", async () => {
+    const acknowledging = createWebhookHandler(() => [], () => switchedOffVerifiers(), { acknowledgeVerifiedRejects: true });
+    const headers = standardWebhookHeaders(KEY, "whid_off_mr_0009", PAYLOAD);
+    const res = await acknowledging(asNextRequest(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: PAYLOAD })));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, quarantined: true });
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toMatchObject({ event: "WEBHOOK_PROVIDER_SWITCHED_OFF", details: { provider: "polar" } });
+  });
+
+  // Route policy, flag off: the generic route keeps its terminal answer, the 400 with the row written.
+  it("flag off: the same genuine signed sale is still refused with a terminal 400 after its row is written", async () => {
+    const generic = createWebhookHandler(() => [], () => switchedOffVerifiers(), { acknowledgeVerifiedRejects: false });
+    const headers = standardWebhookHeaders(KEY, "whid_off_mr_0010", PAYLOAD);
+    const res = await generic(asNextRequest(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: PAYLOAD })));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "Bad Request" });
+    expect(inserts).toHaveLength(1);
   });
 
   it("the row is keyed by rail and payload hash, so a redelivery cannot duplicate it", async () => {

@@ -49,7 +49,9 @@ const call = (POST: ReturnType<typeof createWebhookHandler>) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body: "{}", headers }) as unknown as NextRequest);
 
 describe("billing webhook: error classification is typed, not by message text", () => {
-  // A terminal 422 is answered only once its quarantine row is written, so the audit store must be configured here.
+  // This handler is built without acknowledgeVerifiedRejects, so the flag is off: a terminal 4xx is answered with its own
+  // status (400, 422) whether or not its quarantine row is written. The audit store is configured so the quarantine write
+  // takes its normal path during these tests.
   beforeEach(() => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
