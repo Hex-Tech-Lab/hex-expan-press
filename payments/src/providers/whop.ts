@@ -145,7 +145,7 @@ function presentmentFx(
 export const whopProvider: CheckoutProvider = {
   name: NAME,
   // Whop and Polar both sign with Standard Webhooks, so the header cannot tell them apart. A Whop delivery is one whose
-  // event is the registry's sale event. Other Whop events are not claimed here yet. The live route uses WhopAdapter, not this helper.
+  // event is the registry's sale event. Other Whop events are not claimed here yet. This helper has no production caller; the live Whop path is WhopAdapter.
   claimsWebhook(rawBody: string): boolean {
     try {
       const envelope = JSON.parse(rawBody) as WhopEnvelope | null;
@@ -157,15 +157,27 @@ export const whopProvider: CheckoutProvider = {
     }
   },
   parseWebhook(headers, rawBody, secret): ParseResult {
-    if (!secret) return { ok: false, status: 500, error: `provider not configured: missing ${SECRET_ENV}` };
-    if (!CFG?.field_map) return { ok: false, status: 500, error: `provider not configured: field_map for ${NAME} is missing in the settings registry` };
+    if (!secret) {
+      const error = `provider not configured: missing ${SECRET_ENV}`;
+      reportPaymentFault(new Error(error), { area: "whop.provider", level: "error", tags: { path: "config_whop_helper_secret" } });
+      return { ok: false, status: 500, error };
+    }
+    if (!CFG?.field_map) {
+      const error = `provider not configured: field_map for ${NAME} is missing in the settings registry`;
+      reportPaymentFault(new Error(error), { area: "whop.provider", level: "error", tags: { path: "config_whop_helper_field_map" } });
+      return { ok: false, status: 500, error };
+    }
     const providerMode = resolveProviderMode(paymentProviderSetting(NAME));
     if (providerMode === null) {
-      return { ok: false, status: 500, error: `provider not configured: provider_mode for ${NAME} is missing or not live/sandbox in the settings registry` };
+      const error = `provider not configured: provider_mode for ${NAME} is missing or not live/sandbox in the settings registry`;
+      reportPaymentFault(new Error(error), { area: "whop.provider", level: "error", tags: { path: "config_whop_helper_provider_mode" } });
+      return { ok: false, status: 500, error };
     }
     // Defence in depth: a sandbox registry entry must never book a sale on the production deployment.
     if (providerMode === "sandbox" && !isNonProductionRuntime()) {
-      return { ok: false, status: 500, error: `provider_mode sandbox for ${NAME} is refused on the production deployment` };
+      const error = `provider_mode sandbox for ${NAME} is refused on the production deployment`;
+      reportPaymentFault(new Error(error), { area: "whop.provider", level: "error", tags: { path: "config_whop_helper_sandbox_production" } });
+      return { ok: false, status: 500, error };
     }
 
     const verifyHeaders = standardWebhookHeaders(headers);

@@ -34,9 +34,13 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
   } catch (reportErr) {
     // The reporter must not throw. Its own failure is logged by name and sent to Sentry, so it is never silent.
     const reporterFailure = reportErr instanceof Error ? reportErr.name : "unknown error";
+    const asError = reportErr instanceof Error ? reportErr : new Error(String(reportErr));
     console.error("[fault_reporter] failed to report a payment fault", reporterFailure);
     try {
-      Sentry.captureException(reportErr, { level: "error", tags: { area: "fault_reporter" } });
+      Sentry.captureException(asError, {
+        level: "error",
+        tags: { area: "fault_reporter" },
+      });
     } catch {
       // Sentry failed too. The console line above is the last trace, so this path still does not throw.
       console.error("[fault_reporter] Sentry also failed to capture the reporter failure", reporterFailure);

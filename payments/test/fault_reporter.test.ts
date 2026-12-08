@@ -77,4 +77,18 @@ describe("reportPaymentFault", () => {
     expect(captureException).toHaveBeenLastCalledWith(sentryDown, { level: "error", tags: { area: "fault_reporter" } });
     expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] failed to report a payment fault", "RangeError");
   });
+
+  it("wraps a non-Error reporter failure in an Error before sending it to Sentry", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    captureException.mockImplementationOnce(() => {
+      throw "sentry string failure";
+    });
+
+    expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
+    const sent = captureException.mock.lastCall?.[0];
+    expect(sent).toBeInstanceOf(Error);
+    expect((sent as Error).message).toBe("sentry string failure");
+    expect(captureException).toHaveBeenLastCalledWith(sent, { level: "error", tags: { area: "fault_reporter" } });
+  });
 });

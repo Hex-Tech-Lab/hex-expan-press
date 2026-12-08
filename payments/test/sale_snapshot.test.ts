@@ -8,38 +8,49 @@ const db = vi.hoisted(() => ({
   selects: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
   signals: [] as AbortSignal[],
   onSelect: null as (() => Promise<{ data: unknown; error: { code?: string; message: string } | null }>) | null,
+  createThrows: false,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    from: (table: string) => ({
-      upsert: async (row: Record<string, unknown>, opts: unknown) => {
-        db.upserts.push({ table, row, opts });
-        if (db.onUpsert) return db.onUpsert(row, opts);
-        return { error: null };
-      },
-      select: (_columns: string) => {
-        const filters: Array<[string, unknown]> = [];
-        db.selects.push({ table, filters });
-        const chain = {
-          abortSignal: (signal: AbortSignal) => {
-            db.signals.push(signal);
-            return chain;
-          },
-          eq: (column: string, value: unknown) => {
-            filters.push([column, value]);
-            return chain;
-          },
-          maybeSingle: async () => (db.onSelect ? db.onSelect() : { data: null, error: null }),
-        };
-        return chain;
-      },
-    }),
-  }),
+  createClient: () => {
+    if (db.createThrows) throw new Error("client construction failed");
+    return {
+      from: (table: string) => ({
+        upsert: async (row: Record<string, unknown>, opts: unknown) => {
+          db.upserts.push({ table, row, opts });
+          if (db.onUpsert) return db.onUpsert(row, opts);
+          return { error: null };
+        },
+        select: (_columns: string) => {
+          const filters: Array<[string, unknown]> = [];
+          db.selects.push({ table, filters });
+          const chain = {
+            abortSignal: (signal: AbortSignal) => {
+              db.signals.push(signal);
+              return chain;
+            },
+            eq: (column: string, value: unknown) => {
+              filters.push([column, value]);
+              return chain;
+            },
+            maybeSingle: async () => (db.onSelect ? db.onSelect() : { data: null, error: null }),
+          };
+          return chain;
+        },
+      }),
+    };
+  },
 }));
+
+// Call-through spy: the real reporter still writes the console line and calls Sentry, and each call is recorded.
+vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/fault_reporter.ts")>();
+  return { ...actual, reportPaymentFault: vi.fn(actual.reportPaymentFault) };
+});
 
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
 import { NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX } from "../src/provider.ts";
+import { reportPaymentFault } from "../src/fault_reporter.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
   occurred_at: "2026-12-03T14:34:30.076Z",
@@ -353,5 +364,123 @@ describe("payments/src/sale_snapshot missing required fields fail loudly", () =>
     expect(() => buildSaleSnapshotRow("whop", "pay_whop_nocur", withoutCurrency as SaleSnapshotInput)).toThrow(
       /row validation failed: settlement_currency/,
     );
+  });
+});
+
+// Each of the seven report sites in payments/src/sale_snapshot.ts is exercised, and each must call reportPaymentFault
+// with its area. Removing any one call fails the matching test below.
+describe("payments/src/sale_snapshot fault reporting (seven report sites)", () => {
+  const reportCallsFor = (area: string) =>
+    vi.mocked(reportPaymentFault).mock.calls.filter(([, context]) => context.area === area);
+
+  const stubNonMoneyRuntime = () => {
+    const UNSET = undefined as unknown as string;
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    vi.stubEnv("VERCEL", UNSET);
+    vi.stubEnv("VERCEL_ENV", UNSET);
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", UNSET);
+    vi.stubEnv("NODE_ENV", "test");
+  };
+
+  beforeEach(() => {
+    db.upserts = [];
+    db.onUpsert = null;
+    db.selects = [];
+    db.onSelect = null;
+    db.signals = [];
+    db.createThrows = false;
+    vi.mocked(reportPaymentFault).mockClear();
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("site 1, client creation failure: reports at error with the client area and rethrows", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.createThrows = true;
+
+    await expect(recordSaleSnapshot("whop", "pay_client", FULL_WHOP_SNAPSHOT)).rejects.toThrow(/client construction failed/);
+    const calls = reportCallsFor("sale_snapshot.client");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]).toEqual({ area: "sale_snapshot.client", extra: { action: "write" } });
+    expect(calls[0]![0]).toBeInstanceOf(Error);
+  });
+
+  it("site 2, money-path runtime with no database: reports at error and refuses the write", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    vi.stubEnv("VERCEL_ENV", "production");
+
+    await expect(recordSaleSnapshot("whop", "pay_money_nodb", FULL_WHOP_SNAPSHOT)).rejects.toThrow(/refusing to drop sale snapshot/);
+    const calls = reportCallsFor("sale_snapshot.client");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]).toMatchObject({ area: "sale_snapshot.client", extra: { action: "write" } });
+    expect(calls[0]![1].level ?? "error").toBe("error");
+  });
+
+  it("site 3, invalid payload: a snapshot missing tax_usd reports the build_row area and rethrows before any write", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { tax_usd: _omitted, ...withoutTax } = FULL_WHOP_SNAPSHOT;
+
+    await expect(recordSaleSnapshot("whop", "pay_bad_payload", withoutTax as SaleSnapshotInput)).rejects.toThrow(
+      /row validation failed: tax_usd/,
+    );
+    const calls = reportCallsFor("sale_snapshot.build_row");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]).toEqual({ area: "sale_snapshot.build_row", extra: { provider: "whop", saleId: "pay_bad_payload" } });
+    expect(db.upserts).toHaveLength(0);
+  });
+
+  it("site 4, not-configured non-money runtime: reports a warning on the write area and writes nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubNonMoneyRuntime();
+
+    await expect(recordSaleSnapshot("whop", "pay_local_write", FULL_WHOP_SNAPSHOT)).resolves.toBeUndefined();
+    const calls = reportCallsFor("sale_snapshot.write");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toMatch(/Supabase not configured in this runtime; snapshot not written/);
+    expect(calls[0]![1]).toMatchObject({ area: "sale_snapshot.write", level: "warning", extra: { provider: "whop", saleId: "pay_local_write" } });
+    expect(db.upserts).toHaveLength(0);
+  });
+
+  it("site 5, upsert failure: reports at error on the write area and rethrows so the provider retries", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.onUpsert = async () => ({ error: { code: "23514", message: "check constraint violation" } });
+
+    await expect(recordSaleSnapshot("whop", "pay_upsert_fail", FULL_WHOP_SNAPSHOT)).rejects.toThrow(/check constraint violation/);
+    const calls = reportCallsFor("sale_snapshot.write");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toBeInstanceOf(Error);
+    expect(calls[0]![1]).toEqual({ area: "sale_snapshot.write", extra: { provider: "whop", saleId: "pay_upsert_fail" } });
+    expect(calls[0]![1].level ?? "error").toBe("error");
+  });
+
+  it("site 6, not-configured non-money runtime on confirm: reports a warning on the confirm area and returns recorded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubNonMoneyRuntime();
+
+    await expect(saleSnapshotRecorded("whop", "pay_local_confirm")).resolves.toBe(true);
+    const calls = reportCallsFor("sale_snapshot.confirm");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toMatch(/snapshot confirm reports recorded/);
+    expect(calls[0]![1]).toMatchObject({ area: "sale_snapshot.confirm", level: "warning", extra: { provider: "whop", saleId: "pay_local_confirm" } });
+  });
+
+  it("site 7, confirm read failure: reports at error on the confirm area and rethrows so the webhook answers 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.onSelect = async () => ({ data: null, error: { code: "42501", message: "permission denied" } });
+
+    await expect(saleSnapshotRecorded("whop", "pay_confirm_fail")).rejects.toThrow(/confirm failed: permission denied/);
+    const calls = reportCallsFor("sale_snapshot.confirm");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toBeInstanceOf(Error);
+    expect(calls[0]![1]).toEqual({ area: "sale_snapshot.confirm", extra: { provider: "whop", saleId: "pay_confirm_fail" } });
+    expect(calls[0]![1].level ?? "error").toBe("error");
   });
 });

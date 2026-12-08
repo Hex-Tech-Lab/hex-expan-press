@@ -768,6 +768,67 @@ describe("WhopAdapter", () => {
     });
   });
 
+  // Each configuration fault returns 500 and reports at error level on its own path tag. Removing that reportPaymentFault call fails its test.
+  it("reports a missing provider_mode at error on the config_provider_mode path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    providerModeOverride = { active: true, value: undefined };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } }),
+    );
+  });
+
+  it("reports a sandbox sale on production at error on the config_sandbox_production path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } }),
+    );
+  });
+
+  it("reports a missing secret_env at error on the config_secret_env path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    whopSettingPatch = { secret_env: undefined };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_secret_env" } }),
+    );
+  });
+
+  it("reports an empty webhook secret at error on the config_secret_missing path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", "");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500, error: "provider not configured: missing WHOP_SANDBOX_WEBHOOK_SECRET" });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_secret_missing" } }),
+    );
+  });
+
+  it("reports a closed USD currency gate at error on the config_usd_gate path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    usdGateClosed = true;
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500, error: "USD not allowed by the currency gate" });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_usd_gate" } }),
+    );
+  });
+
   it("createCheckout returns empty checkoutUrl for whop", async () => {
     const out = await new WhopAdapter().createCheckout({
       productId: "prod_1",

@@ -24,44 +24,49 @@ export type QuoteOutcome =
 
 const DECIMAL = /^\d+(\.\d+)?$/;
 
-/** Reads the exact rate from the quote. Refuses anything that is not a USD-based rate, rather than guessing. */
+/** A validation refusal: reported through reportPaymentFault at warning level, then returned as the same ok:false value. */
+function refused(reason: string, quoteId: string): QuoteOutcome {
+  reportPaymentFault(new Error(reason), { area: "whop.quote", level: "warning", tags: { path: "quote_refused" }, extra: { quoteId } });
+  return { ok: false, reason };
+}
+
+/**
+ * Reads the exact rate from the quote. Refuses anything that is not a USD-based rate, rather than guessing.
+ * Validation refusals are reported through reportPaymentFault at warning level.
+ */
 export async function exactRateFromQuote(quoteId: string, retrieve: RetrieveQuote): Promise<QuoteOutcome> {
   if (typeof quoteId !== "string" || quoteId === "") {
-    return { ok: false, reason: "quote id is missing or not a string" };
+    return refused("quote id is missing or not a string", quoteId);
   }
   try {
     const quote = await retrieve(quoteId);
     if (!quote || typeof quote !== "object") {
-      return { ok: false, reason: "quote lookup returned an invalid quote object" };
+      return refused("quote lookup returned an invalid quote object", quoteId);
     }
     if (typeof quote.id !== "string" || quote.id !== quoteId) {
-      return { ok: false, reason: "quote lookup returned a different quote id" };
+      return refused("quote lookup returned a different quote id", quoteId);
     }
     if (typeof quote.base_currency !== "string" || quote.base_currency.trim() === "") {
-      return { ok: false, reason: "quote base_currency is missing or not a string" };
+      return refused("quote base_currency is missing or not a string", quoteId);
     }
     if (typeof quote.currency !== "string" || quote.currency.trim() === "") {
-      return { ok: false, reason: "quote currency is missing or not a string" };
+      return refused("quote currency is missing or not a string", quoteId);
     }
     const base = quote.base_currency.trim().toUpperCase();
     const currency = quote.currency.trim().toUpperCase();
-    if (base !== "USD") return { ok: false, reason: `quote base currency is ${base}, not USD` };
+    if (base !== "USD") return refused(`quote base currency is ${base}, not USD`, quoteId);
     if (quote.exchange_rate === null) {
       return currency === "USD"
         ? { ok: true, rate: 1, exact: "1", currency }
-        : { ok: false, reason: `quote converted to ${currency} but carries no exchange_rate` };
+        : refused(`quote converted to ${currency} but carries no exchange_rate`, quoteId);
     }
     if (typeof quote.exchange_rate !== "string" || !DECIMAL.test(quote.exchange_rate)) {
-      return { ok: false, reason: "quote exchange_rate is not a positive decimal string" };
+      return refused("quote exchange_rate is not a positive decimal string", quoteId);
     }
-    // Refuse null, undefined and the empty string before parsing, so no silent 0 or NaN can come from Number().
-    const rawRate: unknown = quote.exchange_rate;
-    if (rawRate === null || rawRate === undefined || rawRate === "") {
-      return { ok: false, reason: "quote exchange_rate is not a positive finite number" };
-    }
-    const rate = Number(rawRate);
+    // DECIMAL has already matched a non-empty string, so Number() cannot return NaN here; the finite check stays as a guard.
+    const rate = Number(quote.exchange_rate);
     if (!Number.isFinite(rate) || rate <= 0) {
-      return { ok: false, reason: "quote exchange_rate is not a positive finite number" };
+      return refused("quote exchange_rate is not a positive finite number", quoteId);
     }
     return { ok: true, rate, exact: quote.exchange_rate, currency };
   } catch (err) {
@@ -73,7 +78,7 @@ export async function exactRateFromQuote(quoteId: string, retrieve: RetrieveQuot
 
 /**
  * Replaces the derived interval with the exact rate when the quote agrees with the sale's presentment currency.
- * On refusal the sale keeps its interval, and the source records why the quote was not used. The caller logs refusals.
+ * On refusal the sale keeps its interval, and the source records why the quote was not used.
  */
 export function applyExactRate(sale: SaleEvent, quoteId: string, outcome: QuoteOutcome): SaleEvent {
   const snapshot = sale.sale_snapshot ?? {};

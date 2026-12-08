@@ -4,8 +4,8 @@
  * PLAN:
  * 1. House pattern (per paddle.adapter.ts & polar.adapter.ts): Zod schema as SSOT for the verified
  *    payload, integer cents on SaleCompletedEvent.totalCents, SHA-256 hashed buyer email (plus transient
- *    buyerEmail for receipt delivery), ISO-8601 UTC timestamps, and throw-free error handling returning
- *    WebhookParseFailure with appropriate httpStatus.
+ *    buyerEmail for receipt delivery), ISO-8601 UTC timestamps, and errors are returned as results, except validatedUsdCents, which throws on an invariant break.
+ *    Returned failures are WebhookParseFailure with appropriate httpStatus.
  * 2. Signature verification: delegate Standard Webhooks verification (webhook-id, webhook-timestamp,
  *    webhook-signature) to unwrapWebhook from @whop/sdk/helpers using the registry's secret_env
  *    (WHOP_SANDBOX_WEBHOOK_SECRET), passing single string headers and verbatim ws_ secret.
@@ -15,7 +15,7 @@
  *    report with reportPaymentFault, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
  * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
- *    (500) if missing/unknown, and refusing "sandbox" on any production runtime (isNonProductionRuntime, the same rule checkout uses).
+ *    (500) if missing/unknown, and refusing "sandbox" on any production runtime (isNonProductionRuntime; checkout applies the same runtime rule and also a settings flag).
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
@@ -448,31 +448,27 @@ export class WhopAdapter implements PaymentProviderPort {
     const setting = paymentProviderSetting(this.providerName);
     const providerMode = resolveWhopProviderMode(setting);
     if (providerMode === null) {
-      return {
-        isValid: false,
-        error: `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`,
-        httpStatus: 500,
-      };
+      const error = `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`;
+      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
+      return { isValid: false, error, httpStatus: 500 };
     }
     if (providerMode === "sandbox" && !isNonProductionRuntime()) {
-      return {
-        isValid: false,
-        error: `provider_mode sandbox for ${this.providerName} is refused on the production deployment`,
-        httpStatus: 500,
-      };
+      const error = `provider_mode sandbox for ${this.providerName} is refused on the production deployment`;
+      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } });
+      return { isValid: false, error, httpStatus: 500 };
     }
 
     const secretEnv = setting?.secret_env;
     if (!secretEnv) {
-      return { isValid: false, error: `provider not configured: secret_env for ${this.providerName} is missing from the settings registry`, httpStatus: 500 };
+      const error = `provider not configured: secret_env for ${this.providerName} is missing from the settings registry`;
+      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_secret_env" } });
+      return { isValid: false, error, httpStatus: 500 };
     }
     const secret = process.env[secretEnv];
     if (!secret) {
-      return {
-        isValid: false,
-        error: `provider not configured: missing ${secretEnv}`,
-        httpStatus: 500,
-      };
+      const error = `provider not configured: missing ${secretEnv}`;
+      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_secret_missing" } });
+      return { isValid: false, error, httpStatus: 500 };
     }
 
     const verifyHeaders = standardWebhookHeaders(headers);
@@ -527,7 +523,9 @@ export class WhopAdapter implements PaymentProviderPort {
 
       if (!isAllowedCurrency("USD")) {
         // A closed gate is a configuration fault, not a bad payload: 500 so the provider retries once the gate is open.
-        return { isValid: false, error: "USD not allowed by the currency gate", httpStatus: 500 };
+        const error = "USD not allowed by the currency gate";
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_usd_gate" } });
+        return { isValid: false, error, httpStatus: 500 };
       }
 
       // The Zod refine on each USD Money amount is the one check. These calls only convert the validated strings to cents.
