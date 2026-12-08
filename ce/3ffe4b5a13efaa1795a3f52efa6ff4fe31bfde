@@ -1,21 +1,39 @@
 .gitignore
   s_108f43702def43::t_3ef22ed63e4aa1 103-105
+  s_99ed77941625bd::t_5c1c7e1efbc2d4 103-105
 docs/agent_ledger.jsonl
   s_108f43702def43::t_baa933174b32d1 995-998
+  s_0c865bbd36aa90::t_d1eba4b3cf9689 995-998
 payments/src/providers/whop.ts
   s_108f43702def43::t_cd105602e411cf 32-39,149-153,192-194,242
+  s_0c865bbd36aa90::t_a5057e97ba1037 242
+  s_0c865bbd36aa90::t_5be0328347655f 150-153
+  s_0c865bbd36aa90::t_41415692891b4d 32-39
+  s_0c865bbd36aa90::t_2bd547b2bc2aac 192-194
+  s_0c865bbd36aa90::t_4924a06d885750 149
 payments/src/settings_registry.ts
   s_108f43702def43::t_f93e162643ae98 2392-2393,2520-2521
+  s_0c865bbd36aa90::t_cd3bfa95ccc2ae 2520-2521
+  s_0c865bbd36aa90::t_6cafcb163d68af 2392-2393
 payments/test/whop_provider_mode.test.ts
   s_108f43702def43::t_c90d8dcdbf63b6 1-82
+  s_0c865bbd36aa90::t_51cf485659e0e9 1-61,74-82
+  s_0c865bbd36aa90::t_3bcabe67811aaf 62-73
 scripts/whop-sandbox-setup.ts
   s_108f43702def43::t_8019e2822d7cfb 1-200
+  s_0c865bbd36aa90::t_fabf60e606f226 44
+  s_0c865bbd36aa90::t_07d7d515f7f5c3 184-193
+  s_99ed77941625bd::t_0d92bdf1bed02b 1-43,45-183,194-200
 src/adapters/payments/__tests__/polar_routing_whop.test.ts
   s_108f43702def43::t_163e5d52c174b6 1-49
+  s_0c865bbd36aa90::t_19e31e37a8fd4e 1-49
 src/adapters/payments/polar.adapter.ts
   s_108f43702def43::t_35228ee152b94c 80-94,98-104
+  s_0c865bbd36aa90::t_596e332df333de 80-94
+  s_0c865bbd36aa90::t_fdf487298f4a8f 98-104
 web/e2e/whop-sandbox-sale.spec.ts
   s_108f43702def43::t_15a89ec6f09554 1-65
+  s_0c865bbd36aa90::t_83490f6bc99623 1-65
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -23,11 +41,27 @@ web/e2e/whop-sandbox-sale.spec.ts
   "base_commit_sha": "ce3ffe4b5a13efaa1795a3f52efa6ff4fe31bfde",
   "prompts": {},
   "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
     "s_108f43702def43": {
       "agent_id": {
         "tool": "claude",
         "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
         "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_99ed77941625bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8aff6cbd-403b-4230-aada-715e0267b327",
+        "model": "claude-haiku-5-5"
       },
       "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
     }
