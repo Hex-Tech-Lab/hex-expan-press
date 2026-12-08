@@ -1,0 +1,97 @@
+package.json
+  s_108f43702def43::t_1eac6c9a9424e8 46,61
+payments/src/provider.ts
+  s_108f43702def43::t_172dd23c69177f 35-37,62-66,99-113
+payments/src/providers/whop.ts
+  s_108f43702def43::t_a439379eb0201f 1-287
+payments/src/providers/whop_quote.ts
+  s_108f43702def43::t_b2e1d221d7a4b0 1-101
+payments/src/sale_snapshot.ts
+  s_108f43702def43::t_6b3b8e9b43b6a5 1-206
+payments/src/settings_registry.ts
+  s_108f43702def43::t_1a0933dd43f015 146-153,560-562,941-946,1054-1056,1163-1165,2396-2404,2421,2424-2425,2518-2519,2544-2586
+payments/src/webhook_budget.ts
+  s_108f43702def43::t_91a96aa61bd553 44-50
+payments/test/delivery_single_send_and_fence.test.ts
+  s_108f43702def43::t_20d3afe9e9532d 330
+payments/test/provider_launch_switch.test.ts
+  s_108f43702def43::t_ffdeae733f850f 15-16,23
+payments/test/providers_loader.test.ts
+  s_108f43702def43::t_a0836360607c32 63,65-66,81
+payments/test/sale_snapshot.test.ts
+  s_108f43702def43::t_ff4592c6b2c4c3 1-357
+payments/test/sample_listing_prod_sql.test.ts
+  s_108f43702def43::t_0da771acf6cef7 73
+payments/test/wave1_budget_lock_rails.test.ts
+  s_108f43702def43::t_bfc53113f44d0d 25-29
+payments/test/webhook_alias_provider_scope.test.ts
+  s_108f43702def43::t_6ec23ce70c682d 29-33
+payments/test/webhook_resolve_provider_mode.test.ts
+  s_108f43702def43::t_a7847318173e97 8-12
+payments/test/whop_adapter.test.ts
+  s_108f43702def43::t_6e8418556aff26 1-272
+payments/test/whop_claims.test.ts
+  s_108f43702def43::t_7f6e98dee42f5c 1-22
+payments/test/whop_provider_mode.test.ts
+  s_108f43702def43::t_5450c1387f6326 1-177
+payments/test/whop_quote.test.ts
+  s_108f43702def43::t_65237c3475f68d 1-158
+payments/test/whop_refuse_missing_field_map.test.ts
+  s_108f43702def43::t_4dedf000423809 1-46
+payments/test/whop_refuse_missing_mode.test.ts
+  s_108f43702def43::t_85fac0de7b638c 1-56
+pnpm-lock.yaml
+  s_108f43702def43::t_1ec86d0d8b04e5 118-120,158-160,2855-2858,7697-7700
+scripts/set-whop-sandbox-keys.sh
+  s_108f43702def43::t_a070eeecf2461a 1-61
+scripts/whop-sandbox-setup.ts
+  s_108f43702def43::t_ffa558a144c0b8 1-204
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_108f43702def43::t_4067e4cf92c4d8 1-72
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_108f43702def43::t_93378661fe7e94 1-674
+src/adapters/payments/__tests__/whop_webhook.pairwise.rows.txt
+  s_108f43702def43::t_287e2e6acfe67a 1-24
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_108f43702def43::t_645eea04e31387 1-116
+src/adapters/payments/__tests__/whop_webhook.pict
+  s_108f43702def43::t_ce1a83776ac1c2 1-7
+src/adapters/payments/legacy.adapter.ts
+  s_108f43702def43::t_c1c263e2957edb 52-57
+src/adapters/payments/polar.adapter.ts
+  s_108f43702def43::t_bb0d724889f287 80-96,100-106
+src/adapters/payments/whop.adapter.ts
+  s_108f43702def43::t_8e2f9ae963215a 1-673
+src/domain/payments/payments.port.ts
+  s_108f43702def43::t_0b2684c1bb28bb 132-138
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_108f43702def43::t_c84f19daa17d84 454
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_108f43702def43::t_0b3277996f8f9b 26-40,337-419
+src/use_cases/billing/__tests__/sale_snapshot.test.ts
+  s_108f43702def43::t_016376e6506649 1-299
+src/use_cases/billing/process_billing_webhook.ts
+  s_108f43702def43::t_1ddc165bd1a114 12,719-723,735-748,756-761,830-832
+supabase/migrations/20261203153130_payment_sale_snapshots.sql
+  s_108f43702def43::t_1330d2326ea7bc 1-42
+supabase/migrations/20261204000000_payment_sale_snapshots_hardening.sql
+  s_108f43702def43::t_236b1fb5b5dce8 1-20
+vitest.config.ts
+  s_108f43702def43::t_2e2c3c2b3251e3 19-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3fdad0de2aec21949a73483f05de25de09ed36ff",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
