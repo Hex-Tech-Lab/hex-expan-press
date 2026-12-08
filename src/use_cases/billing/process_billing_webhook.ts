@@ -10,6 +10,7 @@ import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEven
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -739,7 +740,13 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           try {
             buildSaleSnapshotRow(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
           } catch (err) {
-            console.error(`[billing-webhook] sale ${saleEvent.saleId} from ${saleEvent.providerName}: snapshot refused before write`, err);
+            console.error(`[billing-webhook] sale ${saleEvent.saleId} from ${saleEvent.providerName}: snapshot refused before write`);
+            reportPaymentFault(new Error("sale snapshot refused before write"), {
+              area: "billing.snapshot",
+              level: "warning",
+              tags: { path: "snapshot_refused_before_write", provider: saleEvent.providerName },
+              extra: { errorName: err instanceof Error ? err.name : "unknown" },
+            });
             throw new WebhookValidationError(
               `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has a sale snapshot the table would refuse; refused before any write`,
               422,

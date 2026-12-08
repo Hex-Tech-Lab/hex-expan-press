@@ -2901,5 +2901,13 @@
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
     "reason": "line 134, presentment Money.amount. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 134: presentment amount must be a non-negative decimal string when the presentment object is present."
+  },
+  {
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "critical",
+    "title": "Schema: Refinement on required field may reject valid requests",
+    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
+    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
+    "reason": "line 151, customer_email must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
   }
 ]

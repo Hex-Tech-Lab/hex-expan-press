@@ -18,6 +18,7 @@ vi.mock("@whop/sdk", () => ({
 }));
 
 let providerModeOverride: { active: boolean; value: unknown } = { active: false, value: undefined };
+let saleEventOverride: { active: boolean; value: unknown } = { active: false, value: undefined };
 // A partial whop registry entry merged over the real one, so a test can drop one field (for example base_urls) without editing the registry.
 let whopSettingPatch: Record<string, unknown> | null = null;
 // When true, the USD settlement currency gate is closed for this test only.
@@ -32,6 +33,9 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
       const setting = real.paymentProviderSetting(name);
       if (name === "whop" && whopSettingPatch && setting) {
         return { ...setting, ...whopSettingPatch };
+      }
+      if (name === "whop" && saleEventOverride.active && setting) {
+        return { ...setting, sale_event: saleEventOverride.value as never };
       }
       if (name === "whop" && providerModeOverride.active && setting) {
         return { ...setting, provider_mode: providerModeOverride.value as never };
@@ -109,6 +113,7 @@ describe("WhopAdapter", () => {
     vi.stubEnv("WHOP_SANDBOX_API_KEY", API_KEY);
     providerModeOverride = { active: false, value: undefined };
     whopSettingPatch = null;
+    saleEventOverride = { active: false, value: undefined };
     retrieveQuoteMock.mockReset();
     whopClientCtorMock.mockClear();
     reportFaultMock.mockClear();
@@ -779,6 +784,48 @@ describe("WhopAdapter", () => {
       expect.any(Error),
       expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } }),
     );
+  });
+
+  it("refuses provider_mode live until launch: reports at error on config_live_before_launch and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    providerModeOverride = { active: true, value: "live" };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } }),
+    );
+  });
+
+  it("reports a missing sale_event at error on the config_sale_event path and returns 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    saleEventOverride = { active: true, value: undefined };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_sale_event" } }),
+    );
+  });
+
+  it("a verified refund with a missing sale_event is still refused with 422, not a configuration 500", async () => {
+    saleEventOverride = { active: true, value: undefined };
+    const { raw, headers } = signed({ type: "refund.created", data: { id: "pay_refund_002", payment_id: "pay_native_002" } });
+    const adapter = new WhopAdapter();
+    expect(adapter.canHandleWebhook(headers, raw)).toBe(true);
+    const res = await adapter.parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
+  });
+
+  it("reports an invalid claim body with the fixed diagnostic, never the parser message", () => {
+    const { headers } = signed(SALE);
+    expect(new WhopAdapter().canHandleWebhook(headers, "{not json")).toBe(false);
+    expect(reportFaultMock).toHaveBeenCalledTimes(1);
+    const [err, context] = reportFaultMock.mock.calls[0] as [Error, { area: string; level: string; tags: { path: string } }];
+    expect(err.message).toBe("invalid_webhook_json");
+    expect(context).toMatchObject({ area: "whop.claim", level: "warning", tags: { path: "claim_invalid_json" } });
   });
 
   it("reports a sandbox sale on production at error on the config_sandbox_production path and returns 500", async () => {

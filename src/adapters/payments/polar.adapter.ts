@@ -18,6 +18,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
 import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { applyCheckoutUrlTheme } from "../../../payments/src/checkout_branding.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent } from "../../domain/payments/payments.port.ts";
 
@@ -87,9 +88,9 @@ function eventTypeOf(body: string): string {
     if (typeof parsed !== "object" || parsed === null) return "";
     const type = (parsed as { type?: unknown }).type;
     return typeof type === "string" ? type : "";
-  } catch (err) {
-    // Not a claim, so the caller declines; logged here so a malformed body is never silent.
-    console.error("[polar-claim] body is not JSON; not claimed by Polar", err instanceof Error ? err.message : err);
+  } catch {
+    // Not a claim, so the caller declines. Reported with a fixed diagnostic: the parser message can carry request text.
+    reportPaymentFault(new Error("invalid_webhook_json"), { area: "polar.claim", level: "warning", tags: { path: "claim_invalid_json" } });
     return "";
   }
 }

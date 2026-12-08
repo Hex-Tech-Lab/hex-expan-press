@@ -15,18 +15,19 @@
  *    report with reportPaymentFault, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
  * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
- *    (500) if missing/unknown, and refusing "sandbox" on any production runtime (isNonProductionRuntime; checkout applies the same runtime rule and also a settings flag).
+ *    (500) if missing/unknown, refusing "live" until launch (500; a registry launch flag replaces it), and refusing "sandbox" on any production runtime (isNonProductionRuntime; checkout applies the same runtime rule and also a settings flag).
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
  *    isAllowedCurrency("USD"). totalCents carries the net pre-tax USD amount: total minus tax_amount, so a discount and inclusive
  *    tax are both removed (Whop remits MoR tax). subtotal_usd keeps the pre-discount subtotal for the snapshot record.
  * 6. Event routing in parseAndValidateWebhook: a verified event whose type is in the registry's refund_events is refused
- *    with 422 for manual review and never applied. Emit eventType "sale_completed" only for type "payment.succeeded";
+ *    with 422 for manual review and never applied. Emit eventType "sale_completed" only for the registry sale_event;
  *    any other string event type logs a line and returns eventType "ignored".
  * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a non-empty string,
- *    then verify the JSON body's top-level type is "payment.succeeded" or one of the registry's refund_events, so refunds
- *    are claimed and recorded rather than ignored.
+ *    then verify the JSON body's top-level type is the registry's sale_event or one of its refund_events, so refunds
+ *    are claimed and recorded rather than ignored. A missing sale_event claims any string type and fails at parse with 500
+ *    (a configuration fault), so the provider retries until the registry is fixed.
  * 8. createCheckout: return { checkoutUrl: "", providerName: "whop" } because checkout URLs come from
  *    product_rails (matching the legacy wrapper contract).
  * 9. API key lookup: read paymentProviderSetting("whop")?.api_key_env ("WHOP_SANDBOX_API_KEY") from
@@ -49,7 +50,11 @@ import type {
 } from "../../domain/payments/payments.port.ts";
 
 const STANDARD_WEBHOOK_HEADERS = ["webhook-id", "webhook-timestamp", "webhook-signature"] as const;
-const SALE_EVENT_TYPE = "payment.succeeded";
+// The sale event name is read from the registry (sale_event) where it is used, never hard-coded here.
+function registrySaleEvent(setting: { sale_event?: string | null } | undefined): string | null {
+  const value = setting?.sale_event;
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
 // Refund events are claimed so they are recorded (quarantined, manual review), never silently ignored. They are not applied
 // automatically: a refund is decided by the seller and processed by Whop, and the sale record is changed only by a reviewed step.
 const STRICT_DECIMAL_RE = /^(\d+)(?:\.(\d+))?$/;
@@ -140,7 +145,7 @@ const WhopPresentmentMoneySchema = z.object({
 });
 
 const WhopPaymentSucceededSchema = z.object({
-  type: z.literal(SALE_EVENT_TYPE),
+  type: z.string().min(1), // the caller checks it against the registry sale_event before this schema runs
   data: z.object({
     id: z.string().min(1),
     product_id: z.string().min(1),
@@ -429,13 +434,25 @@ export class WhopAdapter implements PaymentProviderPort {
     if (!sigHeader || sigHeader.trim() === "") return false;
     if (typeof body !== "string" || body.length === 0) return false;
 
+    const saleEvent = registrySaleEvent(paymentProviderSetting(this.providerName));
+    if (saleEvent === null) {
+      // Claimed anyway, so parseAndValidateWebhook answers 500 for the configuration fault and the provider retries.
+      reportPaymentFault(new Error("provider not configured: sale_event missing from the settings registry"), {
+        area: "whop.claim",
+        level: "error",
+        tags: { path: "config_sale_event" },
+      });
+    }
     try {
       const parsed: unknown = JSON.parse(body);
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
       const type = (parsed as { type?: unknown }).type;
-      return typeof type === "string" && (type === SALE_EVENT_TYPE || this.refundEvents().has(type));
-    } catch (err) {
-      reportPaymentFault(err, { area: "whop.claim", level: "warning" });
+      if (typeof type !== "string") return false;
+      if (this.refundEvents().has(type)) return true;
+      return saleEvent === null || type === saleEvent;
+    } catch {
+      // Reported with a fixed diagnostic: the parser message can carry request text, so it is not forwarded.
+      reportPaymentFault(new Error("invalid_webhook_json"), { area: "whop.claim", level: "warning", tags: { path: "claim_invalid_json" } });
       return false;
     }
   }
@@ -452,11 +469,20 @@ export class WhopAdapter implements PaymentProviderPort {
       reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
       return { isValid: false, error, httpStatus: 500 };
     }
+    // Founder rule: sandbox only until KYC is complete. Live is refused here until launch, when it becomes a registry launch
+    // switch (plan B). The check fails closed with a 500 so the fault is visible and reported, never silently accepted.
+    if (providerMode === "live") {
+      const error = `provider_mode live for ${this.providerName} is refused until launch (sandbox-only phase)`;
+      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } });
+      return { isValid: false, error, httpStatus: 500 };
+    }
     if (providerMode === "sandbox" && !isNonProductionRuntime()) {
       const error = `provider_mode sandbox for ${this.providerName} is refused on the production deployment`;
       reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } });
       return { isValid: false, error, httpStatus: 500 };
     }
+
+    const saleEvent = registrySaleEvent(setting);
 
     const secretEnv = setting?.secret_env;
     if (!secretEnv) {
@@ -506,7 +532,13 @@ export class WhopAdapter implements PaymentProviderPort {
           httpStatus: 422,
         };
       }
-      if (minimal.success && minimal.data.type !== SALE_EVENT_TYPE) {
+      if (saleEvent === null) {
+        // Refunds were refused above; a sale cannot be classified without the registry sale_event. 500 so the provider retries.
+        const error = `provider not configured: sale_event for ${this.providerName} is missing from the settings registry`;
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sale_event" } });
+        return { isValid: false, error, httpStatus: 500 };
+      }
+      if (minimal.success && minimal.data.type !== saleEvent) {
         console.info(`[whop.adapter] ignoring non-sale event type=${minimal.data.type}`);
         return {
           isValid: true,
