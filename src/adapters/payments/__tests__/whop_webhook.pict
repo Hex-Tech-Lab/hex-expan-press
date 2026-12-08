@@ -9,5 +9,5 @@ time_precision: milliseconds, seconds
 usd_gate: open, closed
 
 # time_precision needs no constraint: the adapter derives it from the paid_at text alone.
-# usd_gate closed is reached only after the signature and event checks pass, so it is valid only with verification valid.
-IF [verification] <> "valid" THEN [usd_gate] = "open";
+# usd_gate is not constrained against verification. The mode gates and the USD gate run after verification, so a bad signature
+# answers 401 whatever the gate says; the pairwise oracle checks that precedence on every generated combination.

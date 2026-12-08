@@ -741,11 +741,15 @@ describe("WhopAdapter", () => {
     const { headers } = signed(raw);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Schema validation failed: body is not valid JSON" });
-    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(SyntaxError), {
+    // Sentry gets the fixed diagnostic, never the parser message (V8 quotes a slice of the body in it).
+    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(Error), {
       area: "whop.adapter",
       level: "warning",
       tags: { path: "invalid_json" },
     });
+    const [reported] = reportFaultMock.mock.calls[0] as [Error];
+    expect(reported.message).toBe("invalid_webhook_json");
+    expect(reported).not.toBeInstanceOf(SyntaxError);
   });
 
   it("reports a verified refund held for manual review as a warning on the refund_manual_review path and still returns 422", async () => {
@@ -766,10 +770,13 @@ describe("WhopAdapter", () => {
     const { raw, headers } = signed(bad);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 400 });
-    expect(reportFaultMock).toHaveBeenCalledWith(expect.objectContaining({ name: "ZodError" }), {
+    // Sentry gets a fixed message and the failing field name (a path, never a value).
+    const [reported] = reportFaultMock.mock.calls[0] as [Error];
+    expect(reported.message).toBe("schema_validation_failed");
+    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(Error), {
       area: "whop.adapter",
       level: "warning",
-      tags: { path: "schema" },
+      tags: { path: "schema", field: expect.any(String) },
     });
   });
 
@@ -817,6 +824,33 @@ describe("WhopAdapter", () => {
     expect(adapter.canHandleWebhook(headers, raw)).toBe(true);
     const res = await adapter.parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
+  });
+
+  it("an unverified request keeps 401 even while live mode is closed (mode gates run after verification)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    providerModeOverride = { active: true, value: "live" };
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook({ ...headers, "webhook-signature": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+  });
+
+  it("a verified refund keeps its 422 manual-review answer while live mode is closed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    providerModeOverride = { active: true, value: "live" };
+    const { raw, headers } = signed({ type: "refund.created", data: { id: "pay_refund_003", payment_id: "pay_native_003" } });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
+  });
+
+  it("claims a sale delivery when sale_event is missing and reports the configuration fault at error", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    saleEventOverride = { active: true, value: undefined };
+    const { raw, headers } = signed(SALE);
+    expect(new WhopAdapter().canHandleWebhook(headers, raw)).toBe(true);
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "whop.claim", level: "error", tags: { path: "config_sale_event" } }),
+    );
   });
 
   it("reports an invalid claim body with the fixed diagnostic, never the parser message", () => {

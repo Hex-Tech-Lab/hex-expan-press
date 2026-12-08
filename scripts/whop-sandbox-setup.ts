@@ -5,12 +5,25 @@ import { fileURLToPath } from "node:url";
 import { WhopClient, WhopEnvironment, WhopError, type Whop } from "@whop/sdk";
 import dotenv from "dotenv";
 import { reportPaymentFault } from "../payments/src/fault_reporter.ts";
+import { paymentProviderSetting } from "../payments/src/settings_registry.ts";
 
 const PRODUCT_TITLE = "Hex Expan Sandbox Test";
 const VARIANT_TITLE = "Sandbox 9.00 USD One-Time";
 const VARIANT_PRICE_USD = 9;
 const VARIANT_CURRENCY = "usd";
-const WEBHOOK_EVENT = "payment.succeeded" as const;
+// The event name comes from the registry (sale_event), the same value the adapter claims, so setup and parser cannot drift.
+// Missing configuration fails loudly before any provisioning call.
+const WEBHOOK_EVENT: string = paymentProviderSetting("whop")?.sale_event ?? "";
+if (WEBHOOK_EVENT === "") {
+  reportPaymentFault(new Error("provider not configured: sale_event missing from the settings registry"), {
+    area: "whop.sandbox_setup",
+    level: "error",
+    tags: { path: "config_sale_event" },
+  });
+  console.error("whop-sandbox-setup: sale_event is missing from the settings registry; nothing provisioned.");
+  // exitCode, not process.exit: process.exit would end the process before the Sentry event is sent.
+  process.exitCode = 1;
+}
 
 interface EnvConfig {
   apiKey: string;
@@ -201,8 +214,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  reportPaymentFault(err, { area: "whop.sandbox_setup" });
-  console.error(formatError(err));
-  process.exit(1);
-});
+// Provisioning runs only when the registry supplies sale_event. Errors set exitCode and let Node drain the Sentry queue.
+if (WEBHOOK_EVENT !== "") {
+  main().catch((err: unknown) => {
+    reportPaymentFault(err, { area: "whop.sandbox_setup" });
+    console.error(formatError(err));
+    process.exitCode = 1;
+  });
+}

@@ -102,6 +102,17 @@ function parseStrictDecimalNumber(raw: unknown, maxDecimals: number = MAX_MONEY_
   return toFiniteNumber(raw);
 }
 
+/** Exact comparison of two non-negative decimal strings with BigInt, so no float rounding can hide a difference. Null if either is not strict. */
+function decimalStringGreater(aStr: string, bStr: string): boolean | null {
+  const aMatch = STRICT_DECIMAL_RE.exec(aStr);
+  const bMatch = STRICT_DECIMAL_RE.exec(bStr);
+  if (!aMatch || !bMatch) return null;
+  const aFrac = aMatch[2] ?? "";
+  const bFrac = bMatch[2] ?? "";
+  const dp = Math.max(aFrac.length, bFrac.length);
+  return BigInt(aMatch[1] + aFrac.padEnd(dp, "0")) > BigInt(bMatch[1] + bFrac.padEnd(dp, "0"));
+}
+
 /** Subtract two non-negative decimal strings using integer minor units, rounded to 2 decimal places. */
 function subtractDecimalsTo2Dp(aStr: string, bStr: string): number | null {
   const aMatch = STRICT_DECIMAL_RE.exec(aStr);
@@ -464,24 +475,6 @@ export class WhopAdapter implements PaymentProviderPort {
   ): Promise<WebhookParseResult> {
     const setting = paymentProviderSetting(this.providerName);
     const providerMode = resolveWhopProviderMode(setting);
-    if (providerMode === null) {
-      const error = `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`;
-      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
-      return { isValid: false, error, httpStatus: 500 };
-    }
-    // Founder rule: sandbox only until KYC is complete. Live is refused here until launch, when it becomes a registry launch
-    // switch (plan B). The check fails closed with a 500 so the fault is visible and reported, never silently accepted.
-    if (providerMode === "live") {
-      const error = `provider_mode live for ${this.providerName} is refused until launch (sandbox-only phase)`;
-      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } });
-      return { isValid: false, error, httpStatus: 500 };
-    }
-    if (providerMode === "sandbox" && !isNonProductionRuntime()) {
-      const error = `provider_mode sandbox for ${this.providerName} is refused on the production deployment`;
-      reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } });
-      return { isValid: false, error, httpStatus: 500 };
-    }
-
     const saleEvent = registrySaleEvent(setting);
 
     const secretEnv = setting?.secret_env;
@@ -507,7 +500,8 @@ export class WhopAdapter implements PaymentProviderPort {
         return { isValid: false, error: "Invalid Whop webhook signature", httpStatus: 401 };
       }
       if (err instanceof SyntaxError) {
-        reportPaymentFault(err, { area: "whop.adapter", level: "warning", tags: { path: "invalid_json" } });
+        // Fixed diagnostic: V8 quotes a slice of the signed body in the parser message, and that must not reach Sentry.
+        reportPaymentFault(new Error("invalid_webhook_json"), { area: "whop.adapter", level: "warning", tags: { path: "invalid_json" } });
         return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
       }
       // Only WebhookVerificationError (401) and SyntaxError (400) are client faults. Anything else is an internal fault,
@@ -531,6 +525,26 @@ export class WhopAdapter implements PaymentProviderPort {
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
           httpStatus: 422,
         };
+      }
+      // The mode gates run after verification and the refund refusal. An unverified request keeps its 401 and a verified refund
+      // keeps its 422, whatever the mode, so every refund is recorded for manual review. The gates cover sale processing and
+      // ignored non-sale events: a closed mode answers 500 there so the provider retries.
+      if (providerMode === null) {
+        const error = `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`;
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
+        return { isValid: false, error, httpStatus: 500 };
+      }
+      // Founder rule: sandbox only until KYC is complete. Live is refused until launch, when it becomes a registry launch switch
+      // (plan B). The check fails closed with a 500 so the fault is visible and reported, never silently accepted.
+      if (providerMode === "live") {
+        const error = `provider_mode live for ${this.providerName} is refused until launch (sandbox-only phase)`;
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } });
+        return { isValid: false, error, httpStatus: 500 };
+      }
+      if (providerMode === "sandbox" && !isNonProductionRuntime()) {
+        const error = `provider_mode sandbox for ${this.providerName} is refused on the production deployment`;
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } });
+        return { isValid: false, error, httpStatus: 500 };
       }
       if (saleEvent === null) {
         // Refunds were refused above; a sale cannot be classified without the registry sale_event. 500 so the provider retries.
@@ -597,6 +611,12 @@ export class WhopAdapter implements PaymentProviderPort {
         occurredAt = new Date(timestampSeconds * 1000).toISOString();
         timePrecision = "seconds";
       } else {
+        // A terminal refusal: reported so it is never silent. The provider gets 400 and the row is kept for review.
+        reportPaymentFault(new Error("no usable time: data.paid_at and webhook-timestamp are both missing"), {
+          area: "whop.time",
+          level: "warning",
+          tags: { path: "no_usable_time" },
+        });
         return {
           isValid: false,
           error: "no usable time: data.paid_at and webhook-timestamp are both missing",
@@ -637,7 +657,17 @@ export class WhopAdapter implements PaymentProviderPort {
         reportPaymentFault(new Error("refused: presentment tax currency differs from presentment total currency"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop presentment tax currency differs from the presentment total currency", httpStatus: 400 };
       }
-      if (presentmentTax !== undefined && presentmentTotal !== undefined && presentmentTax > presentmentTotal) {
+      // Exact comparison of the decimal strings. Doubles cannot tell apart two eight-decimal amounts of similar size.
+      // A null result means an amount was not a strict decimal string. It is refused and reported, never skipped.
+      const taxOverTotal =
+        presentmentTax !== undefined && presentmentTotal !== undefined && data.presentment_tax_amount && data.presentment_total
+          ? decimalStringGreater(data.presentment_tax_amount.amount, data.presentment_total.amount)
+          : false;
+      if (taxOverTotal === null) {
+        reportPaymentFault(new Error("refused: presentment amounts are not strict decimal strings"), { area: "whop.refused", level: "warning" });
+        return { isValid: false, error: "Whop presentment amounts are not strict decimal strings", httpStatus: 400 };
+      }
+      if (taxOverTotal) {
         reportPaymentFault(new Error("refused: presentment_tax_amount exceeds presentment_total"), { area: "whop.refused", level: "warning" });
         return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
       }
@@ -717,7 +747,9 @@ export class WhopAdapter implements PaymentProviderPort {
       return { isValid: true, event };
     } catch (err: unknown) {
       if (err instanceof z.ZodError) {
-        reportPaymentFault(err, { area: "whop.adapter", level: "warning", tags: { path: "schema" } });
+        // Sentry gets a fixed message and the failing field name (a path, never a value). The caller still gets the Zod text.
+        const field = err.issues[0]?.path.map(String).join(".") || "unknown";
+        reportPaymentFault(new Error("schema_validation_failed"), { area: "whop.adapter", level: "warning", tags: { path: "schema", field } });
         return { isValid: false, error: `Schema validation failed: ${err.message}`, httpStatus: 400 };
       }
       reportPaymentFault(err, { area: "whop.parse" });

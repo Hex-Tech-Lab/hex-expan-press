@@ -2562,7 +2562,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
-    // This entry is the sandbox rail. Going live is a registry change made with the founder's go, never a code change.
+    // This entry is the sandbox rail. The Whop adapter refuses provider_mode "live" until launch (a code guard). At launch that guard
+    // becomes a registry launch switch (plan B), made with the founder's go.
     provider_mode: "sandbox",
     // The merchant-of-record line a buyer reads on checkout.
     display_name: "Whop",
