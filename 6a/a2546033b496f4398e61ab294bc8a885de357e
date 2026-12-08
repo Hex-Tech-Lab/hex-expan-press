@@ -1,0 +1,39 @@
+package.json
+  s_108f43702def43::t_fd1a8764f5958a 46,61
+payments/src/provider.ts
+  s_108f43702def43::t_924a4f7ab70929 35-37,94-101
+payments/src/settings_registry.ts
+  s_108f43702def43::t_03135515e958f7 2509-2543
+payments/test/provider_launch_switch.test.ts
+  s_108f43702def43::t_80c40b6f31b99b 22
+pnpm-lock.yaml
+  s_108f43702def43::t_b843f5f3dee2a8 118-120,158-160,2855-2858,7697-7700
+scripts/set-whop-sandbox-keys.sh
+  s_108f43702def43::t_e32c738033940f 1-61
+supabase/migrations/20261203153130_payment_sale_snapshots.sql
+  s_108f43702def43::t_ca15837d92253c 1-42
+payments/src/providers/whop.ts
+  s_108f43702def43::t_e4a9cad837ba8d 1-233
+payments/src/providers/whop_quote.ts
+  s_108f43702def43::t_d2e0c4b5893dea 1-80
+payments/test/whop_adapter.test.ts
+  s_108f43702def43::t_8afa474c67d646 1-240
+payments/test/whop_quote.test.ts
+  s_108f43702def43::t_00c86293b1c136 1-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6aa2546033b496f4398e61ab294bc8a885de357e",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
