@@ -1,0 +1,22 @@
+scripts/set-supabase-test-preview-env.sh
+  s_108f43702def43::t_15f2f9db51bce2 3,8,11-14,18,38-57,60,67,80-81,88,93,96,99-116,121-124,126
+  s_108f43702def43::t_9f07986f5e5d17 117-120
+  s_108f43702def43::t_03aa23cc1f5670 74-79
+  s_108f43702def43::t_3d571a56da2960 90-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d35fd666ce0ec8d2f52ec285ee83e6927250b435",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
