@@ -1,0 +1,29 @@
+.qa-intel/baseline.json
+  s_108f43702def43::t_260a852ece4cbc 2904-2935
+payments/src/sale_snapshot.ts
+  s_108f43702def43::t_a7dd3f5610632b 100-102
+payments/src/settings_registry.ts
+  s_108f43702def43::t_daf6829d976765 146,935-936
+src/adapters/payments/whop.adapter.ts
+  s_108f43702def43::t_caaa114a6b44bf 232,278-279,289-290
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_108f43702def43::t_4540cd1c113f86 511
+payments/test/delivery_single_send_and_fence.test.ts
+  s_108f43702def43::t_272642e43d0155 354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "59eee1a812ed797beffdc6e15e30a66bec93cb2d",
+  "prompts": {},
+  "sessions": {
+    "s_108f43702def43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f2476df-728d-4fa5-b863-f5dd4c7144a4",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
