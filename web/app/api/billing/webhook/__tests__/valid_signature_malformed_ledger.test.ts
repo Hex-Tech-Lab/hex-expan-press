@@ -1,6 +1,7 @@
 // D6 (hostile audit 2026-10-04) + compiled remediation sweep: a VALID provider signature carrying a payload
 // the ledger contract rejects (sub-cent amount) passes signature validation, fails the Zod gate with a
-// TERMINAL 400 (a 500 would make the provider retry forever), writes nothing, and quarantines the event.
+// TERMINAL 400 (a 500 would make the provider retry forever), writes no sale row, and quarantines the event
+// (one WEBHOOK_TERMINAL_REJECT audit row).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
