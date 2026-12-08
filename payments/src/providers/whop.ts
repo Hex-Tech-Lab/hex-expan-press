@@ -1,5 +1,5 @@
-// whop.ts — legacy-shape Whop webhook helper. It is NOT wired into the webhook route: the live path is WhopAdapter
-// (src/adapters/payments/whop.adapter.ts), wired in web/app/api/billing/webhook/verifiers.ts. Kept for the payments/
+// whop.ts — legacy-shape Whop webhook helper. It is NOT wired into the webhook route: the Whop path is WhopAdapter
+// (src/adapters/payments/whop.adapter.ts). On this branch web/app/api/billing/webhook/verifiers.ts does not register Whop. Kept for the payments/
 // test suite until it is retired. The registry entry is enabled: true, but this helper is not the route path.
 //
 // SIGNATURE: Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature). Verification is the
@@ -23,6 +23,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName, SaleEvent } from "../provider.ts";
 import { hashEmail, MAX_MONEY_DECIMALS, rate4, strictAmount } from "../provider.ts";
 import { getPath, isAllowedCurrency, isNonProductionRuntime, paymentProviderSetting } from "../settings_registry.ts";
+import { reportPaymentFault } from "../fault_reporter.ts";
 
 const NAME: ProviderName = "whop";
 
@@ -55,6 +56,12 @@ function standardWebhookHeaders(headers: IncomingHttpHeaders): Record<string, st
     if (typeof value === "string") out[name] = value;
   }
   return out;
+}
+
+/** A refusal: reported through reportPaymentFault (console and Sentry), then returned as the same ok:false value as before. */
+function refuse(status: number, error: string, path: string, level: "warning" | "error" = "warning"): ParseResult {
+  reportPaymentFault(new Error(error), { area: "whop.provider", level, tags: { path } });
+  return { ok: false, status, error };
 }
 
 /** Major-unit amount from a Money object's amount string, or undefined. Bare numbers are refused (not the documented shape). */
@@ -138,14 +145,14 @@ function presentmentFx(
 export const whopProvider: CheckoutProvider = {
   name: NAME,
   // Whop and Polar both sign with Standard Webhooks, so the header cannot tell them apart. A Whop delivery is one whose
-  // event is the registry's sale event. Other Whop events are not claimed here yet (see the open item in the ADR thread).
+  // event is the registry's sale event. Other Whop events are not claimed here yet. The live route uses WhopAdapter, not this helper.
   claimsWebhook(rawBody: string): boolean {
     try {
       const envelope = JSON.parse(rawBody) as WhopEnvelope | null;
       return envelope !== null && typeof envelope === "object" && (envelope.type ?? envelope.action) === SALE_EVENT;
     } catch (err) {
-      // Not JSON, so it cannot be a Whop delivery. Logged so a malformed delivery is visible, never silently dropped.
-      console.error("[whop-webhook] body is not JSON; not claimed by Whop", err instanceof Error ? err.name : "unknown error");
+      // Not JSON, so it cannot be a Whop delivery. Reported through reportPaymentFault (console and Sentry), so a malformed delivery is never silently dropped.
+      reportPaymentFault(err, { area: "whop.provider", level: "warning", tags: { path: "claim_not_json" } });
       return false;
     }
   },
@@ -167,7 +174,7 @@ export const whopProvider: CheckoutProvider = {
       body = unwrapWebhook<WhopEnvelope>(rawBody.toString("utf8"), { headers: verifyHeaders, key: secret });
     } catch (err) {
       const reason = err instanceof WebhookVerificationError ? "invalid webhook signature" : "webhook body could not be verified";
-      console.error(`[whop-webhook] rejected delivery: ${reason}`, err instanceof Error ? err.message : err);
+      reportPaymentFault(err, { area: "whop.provider", level: "warning", tags: { path: "verify" }, extra: { reason } });
       return { ok: false, status: err instanceof WebhookVerificationError ? 401 : 400, error: reason };
     }
 
@@ -194,28 +201,28 @@ export const whopProvider: CheckoutProvider = {
     const billingCountry = getPath(body, FM.billing_country);
     const quoteId = getPath(body, FM.quote_id);
 
-    if (typeof saleId !== "string" || saleId === "") return { ok: false, status: 400, error: "missing data.id" };
-    if (typeof productId !== "string" || productId === "") return { ok: false, status: 400, error: "missing data.product_id" };
-    if (subtotal === undefined || subtotal < 0) return { ok: false, status: 400, error: "invalid data.subtotal.amount (Money string expected)" };
-    if (total === undefined || total < 0) return { ok: false, status: 400, error: "invalid data.total.amount (Money string expected)" };
+    if (typeof saleId !== "string" || saleId === "") return refuse(400, "missing data.id", "missing_id");
+    if (typeof productId !== "string" || productId === "") return refuse(400, "missing data.product_id", "missing_product_id");
+    if (subtotal === undefined || subtotal < 0) return refuse(400, "invalid data.subtotal.amount (Money string expected)", "invalid_subtotal");
+    if (total === undefined || total < 0) return refuse(400, "invalid data.total.amount (Money string expected)", "invalid_total");
     // A tax_amount object that is present but is not a Money value (missing or non-string amount) is refused, never booked as zero tax.
     // The container path is derived from the registry's tax_amount path, not written here.
     const taxContainer = FM.tax_amount?.replace(/\.amount$/, "");
     const taxObject = taxContainer ? getPath(body, taxContainer) : undefined;
     const taxPresent = taxObject !== undefined && taxObject !== null;
-    if (taxPresent && tax === undefined) return { ok: false, status: 400, error: "invalid data.tax_amount (Money object with a string amount expected)" };
+    if (taxPresent && tax === undefined) return refuse(400, "invalid data.tax_amount (Money object with a string amount expected)", "invalid_tax_amount");
     if (taxPresent && tax !== undefined && String(getPath(body, FM.tax_currency) ?? "").toUpperCase() !== "USD") {
-      return { ok: false, status: 400, error: "invalid data.tax_amount.currency (tax must be USD)" };
+      return refuse(400, "invalid data.tax_amount.currency (tax must be USD)", "tax_currency");
     }
-    if (tax !== undefined && tax < 0) return { ok: false, status: 400, error: "invalid data.tax_amount.amount (negative tax amount)" };
+    if (tax !== undefined && tax < 0) return refuse(400, "invalid data.tax_amount.amount (negative tax amount)", "negative_tax");
     if (presentmentTax !== undefined && presentmentTax < 0) {
-      return { ok: false, status: 400, error: "invalid data.presentment_tax_amount.amount (negative presentment tax amount)" };
+      return refuse(400, "invalid data.presentment_tax_amount.amount (negative presentment tax amount)", "negative_presentment_tax");
     }
     if (subtotalCurrency !== "USD" || totalCurrency !== "USD") {
-      return { ok: false, status: 400, error: `settlement must be USD, got subtotal=${subtotalCurrency || "<none>"} total=${totalCurrency || "<none>"}` };
+      return refuse(400, `settlement must be USD, got subtotal=${subtotalCurrency || "<none>"} total=${totalCurrency || "<none>"}`, "settlement_currency");
     }
-    if (!isAllowedCurrency("USD")) return { ok: false, status: 400, error: "USD not allowed by the currency gate" };
-    if (typeof email !== "string" || !email.includes("@")) return { ok: false, status: 400, error: "missing data.customer_email" };
+    if (!isAllowedCurrency("USD")) return refuse(400, "USD not allowed by the currency gate", "usd_gate", "error");
+    if (typeof email !== "string" || !email.includes("@")) return refuse(400, "missing data.customer_email", "missing_email");
 
     // The moment of sale, to the millisecond: Payment.paid_at (ISO 8601 with milliseconds). Fallback: the webhook timestamp, seconds only.
     const paidAt = getPath(body, FM.paid_at);
@@ -230,7 +237,7 @@ export const whopProvider: CheckoutProvider = {
       occurredAt = new Date(timestampSeconds * 1000).toISOString();
       timePrecision = "seconds";
     } else {
-      return { ok: false, status: 400, error: "no usable time: data.paid_at and webhook-timestamp are both missing" };
+      return refuse(400, "no usable time: data.paid_at and webhook-timestamp are both missing", "no_usable_time");
     }
 
     // Snapshot: every figure the customer could be asked about, as they stood at the moment of sale.

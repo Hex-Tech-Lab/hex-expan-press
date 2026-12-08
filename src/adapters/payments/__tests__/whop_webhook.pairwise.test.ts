@@ -13,6 +13,17 @@ vi.mock("@whop/sdk", () => ({
   }),
 }));
 
+// When true, the USD settlement currency gate is closed for the current row only (the usd_gate factor).
+let usdGateClosed = false;
+
+vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../../payments/src/settings_registry.ts")>();
+  return {
+    ...real,
+    isAllowedCurrency: (code: string) => (usdGateClosed && code === "USD" ? false : real.isAllowedCurrency(code)),
+  };
+});
+
 const { WhopAdapter } = await import("../whop.adapter.ts");
 const { paymentProviderSetting } = await import("../../../../payments/src/settings_registry.ts");
 
@@ -28,6 +39,8 @@ type Row = {
   usd_tax_vs_subtotal: "within" | "over";
   presentment: "none" | "within" | "tax_over_total";
   presentment_currency: "egp" | "usd";
+  time_precision: "milliseconds" | "seconds";
+  usd_gate: "open" | "closed";
 };
 
 const usd = (amount: string) => ({ amount, currency: "usd", decimals: 2, display_decimals: 2 });
@@ -43,7 +56,7 @@ function buildSale(row: Row) {
     usd_total: usd("10.26"),
     customer_email: "buyer@example.com",
     product_id: "prod_pairwise_001",
-    paid_at: "2026-12-03T14:34:30.076Z",
+    paid_at: row.time_precision === "seconds" ? "2026-12-03T14:34:30Z" : "2026-12-03T14:34:30.076Z",
     billing_address: { country: "US", city: "Austin", postal_code: "73301", state: "TX", line1: "1 Test St", line2: null, name: "Test Buyer" },
   };
   if (row.presentment !== "none") {
@@ -65,6 +78,7 @@ function sign(raw: string) {
 function expectedOutcome(row: Row): { isValid: boolean; httpStatus?: number; error?: string } {
   if (row.verification === "bad_signature") return { isValid: false, httpStatus: 401 };
   if (row.verification === "internal_fault") return { isValid: false, httpStatus: 500 };
+  if (row.usd_gate === "closed") return { isValid: false, httpStatus: 500, error: "USD not allowed by the currency gate" };
   if (row.usd_tax_vs_subtotal === "over") {
     return { isValid: false, httpStatus: 400, error: "Whop tax_amount exceeds the pre-tax amount" };
   }
@@ -90,6 +104,7 @@ describe("Whop webhook pairwise (PICT order 3)", () => {
     vi.stubEnv(secretEnv, SIGNING_FIXTURE);
   });
   afterEach(() => {
+    usdGateClosed = false;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -97,12 +112,15 @@ describe("Whop webhook pairwise (PICT order 3)", () => {
   it.each(COMMITTED_ROWS.map((r, i) => [i, r] as const))("row %i matches the adapter outcome", async (_i, row) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "info").mockImplementation(() => {});
+    usdGateClosed = row.usd_gate === "closed";
     const raw = row.verification === "internal_fault" ? (123 as unknown as string) : JSON.stringify(buildSale(row));
     const headers = row.verification === "bad_signature" ? { "webhook-id": MSG_ID, "webhook-timestamp": "1", "webhook-signature": "v1,bogus" } : sign(String(raw));
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     const expected = expectedOutcome(row);
     if (expected.isValid) {
       expect(res.isValid).toBe(true);
+      // The adapter derives time_precision from the paid_at text, so the booked precision must match the row.
+      if (res.isValid) expect(res.event).toMatchObject({ saleSnapshot: { time_precision: row.time_precision } });
     } else {
       expect(res).toMatchObject({ isValid: false, httpStatus: expected.httpStatus, ...(expected.error ? { error: expected.error } : {}) });
     }

@@ -485,6 +485,7 @@ export class WhopAdapter implements PaymentProviderPort {
         return { isValid: false, error: "Invalid Whop webhook signature", httpStatus: 401 };
       }
       if (err instanceof SyntaxError) {
+        reportPaymentFault(err, { area: "whop.adapter", level: "warning", tags: { path: "invalid_json" } });
         return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
       }
       // Only WebhookVerificationError (401) and SyntaxError (400) are client faults. Anything else is an internal fault,
@@ -498,6 +499,11 @@ export class WhopAdapter implements PaymentProviderPort {
       if (minimal.success && this.refundEvents().has(minimal.data.type)) {
         // A verified refund is refused with 422 (terminal, provider stops retrying). The handler quarantines it, so the
         // delivery is recorded for manual review and nothing is applied to the sale.
+        reportPaymentFault(new Error(`refused: verified ${minimal.data.type} held for manual review`), {
+          area: "whop.adapter",
+          level: "warning",
+          tags: { path: "refund_manual_review" },
+        });
         return {
           isValid: false,
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
@@ -681,6 +687,7 @@ export class WhopAdapter implements PaymentProviderPort {
       return { isValid: true, event };
     } catch (err: unknown) {
       if (err instanceof z.ZodError) {
+        reportPaymentFault(err, { area: "whop.adapter", level: "warning", tags: { path: "schema" } });
         return { isValid: false, error: `Schema validation failed: ${err.message}`, httpStatus: 400 };
       }
       reportPaymentFault(err, { area: "whop.parse" });

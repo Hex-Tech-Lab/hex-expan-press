@@ -52,4 +52,29 @@ describe("reportPaymentFault", () => {
     expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
     expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] failed to report a payment fault", "RangeError");
   });
+
+  it("does not throw when Sentry also fails on the reporter's own failure, and the console line names it", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    captureException.mockImplementation(() => {
+      throw new RangeError("sentry down");
+    });
+
+    expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
+    expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] failed to report a payment fault", "RangeError");
+    expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] Sentry also failed to capture the reporter failure", "RangeError");
+  });
+
+  it("sends the reporter's own failure to Sentry when only the first capture fails", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const sentryDown = new RangeError("sentry down");
+    captureException.mockImplementationOnce(() => {
+      throw sentryDown;
+    });
+
+    expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
+    expect(captureException).toHaveBeenLastCalledWith(sentryDown, { level: "error", tags: { area: "fault_reporter" } });
+    expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] failed to report a payment fault", "RangeError");
+  });
 });

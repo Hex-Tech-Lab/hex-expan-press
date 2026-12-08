@@ -41,6 +41,19 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
   };
 });
 
+// Wraps reportPaymentFault so a test can assert which faults are reported. The real reporter still runs.
+const reportFaultMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../payments/src/fault_reporter.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../../payments/src/fault_reporter.ts")>();
+  return {
+    ...real,
+    reportPaymentFault: (err: unknown, context: Parameters<typeof real.reportPaymentFault>[1]) => {
+      reportFaultMock(err, context);
+      real.reportPaymentFault(err, context);
+    },
+  };
+});
+
 const { WhopAdapter, parseUsdDecimalToCents, resolveWhopProviderMode } = await import("../whop.adapter.ts");
 
 const SECRET = "fixture-webhook-secret-unit-only";
@@ -98,6 +111,7 @@ describe("WhopAdapter", () => {
     whopSettingPatch = null;
     retrieveQuoteMock.mockReset();
     whopClientCtorMock.mockClear();
+    reportFaultMock.mockClear();
   });
 
   afterEach(() => {
@@ -714,6 +728,44 @@ describe("WhopAdapter", () => {
     if (res.isValid) throw new Error("expected a refusal");
     expect(res.httpStatus).toBe(422);
     expect(res.error).toContain("recorded for manual review");
+  });
+
+  it("reports an invalid JSON body as a warning on the invalid_json path and still returns 400", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const raw = "{not json";
+    const { headers } = signed(raw);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400, error: "Schema validation failed: body is not valid JSON" });
+    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(SyntaxError), {
+      area: "whop.adapter",
+      level: "warning",
+      tags: { path: "invalid_json" },
+    });
+  });
+
+  it("reports a verified refund held for manual review as a warning on the refund_manual_review path and still returns 422", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { raw, headers } = signed({ type: "refund.created", data: { id: "pay_refund_001", payment_id: "pay_native_001" } });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
+    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(Error), {
+      area: "whop.adapter",
+      level: "warning",
+      tags: { path: "refund_manual_review" },
+    });
+  });
+
+  it("reports a schema failure as a warning on the schema path and still returns 400", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
+    const { raw, headers } = signed(bad);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 400 });
+    expect(reportFaultMock).toHaveBeenCalledWith(expect.objectContaining({ name: "ZodError" }), {
+      area: "whop.adapter",
+      level: "warning",
+      tags: { path: "schema" },
+    });
   });
 
   it("createCheckout returns empty checkoutUrl for whop", async () => {

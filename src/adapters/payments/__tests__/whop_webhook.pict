@@ -5,3 +5,9 @@ tax_behavior: exclusive, inclusive
 usd_tax_vs_subtotal: within, over
 presentment: none, within, tax_over_total
 presentment_currency: egp, usd
+time_precision: milliseconds, seconds
+usd_gate: open, closed
+
+# time_precision needs no constraint: the adapter derives it from the paid_at text alone.
+# usd_gate closed is reached only after the signature and event checks pass, so it is valid only with verification valid.
+IF [verification] <> "valid" THEN [usd_gate] = "open";
