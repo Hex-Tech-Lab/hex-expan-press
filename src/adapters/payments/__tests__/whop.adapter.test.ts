@@ -18,6 +18,8 @@ vi.mock("@whop/sdk", () => ({
 }));
 
 let providerModeOverride: { active: boolean; value: unknown } = { active: false, value: undefined };
+// A partial whop registry entry merged over the real one, so a test can drop one field (for example base_urls) without editing the registry.
+let whopSettingPatch: Record<string, unknown> | null = null;
 
 vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../../../payments/src/settings_registry.ts")>();
@@ -25,6 +27,9 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
     ...real,
     paymentProviderSetting: (name: string) => {
       const setting = real.paymentProviderSetting(name);
+      if (name === "whop" && whopSettingPatch && setting) {
+        return { ...setting, ...whopSettingPatch };
+      }
       if (name === "whop" && providerModeOverride.active && setting) {
         return { ...setting, provider_mode: providerModeOverride.value as never };
       }
@@ -87,12 +92,14 @@ describe("WhopAdapter", () => {
     vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("WHOP_SANDBOX_API_KEY", API_KEY);
     providerModeOverride = { active: false, value: undefined };
+    whopSettingPatch = null;
     retrieveQuoteMock.mockReset();
     whopClientCtorMock.mockClear();
   });
 
   afterEach(() => {
     providerModeOverride = { active: false, value: undefined };
+    whopSettingPatch = null;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -262,6 +269,23 @@ describe("WhopAdapter", () => {
     expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote not used: quote lookup failed: ServiceUnavailableError");
   });
 
+  it("skips the quote lookup without building a client when base_urls is missing from the registry, and keeps the interval", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    whopSettingPatch = { base_urls: null };
+    const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+
+    expect(whopClientCtorMock).not.toHaveBeenCalled();
+    expect(retrieveQuoteMock).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("base_urls.sandbox is not set in the settings registry"));
+    const ev = res.event as SaleCompletedEvent;
+    expect(ev.totalCents).toBe(900);
+    expect(ev.saleSnapshot).toMatchObject({ fx_rate_exact: null, quote_id: "pq_test_1" });
+    expect(String(ev.saleSnapshot?.fx_rate_source)).toContain("quote lookup skipped: base_urls.sandbox is not set in the settings registry");
+  });
+
   it("disables SDK retries on the quote client so a failed lookup cannot spend the webhook budget", async () => {
     retrieveQuoteMock.mockResolvedValueOnce({ id: "pq_test_1", base_currency: "usd", currency: "egp", exchange_rate: "55.08968" });
     const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
@@ -397,6 +421,31 @@ describe("WhopAdapter", () => {
     if (!res.isValid) throw new Error(res.error);
     expect((res.event as SaleCompletedEvent).saleSnapshot?.fx_rate_presentment_per_usd).toBeNull();
     expect(errSpy).toHaveBeenCalledWith("[whop.adapter] FX rate exceeds numeric(14,4); recorded as not recorded", { saleId: "pay_native_001" });
+  });
+
+  it("names the source as not recorded when a derived rate exists but numeric(14,4) cannot store it, so the row never reads as recorded", async () => {
+    // Same overflow sale as the numeric(14,4) test above: the rate is finite and non-null, but the stored value is null.
+    const overflow = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        subtotal: usd("0.01"),
+        tax_amount: null,
+        tax_behavior: null,
+        total: usd("0.01"),
+        usd_total: usd("0.01"),
+        presentment_total: localCurrency("100000000000.00", "egp"),
+        presentment_tax_amount: null,
+      },
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { raw, headers } = signed(overflow);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const snap = (res.event as SaleCompletedEvent).saleSnapshot;
+    expect(snap?.fx_rate_presentment_per_usd).toBeNull();
+    expect(String(snap?.fx_rate_source)).toMatch(/^not recorded: the rate cannot be stored exactly \(.+\)$/);
   });
 
   it("records no FX interval when the presentment is at or below its half unit, so no negative low bound is stored", async () => {

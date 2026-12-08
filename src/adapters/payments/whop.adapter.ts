@@ -21,10 +21,12 @@
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
  *    isAllowedCurrency("USD"). totalCents carries the net pre-tax USD amount: total minus tax_amount, so a discount and inclusive
  *    tax are both removed (Whop remits MoR tax). subtotal_usd keeps the pre-discount subtotal for the snapshot record.
- * 6. Event routing in parseAndValidateWebhook: emit eventType "sale_completed" only for type
- *    "payment.succeeded"; any other string event type logs a line and returns eventType "ignored".
- * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a
- *    non-empty string, then verify the JSON body's top-level type is "payment.succeeded".
+ * 6. Event routing in parseAndValidateWebhook: a verified event whose type is in the registry's refund_events is refused
+ *    with 422 for manual review and never applied. Emit eventType "sale_completed" only for type "payment.succeeded";
+ *    any other string event type logs a line and returns eventType "ignored".
+ * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a non-empty string,
+ *    then verify the JSON body's top-level type is "payment.succeeded" or one of the registry's refund_events, so refunds
+ *    are claimed and recorded rather than ignored.
  * 8. createCheckout: return { checkoutUrl: "", providerName: "whop" } because checkout URLs come from
  *    product_rails (matching the legacy wrapper contract).
  * 9. API key lookup: read paymentProviderSetting("whop")?.api_key_env ("WHOP_SANDBOX_API_KEY") from
