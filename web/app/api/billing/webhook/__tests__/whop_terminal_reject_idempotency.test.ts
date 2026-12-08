@@ -28,7 +28,7 @@ const SECRET = "whop-terminal-reject-idempotency-test-secret";
 const WHOP_URL = "http://localhost:3000/api/billing/webhook/whop";
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
-// Signed payment.succeeded whose object is a sample, not a full Payment: verified, then malformed (a terminal 400 on the route).
+// Signed payment.succeeded whose object is a sample, not a full Payment: verified, then malformed (the route answers 200 once the audit row is written).
 const SAMPLE_PAYLOAD = JSON.stringify({ type: "payment.succeeded", data: { id: "pay_sample_terminal_key_0001" } });
 const OTHER_SAMPLE_PAYLOAD = JSON.stringify({ type: "payment.succeeded", data: { id: "pay_sample_terminal_key_0002" } });
 
