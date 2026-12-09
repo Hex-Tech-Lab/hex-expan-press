@@ -42,6 +42,13 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     ...actual,
     // Test world only: creem is routable so its rows reach the rail. Production settings keep creem switched off.
     isEnabledPaymentProvider: (name: string) => name === "creem" || actual.isEnabledPaymentProvider(name),
+    // Test world only: provider capabilities come from the production defaults, never from a developer-local providers.json.
+    // A partial local entry replaces the defaults in the loader and would drop the Paddle buyer_email_param and the Creem product id.
+    paymentProviderSetting: (name: string) => {
+      const defaults = (actual.DEFAULT_PAYMENT_PROVIDERS as Record<string, object>)[name];
+      if (!defaults) return actual.paymentProviderSetting(name);
+      return { ...defaults, enabled: name === "creem" || name === "paddle" } as ReturnType<typeof actual.paymentProviderSetting>;
+    },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
         if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {
