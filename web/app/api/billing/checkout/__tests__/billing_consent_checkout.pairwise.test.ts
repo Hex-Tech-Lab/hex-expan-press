@@ -43,11 +43,11 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     // Test world only: creem and paddle are routable so their rows reach the rail. Production settings keep creem switched off.
     // The checkout route's rail gate is overridden for both, so a developer-local providers.json cannot disable these two rails here.
     isEnabledPaymentProvider: (name: string) => name === "creem" || name === "paddle" || actual.isEnabledPaymentProvider(name),
-    // Test world only: the exported paymentProviderSetting returns the production defaults, with enabled forced on for creem and paddle.
-    // Limit: the override does not reach registry-internal reads. These still read the local providers.json: allowsDeferredBuyerEmail,
-    // paymentProviderProductIdColumn(s), paymentProviderFieldMap, paymentProviderDisplayName, and the webhook verifier path
-    // (verifiedProviderNames). A partial local entry replaces the defaults in the loader. Waiver recorded in the PR-1 skill-gate evidence and
-    // in docs/handover/THOS_KYC_ROLLING.md (09 Dec turn log); the registry partial-entry merge is the scheduled fix.
+    // Test world only: the exported paymentProviderSetting returns the DEFAULT_PAYMENT_PROVIDERS entry, with enabled forced on for creem and paddle.
+    // Limit: only the two exports above are overridden. Registry-internal reads (allowsDeferredBuyerEmail, paymentProviderProductIdColumn,
+    // paymentProviderFieldMap) and the webhook verifier list (verifiedProviderNames) still read PAYMENT_PROVIDERS, which uses the local
+    // providers.json when present. Names with no default entry fall through to the local file. Recorded in docs/handover/THOS_KYC_ROLLING.md
+    // (09 Dec 2026 turn log) as a deferred item, not as a skill-gate waiver.
     paymentProviderSetting: (name: string) => {
       const defaults = (actual.DEFAULT_PAYMENT_PROVIDERS as Record<string, object>)[name];
       if (!defaults) return actual.paymentProviderSetting(name);
