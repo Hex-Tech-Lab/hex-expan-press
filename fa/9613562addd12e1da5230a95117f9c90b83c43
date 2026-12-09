@@ -1,0 +1,64 @@
+docs/adr/0069-webhook-per-provider-endpoint.md
+  s_0c865bbd36aa90::t_27581e9e2ebb3a 1-54
+web/app/api/billing/webhook/[route]/route.ts
+  s_0c865bbd36aa90::t_d1cdd6775c4de3 1-21
+web/app/api/billing/webhook/__tests__/endpoint_identity.test.ts
+  s_0c865bbd36aa90::t_424fc827b6841f 1-74
+web/app/api/billing/webhook/verifiers.ts
+  s_0c865bbd36aa90::t_efc28a99d39841 43-54
+  s_0c865bbd36aa90::t_067607050036e4 4,21,28-30
+docs/adr/0062-payment-rail-launch-switch.md
+  s_0c865bbd36aa90::t_957338894e3392 18
+src/adapters/payments/__tests__/creem.adapter.test.ts
+  s_0c865bbd36aa90::t_1b8c1cb819bdce 6-12
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_0c865bbd36aa90::t_bb12f5dad1b5d9 1-4,8-14
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_0c865bbd36aa90::t_810359695bc861 7-13
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_0c865bbd36aa90::t_93f13bf725d54c 10-16
+src/use_cases/billing/process_billing_webhook.ts
+  s_0c865bbd36aa90::t_abd7dbd4acd74d 237-238
+web/app/api/billing/webhook/__tests__/audit-503.test.ts
+  s_0c865bbd36aa90::t_34254eb0909807 29-30
+web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts
+  s_0c865bbd36aa90::t_f7db257473bb32 11-12
+web/app/api/billing/webhook/__tests__/in-flight.test.ts
+  s_0c865bbd36aa90::t_b5efa70fcf83f0 18-19
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_0c865bbd36aa90::t_befbd7cb508078 83,86
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_0c865bbd36aa90::t_a23092d7761945 11-12
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_0c865bbd36aa90::t_833f3f749a8500 6-7
+web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts
+  s_0c865bbd36aa90::t_7cfd1b8f353feb 17-22,143,161,191
+web/app/api/billing/webhook/__tests__/retry-after-503.test.ts
+  s_0c865bbd36aa90::t_5b9c002b722093 15-16
+web/app/api/billing/webhook/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_2ad63c0ae61385 22-23
+web/app/api/billing/webhook/__tests__/signature-status.test.ts
+  s_0c865bbd36aa90::t_eaa108f3f62e02 16-17
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_0c865bbd36aa90::t_51185f65a4b1c1 6-7
+web/app/api/billing/webhook/__tests__/verifiers.test.ts
+  s_0c865bbd36aa90::t_561c904cc4339d 9-13,16,19-20
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_70647dd6aac2c6 145-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa9613562addd12e1da5230a95117f9c90b83c43",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
