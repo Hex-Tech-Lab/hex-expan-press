@@ -4,6 +4,7 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // an already-recorded event returns normally (no duplicate ledger writes, no
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "./support/booking_switches";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
@@ -264,6 +265,8 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
     isMoneyPath: () => process.env.NODE_ENV === "production" || process.env.VERCEL_ENV !== undefined || !!process.env.AWS_LAMBDA_FUNCTION_NAME,
   };
 });
+
+bookingSwitchesOn();
 
 describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   it("a sale whose alias resolves to no product is a terminal 422, and the lookup uses the sale's provider", async () => {
@@ -1948,6 +1951,31 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(err).toBeInstanceOf(WebhookValidationError);
     return err as WebhookValidationError;
   }
+
+  // The booking gate is shared by every provider (spec section 3): S3 for live, S2 with I1 for sandbox. A closed switch is a
+  // plain error named BOOKING_SWITCH_OFF (a 500, so the provider retries), and nothing is written or delivered.
+  it("a live sale is refused by the engine when S3 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    const err = (await run({ ...SALE, saleId: "sale_s3_off", providerMode: "live" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  it("a sandbox sale is refused by the engine when S2 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "");
+    const err = (await run({ ...SALE, saleId: "sale_s2_off", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  it("a sandbox sale is refused by the engine when the I1 identity does not match", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://someotherdb.supabase.co");
+    const err = (await run({ ...SALE, saleId: "sale_i1_off", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+  });
 
   it("a live sale on a live product is booked and delivered", async () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });

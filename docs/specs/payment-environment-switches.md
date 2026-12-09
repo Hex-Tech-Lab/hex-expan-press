@@ -25,11 +25,13 @@ Three explicit registry switches, all default **off**, plus one identity check.
 | # | Switch | Default | On in | Meaning |
 |---|---|---|---|---|
 | S1 | `providers.<name>.enabled` | off | the rails being offered | Rail offered and processed. Already exists. |
-| S2 | `payments.sandbox_booking_enabled` | off | sandbox environment only | Sandbox sales may book. |
+| S2 | `payments.sandbox_checkout_enabled` (existing flag, reused; not a new switch) | off | sandbox environment only | Sandbox sales may book. |
 | S3 | `payments.live_booking_enabled` | off | nowhere until launch | Live sales may book. Launch decision, founder only. |
 | I1 | `payments.sandbox_database_ref` (registry) | none | sandbox environment | Sandbox booking requires `SUPABASE_URL`'s project ref to equal this value. Empty or mismatched: refuse. |
 
-How values reach each environment: the registry reads per-environment values, so Production and Preview can hold different switch values. The inline defaults are all off. A missing value is off. Nothing is inferred from `VERCEL_ENV`, `NODE_ENV` or the host name.
+How values reach each environment: an env var wins when set, because Vercel sets env per environment. Otherwise the `global.json` value, which production does not deploy. Otherwise off. The env names are `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` (S2), `PAYMENTS_LIVE_BOOKING_ENABLED` (S3) and `PAYMENTS_SANDBOX_DATABASE_REF` (I1), defined as `BOOKING_ENV_VARS` in `payments/src/settings_registry.ts`. A boolean env must be exactly `true` or `false`; any other value is off and is logged. The inline defaults are all off. A missing value is off. Nothing is inferred from `VERCEL_ENV`, `NODE_ENV` or the host name.
+
+Production guard (added during the build, a refusal only, never a grant): a sandbox sale is refused when `VERCEL_ENV=production`, or when `NODE_ENV=production` with `VERCEL_ENV` unset (`isProductionDeployment()`). It can only block a booking, so it cannot open one. It keeps the old protection that the switch design had dropped, and it is a decision the founder can reverse.
 
 Rules, in order, for booking a sale:
 
@@ -47,8 +49,10 @@ Refusal codes: a refused sale is a 500 Internal Server Error while the switch st
 | off | any | off | sandbox | refuse |
 | on | no | off | sandbox | refuse |
 | on | yes | off | sandbox | book |
-| off | any | on | live | refuse |
+| off | any | on | live | refuse (as first written; amended, see note below) |
 | on | any | on | live | book (S3 on is a launch act) |
+
+Decision on row 4 (2026-12-09, chairman verdict over 13 council lenses, founder to confirm before launch): live needs S3 only. Rule 3 is kept; row 4 is amended as follows. As first written, row 4 refuses a live sale when S2 is off and S3 is on. That contradicts rule 3 in section 3 (live needs S3 only) and would force S2 on in production to book live sales, which breaks S2's own meaning (sandbox only). The build follows rule 3: live books when S3 is on, whatever S2 says. The test `payments/test/booking_switches.test.ts` pins this as row 4 (amended).
 | any | any | off | live | refuse |
 | any | any | any | missing | refuse |
 
@@ -58,19 +62,21 @@ Preview deployments: S2 is off in Production. Preview sets S2 on only after its 
 
 - `payments/src/settings_registry.ts`: add S2, S3, I1 to the `payments` section, defaults off or empty. Add the ref-match helper (parse the project ref from `SUPABASE_URL`).
 - `payments/src/settings_registry.ts`: replace `isNonProductionRuntime()` for booking decisions with the rule above. Keep `isMoneyPath()` (it guards durable writes, a different concern).
-- `src/adapters/payments/whop.adapter.ts`: replace the `provider_mode live` guard and the `isNonProductionRuntime` check with the rule in section 3.
+- Architecture (amended 2026-12-10 after the audit): the booking rule is enforced ONCE, in the shared billing engine, `src/use_cases/billing/process_billing_webhook.ts` (the booking gate, next to the F-09 mode gate). Every provider (Whop, Paddle, Creem, and any future rail) passes this one seam, and a closed switch throws `BOOKING_SWITCH_OFF`, a plain 500 so the provider retries. Adapters only state the provider mode of the sale; they do not decide booking. An earlier draft put the check in `whop.adapter.ts` alone; that left Paddle and Creem open and was removed.
+- Checkout (`web/app/api/billing/checkout/route.ts`) applies the same rule before any buyer is charged: `liveAllowed()` and `sandboxAllowed()` in `checkout-helpers.ts`. A refused live or sandbox product is reported to Sentry.
 - `web/app/api/billing/checkout/route.ts`: `sandboxAllowed()` uses the same rule (it is the checkout half of the same decision).
 - Tests: one matrix test per row of section 4, and a test that a preview with no sandbox ref refuses a sandbox sale.
 
 ## 6. Out of scope (recorded, not dropped)
 
 - Changing S3 at launch. A founder decision, with its own spec.
+- Live database identity check (option C, approved in principle 2026-12-10): live booking also requires the live project ref to match a registered live ref, the mirror of I1. Launch-wave action; the founder confirms the live ref before the first live sale. Not built now, so live stays a single switch (option A) until then.
 - A separate sandbox Supabase project. Needed for I1 to match on a real sandbox. The free plan allows two projects (memory note), so this costs nothing, but it is a setup step for the founder or for me with the Supabase dashboard. Tracked as a KYC-path action.
 
 ## 7. Definition of done
 
 - Every row of section 4 has a passing test.
 - `isNonProductionRuntime()` is no longer used to decide booking.
-- The Whop live guard reads S3, not code.
+- The shared booking gate in the billing engine reads S3 and S2 with I1, for every provider; no adapter holds its own copy.
 - Production has S2 off and S3 off, confirmed by a read of the resolved registry.
 - Preview has S2 off until its sandbox ref is set.

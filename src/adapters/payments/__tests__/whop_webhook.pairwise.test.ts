@@ -109,6 +109,10 @@ describe("Whop webhook pairwise (PICT order 3)", () => {
     const secretEnv = paymentProviderSetting("whop")?.secret_env;
     if (!secretEnv) throw new Error("whop.secret_env missing from the settings registry");
     vi.stubEnv(secretEnv, SIGNING_FIXTURE);
+    // Sandbox booking needs the explicit switch S2 and the I1 database identity (docs/specs/payment-environment-switches.md).
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitwhop");
+    vi.stubEnv("SUPABASE_URL", "https://unitwhop.supabase.co");
   });
   afterEach(() => {
     usdGateClosed = false;

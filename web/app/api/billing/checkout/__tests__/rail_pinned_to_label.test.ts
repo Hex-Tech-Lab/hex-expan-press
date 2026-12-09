@@ -1,6 +1,7 @@
 // The rail a buyer is shown (the merchant of record label) must be the rail the route charges. The page sends the rail it labelled
 // as `rail`; the route answers 409 rail_changed, with no redirect and no order, when the router would pick a different rail.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
 import { parsePostBody } from "../checkout-helpers";
@@ -75,6 +76,8 @@ beforeEach(() => {
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
 });
+
+launchedLiveSwitch();
 
 describe("checkout route: the charged rail must be the rail the buyer was shown", () => {
   it("two usable rails, router picks paddle, page labelled creem: 409 rail_changed, no redirect, no order", async () => {

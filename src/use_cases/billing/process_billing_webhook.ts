@@ -17,7 +17,7 @@ import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
-import { allowsDeferredBuyerEmail, GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { allowsDeferredBuyerEmail, bookingAllowed, GLOBAL, resolveBookingSwitches } from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
 
@@ -800,6 +800,17 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             "SALE_MODE_MISMATCH",
             `sale ${saleEvent.saleId} from ${saleEvent.providerName} mode ${saleEvent.providerMode} != product checkout_mode ${cfg.checkoutMode ?? "null"}; refused`,
           );
+        }
+        // Booking switches (docs/specs/payment-environment-switches.md, section 3): the one seam every provider passes. Live
+        // needs S3; sandbox needs S2 and I1 and is refused on production. A closed switch is a configuration state, so it is a
+        // plain 500: the provider retries after the switch is fixed. It is reported at once, never silent (rule 11).
+        if (!bookingAllowed(saleEvent.providerMode, resolveBookingSwitches(GLOBAL.payments))) {
+          const err = new Error(
+            `sale ${saleEvent.saleId} from ${saleEvent.providerName}: ${saleEvent.providerMode} booking is switched off (S3 for live, S2 with I1 for sandbox); refused`,
+          );
+          err.name = "BOOKING_SWITCH_OFF";
+          reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
+          throw err;
         }
 
         // Never book a foreign-currency total as the product's currency (audit F4).

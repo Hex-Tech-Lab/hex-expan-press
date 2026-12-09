@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { bookingSwitchesOn } from "./support/booking_switches";
 
 const ledgerState = vi.hoisted(() => {
   const dir = `/tmp/creem-replay-ledger-${Date.now()}-${globalThis.crypto.randomUUID()}`;
@@ -432,6 +433,8 @@ function signedCreemDelivery(orderId: string, eventId = "evt_creem_replay_1") {
     headers: { "creem-signature": sig, "content-type": "application/json" },
   };
 }
+
+bookingSwitchesOn();
 
 describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)", () => {
   let dubLinkCalls = 0;

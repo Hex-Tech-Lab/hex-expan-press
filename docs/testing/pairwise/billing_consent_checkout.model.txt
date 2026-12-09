@@ -1,5 +1,7 @@
 # PICT pairwise model for billing / consent / checkout parameters of /api/billing/checkout and webhook consent persistence.
 # Rev 3 (paddle-option-a): adds provider_path (overlay vs redirect) and asserts buyer_consent true/false reaching the webhook.
+# Rev 5 (sandbox-identity, 2026-12-09): adds sandbox_identity (I1, the sandbox database identity check). Sandbox checkout opens only when
+#   sandbox_flag (S2) is true AND sandbox_identity is matches AND the deployment is not production (docs/specs/payment-environment-switches.md).
 # Rev 4 (house-title-consent-exemption, 2026-11-19): adds creator_kind (creator vs house). A house title skips the creator consents
 #   C1-C3 (decision and consent_kind have no effect on it) and must still match its pinned release hash (house_release_pins).
 # Run: /usr/local/bin/pict docs/testing/pairwise/billing_consent_checkout.model.txt > docs/testing/pairwise/billing_consent_checkout.rows.tsv
@@ -11,7 +13,8 @@
 #                   settings_registry and is enabled here by a test-only override); polar, fungies, lemonsqueezy are switched off
 #   provider_path : checkout delivery path (overlay = POST Accept: application/json opening Paddle.js overlay; redirect = GET 302)
 #   checkout_mode : products.checkout_mode
-#   sandbox_flag  : GLOBAL.payments.sandbox_checkout_enabled (default false; true is an opt-in)
+#   sandbox_flag  : GLOBAL.payments.sandbox_checkout_enabled, S2 (default false; true is an opt-in)
+#   sandbox_identity: I1, SUPABASE_URL's project ref vs payments.sandbox_database_ref (matches; mismatch = another database; unset = no ref registered). Sandbox products only.
 #   vercel_env    : process.env.VERCEL_ENV (unset_node_prod / unset_node_test: VERCEL_ENV unset, NODE_ENV production / test)
 #   product_state : product lookup, C2 release hash, and rail presence (active_rail = one active rail row)
 #   rail_mode     : host class of the active rail's checkout_url (live host, or sandbox host)
@@ -26,6 +29,7 @@ provider: paddle, polar, creem, fungies, lemonsqueezy
 provider_path: overlay, redirect
 checkout_mode: live, sandbox, gated
 sandbox_flag: false, true
+sandbox_identity: matches, mismatch, unset
 vercel_env: production, preview, development, unset_node_prod, unset_node_test
 product_state: active_rail, no_rails, release_hash_mismatch, bare_slug_ambiguous, bare_slug_single
 rail_mode: live, sandbox
@@ -34,6 +38,8 @@ buyer_consent: checked, unchecked
 buyer_country: us, us_territory, non_us
 creator_kind: creator, house
 
+# I1 is checked only for sandbox products; live and gated products have no sandbox identity to check.
+IF [checkout_mode] <> "sandbox" THEN [sandbox_identity] = "unset";
 # Only Paddle supports the overlay path; other providers keep their redirect path.
 IF [provider] <> "paddle" THEN [provider_path] = "redirect";
 # States that never reach a rail: the rail's provider, path and host class cannot change the outcome, so they are pinned.

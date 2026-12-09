@@ -118,6 +118,12 @@ describe("WhopAdapter", () => {
   beforeEach(() => {
     vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("WHOP_SANDBOX_API_KEY", API_KEY);
+    // Sandbox booking is an explicit switch (S2) plus the database identity check (I1), both set here as a sandbox fixture.
+    // The live switch (S3) is left unset, so it stays off as in production.
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitwhop");
+    vi.stubEnv("SUPABASE_URL", "https://unitwhop.supabase.co");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
     providerModeOverride = { active: false, value: undefined };
     whopSettingPatch = null;
     saleEventOverride = { active: false, value: undefined };
@@ -231,30 +237,24 @@ describe("WhopAdapter", () => {
     expect(resolveWhopProviderMode({ provider_mode: undefined })).toBeNull();
   });
 
-  it("refuses a sandbox sale when VERCEL_ENV=production with 500", async () => {
-    vi.stubEnv("VERCEL_ENV", "production");
-    const { raw, headers } = signed(SALE);
-    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res.isValid).toBe(false);
-    if (res.isValid) throw new Error("expected refusal");
-    expect(res.httpStatus).toBe(500);
-    expect(res.error).toContain("production");
-  });
-
-  it("refuses a sandbox sale on a non-Vercel production runtime (NODE_ENV=production, VERCEL_ENV unset) with 500", async () => {
-    vi.stubEnv("VERCEL_ENV", "");
-    vi.stubEnv("NODE_ENV", "production");
-    const { raw, headers } = signed(SALE);
-    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res.isValid).toBe(false);
-    if (res.isValid) throw new Error("expected refusal");
-    expect(res.httpStatus).toBe(500);
-    expect(res.error).toContain("refused on the production deployment");
-  });
-
-  it("accepts a sandbox sale on a Vercel preview, a non-production runtime", async () => {
+  it("the adapter does not decide booking: a verified sandbox sale parses even with S2 off (the engine refuses it)", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
-    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+  });
+
+  it("the adapter does not check I1: a sandbox sale parses with a mismatched SUPABASE_URL (the engine refuses it)", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://someothersandbox.supabase.co");
+    const { raw, headers } = signed(SALE);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+  });
+
+  it("accepts a sandbox sale when S2 is on and the database identity matches, on a non-production runtime", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NODE_ENV", "test");
     const { raw, headers } = signed(SALE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res.isValid).toBe(true);
@@ -800,16 +800,12 @@ describe("WhopAdapter", () => {
     );
   });
 
-  it("refuses provider_mode live until launch: reports at error on config_live_before_launch and returns 500", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  it("the adapter parses a live-mode sale with S3 off: the shared engine gate refuses it, not the adapter", async () => {
     providerModeOverride = { active: true, value: "live" };
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
     const { raw, headers } = signed(SALE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
-    expect(reportFaultMock).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } }),
-    );
+    expect(res.isValid).toBe(true);
   });
 
   it("reports a missing sale_event at error on the config_sale_event path and returns 500", async () => {
@@ -867,18 +863,6 @@ describe("WhopAdapter", () => {
     const [err, context] = reportFaultMock.mock.calls[0] as [Error, { area: string; level: string; tags: { path: string } }];
     expect(err.message).toBe("invalid_webhook_json");
     expect(context).toMatchObject({ area: "whop.claim", level: "warning", tags: { path: "claim_invalid_json" } });
-  });
-
-  it("reports a sandbox sale on production at error on the config_sandbox_production path and returns 500", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.stubEnv("VERCEL_ENV", "production");
-    const { raw, headers } = signed(SALE);
-    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res).toMatchObject({ isValid: false, httpStatus: 500 });
-    expect(reportFaultMock).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } }),
-    );
   });
 
   it("reports a missing secret_env at error on the config_secret_env path and returns 500", async () => {

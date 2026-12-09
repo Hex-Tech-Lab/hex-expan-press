@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -128,6 +129,8 @@ beforeEach(() => {
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
 });
+
+launchedLiveSwitch();
 
 describe("billing / checkout: PICT pairwise artifact integrity (unpriced_checkout)", () => {
   it("saved rows file matches live PICT output and has the expected row count", () => {

@@ -2,6 +2,7 @@
 // the ledger contract rejects (sub-cent amount) passes signature validation, fails the Zod gate with a
 // TERMINAL 400 (a 500 would make the provider retry forever), writes nothing, and quarantines the event.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "../../../../../../src/use_cases/billing/__tests__/support/booking_switches";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
@@ -86,6 +87,8 @@ const POST = createWebhookHandler(() => [signedFixtureAdapter as never]);
 
 const call = (body: string, signature: string) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body, headers: { "x-fixture-signature": signature } }) as unknown as NextRequest);
+
+bookingSwitchesOn();
 
 describe("billing webhook: valid signature + malformed ledger payload", () => {
   beforeEach(() => {

@@ -3,6 +3,7 @@
 // fetchCheckoutProduct, then the page's decision (checkoutRailView, the one buyer rule) is compared with the route's outcome.
 // Model: docs/testing/pairwise/checkout_rails_resolver.model.txt (rails axis). Oracle written from the specification.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -91,6 +92,8 @@ beforeEach(() => {
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
 });
+
+launchedLiveSwitch();
 
 describe("checkout page and route agree on rails (PICT rails axis: zero, one, two)", () => {
   it.each(RAIL_COUNTS.map((c) => [c] as const))("rails=%s: the page's buy decision matches the route's outcome", async (count) => {

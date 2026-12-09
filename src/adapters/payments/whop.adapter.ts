@@ -15,7 +15,7 @@
  *    report with reportPaymentFault, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
  * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
- *    (500) if missing/unknown, refusing "live" until launch (500; a registry launch flag replaces it), and refusing "sandbox" on any production runtime (isNonProductionRuntime; checkout applies the same runtime rule and also a settings flag).
+ *    (500) if missing/unknown. Whether the mode may book is decided by the shared billing engine (the booking gate), not here.
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
@@ -37,7 +37,7 @@ import { WhopClient } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
 import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
-import { GLOBAL, isAllowedCurrency, isNonProductionRuntime, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import type {
@@ -534,18 +534,9 @@ export class WhopAdapter implements PaymentProviderPort {
         reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
         return { isValid: false, error, httpStatus: 500 };
       }
-      // Founder rule: sandbox only until KYC is complete. Live is refused until launch, when it becomes a registry launch switch
-      // (plan B). The check fails closed with a 500 so the fault is visible and reported, never silently accepted.
-      if (providerMode === "live") {
-        const error = `provider_mode live for ${this.providerName} is refused until launch (sandbox-only phase)`;
-        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_live_before_launch" } });
-        return { isValid: false, error, httpStatus: 500 };
-      }
-      if (providerMode === "sandbox" && !isNonProductionRuntime()) {
-        const error = `provider_mode sandbox for ${this.providerName} is refused on the production deployment`;
-        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sandbox_production" } });
-        return { isValid: false, error, httpStatus: 500 };
-      }
+      // The booking switches (S2, S3, I1) are NOT checked here. They are enforced once, in the shared billing engine
+      // (src/use_cases/billing/process_billing_webhook.ts, the booking gate), so Whop, Paddle and Creem all pass the same seam.
+      // This adapter only states the provider mode of the sale.
       if (saleEvent === null) {
         // Refunds were refused above; a sale cannot be classified without the registry sale_event. 500 so the provider retries.
         const error = `provider not configured: sale_event for ${this.providerName} is missing from the settings registry`;

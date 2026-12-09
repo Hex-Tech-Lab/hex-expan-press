@@ -3,6 +3,7 @@
 // - lookup_unavailable: a product or rails database read that fails is a transient 503 with registry Retry-After, not a 500.
 // - no_active_rail: reported ONLY when an active, enabled rail exists and none is usable. A switched-off rail is silent by design.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -70,6 +71,8 @@ function client(opts: {
 }
 
 const PADDLE_LIVE: Rail = { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
+
+launchedLiveSwitch();
 
 describe("billing/checkout Sentry tags and transient reads", () => {
   beforeEach(() => {

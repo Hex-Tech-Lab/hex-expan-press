@@ -1,6 +1,7 @@
 // Fail-closed checkout contracts for a product with no price (409) and a product with no active payment rail (503 + Retry-After).
 // Neither path may write an order or label a provider: the router is never asked to pick a rail on either path.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -86,6 +87,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+launchedLiveSwitch();
 
 describe("billing/checkout: product with no price fails closed with 409 Conflict", () => {
   it.each([

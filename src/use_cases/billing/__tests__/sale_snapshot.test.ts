@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "./support/booking_switches";
 import { rmSync } from "node:fs";
 import type {
   PaymentProviderPort,
@@ -168,6 +169,8 @@ const BASE_SALE: SaleCompletedEvent = {
   providerMode: "live",
   rawPayload: null,
 };
+
+bookingSwitchesOn();
 
 describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () => {
   beforeEach(() => {

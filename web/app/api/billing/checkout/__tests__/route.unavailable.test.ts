@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -92,6 +93,8 @@ function makeAdminClient(
   };
 }
 
+launchedLiveSwitch();
+
 describe("billing/checkout unavailable rail + staging runtime guards", () => {
   beforeEach(() => {
     adminModule.mockAdminClient = makeAdminClient();
@@ -133,7 +136,7 @@ describe("billing/checkout unavailable rail + staging runtime guards", () => {
     }
   });
 
-  it("isNonProductionRuntime returns false for VERCEL_ENV=\"staging\" — refuses sandbox checkout_mode with 403", async () => {
+  it("bookingAllowed refuses sandbox on VERCEL_ENV=\"staging\" (production by the guard) — refuses sandbox checkout_mode with 403", async () => {
     vi.stubEnv("VERCEL_ENV", "staging");
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;
@@ -146,7 +149,7 @@ describe("billing/checkout unavailable rail + staging runtime guards", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("isNonProductionRuntime returns false for VERCEL_ENV=\"staging\" — rejects sandbox rail URL with 500 even when sandbox_checkout_enabled=true", async () => {
+  it("bookingAllowed refuses sandbox on VERCEL_ENV=\"staging\" (production by the guard) — rejects sandbox rail URL with 500 even when sandbox_checkout_enabled=true", async () => {
     vi.stubEnv("VERCEL_ENV", "staging");
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;

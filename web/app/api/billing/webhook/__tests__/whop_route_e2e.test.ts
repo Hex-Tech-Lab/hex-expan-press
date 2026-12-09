@@ -166,7 +166,10 @@ describe("C4: a validly signed Whop sale through the real route is recorded", ()
     setnx.mockReset();
     setnx.mockResolvedValue(1);
     mkdirSync(salesDir, { recursive: true });
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    // Sandbox booking needs the explicit switch S2 and the I1 identity match (docs/specs/payment-environment-switches.md).
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitwhop");
+    vi.stubEnv("SUPABASE_URL", "https://unitwhop.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");

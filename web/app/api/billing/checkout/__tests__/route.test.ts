@@ -162,6 +162,16 @@ beforeEach(() => {
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
   registryOverride.creemEnabled = false;
+  // I1 (docs/specs/payment-environment-switches.md): sandbox checkout needs the registered sandbox ref to match SUPABASE_URL.
+  // This fixture is the matching database; a test that needs a mismatch overrides SUPABASE_URL itself.
+  vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitchk");
+  vi.stubEnv("SUPABASE_URL", "https://unitchk.supabase.co");
+  // S3: live products are bookable only when the live switch is on. These cases model a launched live product.
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("billing/checkout DB rail in production, fail-closed without rails", () => {

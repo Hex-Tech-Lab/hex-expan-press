@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportPaymentFault } from "./fault_reporter";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CANDIDATE_DIRS = [
@@ -181,9 +182,15 @@ export interface GlobalSettings {
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
-    /** Explicit opt-in for sandbox checkout acceptance (sandbox checkout_mode and sandbox.* rail hosts)
-     *  on non-production runtimes. Default false (fail closed); production always refuses regardless. */
+    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Default false (fail closed). Per environment:
+     *  env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also needs the I1 identity check. */
     sandbox_checkout_enabled: boolean;
+    /** S3: live sales may book. Default false; stays off until launch (a founder decision). Env PAYMENTS_LIVE_BOOKING_ENABLED
+     *  overrides it when set. Live booking does not depend on S2 or the I1 identity check. */
+    live_booking_enabled: boolean;
+    /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
+     *  from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
+    sandbox_database_ref: string;
     /** ISO 3166-1 alpha-2 buyer country codes permitted at checkout (launch: US + DC/territories). */
     allowed_buyer_countries: string[];
   };
@@ -571,6 +578,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
     sandbox_checkout_enabled: false,
+    live_booking_enabled: false,
+    sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
@@ -1105,6 +1114,22 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("sandbox_checkout_enabled");
     }
   }
+  let liveBookingEnabled = defaults.live_booking_enabled;
+  if ("live_booking_enabled" in p) {
+    if (typeof p.live_booking_enabled === "boolean") {
+      liveBookingEnabled = p.live_booking_enabled;
+    } else {
+      fallbacks.push("live_booking_enabled");
+    }
+  }
+  let sandboxDatabaseRef = defaults.sandbox_database_ref;
+  if ("sandbox_database_ref" in p) {
+    if (typeof p.sandbox_database_ref === "string") {
+      sandboxDatabaseRef = p.sandbox_database_ref.trim();
+    } else {
+      fallbacks.push("sandbox_database_ref");
+    }
+  }
   let allowedBuyerCountries = defaults.allowed_buyer_countries;
   if (p.allowed_buyer_countries !== undefined) {
     const list = Array.isArray(p.allowed_buyer_countries)
@@ -1183,6 +1208,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
+    live_booking_enabled: liveBookingEnabled,
+    sandbox_database_ref: sandboxDatabaseRef,
     allowed_buyer_countries: allowedBuyerCountries,
   };
 }
@@ -2401,13 +2428,89 @@ export function isMoneyPath(): boolean {
   );
 }
 
-/** True for runtimes where sandbox rails may book (preview, development, test). The single rule for sandbox refusal:
- *  checkout and the webhook both use it, so a sandbox sale is refused on every production runtime, not only on Vercel. */
-export function isNonProductionRuntime(): boolean {
+// ---------------------------------------------------------------------------
+// Booking switches (docs/specs/payment-environment-switches.md). Explicit, default off, fail closed. Nothing is inferred from
+// VERCEL_ENV, NODE_ENV or the host name. Per environment: an env var wins when set (Vercel sets env per environment); otherwise
+// the global.json value; otherwise off. A booking is refused unless bookingAllowed() says so.
+// ---------------------------------------------------------------------------
+export const BOOKING_ENV_VARS = {
+  sandboxCheckoutEnabled: "PAYMENTS_SANDBOX_CHECKOUT_ENABLED",
+  liveBookingEnabled: "PAYMENTS_LIVE_BOOKING_ENABLED",
+  sandboxDatabaseRef: "PAYMENTS_SANDBOX_DATABASE_REF",
+} as const;
+
+export type BookingMode = "sandbox" | "live";
+
+export interface BookingSwitches {
+  sandboxCheckoutEnabled: boolean;
+  liveBookingEnabled: boolean;
+  sandboxDatabaseRef: string;
+}
+
+function bookingBoolean(envName: string, fromRegistry: boolean | undefined): boolean {
+  const raw = process.env[envName];
+  if (raw === undefined || raw === "") return fromRegistry === true;
+  // Exact match, as the spec says: " true", "TRUE" and "1" are configuration faults, not accepted values.
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  // Refuse (off), and report to the console and Sentry. A fault is never accepted, and never silently ignored.
+  reportPaymentFault(new Error(`${envName} must be exactly "true" or "false" (got an invalid value); booking switch treated as off`), {
+    area: "settings_registry.booking",
+    level: "error",
+    tags: { path: "booking_env_invalid", env: envName },
+  });
+  return false;
+}
+
+/** Resolved switch values for this runtime. `payments` defaults to the registry section so callers and tests share one source. */
+export function resolveBookingSwitches(
+  payments: Pick<GlobalSettings["payments"], "sandbox_checkout_enabled" | "live_booking_enabled" | "sandbox_database_ref"> = GLOBAL.payments,
+): BookingSwitches {
+  const envRef = process.env[BOOKING_ENV_VARS.sandboxDatabaseRef];
+  const registryRef = (payments.sandbox_database_ref ?? "").trim();
+  return {
+    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled),
+    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled),
+    sandboxDatabaseRef: envRef !== undefined && envRef !== "" ? envRef : registryRef,
+  };
+}
+
+/** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
+ *  invalid URL refuses. Same exact-host shape as the Creem test-database check (creem_test_database_ref). */
+export function sandboxDatabaseMatches(ref: string): boolean {
+  const expected = ref.trim();
+  if (expected === "") return false;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  if (!supabaseUrl) return false;
+  try {
+    // https only, with no port and no userinfo: the service key must never travel in cleartext or to a look-alike authority.
+    const u = new URL(supabaseUrl);
+    return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
+  } catch (err) {
+    reportPaymentFault(err, { area: "settings_registry.booking", level: "error", tags: { path: "supabase_url_invalid" } });
+    return false;
+  }
+}
+
+/** True only for a deployment that is production by its own declaration. Used as a refusal, never as a grant: a sandbox sale is
+ *  refused here even when S2 and I1 say yes. VERCEL_ENV=production, or NODE_ENV=production outside Vercel. */
+export function isProductionDeployment(): boolean {
+  // Fail closed: only the two names that are clearly not production (preview, development) count as non-production.
+  // Any other VERCEL_ENV value, including a casing typo such as "Production", is treated as production for this refusal.
   const v = process.env.VERCEL_ENV;
-  if (v === "preview" || v === "development") return true;
-  if (v) return false;
-  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+  if (v !== undefined && v !== "") return v !== "preview" && v !== "development";
+  return process.env.NODE_ENV === "production";
+}
+
+/** The single booking rule (spec section 3). Unknown or missing mode refuses. Sandbox needs S2 and I1, and is refused on any
+ *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
+ *  and S2 is sandbox-only. */
+export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
+  if (mode === "sandbox") {
+    return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
+  }
+  if (mode === "live") return switches.liveBookingEnabled;
+  return false;
 }
 
 // ---------------------------------------------------------------------------

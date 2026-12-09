@@ -1,6 +1,7 @@
 // House title exemption at the checkout route (founder decision, 2026-11-19). A house product (creators.is_house) skips the creator
 // consents C1-C3 and must still match its pinned release digest (house_release_pins). Creator products keep the consent gate.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { isHouseProduct, type ProductRow } from "../checkout-helpers";
@@ -114,6 +115,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+launchedLiveSwitch();
 
 describe("house title: checkout skips creator consents and keeps the pinned release hash", () => {
   it("a house product with no creator consents routes to its rail, and the consents table is never read", async () => {

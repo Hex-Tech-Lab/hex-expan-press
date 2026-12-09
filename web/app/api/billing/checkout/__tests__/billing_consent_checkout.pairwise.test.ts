@@ -1,6 +1,6 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (45 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (52 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: creem is routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
@@ -70,7 +70,9 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 46;
+const EXPECTED_ROW_COUNT = 52;
+/** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
+const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
 const PADDLE_WH_SECRET = "whsec_pairwise_test_secret";
 
@@ -233,6 +235,14 @@ function applyRuntimeEnv(row: PairwiseRow): void {
     vi.stubEnv("VERCEL_ENV", row.vercel_env);
   }
   registryOverride.sandboxCheckoutEnabled = row.sandbox_flag === "true";
+  // I1: the registered sandbox ref, and SUPABASE_URL pointing at it (matches), at another database (mismatch), or no ref (unset).
+  vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", row.sandbox_identity === "unset" ? "" : SANDBOX_DB_REF);
+  vi.stubEnv(
+    "SUPABASE_URL",
+    row.sandbox_identity === "mismatch" ? "https://otherdb.supabase.co" : `https://${SANDBOX_DB_REF}.supabase.co`,
+  );
+  // S3: a live product is bookable only when the live switch is on (spec section 3). Live rows model a launched live product.
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", row.checkout_mode === "live" ? "true" : "");
   const o = GLOBAL.payments.paddle.overlay;
   vi.stubEnv(o.client_token_env, "tok_pw_overlay");
   vi.stubEnv(o.environment_env, row.checkout_mode === "sandbox" ? "sandbox" : "production");
@@ -416,6 +426,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -429,6 +440,30 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(res.headers.get("location")).toBe(LIVE_RAIL_URL);
   });
 
+  it("live product with the live switch S3 off is refused at checkout with 403 (no buyer charged into a refused flow)", async () => {
+    const row: PairwiseRow = {
+      rowNum: 102,
+      consent_kind: "C2_release_approval",
+      decision: "resolved_by_set",
+      provider: "paddle",
+      provider_path: "redirect",
+      checkout_mode: "live",
+      sandbox_flag: "false",
+      sandbox_identity: "matches",
+      vercel_env: "production",
+      product_state: "active_rail",
+      rail_mode: "live",
+      ...US_BUYER,
+      creator_kind: "creator",
+    };
+    applyRuntimeEnv(row);
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    adminModule.mockAdminClient = buildAdminMock(row);
+    const res = await sendCheckout(row, PID);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("resolved_by_set + paddle + redirect + sandbox + sandbox_flag=true + development + sandbox rail succeeds with 302", async () => {
     const row: PairwiseRow = {
       rowNum: 102,
@@ -438,6 +473,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -460,6 +496,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -484,6 +521,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "preview",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -506,6 +544,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "live",
@@ -529,6 +568,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -553,6 +593,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -583,6 +624,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
         provider_path: "overlay",
         checkout_mode: "live",
         sandbox_flag: "false",
+        sandbox_identity: "matches",
         vercel_env: "production",
         product_state: "active_rail",
         rail_mode: "live",

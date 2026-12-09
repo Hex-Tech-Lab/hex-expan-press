@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
 import { verifiedProviderNames } from "../webhook/verifiers";
@@ -17,6 +18,7 @@ import {
   creatorHandleOf,
   isHouseProduct,
   jsonError,
+  liveAllowed,
   parseBuyerQuery,
   parsePostBody,
   resolvePaddleOverlay,
@@ -217,8 +219,18 @@ async function handleCheckout(
     resolvedProduct = lookup.product;
 
     const mode = resolvedProduct.checkout_mode;
-    if (mode !== "live" && !(mode === "sandbox" && sandboxAllowed())) {
-      console.error(`[billing/checkout] product '${product}' is not launched (checkout_mode=${mode ?? "null"})`);
+    const bookable = mode === "live" ? liveAllowed() : mode === "sandbox" && sandboxAllowed();
+    if (!bookable) {
+      // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
+      if (mode === "live" || mode === "sandbox") {
+        reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
+          area: "billing.checkout",
+          level: "warning",
+          tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
+        });
+      } else {
+        console.error(`[billing/checkout] product '${product}' is not launched (checkout_mode=${mode ?? "null"})`);
+      }
       return jsonError(403, "Checkout forbidden: product is not launched");
     }
 
