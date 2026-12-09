@@ -1,6 +1,6 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (45 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (46 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: creem and paddle are routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
@@ -41,12 +41,13 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   return {
     ...actual,
     // Test world only: creem and paddle are routable so their rows reach the rail. Production settings keep creem switched off.
-    // The gate is overridden for both, so a developer-local providers.json cannot disable either rail in this test.
+    // The checkout route's rail gate is overridden for both, so a developer-local providers.json cannot disable these two rails here.
     isEnabledPaymentProvider: (name: string) => name === "creem" || name === "paddle" || actual.isEnabledPaymentProvider(name),
     // Test world only: the exported paymentProviderSetting returns the production defaults, with enabled forced on for creem and paddle.
-    // Limit: registry-internal helpers (allowsDeferredBuyerEmail, paymentProviderProductIdColumn, paymentProviderFieldMap) still read the
-    // local providers.json. A partial local entry replaces the defaults in the loader. Waiver recorded in the PR-1 skill-gate evidence and in
-    // docs/handover/THOS_KYC_ROLLING.md (09 Dec turn log); the registry partial-entry merge is the scheduled fix.
+    // Limit: the override does not reach registry-internal reads. These still read the local providers.json: allowsDeferredBuyerEmail,
+    // paymentProviderProductIdColumn(s), paymentProviderFieldMap, paymentProviderDisplayName, and the webhook verifier path
+    // (verifiedProviderNames). A partial local entry replaces the defaults in the loader. Waiver recorded in the PR-1 skill-gate evidence and
+    // in docs/handover/THOS_KYC_ROLLING.md (09 Dec turn log); the registry partial-entry merge is the scheduled fix.
     paymentProviderSetting: (name: string) => {
       const defaults = (actual.DEFAULT_PAYMENT_PROVIDERS as Record<string, object>)[name];
       if (!defaults) return actual.paymentProviderSetting(name);
