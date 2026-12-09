@@ -1,0 +1,47 @@
+web/app/api/billing/webhook/__tests__/support/audit_store.ts
+  s_0c865bbd36aa90::t_4edd9e07e93b93 1-38
+web/app/api/billing/webhook/[route]/route.ts
+  s_0c865bbd36aa90::t_913095a8cb8c42 19
+web/app/api/billing/webhook/__tests__/creem-switched-off.test.ts
+  s_0c865bbd36aa90::t_997f34feeb6788 64,66-67
+web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts
+  s_0c865bbd36aa90::t_da21f12c7b34d4 148
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_0c865bbd36aa90::t_4e948e7cd8716d 148,161,178,182
+web/app/api/billing/webhook/__tests__/in-flight.test.ts
+  s_0c865bbd36aa90::t_e95659f4e475ac 6,24-35,52
+web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts
+  s_0c865bbd36aa90::t_6f5a1f6b1eeec7 71
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_0c865bbd36aa90::t_6c006162e56726 147
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_0c865bbd36aa90::t_37a97c8f67193c 54-55
+web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts
+  s_0c865bbd36aa90::t_9abc8d52f23bdf 152,170
+web/app/api/billing/webhook/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_202efc06cca781 19,54-65,90,196-200
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_0c865bbd36aa90::t_40309a529cd325 55-56,93
+web/app/api/billing/webhook/__tests__/transient_classification.test.ts
+  s_0c865bbd36aa90::t_0ad732d7f19f68 3,51-62,76,81
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_0c865bbd36aa90::t_22b1f857119b49 108,140
+web/app/api/billing/webhook/handler.ts
+  s_0c865bbd36aa90::t_3134e7a4037b98 8,111,113,116-121,146,165,182,193,235,237-243,246-251,255-269,280,288,298,312,337,339,349-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d38d977a86b0610908923c01368ad11bdcc109ab",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
