@@ -1,0 +1,20 @@
+src/adapters/payments/__tests__/refund_claim_overlap.test.ts
+  s_0c865bbd36aa90::t_bf771212a86498 1-5,7-9,19-51
+  s_0c865bbd36aa90::t_df967d63d78ed1 6,10-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "708a6ffdfa595f13f31d197979c7c642345c5967",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
