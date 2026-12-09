@@ -1,6 +1,7 @@
 import { PolarAdapter } from "../../../../../src/adapters/payments/polar.adapter";
 import { PaddleAdapter } from "../../../../../src/adapters/payments/paddle.adapter";
 import { CreemAdapter } from "../../../../../src/adapters/payments/creem.adapter";
+import { WhopAdapter } from "../../../../../src/adapters/payments/whop.adapter";
 import { LegacyPaymentAdapterWrapper } from "../../../../../src/adapters/payments/legacy.adapter";
 import type { PaymentProviderPort } from "../../../../../src/domain/payments/payments.port";
 import { fastspringProvider } from "../../../../../payments/src/providers/fastspring";
@@ -17,15 +18,16 @@ const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
   polar: () => new PolarAdapter(),
   paddle: () => new PaddleAdapter(),
   creem: () => new CreemAdapter(),
+  whop: () => new WhopAdapter(),
   fungies: () => new LegacyPaymentAdapterWrapper(fungiesProvider),
   lemonsqueezy: () => new LegacyPaymentAdapterWrapper(lemonsqueezyProvider),
   payhip: () => new LegacyPaymentAdapterWrapper(payhipProvider),
   fastspring: () => new LegacyPaymentAdapterWrapper(fastspringProvider),
 };
 
-// Every registered provider with a reviewed verifier is instantiated from PAYMENT_PROVIDERS. The launch switch
-// (providers.json "enabled", or the inline defaults) decides which ones are offered a request. A switched-off
-// provider's verifier is offered a request only to recognise a signed delivery for manual-review recording.
+// Every registered provider with a reviewed verifier is instantiated from PAYMENT_PROVIDERS. Each provider has one endpoint
+// (webhookEndpoint, ADR 0069). The launch switch (providers.json "enabled", or the inline defaults) decides whether a
+// verified delivery is processed or recorded for manual review. It never decides which provider a delivery belongs to.
 /** Builds webhook verifier adapters for every registered provider in `providers` (defaults to `PAYMENT_PROVIDERS`). */
 export function buildWebhookVerifiers(
   providers: Record<string, PaymentProviderSetting> = PAYMENT_PROVIDERS,
@@ -38,20 +40,18 @@ export function buildWebhookVerifiers(
   return out;
 }
 
-/** Every registered provider with a verifier here, switched on or not. */
-export function allVerifiers() {
-  return buildWebhookVerifiers();
-}
-
-/** The verifiers offered a request: only those whose provider is switched on. */
-export function routableVerifiers() {
-  return buildWebhookVerifiers().filter((a) => isEnabledPaymentProvider(a.providerName));
-}
-
-/** Verifiers for switched-off providers. Used only to recognise a signed delivery for a switched-off rail, so it is
- *  recorded for manual review instead of vanishing. Never used to process a sale. */
-export function switchedOffVerifiers() {
-  return buildWebhookVerifiers().filter((a) => !isEnabledPaymentProvider(a.providerName));
+/** The one verifier for a provider's own endpoint, found by its registry `route` token (ADR 0069). The URL names the
+ *  provider, and that provider's secret must verify the delivery, so no other verifier is offered the request. `enabled`
+ *  is the launch switch: a switched-off endpoint only records a verified delivery for manual review. Undefined for an
+ *  unknown route, or a route with no reviewed verifier. */
+export function webhookEndpoint(route: string): { adapter: PaymentProviderPort; enabled: boolean } | undefined {
+  for (const [name, setting] of Object.entries(PAYMENT_PROVIDERS)) {
+    if (setting.route !== route) continue;
+    const factory = VERIFIER_FACTORIES[name];
+    if (!factory) return undefined;
+    return { adapter: factory(), enabled: isEnabledPaymentProvider(name) };
+  }
+  return undefined;
 }
 
 /** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer. */

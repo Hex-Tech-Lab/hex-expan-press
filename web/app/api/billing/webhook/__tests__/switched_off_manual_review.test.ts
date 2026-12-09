@@ -3,7 +3,8 @@
 // refused with the same 400 and writes nothing. Nothing reaches the ledger in either case.
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 import { standardWebhookHeaders } from "./support/webhook_signer";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);

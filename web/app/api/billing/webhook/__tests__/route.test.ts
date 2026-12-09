@@ -19,7 +19,8 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 
 // The handler only consumes .body/.headers at runtime — the NextRequest
 // wrapper fields are unused, so plain Requests are cast for type-checking.

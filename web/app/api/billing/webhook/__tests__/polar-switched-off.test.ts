@@ -3,7 +3,8 @@
 // off a delivery that would otherwise verify is refused and never reaches the ledger.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 import { standardWebhookHeaders } from "./support/webhook_signer";
 
 // Hermetic: a local data/settings/providers.json must not change the switch, and the sales ledger must never be

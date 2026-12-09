@@ -8,7 +8,8 @@ import { standardWebhookHeaders } from "./support/webhook_signer";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { appendSale, SaleRecord } from "../../../../../../payments/src/ledger.ts";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 

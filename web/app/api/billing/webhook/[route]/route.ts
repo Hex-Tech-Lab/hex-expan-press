@@ -1,0 +1,21 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createWebhookHandler } from "../handler";
+import { webhookEndpoint } from "../verifiers";
+
+export const runtime = "nodejs";
+
+// One endpoint per provider (ADR 0069). The URL names the provider's registry route, and that provider's own secret must
+// verify the delivery. Only that provider's verifier is offered the request, so a delivery signed by one provider cannot
+// reach another provider's verifier. An unknown route is answered 404 Not Found, before any body is read or audited.
+export async function POST(request: NextRequest, { params }: { params: Promise<{ route: string }> }) {
+  const { route } = await params;
+  const endpoint = webhookEndpoint(route);
+  if (!endpoint) {
+    return NextResponse.json({ ok: false, error: "Not Found" }, { status: 404 });
+  }
+  const handler = createWebhookHandler(
+    () => (endpoint.enabled ? [endpoint.adapter] : []),
+    () => (endpoint.enabled ? [] : [endpoint.adapter]),
+  );
+  return handler(request);
+}

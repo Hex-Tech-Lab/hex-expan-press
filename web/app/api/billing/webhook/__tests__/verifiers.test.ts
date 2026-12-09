@@ -6,15 +6,18 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...actual, existsSync: () => false };
 });
 
-import { buildWebhookVerifiers, routableVerifiers, verifiedProviderNames } from "../verifiers";
-import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
+import { buildWebhookVerifiers, verifiedProviderNames } from "../verifiers";
+import { DEFAULT_PAYMENT_PROVIDERS, isEnabledPaymentProvider } from "../../../../../../payments/src/settings_registry";
+
+/** The verifiers whose provider is switched on (processed), in registry order. */
+const routableVerifiers = () => buildWebhookVerifiers().filter((a) => isEnabledPaymentProvider(a.providerName));
 
 // Pins the real switch through the route's verifier list (not a mocked switch): with the inline defaults,
-// only Paddle is offered requests. Registered switched-off providers are still built from PAYMENT_PROVIDERS
+// only Whop is switched on. Registered switched-off providers are still built from PAYMENT_PROVIDERS
 // so config-only activation works and switched-off deliveries can be audited for manual review.
 describe("webhook verifier list follows the launch switch and registry (B-03)", () => {
-  it("offers only Paddle, and not the switched-off providers", () => {
-    expect(routableVerifiers().map((a) => a.providerName)).toEqual(["paddle"]);
+  it("offers only Whop, and not the switched-off providers", () => {
+    expect(routableVerifiers().map((a) => a.providerName)).toEqual(["whop"]);
   });
 
   // Invariant: a provider switched on in the defaults must have a verifier here, or buyers would be sent to a

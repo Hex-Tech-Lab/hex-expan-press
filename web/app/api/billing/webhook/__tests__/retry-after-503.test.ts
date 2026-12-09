@@ -12,7 +12,8 @@ vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () =>
   }),
 }));
 
-import { POST } from "../route";
+import { POST as routePost } from "../[route]/route";
+const POST = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 const post = () =>

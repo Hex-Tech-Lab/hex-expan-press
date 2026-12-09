@@ -234,7 +234,8 @@ export async function processBillingWebhookUseCase(
   req: ProcessWebhookRequest,
   adapters: PaymentProviderPort[]
 ): Promise<ConflictPendingOutcome | void> {
-  // 1. Signature-based routing — identity established from cryptographic evidence, never URL
+  // 1. The adapter for this endpoint (ADR 0069). The route chose it and its own secret must verify the delivery in step 2.
+  //    The claim below is a shape check on that one adapter; it does not pick a provider, so no other provider can take the delivery.
   let matchedAdapter: PaymentProviderPort | undefined;
   for (const adapter of adapters) {
     if (adapter.canHandleWebhook(req.headers, req.body)) {

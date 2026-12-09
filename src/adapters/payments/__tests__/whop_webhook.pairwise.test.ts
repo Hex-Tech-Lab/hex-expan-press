@@ -7,6 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "standardwebhooks";
 
+// Use the inline registry defaults, not a local data/settings/providers.json. A providers file that omits a rail
+// makes the rail's tests fail for a reason unrelated to the code under test, so the expected rails are fixed on every machine.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, existsSync: () => false };
+});
+
 vi.mock("@whop/sdk", () => ({
   WhopClient: vi.fn(function () {
     return { paymentQuotes: { retrieve: vi.fn() } };

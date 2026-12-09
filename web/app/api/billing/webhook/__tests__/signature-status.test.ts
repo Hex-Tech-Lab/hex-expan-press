@@ -13,7 +13,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 

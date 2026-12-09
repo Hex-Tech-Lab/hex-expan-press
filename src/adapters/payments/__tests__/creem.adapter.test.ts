@@ -3,6 +3,13 @@ import crypto from "node:crypto";
 import { CreemAdapter } from "../creem.adapter.ts";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../payments/src/settings_registry.ts";
 
+// Use the inline registry defaults, not a local data/settings/providers.json. A providers file that omits a rail
+// makes the rail's tests fail for a reason unrelated to the code under test, so the expected rails are fixed on every machine.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, existsSync: () => false };
+});
+
 const SECRET = "whsec_test_creem_fixture";
 
 function sign(body: string, secret = SECRET): string {

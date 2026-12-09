@@ -142,8 +142,8 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
         { status: 503, headers: retryAfterHeaders() },
       );
     }
-    // No switched-on rail claimed this signature. If a switched-off rail does, the delivery is a real sale for a
-    // rail we are not taking: record it for manual review rather than let it vanish. Unclaimed traffic falls
+    // The endpoint's rail did not verify this delivery. If it is switched off and the delivery is signed for it, the
+    // delivery is a real sale for a rail we are not taking: record it for manual review rather than let it vanish. Unclaimed traffic falls
     // through to the generic 400 below and writes no row.
     if (err instanceof WebhookValidationError && (err as { senderVerified?: boolean }).senderVerified === false) {
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));

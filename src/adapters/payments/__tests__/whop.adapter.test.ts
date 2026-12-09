@@ -4,6 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Webhook } from "standardwebhooks";
 import type { IgnoredEvent, SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
 
+// Use the inline registry defaults, not a local data/settings/providers.json. A providers file that omits the Whop rail
+// would make every test here fail with 500 "provider not configured", so the expected rail is fixed on every machine.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, existsSync: () => false };
+});
+
 const retrieveQuoteMock = vi.fn();
 const whopClientCtorMock = vi.fn(function () {
   return {

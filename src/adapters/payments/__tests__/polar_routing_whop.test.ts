@@ -1,10 +1,16 @@
-// Polar and Whop both send Standard Webhooks headers. The default registry order is [whop, polar], but PolarAdapter claims
-// refund.created by event type alone, so it also claims a Whop refund.created whichever order the verifiers run in. The
-// last block below fixes the order to [Polar, Whop] to pin the sale routing. The refund.created collision is a tracked
-// KYC-path item, not solved here.
-import { describe, it, expect } from "vitest";
+// Polar and Whop both send Standard Webhooks headers, and both claim refund.created from the event type alone.
+// Since ADR 0069 the endpoint picks the provider (its URL) and that provider's secret verifies the delivery, so the
+// claim is a shape check on one adapter. It no longer selects a provider. The tests below pin the claim shapes.
+import { describe, it, expect, vi } from "vitest";
 import { PolarAdapter } from "../polar.adapter";
 import { WhopAdapter } from "../whop.adapter";
+
+// Use the inline registry defaults, not a local data/settings/providers.json. A providers file that omits a rail
+// makes the rail's tests fail for a reason unrelated to the code under test, so the expected rails are fixed on every machine.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, existsSync: () => false };
+});
 
 const STANDARD_HEADERS = {
   "webhook-id": "msg_route_1",

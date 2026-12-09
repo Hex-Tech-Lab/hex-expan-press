@@ -26,7 +26,8 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { POST } from "../route";
+import { POST as routePost } from "../[route]/route";
+const POST = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "paddle" }) });
 
 const post = () =>
   POST(new Request("https://expanpress.com/api/billing/webhook", {

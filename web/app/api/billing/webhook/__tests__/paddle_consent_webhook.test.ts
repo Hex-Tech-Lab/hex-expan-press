@@ -80,10 +80,10 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOrig
 
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { createWebhookHandler } from "../handler";
-import { routableVerifiers } from "../verifiers";
+import { webhookEndpoint } from "../verifiers";
 
 const PADDLE_SECRET = crypto.randomBytes(16).toString("hex");
-const POST = createWebhookHandler(() => routableVerifiers());
+const POST = createWebhookHandler(() => [webhookEndpoint("paddle")!.adapter]);
 
 function signPaddle(ts: string, body: string): string {
   const h1 = crypto.createHmac("sha256", Buffer.from(PADDLE_SECRET, "utf8")).update(`${ts}:${body}`, "utf8").digest("hex");

@@ -14,7 +14,12 @@ import crypto from "node:crypto";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+type RouteRequest = Parameters<typeof routePost>[0];
+// Each rail has its own endpoint (ADR 0069). The allowlist is now the set of endpoints, so each request names its provider.
+const postLemonSqueezy = (req: RouteRequest) => routePost(req, { params: Promise.resolve({ route: "lemonsqueezy" }) });
+const postPayhip = (req: RouteRequest) => routePost(req, { params: Promise.resolve({ route: "payhip" }) });
+const postPolar = (req: RouteRequest) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
@@ -135,7 +140,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
   it("a VALIDLY LemonSqueezy-signed order_created is NOT accepted as a sale (400, no ledger/order write, no lock)", async () => {
     vi.stubEnv("LEMONSQUEEZY_WEBHOOK_SECRET", LS_SECRET);
     const sig = crypto.createHmac("sha256", Buffer.from(LS_SECRET, "utf8")).update(LS_PAYLOAD).digest("hex");
-    const res = await billingPost(
+    const res = await postLemonSqueezy(
       asNextRequest(
         new Request(WEBHOOK_URL, {
           method: "POST",
@@ -153,7 +158,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
 
   it("a Payhip-style request (static signature in the body) is NOT accepted as a sale (400, no ledger/order write, no lock)", async () => {
     vi.stubEnv("PAYHIP_WEBHOOK_SECRET", PAYHIP_SECRET);
-    const res = await billingPost(
+    const res = await postPayhip(
       asNextRequest(
         new Request(WEBHOOK_URL, {
           method: "POST",
@@ -183,7 +188,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
         customer: { email: "buyer@example.com" },
       },
     });
-    const res = await billingPost(
+    const res = await postPolar(
       asNextRequest(
         new Request(WEBHOOK_URL, {
           method: "POST",
