@@ -43,8 +43,9 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     // Test world only: creem and paddle are routable so their rows reach the rail. Production settings keep creem switched off.
     // The gate is overridden for both, so a developer-local providers.json cannot disable either rail in this test.
     isEnabledPaymentProvider: (name: string) => name === "creem" || name === "paddle" || actual.isEnabledPaymentProvider(name),
-    // Test world only: provider capabilities come from the production defaults, not from a developer-local providers.json.
-    // A partial local entry replaces the defaults in the loader and would drop the Paddle buyer_email_param and the Creem product id.
+    // Test world only: the exported paymentProviderSetting returns the production defaults, which is what the checkout route reads.
+    // Limit: registry-internal helpers (allowsDeferredBuyerEmail, paymentProviderProductIdColumn, paymentProviderFieldMap) still read the
+    // local providers.json. A partial local entry replaces the defaults in the loader. Recorded as a waiver; the KYC registry-merge item removes it.
     paymentProviderSetting: (name: string) => {
       const defaults = (actual.DEFAULT_PAYMENT_PROVIDERS as Record<string, object>)[name];
       if (!defaults) return actual.paymentProviderSetting(name);
