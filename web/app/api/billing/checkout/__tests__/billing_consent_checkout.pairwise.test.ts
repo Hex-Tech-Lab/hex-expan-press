@@ -2,7 +2,7 @@
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
 // Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (45 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
-// Test world only: creem is routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
+// Test world only: creem and paddle are routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
