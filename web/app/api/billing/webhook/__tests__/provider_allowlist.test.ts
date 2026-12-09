@@ -149,7 +149,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
         }),
       ),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(supa.writes.filter((w) => w.table !== "audit_log")).toHaveLength(0);
     expect(supa.writes.every((w) => (w.row as { event?: string }).event === "WEBHOOK_PROVIDER_SWITCHED_OFF")).toBe(true);
     expect(ledgerRows()).toHaveLength(0);
@@ -167,7 +167,7 @@ describe("billing webhook provider allowlist (sharp-edges audit 2026-10-01)", ()
         }),
       ),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(supa.writes.filter((w) => w.table !== "audit_log")).toHaveLength(0);
     expect(supa.writes.every((w) => (w.row as { event?: string }).event === "WEBHOOK_PROVIDER_SWITCHED_OFF")).toBe(true);
     expect(ledgerRows()).toHaveLength(0);

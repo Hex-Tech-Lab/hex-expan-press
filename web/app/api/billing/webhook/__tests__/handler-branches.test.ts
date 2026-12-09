@@ -145,7 +145,7 @@ describe("billing webhook handler: edge branches", () => {
     const res = await handler(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "{}" })),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts).toHaveLength(1);
     expect(state.inserts[0]).toMatchObject({ event: "WEBHOOK_TERMINAL_REJECT" });
   });
@@ -158,7 +158,7 @@ describe("billing webhook handler: edge branches", () => {
           throw { httpStatus: 503 };
         },
       }) as never,
-    ]);
+    ], undefined, "paddle");
     const res503 = await handler503(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "not-json{" })),
     );
@@ -175,11 +175,11 @@ describe("billing webhook handler: edge branches", () => {
           throw { httpStatus: 422 };
         },
       }) as never,
-    ]);
+    ], undefined, "paddle");
     const res422 = await handler422(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "not-json{" })),
     );
-    expect(res422.status).toBe(422);
+    expect(res422.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts[0]).toMatchObject({
       event: "WEBHOOK_TERMINAL_REJECT",
       details: { provider: "paddle", reason: "unknown" },

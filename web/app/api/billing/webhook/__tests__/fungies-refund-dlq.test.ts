@@ -145,7 +145,7 @@ describe("fungies refund via real webhook route (amount_unverifiable → manual 
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
 
     // Row 1: the manual-review flag; row 2: the terminal-reject quarantine the
     // 400 now writes (post-auth terminal 4xx must live outside the provider's

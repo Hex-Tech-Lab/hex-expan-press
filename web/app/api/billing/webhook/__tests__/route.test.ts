@@ -16,7 +16,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 // signed refund without an amount is refused, a tampered body is refused 401,
 // oversized streamed bodies are rejected 413 mid-read (no Content-Length
 // trust), and multi-byte UTF-8 survives byte-exactly through Buffer.concat.
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { standardWebhookHeaders } from "./support/webhook_signer";
 import type { NextRequest } from "next/server";
 import { POST as routePost } from "../[route]/route";
@@ -51,6 +51,18 @@ const IGNORED_PAYLOAD = JSON.stringify({
   },
 });
 
+// Audit store (spec D4, C5): a terminal reject is recorded before the 2xx answer, so the audit write must succeed here.
+const auditStore = vi.hoisted(() => ({ writes: [] as Array<{ table: string; row: unknown }> }));
+vi.mock("@supabase/supabase-js", async () => (await import("./support/audit_store")).auditOnlySupabaseModule(auditStore));
+beforeEach(() => {
+  auditStore.writes.length = 0;
+  vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("billing webhook native route (Wave 6)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -75,7 +87,7 @@ describe("billing webhook native route (Wave 6)", () => {
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
   });
 
   it("rejects a tampered body with 401 when signatures are enforced", async () => {
@@ -181,6 +193,10 @@ describe("billing webhook route with the DEFAULT registry (no Polar override)", 
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(IGNORED_PAYLOAD), body: IGNORED_PAYLOAD })),
     );
-    expect(res.status).not.toBe(200);
+    // Switched off: no sale is booked. The verified delivery is recorded for manual review, then acknowledged (spec D4).
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ recorded: true });
+    expect(auditStore.writes.filter((w) => w.table === "orders")).toHaveLength(0);
+    expect(auditStore.writes.some((w) => w.table === "audit_log")).toBe(true);
   });
 });

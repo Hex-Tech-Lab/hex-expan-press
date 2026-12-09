@@ -5,6 +5,7 @@ import { WebhookValidationError } from "../../../../../src/domain/webhook/webhoo
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
@@ -107,11 +108,17 @@ type TerminalAuditEvent = "WEBHOOK_TERMINAL_REJECT" | "WEBHOOK_PROVIDER_SWITCHED
 export function createWebhookHandler(
   buildAdapters: () => WebhookAdapters,
   buildSwitchedOffAdapters: () => WebhookAdapters = () => [],
+  endpointProvider?: string,
 ): (request: NextRequest) => Promise<NextResponse> {
-  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters());
+  return (request) => handleWebhook(request, buildAdapters(), buildSwitchedOffAdapters(), endpointProvider);
 }
 
-async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, switchedOffAdapters: WebhookAdapters): Promise<NextResponse> {
+async function handleWebhook(
+  request: NextRequest,
+  adapters: WebhookAdapters,
+  switchedOffAdapters: WebhookAdapters,
+  endpointProvider: string | undefined,
+): Promise<NextResponse> {
   // One overall deadline for this request, counted from its start (payments.webhook_total_budget_ms). The sale write is never cut
   // short; the lookup, link and receipt take only what is left, and past it the answer is a 503 with Retry-After.
   const deadlineAt = webhookDeadlineAt();
@@ -136,7 +143,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // persisted yet — never 200 here (the holder may still fail). 503 +
     // Retry-After makes the provider redeliver.
     if (err instanceof Error && err.name === "WebhookInFlightError") {
-      await audit503({ ...auditContext(headers, body), reason: "idempotency_lock_in_flight" }, deadlineAt);
+      await audit503({ ...auditContext(headers, body, endpointProvider), reason: "idempotency_lock_in_flight" }, deadlineAt);
       return NextResponse.json(
         { ok: false, error: "In flight — retry" },
         { status: 503, headers: retryAfterHeaders() },
@@ -155,8 +162,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // the raw event is quarantined durably (sha256 + provider + sale id — the raw body
     // itself is NOT stored: webhook bodies carry buyer PII and audit_log must not).
     if (err instanceof OrderSchemaError) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err.name);
-      return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+      return terminalAck(headers, bodyBuffer, err.name, "Bad Request", endpointProvider, deadlineAt);
     }
     // Typed classification only. Message text is never inspected: a transient failure can mention
     // "validation failed" and must stay retryable (500), not become a terminal 400.
@@ -173,7 +179,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     const error = status === 401 ? "Unauthorized" : status === 503 ? "Temporarily unavailable — retry" : status === 500 ? "Internal Server Error" : "Bad Request";
     if (status === 503) {
       // Error name only: messages can carry buyer data (e.g. an email lookup failure).
-      await audit503({ ...auditContext(headers, body), reason: err instanceof Error ? err.name : "unknown" }, deadlineAt);
+      await audit503({ ...auditContext(headers, body, endpointProvider), reason: err instanceof Error ? err.name : "unknown" }, deadlineAt);
     }
     // Post-authentication terminal 4xx (validation 400s, semantic 422s —
     // everything except a 401 unauthenticated reject) is final for this
@@ -184,7 +190,7 @@ async function handleWebhook(request: NextRequest, adapters: WebhookAdapters, sw
     // audit_log inserts per request (external review PR #78). 503s are already
     // audited via auditBounded above.
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
-      await quarantineTerminalEvent(headers, bodyBuffer, err instanceof Error ? err.name : "unknown");
+      return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt);
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
@@ -226,26 +232,41 @@ async function refuseSwitchedOffDelivery(
     else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
-  const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
+  const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", rail.providerName, `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
   if (!recorded) return unavailable();
-  return refusalStatus === 422
-    ? NextResponse.json({ ok: false, error: "Unprocessable Entity" }, { status: 422 })
-    : NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+  // Recorded for manual review, so this is a terminal refusal: answer 2xx (spec D4), or the provider retries it.
+  reportPaymentFault(new Error(`switched-off delivery recorded for review: ${rail.providerName}`), {
+    area: "webhook.switched_off",
+    level: "warning",
+    tags: { path: "provider_switched_off", provider: rail.providerName },
+  });
+  return NextResponse.json({ ok: false, error: refusalStatus === 422 ? "Unprocessable Entity" : "Bad Request", recorded: true }, { status: 200 });
 }
 
-/** Terminal-reject quarantine: the provider stops retrying on this response, so the
- *  rejected event must live somewhere besides the provider's redelivery queue. Durable
- *  audit row keyed by the payload sha256 of the RAW BYTES (NOT the body itself — buyer
- *  PII; and not the decoded string — distinct invalid-UTF-8 payloads must not collapse
- *  to one digest). Best-effort: a quarantine write failure must never change the
- *  already-computed response. */
-async function quarantineTerminalEvent(
+/** A verified terminal reject (spec D4 in docs/specs/whop-webhook-connector.md). Every rail retries a non-2xx answer, so a
+ *  4xx here would start a retry chain. The reject is therefore recorded first (audit row keyed by the payload sha256 of the
+ *  RAW BYTES: buyer PII is never stored, and distinct invalid-UTF-8 payloads do not collapse to one digest). Only once the
+ *  row is durable is the answer 2xx. If the row cannot be written, the delivery is the only trace of it, so the answer is
+ *  503 with Retry-After and the provider redelivers. Every terminal reject is reported to Sentry, never silent. */
+async function terminalAck(
   headers: Record<string, string | string[] | undefined>,
   bodyBuffer: Buffer,
   reason: string,
-): Promise<void> {
-  // Bounded write; the quarantine outcome is not reported to the provider.
-  await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT");
+  error: string,
+  endpointProvider: string | undefined,
+  deadlineAt: number,
+): Promise<NextResponse> {
+  const recorded = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", endpointProvider);
+  if (!recorded) {
+    await audit503({ ...auditContext(headers, bodyBuffer.toString("utf8"), endpointProvider), reason: "terminal_reject_unrecorded" }, deadlineAt);
+    return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
+  }
+  reportPaymentFault(new Error(`verified terminal reject recorded: ${reason}`), {
+    area: "webhook.terminal_reject",
+    level: "warning",
+    tags: { path: "terminal_reject", provider: endpointProvider ?? "unknown" },
+  });
+  return NextResponse.json({ ok: false, error, recorded: true }, { status: 200 });
 }
 
 /** Same bounded write as the quarantine, but reports whether the audit row was actually written. A switched-off
@@ -256,6 +277,7 @@ function auditTerminalBounded(
   bodyBuffer: Buffer,
   reason: string,
   event: TerminalAuditEvent,
+  provider: string | undefined,
   idempotencyKey?: string,
 ): Promise<boolean> {
   const controller = new AbortController();
@@ -263,7 +285,7 @@ function auditTerminalBounded(
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => { controller.abort(); resolve(false); }, GLOBAL.payments.http_timeout_ms);
   });
-  return Promise.race([writeTerminalAudit(headers, bodyBuffer, reason, controller.signal, event, idempotencyKey), timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([writeTerminalAudit(headers, bodyBuffer, reason, controller.signal, event, provider, idempotencyKey), timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Writes one terminal audit row. Resolves true only when the row was written. Never throws. */
@@ -273,6 +295,7 @@ async function writeTerminalAudit(
   reason: string,
   signal: AbortSignal,
   event: TerminalAuditEvent,
+  provider: string | undefined,
   idempotencyKey?: string,
 ): Promise<boolean> {
   try {
@@ -286,7 +309,7 @@ async function writeTerminalAudit(
     const supabase = createClient(url, key);
     const row = {
       event,
-      details: { ...auditContext(headers, bodyBuffer.toString("utf8")), reason, payload_sha256: createHash("sha256").update(bodyBuffer).digest("hex") },
+      details: { ...auditContext(headers, bodyBuffer.toString("utf8"), provider), reason, payload_sha256: createHash("sha256").update(bodyBuffer).digest("hex") },
     };
     // A keyed row is written with ON CONFLICT DO NOTHING (same pattern as the manual-review refund flag), so a retry
     // after a timeout that still committed does not duplicate the record. The audit row is append-only: no UPDATE.
@@ -311,8 +334,9 @@ export async function insertTerminalRejectAudit(
   reason: string,
   signal: AbortSignal,
   event: TerminalAuditEvent = "WEBHOOK_TERMINAL_REJECT",
+  provider?: string,
 ): Promise<void> {
-  await writeTerminalAudit(headers, bodyBuffer, reason, signal, event);
+  await writeTerminalAudit(headers, bodyBuffer, reason, signal, event, provider);
 }
 
 /** Every 503 tells the provider when to redeliver (value from the settings registry). */
@@ -322,13 +346,13 @@ function retryAfterHeaders(): Record<string, string> {
 
 /** Best-effort provider/sale for audit context — parsed defensively; a
  *  malformed body must never break the 503 response itself. */
-function auditContext(headers: Record<string, string | string[] | undefined>, body: string): { provider?: string; sale_id?: string } {
-  const provider =
-    headers["paddle-signature"] !== undefined ? "paddle"
-    : headers["webhook-signature"] !== undefined ? "polar"
-    : headers["x-fngs-signature"] !== undefined ? "fungies"
-    : headers["creem-signature"] !== undefined ? "creem"
-    : undefined;
+// The provider is the endpoint's own provider (ADR 0069). It is never guessed from header names: Whop and the other
+// Standard Webhooks rail share `webhook-signature`, so a header guess mislabels the row.
+function auditContext(
+  _headers: Record<string, string | string[] | undefined>,
+  body: string,
+  provider: string | undefined,
+): { provider?: string; sale_id?: string } {
   try {
     const parsed = JSON.parse(body) as { data?: { id?: unknown; transaction_id?: unknown } };
     const saleId = typeof parsed?.data?.transaction_id === "string" ? parsed.data.transaction_id : typeof parsed?.data?.id === "string" ? parsed.data.id : undefined;

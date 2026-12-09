@@ -52,8 +52,8 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
 
   it("a genuine signed sale for the off rail: 400, one WEBHOOK_PROVIDER_SWITCHED_OFF row, no ledger", async () => {
     const res = await post(standardWebhookHeaders(KEY, "whid_off_mr_0001", PAYLOAD), PAYLOAD);
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ ok: false, error: "Bad Request" });
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
+    expect(await res.json()).toEqual({ ok: false, error: "Bad Request", recorded: true });
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({
       event: "WEBHOOK_PROVIDER_SWITCHED_OFF",
@@ -90,7 +90,7 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
   it("a correctly signed but malformed delivery for the off rail: recorded, then 400", async () => {
     const bad = JSON.stringify({ type: "order.paid", data: { id: "ord_off_mr_bad" } });
     const res = await post(standardWebhookHeaders(KEY, "whid_off_mr_0008", bad), bad);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({ event: "WEBHOOK_PROVIDER_SWITCHED_OFF" });
   });

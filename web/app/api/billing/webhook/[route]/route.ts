@@ -16,6 +16,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const handler = createWebhookHandler(
     () => (endpoint.enabled ? [endpoint.adapter] : []),
     () => (endpoint.enabled ? [] : [endpoint.adapter]),
+    endpoint.adapter.providerName,
   );
   return handler(request);
 }
