@@ -40,9 +40,10 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
   return {
     ...actual,
-    // Test world only: creem is routable so its rows reach the rail. Production settings keep creem switched off.
-    isEnabledPaymentProvider: (name: string) => name === "creem" || actual.isEnabledPaymentProvider(name),
-    // Test world only: provider capabilities come from the production defaults, never from a developer-local providers.json.
+    // Test world only: creem and paddle are routable so their rows reach the rail. Production settings keep creem switched off.
+    // The gate is overridden for both, so a developer-local providers.json cannot disable either rail in this test.
+    isEnabledPaymentProvider: (name: string) => name === "creem" || name === "paddle" || actual.isEnabledPaymentProvider(name),
+    // Test world only: provider capabilities come from the production defaults, not from a developer-local providers.json.
     // A partial local entry replaces the defaults in the loader and would drop the Paddle buyer_email_param and the Creem product id.
     paymentProviderSetting: (name: string) => {
       const defaults = (actual.DEFAULT_PAYMENT_PROVIDERS as Record<string, object>)[name];
