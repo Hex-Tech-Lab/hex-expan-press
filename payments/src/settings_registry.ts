@@ -23,7 +23,12 @@ type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; da
 function readRegistryEnv(name: string): RegistryRead | undefined {
   const envName = `EXPAN_SETTINGS_${name.replace(/\.json$/, "").toUpperCase()}`;
   const raw = process.env[envName];
-  if (raw === undefined || raw.trim() === "") return undefined;
+  if (raw === undefined) return undefined;
+  if (raw.trim() === "") {
+    registryFault(`${envName} is set but blank — ignored; the disk file or inline defaults apply`, "warning", "env_blank");
+    return undefined;
+  }
+  registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -64,7 +69,8 @@ function readRegistryResult(name: string): RegistryRead {
       registryFault(`${p} is not a JSON object — skipped`, "error", "file_not_object");
       sawInvalid = true;
     } catch (err) {
-      registryFault(`${p} unreadable/invalid JSON — skipped: ${err instanceof Error ? err.message : String(err)}`, "error", "file_unreadable");
+      // Report the error name and the path only: a parser message can echo part of the file, and the file holds route tokens.
+      registryFault(`${p} unreadable/invalid JSON — skipped (${err instanceof Error ? err.name : "non-Error"})`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }

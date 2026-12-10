@@ -377,7 +377,7 @@ describe("settings delivered as environment variables", () => {
     const fr = await import("../src/fault_reporter");
     const calls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "env_invalid_json");
     expect(calls.length).toBeGreaterThan(0);
-    for (const call of calls) expect(JSON.stringify(call)).not.toContain("secret_marker_value");
+    for (const [err] of calls) expect((err as Error).message).not.toContain("secret_marker_value");
   });
 
   it("in production, a missing providers source is an error, not a warning", async () => {
@@ -388,5 +388,31 @@ describe("settings delivered as environment variables", () => {
       expect.any(Error),
       expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "file_missing" }) }),
     );
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("providers.json") }),
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+
+  it("an environment variable that is valid JSON but not an object is reported and not applied", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "[]");
+    await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "env_not_object" }) }),
+    );
+  });
+});
+
+describe("disk settings files: a parse failure never echoes file content", () => {
+  it("a malformed providers.json on disk is reported by error name only", async () => {
+    fsState.files = { "providers.json": '{"payments":{"secret_marker_value": nope' };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    const calls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "file_unreadable");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [err] of calls) expect((err as Error).message).not.toContain("secret_marker_value");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
   });
 });
