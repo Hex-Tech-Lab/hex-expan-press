@@ -1,0 +1,95 @@
+src/domain/settings/settings.port.ts
+  s_0c865bbd36aa90::t_44b6508cf9a46c 1,4,8-9,17
+web/app/api/billing/checkout/__tests__/support/test_routing.ts
+  s_0c865bbd36aa90::t_18a8359b2e58ff 1-51
+src/config/esign.ts
+  s_0c865bbd36aa90::t_4e09b2528afb83 1-11
+payments/test/checkout_routes.test.ts
+  s_0c865bbd36aa90::t_34df79db076484 6-8,13-14,26-28,31-32,35-36,39-77,79,81-91,98-100,103-104,107-110,114-126
+  s_0c865bbd36aa90::t_78db8066ddfafb 1-5,9-12,15-25,29-30,33-34,37-38,78,80,92-97,101-102,105-106,111-113,127-128
+payments/src/checkout_routes.ts
+  s_0c865bbd36aa90::t_54aff01f653e31 5-10,29-34,43,69-71,75-76,100
+  s_0c865bbd36aa90::t_4902139b0e871f 1-4,11-28,35-42,44-68,72-74,77-99
+src/adapters/settings/__tests__/env_settings.adapter.test.ts
+  s_0c865bbd36aa90::t_4eddeb0884440d 1,3,5-6,8,11-13,15-19,22-24,26-27,30,32-33
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_53adc1a99773a9 84-85,95,99,102,105-109
+  s_0c865bbd36aa90::t_e728d3517f5ed3 110
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_0c865bbd36aa90::t_4628f1b911bd0b 119
+  s_0c865bbd36aa90::t_a4644a60161485 126
+  s_0c865bbd36aa90::t_19e8a4f2c6a271 20
+  s_0c865bbd36aa90::t_f86f4856c4f696 30,45,93
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_1cb5ad261b9ae5 300-302
+  s_0c865bbd36aa90::t_e16518e629d981 81-85
+  s_0c865bbd36aa90::t_7dc9cda5a8540e 40-47,50,53-55
+  s_0c865bbd36aa90::t_e83ecdb98f3308 1,580,605
+payments/test/settings_registry_runtime.test.ts
+  s_0c865bbd36aa90::t_b75109628de579 374,378-382
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_a213ab6362b773 180-181,183
+  s_0c865bbd36aa90::t_497e2874259595 144-145
+  s_0c865bbd36aa90::t_d05cd06daecb92 185
+  s_0c865bbd36aa90::t_054afd782a0aa2 29-36,39,43
+  s_0c865bbd36aa90::t_ee80758fa4a407 70-73
+  s_0c865bbd36aa90::t_6ddf3967aa4cda 9,14-17
+  s_0c865bbd36aa90::t_82742c2da249a3 10
+  s_0c865bbd36aa90::t_25a703ca635224 1,11-13,135-142,146-148,321,356,391,417-419,488,506,882,962,979,1117,1202,1253,1265,1353,1355,1367,1387,1511,1513,1552,1554,1569,1581,1583,1597,1612,1614,1645,1660,1675,1677,1698,1700,1797,1799,1844,1878,1891,1920,1928,1941
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_6250ff4c6a351b 2811-2814
+  s_0c865bbd36aa90::t_aa7f834b79cf26 7,2804-2810,2815-2828,2833,2844
+docs/specs/payment-routing-phase1.md
+  s_0c865bbd36aa90::t_9abad7cf4eaa17 2-3,5-7,9,13,15,17,22,24,26,28,32,34,36,41,43,45,49,51,53,66,78-79
+  s_0c865bbd36aa90::t_1410e58debd376 1,4,8,10-12,14,16,18-21,23,25,27,29-31,33,35,37-40,42,44,46-48,50,52,54-65,67-77,80-85
+  s_0c865bbd36aa90::t_678eee236f7012 86-139
+payments/config/routing.ts
+  s_0c865bbd36aa90::t_8aa29e9445f2eb 3-4,9,13-25,33-34,45-49,54-55
+  s_0c865bbd36aa90::t_4c2ca7684b8688 1-2,5-8,10-12,26-32,35-44,50-53
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_0c865bbd36aa90::t_d7d372084258f2 357
+  s_0c865bbd36aa90::t_e621270899cf8b 362,364
+  s_0c865bbd36aa90::t_9518b45b397281 23,33,77
+src/adapters/settings/env_settings.adapter.ts
+  s_0c865bbd36aa90::t_fca058d0ce2260 2,4,7-10,14-15,17-18
+docs/specs/payment-routing-phase1.html
+  s_0c865bbd36aa90::t_fc9246d7a6c026 1-125
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_1531ef98825aec 100,134,152-154
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_caf1e9ad8e3606 3,32-58,61-72,105-110
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_0c865bbd36aa90::t_c64ca5eed3dd6c 311-350
+web/__tests__/storefront-active-rail-count.test.ts
+  s_0c865bbd36aa90::t_0c8076c4b7b549 62,70,77,88,95,103
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_0c865bbd36aa90::t_932c3c57d03815 18,93
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  s_0c865bbd36aa90::t_74ff400eef7323 42,53,103,144,157
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_0c865bbd36aa90::t_e31932dd7178c5 24,73,83
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_0c865bbd36aa90::t_39469359552a8a 19,74,84,130
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_ed1edf10a92b7b 26,103,130
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_a77a02755a5cac 4,329-348,351
+web/app/api/esign/webhook/route.ts
+  s_0c865bbd36aa90::t_2b65c9fa3dc1c2 7,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1467bd64c88eb564bcc17a491f6043affd755b0",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
