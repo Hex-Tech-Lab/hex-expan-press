@@ -77,17 +77,27 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.isEnabledPaymentProvider("polar")).toBe(false);
   });
 
-  it("an unparseable providers.json switches EVERY provider off (fail closed, not the defaults)", async () => {
+  it("an unparseable providers.json switches EVERY provider off and reports to Sentry (fail closed, not the defaults)", async () => {
     fsState.files = { "providers.json": "{ not json" };
     const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "file_invalid" }) }),
+    );
   });
 
-  it("a file with no payments section switches every provider off", async () => {
+  it("a file with no payments section switches every provider off and reports to Sentry", async () => {
     fsState.files = { "providers.json": JSON.stringify({ other: {} }) };
     const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "payments_section_missing" }) }),
+    );
   });
 
   it("the routing config wins over providers.json: a file cannot switch on a provider the config has off", async () => {
@@ -159,6 +169,41 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.signature_header);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
+  it("a non-string on a catalogue-null field is rejected, not coerced into a query key", async () => {
+    // creem's catalogue buyer_email_param is null. A number there would reach searchParams.set as a coerced key.
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", buyer_email_param: 12345 } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem.buyer_email_param).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.buyer_email_param);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
+  it("an array where the catalogue has an object is rejected (typeof alone would accept it)", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop", base_urls: ["https://evil.example"] } } }),
+    };
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.whop.base_urls).toEqual(DEFAULT_PAYMENT_PROVIDERS.whop.base_urls);
+  });
+
+  it("a key the catalogue does not define is rejected and reported, so a typo is never a silent no-op", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", signature_hedaer: "x" } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem).not.toHaveProperty("signature_hedaer");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("signature_hedaer") }),
       expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
     );
   });

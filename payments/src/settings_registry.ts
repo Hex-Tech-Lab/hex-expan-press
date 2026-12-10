@@ -2803,10 +2803,15 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const kindOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
-// Overlays a providers.json entry on its catalogue descriptor, following JSON Merge Patch (RFC 7396) through nested objects.
-// A key the file omits, or sets to null, keeps the catalogue value. A value whose type differs from the catalogue's is
-// rejected and the catalogue value kept. Both cases are collected so the caller reports them.
+// Overlays a providers.json entry on its catalogue descriptor, merging nested objects key by key. These rules are the
+// registry's own; they deliberately differ from JSON Merge Patch (RFC 7396), where null deletes a member. Here:
+// - a key the file omits, or sets to null, keeps the catalogue value and is collected as inherited;
+// - a value whose kind (string, number, boolean, array, object) differs from a non-null catalogue value is rejected;
+// - a value for a catalogue-null field must be a string;
+// - a key the catalogue does not define is rejected, so a typo is never a silent no-op.
+// Rejected and inherited keys are collected so the caller reports them.
 function overlayDescriptor(
   base: Record<string, unknown>,
   file: Record<string, unknown>,
@@ -2818,17 +2823,26 @@ function overlayDescriptor(
   for (const key of Object.keys(base)) {
     const at = path ? `${path}.${key}` : key;
     const v = file[key];
-    if (v === undefined || v === null) inherited.push(at);
+    // A catalogue null inherited by a missing file key is not a lost setting (the catalogue has no value there), so it is not
+    // reported. Without this, every production boot (which loads the catalogue as its own map) would warn on each null field.
+    if ((v === undefined || v === null) && base[key] !== null && base[key] !== undefined) inherited.push(at);
   }
   for (const [key, v] of Object.entries(file)) {
     const at = path ? `${path}.${key}` : key;
     if (v === undefined || v === null) continue;
+    if (!(key in base)) {
+      rejected.push(`${at} (not a field the catalogue defines)`);
+      continue;
+    }
     const b = base[key];
     if (isPlainObject(v) && isPlainObject(b)) {
       out[key] = overlayDescriptor(b, v, at, inherited, rejected);
       continue;
     }
-    if (b !== undefined && b !== null && typeof b !== typeof v) {
+    // A catalogue value fixes the kind (string, number, boolean, array, object). A catalogue null fixes nothing, so only a
+    // string is accepted there: every nullable catalogue field is a string such as a URL, a parameter name or a header.
+    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    if (!accepted) {
       rejected.push(at);
       continue;
     }
@@ -2876,7 +2890,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
     }
     if (rejected.length > 0) {
-      registryFault(`providers.json '${name}' has wrong-typed values, rejected: ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", name);
+      registryFault(`providers.json '${name}' has values rejected (wrong type, or not a catalogue field): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", name);
     }
     if (!sw) {
       registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);
