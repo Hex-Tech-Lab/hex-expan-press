@@ -978,7 +978,8 @@ function isCanonicalPaddleApiUrl(value: unknown, expected: string): value is str
     if (u.username || u.password || u.port || u.search || u.hash) return false;
     if (u.pathname !== "/" && u.pathname !== "") return false;
     return true;
-  } catch {
+  } catch (err) {
+    reportPaymentFault(err, { area: "settings_registry.paddle", level: "warning", tags: { path: "paddle_api_url_not_canonical" } });
     return false;
   }
 }
@@ -1001,7 +1002,8 @@ function isHttpsUrl(value: unknown): value is string {
   try {
     new URL(value);
     return true;
-  } catch {
+  } catch (err) {
+    reportPaymentFault(err, { area: "settings_registry.url", level: "warning", tags: { path: "https_url_invalid" } });
     return false;
   }
 }
@@ -1658,8 +1660,9 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
         const url = new URL(candidate);
         const bare = url.protocol === "https:" && url.origin === allowed && url.username === "" && url.password === "" && (url.pathname === "/" || url.pathname === "") && url.search === "" && url.hash === "";
         if (bare) return allowed;
-      } catch {
-        // Not a URL: falls through to the fallback below.
+      } catch (err) {
+        // A candidate that is not a URL falls through to the fallback below. It is reported, never silent (rule 11).
+        reportPaymentFault(err, { area: "settings_registry.origin", level: "warning", tags: { path: "origin_candidate_not_a_url" } });
       }
     }
     fallbacks.push(`endpoints.${key}`);
