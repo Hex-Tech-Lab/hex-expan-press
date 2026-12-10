@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Every registry fault must reach the fault reporter. The reporter is mocked, so these tests assert the call; console and Sentry output are not exercised.
 vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
@@ -356,6 +356,37 @@ describe("providers.json: merged product-id and display fields are validated", (
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "product_id_column_invalid" }) }),
+    );
+  });
+});
+
+describe("settings delivered as environment variables", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("EXPAN_SETTINGS_PROVIDERS supplies the whole providers file, so no disk file is needed", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", JSON.stringify({ payments: { creem: { enabled: false, route: "creem", signature_header: "x-env-sig" } } }));
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-env-sig");
+  });
+
+  it("an invalid EXPAN_SETTINGS_PROVIDERS is reported without echoing its content", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", '{"payments":{"secret_marker_value": nope');
+    await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    const calls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "env_invalid_json");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(JSON.stringify(call)).not.toContain("secret_marker_value");
+  });
+
+  it("in production, a missing providers source is an error, not a warning", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "file_missing" }) }),
     );
   });
 });

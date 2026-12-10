@@ -17,10 +17,37 @@ const CANDIDATE_DIRS = [
 
 type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; data: Record<string, unknown> };
 
+// A settings file may be delivered whole as an environment variable, EXPAN_SETTINGS_<NAME> (for example EXPAN_SETTINGS_GLOBAL for
+// global.json). Deployed environments use this, so the settings are never in git. Parser error text is never reported, because it can
+// echo part of the settings into Sentry.
+function readRegistryEnv(name: string): RegistryRead | undefined {
+  const envName = `EXPAN_SETTINGS_${name.replace(/\.json$/, "").toUpperCase()}`;
+  const raw = process.env[envName];
+  if (raw === undefined || raw.trim() === "") return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { kind: "ok", data: parsed as Record<string, unknown> };
+    }
+    registryFault(`${envName} is not a JSON object — not applied`, "error", "env_not_object");
+    return { kind: "invalid" };
+  } catch {
+    registryFault(`${envName} is not valid JSON — not applied`, "error", "env_invalid_json");
+    return { kind: "invalid" };
+  }
+}
+
 /** Reads a settings file across candidate directories. If any candidate exists but cannot be
  *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
  *  fall back to a secondary copy). */
+// In production a missing settings source is an error: the system must not run on inline defaults without a report.
+function missingSettingsLevel(): "error" | "warning" {
+  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production" ? "error" : "warning";
+}
+
 function readRegistryResult(name: string): RegistryRead {
+  const fromEnv = readRegistryEnv(name);
+  if (fromEnv) return fromEnv;
   let sawInvalid = false;
   let firstOk: Record<string, unknown> | null = null;
   for (const dir of CANDIDATE_DIRS) {
@@ -1518,7 +1545,7 @@ function loadGlobal(): GlobalSettings {
   if (!raw) {
     // Production deploys no global.json by design, so a missing or invalid file is a warning here. An invalid file is also
     // reported as an error by readRegistryFile before this point. Env overrides (ADMIN_USER_IDS) must still apply.
-    registryFault("global.json missing: inline fallbacks in effect", "warning", "file_missing");
+    registryFault("global.json missing: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
       payments: loadPaymentsSection(undefined),
@@ -2954,7 +2981,7 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
     // Production runs without providers.json by design: the catalogue and the routing config are the source. A warning, not an error.
-    registryFault("providers.json is missing: the catalogue and the routing config are the source", "warning", "file_missing");
+    registryFault("providers.json is missing: the catalogue and the routing config are the source", missingSettingsLevel(), "file_missing");
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
