@@ -153,12 +153,15 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     }
   });
 
-  it("a switched-off rail (active=false) refuses with 503 and is NOT reported to Sentry", async () => {
+  it("a switched-off rail (active=false) refuses with 503 and is reported as no_rail_for_product", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = adminClient([{ ...paddleRail, active: false }]);
     const res = await GET(checkoutRequest("paddle"));
     expect(res.status).toBe(503);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
   it("an active rail that is malformed (non-string checkout_url) fails closed with 500 and is reported exactly once", async () => {
@@ -327,12 +330,15 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it("zero configured rail rows is a designed state: 503 with no Sentry report", async () => {
+  it("zero configured rail rows refuse with 503 and are reported as no_rail_for_product", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = adminClient([]);
     const res = await GET(checkoutRequest());
     expect(res.status).toBe(503);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
   // The buyer's real request is a POST (BuyerEmailStep sends the labelled rail in the body), so the pin must hold over POST too.

@@ -292,14 +292,16 @@ async function handleCheckout(
 
     if (dbRails.length === 0) {
       console.error(`[billing/checkout] product '${product}' has ${activeRailCount} active enabled rail(s) and none usable — refusing checkout`);
-      // Report only when an active, enabled rail exists and none is usable. A switched-off rail and a product with no rail
-      // are designed states and are not reported.
-      if (activeRailCount > 0) {
-        Sentry.captureException(new Error("checkout: active enabled rails, none usable"), { tags: { surface: "checkout_route", reason: "no_active_rail" } });
-      }
-      // Every provider switched off is a total outage, and it is reported here, where the empty list is handled.
+      // Every refused buyer is reported (CLAUDE rule 11: nothing fails silently). Each cause has its own tag so it can be filtered
+      // or alerted on separately. A 503 with no report is not allowed.
       if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
+        // Every provider switched off is a total outage.
         Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
+      } else if (activeRailCount > 0) {
+        Sentry.captureException(new Error("checkout: active enabled rails, none usable"), { tags: { surface: "checkout_route", reason: "no_active_rail" } });
+      } else {
+        // A provider is enabled, but this product has no active usable rail (no rail rows, or every rail switched off).
+        Sentry.captureException(new Error("checkout: no usable rail for the product while a provider is enabled"), { tags: { surface: "checkout_route", reason: "no_rail_for_product" } });
       }
       return noActiveRailResponse();
     }

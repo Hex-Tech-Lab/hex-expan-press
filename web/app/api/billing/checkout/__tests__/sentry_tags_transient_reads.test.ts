@@ -132,19 +132,25 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     expect(options.tags).toEqual({ surface: "checkout_route", reason: "no_active_rail" });
   });
 
-  it("no_active_rail is silent for a switched-off rail (active=false): 503 with no Sentry report", async () => {
+  it("a switched-off rail (active=false) answers 503 and is reported as no_rail_for_product", async () => {
     adminModule.mockAdminClient = client({ rows: [{ ...PADDLE_LIVE, active: false }] });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
-  it("no_active_rail is silent when the product has no rail rows at all: 503 with no Sentry report", async () => {
+  it("a product with no rail rows answers 503 and is reported as no_rail_for_product", async () => {
     adminModule.mockAdminClient = client({ rows: [] });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 });
