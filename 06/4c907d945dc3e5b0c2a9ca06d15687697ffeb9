@@ -1,0 +1,23 @@
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_be763032933dfd 1663-1665
+  s_0c865bbd36aa90::t_bcff46254809a0 1005-1006
+  s_0c865bbd36aa90::t_f2c07490591012 981-982
+scripts/qa-intel/engine/rules/quality.ts
+  s_0c865bbd36aa90::t_fa2b06d8185f3c 368-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "064c907d945dc3e5b0c2a9ca06d15687697ffeb9",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
