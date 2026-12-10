@@ -157,7 +157,7 @@ function routableLabel(provider: string): boolean {
 }
 
 function railsTableMock(rails: DbResult) {
-  // Test world only: the case routes the provider label of the first rail it installs (support/test_routing.ts). The label is
+  // Test world only: the case routes the provider label of the first routable rail row it installs, or none (support/test_routing.ts). The label is
   // the rail's own provider, so a Paddle, Polar or Creem case routes its own rail. Production routing is never read from here.
   const rows = Array.isArray(rails.data) ? (rails.data as Array<{ provider?: unknown }>) : [];
   const routed = rows.find((row) => typeof row.provider === "string" && routableLabel(row.provider));
@@ -194,7 +194,7 @@ function gateAdminClient(
 
 // The checkout URL under test is a DB rail for this product now (no env override exists).
 // The rail is labelled by its checkout host only for Paddle. Every other URL here tests the URL guard (sandbox, scheme, host),
-// which applies to any provider, so those rails stay on the phase-1 provider. Polar and Creem cases label their own rows.
+// which applies to any provider, so those rails are labelled whop here. Polar and Creem cases set their own rows and routing.
 function setLiveRail(checkoutUrl: string): void {
   const provider = /paddle\./.test(checkoutUrl) ? "paddle" : "whop";
   adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
@@ -1270,7 +1270,7 @@ describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
     vi.unstubAllEnvs();
   });
 
-  // reference_id forwarding was Polar-only; Polar is no longer routable (PR 102), so no
+  // reference_id forwarding was Polar-only; Polar routes only when a case enables it (registryOverride.polarEnabled), so no
   // provider forwards attribution through the link. Paddle reads custom_data, not the link query.
   it("does not add reference_id to a Paddle rail, whatever src the buyer arrived with", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
@@ -1285,7 +1285,7 @@ describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
   });
 });
 
-describe("billing/checkout fail-closed without rails, and Polar never routes (PR 102)", () => {
+describe("billing/checkout fail-closed without rails (PR 102)", () => {
   beforeEach(() => {
     vi.mocked(MatrixRouter.getNextProvider).mockClear();
   });

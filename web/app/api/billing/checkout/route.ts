@@ -343,7 +343,7 @@ async function handleCheckout(
   }
   const routes = checkoutRoutes(rails);
   if (routes.length === 0) {
-    // The routed primary has no rail for this product. The product is not sellable until a primary rail exists.
+    // No configured route has a rail for this product (the routed primary in single mode, or every routed provider in the other modes). The product is not sellable until one exists.
     console.error(`[billing/checkout] product '${product}' has no rail for the routed primary provider — refusing checkout`);
     Sentry.captureException(new Error("checkout: no rail for the routed primary provider"), {
       tags: { surface: "checkout_route", reason: "no_routed_rail", routing_mode: PAYMENT_ROUTING.mode },

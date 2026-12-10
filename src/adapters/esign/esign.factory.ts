@@ -2,6 +2,7 @@ import { EsignEvidencePort, EsignProviderPort, EsignWebhookPort, CreateEnvelopeC
 import { FirmaAdapter } from "./firma.adapter.ts";
 import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
@@ -51,10 +52,11 @@ export class CompositeEsignAdapter implements EsignAdapter {
       try {
         return await this.resolveAdapter(providerName).createEnvelope(command);
       } catch (err) {
-        console.error(`[CompositeRouter] E-sign provider ${providerName} failed:`, err);
+        // A failed send is reported (CLAUDE rule 11), and the router moves on to the next live route.
+        reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
         failed.set(providerName, err);
         await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
-          console.error(`[CompositeRouter] could not mark e-sign provider ${providerName} down:`, markErr);
+          reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
         });
       }
     }
@@ -67,9 +69,12 @@ export class CompositeEsignAdapter implements EsignAdapter {
     const detail = entries.map(([provider, e]) => `${provider}: ${describe(e)}`).join("; ");
     const router = routerError === undefined ? "" : `${detail ? "; " : ""}router: ${describe(routerError)}`;
     const causes = [...entries.map(([, e]) => e), ...(routerError === undefined ? [] : [routerError])];
-    return new Error(`All configured esign providers failed (${detail}${router})`, {
+    const error = new Error(`All configured esign providers failed (${detail}${router})`, {
       cause: new AggregateError(causes, "All esign providers failed"),
     });
+    // Every e-sign route failed: the creator cannot sign, so this is reported before it is thrown.
+    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "all_providers_failed" } });
+    return error;
   }
 
   parseAndValidateWebhook(body: string, headers: Record<string, string | string[] | undefined>): WebhookValidationResult {
