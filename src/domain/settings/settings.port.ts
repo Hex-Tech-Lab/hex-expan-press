@@ -1,13 +1,12 @@
-// 2D Provider Routing Strategy
+// B2B e-sign provider strategy. Phase 1 is a single provider (Firma) with no fallback.
 export interface ProviderRoute {
   provider: string;
-  weight: number; // For Horizontal Distribution (e.g., A/B testing or load balancing)
+  weight: number;
 }
 
 export interface ProviderStrategy {
-  mode: 'single' | 'distribute' | 'cascade' | '2d';
-  distribution: ProviderRoute[]; // Horizontal: pick one based on weight/round-robin
-  fallbacks: string[];           // Vertical: if the picked one fails, cascade down this list
+  distribution: ProviderRoute[];
+  fallbacks: string[];
 }
 
 export interface EsignSettings {
@@ -15,13 +14,9 @@ export interface EsignSettings {
   revenueSplitDocumentPath: string;
 }
 
-export interface PaymentsSettings {
-  checkoutStrategy: ProviderStrategy;
-}
-
+// The portal settings port serves B2B (e-sign) only. Payment (B2C) checkout settings are not part of this port.
 export interface PortalSettings {
   esign: EsignSettings;
-  payments: PaymentsSettings;
 }
 
 export interface SettingsRegistryPort {

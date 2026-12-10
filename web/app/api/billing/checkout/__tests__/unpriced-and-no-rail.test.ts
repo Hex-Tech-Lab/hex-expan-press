@@ -16,7 +16,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -71,7 +71,7 @@ function adminClient(product: Product, rails: Array<Record<string, unknown>>) {
   };
 }
 
-const livePaddleRail = [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }];
+const livePaddleRail = [{ provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }];
 
 function request(): NextRequest {
   return new NextRequest(CHECKOUT_URL);
@@ -81,7 +81,7 @@ beforeEach(() => {
   adminModule.mockAdminClient = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
 
 afterEach(() => {
@@ -127,7 +127,7 @@ describe("billing/checkout: no active payment rail fails closed with 503 and Ret
   it("only inactive rail rows: same 503, and no order or provider table is written", async () => {
     adminModule.mockAdminClient = adminClient(
       { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" },
-      [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: false }],
+      [{ provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: false }],
     );
     const res = await GET(request());
     expect(res.status).toBe(503);

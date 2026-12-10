@@ -15,7 +15,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -90,7 +90,7 @@ function buildClient(s: Scenario) {
           select: () => ({
             eq: () => ({
               order: async () => ({
-                data: [{ provider: "paddle", weight: 100, checkout_url: HOUSE_RAIL, active: true }],
+                data: [{ provider: "whop", weight: 100, checkout_url: HOUSE_RAIL, active: true }],
                 error: null,
               }),
             }),

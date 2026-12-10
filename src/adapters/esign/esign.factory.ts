@@ -1,8 +1,7 @@
 import { EsignEvidencePort, EsignProviderPort, EsignWebhookPort, CreateEnvelopeCommand, CreateEnvelopeResult, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import { FirmaAdapter } from "./firma.adapter.ts";
-import { EsignSettings, ProviderStrategy } from "../../domain/settings/settings.port.ts";
+import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
-import { MatrixRouterUnavailableError } from "../../infrastructure/matrix_router/matrix_router_errors.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
@@ -30,58 +29,47 @@ export class CompositeEsignAdapter implements EsignAdapter {
   }
 
   async createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
-    // Dimension 1: Pick primary using Matrix Router (Staggered Distribution)
-    // We use a global context 'global_esign' because e-sign distribution doesn't strictly need to be per-product
-    let primaryName: string;
-    try {
-       primaryName = await MatrixRouter.getNextProvider("esign", "global_esign", this.strategy.distribution);
-    } catch (e) {
-       // Every e-sign rail is marked down: fail loud. Falling back to the first rail would bypass the breaker.
-       if (e instanceof MatrixRouterUnavailableError) throw e;
-       console.warn("MatrixRouter failed, falling back to basic resolution:", e);
-       primaryName = this.strategy.distribution[0].provider;
-    }
-    
-    const primaryAdapter = this.resolveAdapter(primaryName);
-
-    try {
-      // Primary Execution
-      return await primaryAdapter.createEnvelope(command);
-    } catch (err) {
-      console.error(`[CompositeRouter] Primary provider ${primaryName} failed:`, err);
-      
-      // Mark it down globally for 15 minutes!
-      await MatrixRouter.markProviderDown("esign", "global_esign", primaryName).catch(() => {});
-
-      // Dimension 2: Vertical Cascade / Fallbacks
-      const fallbackErrors: Array<{ provider: string; error: unknown }> = [];
-      for (const fallbackName of this.strategy.fallbacks) {
-        if (fallbackName === primaryName) continue;
-        console.warn(`[CompositeRouter] Cascading to fallback provider: ${fallbackName}`);
-        
-        try {
-          const fallbackAdapter = this.resolveAdapter(fallbackName);
-          return await fallbackAdapter.createEnvelope(command);
-        } catch (fallbackErr) {
-          console.error(`[CompositeRouter] Fallback provider ${fallbackName} failed:`, fallbackErr);
-          fallbackErrors.push({ provider: fallbackName, error: fallbackErr });
-        }
+    // One decision point: MatrixRouter. Primary routes carry their weight. Fallbacks are weight-0 cascade routes, used only when
+    // every primary route is unavailable. Within this request, a provider that failed is excluded, so the cascade never depends
+    // on the Redis breaker being readable. Across requests, a failed send is marked down in the breaker. The loop is bounded by
+    // the route count, so it cannot spin.
+    const routes: ProviderRoute[] = [
+      ...this.strategy.distribution,
+      ...this.strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
+    ];
+    const failed = new Map<string, unknown>();
+    for (let attempt = 0; attempt < routes.length; attempt++) {
+      const live = routes.filter((route) => !failed.has(route.provider));
+      if (live.length === 0) break;
+      let providerName: string;
+      try {
+        providerName = await MatrixRouter.getNextProvider("esign", "global_esign", live);
+      } catch (routerError) {
+        // Every live route is marked down, or the breaker store cannot be read. Fail loud. Never fall back to a route the breaker took out.
+        throw this.allProvidersFailed(failed, routerError);
       }
-      
-      const primaryDetail = err instanceof Error ? `: ${err.message}` : "";
-      const fallbackDetails = fallbackErrors.length > 0
-        ? ` | Fallbacks: ${fallbackErrors.map((f) => `${f.provider}: ${f.error instanceof Error ? f.error.message : String(f.error)}`).join("; ")}`
-        : "";
-      const allErrors = [err, ...fallbackErrors.map((f) => f.error)];
-      const combinedCause = typeof AggregateError !== "undefined"
-        ? new AggregateError(allErrors, "All esign providers failed")
-        : err;
-
-      throw new Error(
-        `All configured esign providers failed (Primary: ${primaryName}${primaryDetail}, Fallbacks: ${this.strategy.fallbacks.join(",")}${fallbackDetails})`,
-        { cause: combinedCause }
-      );
+      try {
+        return await this.resolveAdapter(providerName).createEnvelope(command);
+      } catch (err) {
+        console.error(`[CompositeRouter] E-sign provider ${providerName} failed:`, err);
+        failed.set(providerName, err);
+        await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
+          console.error(`[CompositeRouter] could not mark e-sign provider ${providerName} down:`, markErr);
+        });
+      }
     }
+    throw this.allProvidersFailed(failed);
+  }
+
+  private allProvidersFailed(failed: Map<string, unknown>, routerError?: unknown): Error {
+    const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    const entries = [...failed.entries()];
+    const detail = entries.map(([provider, e]) => `${provider}: ${describe(e)}`).join("; ");
+    const router = routerError === undefined ? "" : `${detail ? "; " : ""}router: ${describe(routerError)}`;
+    const causes = [...entries.map(([, e]) => e), ...(routerError === undefined ? [] : [routerError])];
+    return new Error(`All configured esign providers failed (${detail}${router})`, {
+      cause: new AggregateError(causes, "All esign providers failed"),
+    });
   }
 
   parseAndValidateWebhook(body: string, headers: Record<string, string | string[] | undefined>): WebhookValidationResult {
@@ -114,5 +102,11 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   availableAdapters.set("firma", new FirmaAdapter());
   // availableAdapters.set("docusign", new DocusignAdapter());
   
+  const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
+  const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
+  if (unknown.length > 0) {
+    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS must fail here, not at the moment a creator is sent a document.
+    throw new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
+  }
   return new CompositeEsignAdapter(settings.strategy, availableAdapters);
 }

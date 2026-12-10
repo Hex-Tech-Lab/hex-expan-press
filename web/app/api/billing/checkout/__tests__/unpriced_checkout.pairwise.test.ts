@@ -23,7 +23,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/unpriced_checkout.model.txt", import.meta.url));
@@ -100,7 +100,7 @@ function clientFor(row: Row) {
     checkout_mode: row.checkout_mode,
     price_usd: row.price === "set" ? "39.00" : null,
   };
-  const rails = row.rail === "absent" ? [] : [{ provider: "paddle", weight: 100, checkout_url: RAIL_URL, active: true }];
+  const rails = row.rail === "absent" ? [] : [{ provider: "whop", weight: 100, checkout_url: RAIL_URL, active: true }];
   if (row.rail === "router_error") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new Error("router down"));
   if (row.rail === "breaker") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID));
   return {
@@ -127,7 +127,7 @@ beforeEach(() => {
   adminModule.mockAdminClient = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
 
 launchedLiveSwitch();

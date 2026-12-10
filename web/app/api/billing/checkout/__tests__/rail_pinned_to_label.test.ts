@@ -20,7 +20,7 @@ const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -30,7 +30,7 @@ const PADDLE_URL = "https://buy.paddle.com/live-rail";
 const CREEM_URL = "https://buy.creem.io/live-rail-2";
 
 const PRODUCT = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" };
-const paddleRail = { provider: "paddle", weight: 100, checkout_url: PADDLE_URL, active: true };
+const paddleRail = { provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true };
 const creemRail = { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true };
 
 function givenConsents() {
@@ -74,7 +74,7 @@ beforeEach(() => {
   adminModule.mockAdminClient = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
 
 launchedLiveSwitch();
@@ -354,14 +354,14 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
 
   it("POST control: the labelled rail is the one the router picks: redirect to that rail", async () => {
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await POST(checkoutPost("paddle"));
+    const res = await POST(checkoutPost("whop"));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain("buy.paddle.com");
   });
 
-  it("control: page labelled paddle and router picks paddle: redirect to the paddle rail", async () => {
+  it("control: page labelled whop and router picks whop: redirect to the whop rail", async () => {
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await GET(checkoutRequest("paddle"));
+    const res = await GET(checkoutRequest("whop"));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(PADDLE_URL);
   });

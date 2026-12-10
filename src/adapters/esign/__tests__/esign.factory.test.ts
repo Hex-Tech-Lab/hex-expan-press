@@ -39,7 +39,6 @@ describe("CompositeEsignAdapter", () => {
       ["docusign", fallback],
     ]);
     const strategy: ProviderStrategy = {
-      mode: "2d",
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: ["docusign"],
     };
@@ -63,7 +62,6 @@ describe("CompositeEsignAdapter", () => {
       ["docusign", fallback],
     ]);
     const strategy: ProviderStrategy = {
-      mode: "2d",
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: ["docusign"],
     };
@@ -92,7 +90,6 @@ describe("CompositeEsignAdapter", () => {
       ["docusign", fallback],
     ]);
     const strategy: ProviderStrategy = {
-      mode: "2d",
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: ["docusign"],
     };
@@ -100,7 +97,7 @@ describe("CompositeEsignAdapter", () => {
     const composite = new CompositeEsignAdapter(strategy, adapterMap);
 
     await expect(composite.createEnvelope(dummyCommand)).rejects.toThrowError(
-      /All configured esign providers failed \(Primary: firma: Firma create-and-send failed \(500\): internal error, Fallbacks: docusign \| Fallbacks: docusign: DocuSign create-and-send failed \(402\): insufficient credits\)/
+      /All configured esign providers failed \(firma: Firma create-and-send failed \(500\): internal error; docusign: DocuSign create-and-send failed \(402\): insufficient credits\)/
     );
 
     try {
@@ -121,7 +118,6 @@ describe("CompositeEsignAdapter", () => {
   it("requires a validated webhook before evidence operations", () => {
     const adapterMap = new Map<string, EsignAdapter>([["firma", createMockAdapter("firma")]]);
     const strategy: ProviderStrategy = {
-      mode: "2d",
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: [],
     };
@@ -135,7 +131,7 @@ describe("CompositeEsignAdapter", () => {
     );
   });
 
-  it("rethrows MatrixRouterUnavailableError (fail closed) and does NOT fall back to distribution[0]", async () => {
+  it("fails closed on MatrixRouterUnavailableError and never calls a provider", async () => {
     vi.spyOn(MatrixRouter, "getNextProvider").mockRejectedValueOnce(
       new MatrixRouterUnavailableError("esign", "global_esign")
     );
@@ -146,7 +142,6 @@ describe("CompositeEsignAdapter", () => {
       ["docusign", fallback],
     ]);
     const strategy: ProviderStrategy = {
-      mode: "2d",
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: ["docusign"],
     };
@@ -154,7 +149,9 @@ describe("CompositeEsignAdapter", () => {
     const composite = new CompositeEsignAdapter(strategy, adapterMap);
     const err = await composite.createEnvelope(dummyCommand).catch((e: unknown) => e);
 
-    expect(err).toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).cause).toBeInstanceOf(AggregateError);
+    expect(((err as Error).cause as AggregateError).errors[0]).toBeInstanceOf(MatrixRouterUnavailableError);
     expect(primary.createEnvelope).not.toHaveBeenCalled();
     expect(fallback.createEnvelope).not.toHaveBeenCalled();
   });

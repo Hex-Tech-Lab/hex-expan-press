@@ -21,7 +21,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 // Force a rail to be enabled but unverified (no webhook verifier), so an active rail exists and none is usable.
@@ -70,7 +70,7 @@ function client(opts: {
   };
 }
 
-const PADDLE_LIVE: Rail = { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
+const PADDLE_LIVE: Rail = { provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
 
 launchedLiveSwitch();
 
@@ -80,7 +80,7 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     verifierOverride.names = undefined;
     adminModule.mockAdminClient = client({ rows: [PADDLE_LIVE] });
     vi.mocked(MatrixRouter.getNextProvider).mockReset();
-    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
   });
 
   afterEach(() => {

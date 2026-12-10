@@ -371,22 +371,15 @@ describe("settings registry: paddle.overlay, storefront, and provider display na
     warn.mockRestore();
   });
 
-  it("validates payments.routing and email role keys", () => {
-    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("ignores a payments.routing key: checkout routing lives in the matrix router, not in global settings", () => {
     const p = loadPaymentsSection({
       routing: { mode: "cascade", distribution: [{ provider: "creem", weight: 50 }], fallbacks: ["paddle"] },
     });
-    expect(p.routing).toEqual({
-      mode: "cascade",
-      distribution: [{ provider: "creem", weight: 50 }],
-      fallbacks: ["paddle"],
-    });
-    const badP = loadPaymentsSection({ routing: { mode: "invalid", distribution: [], fallbacks: [] } });
-    expect(badP.routing).toEqual({
-      mode: "2d",
-      distribution: [{ provider: "paddle", weight: 100 }],
-      fallbacks: ["lemonsqueezy", "fastspring"],
-    });
+    expect(p).not.toHaveProperty("routing");
+  });
+
+  it("validates email role keys", () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const e = loadEmailSection({
       support: "help@expanpress.com",

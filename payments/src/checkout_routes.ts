@@ -1,0 +1,100 @@
+// Checkout routes for one product. Built from the routing config (payments/config/routing.ts), never from database weights.
+// MatrixRouter picks among the routes it is given: turn-taking and the breaker stay there. Checkout only passes the routes
+// and acts on the answer.
+import { PAYMENT_PROVIDER_SWITCHES, PAYMENT_ROUTING, PHASE1_PROVIDERS, type PaymentRouting, type WeightedProvider } from "../config/routing.ts";
+import type { ProviderRoute } from "../../src/domain/settings/settings.port.ts";
+
+export interface RailRow {
+  provider: string;
+}
+
+// The providers the active mode uses, in the order the config lists them.
+export function providersInUse(routing: PaymentRouting = PAYMENT_ROUTING): string[] {
+  switch (routing.mode) {
+    case "single":
+      return routing.single.fallback === null ? [routing.single.primary] : [routing.single.primary, routing.single.fallback];
+    case "distribute":
+      return routing.distribute.weights.map((w) => w.provider);
+    case "cascade":
+      return [...routing.cascade.order];
+    case "two_d":
+      return [...routing.two_d.weights.map((w) => w.provider), ...routing.two_d.cascade];
+    default:
+      return [];
+  }
+}
+
+// The contract violations of the routing config. An empty list means valid. Checkout answers 503 on a violation (reported),
+// and a test pins the shipped config. Only the active mode's block is checked.
+export function validateRouting(
+  routing: PaymentRouting = PAYMENT_ROUTING,
+  switches: Record<string, { enabled: boolean }> = PAYMENT_PROVIDER_SWITCHES,
+): string[] {
+  const errors: string[] = [];
+  const phase1 = new Set<string>(PHASE1_PROVIDERS);
+  const modes = ["single", "distribute", "cascade", "two_d"];
+  if (!modes.includes(routing.mode)) return ["mode_unknown"];
+
+  const used = providersInUse(routing);
+  if (used.length === 0) errors.push("no_providers");
+  for (const provider of used) {
+    if (!phase1.has(provider)) errors.push(`provider_not_phase1:${provider}`);
+    else if (switches[provider]?.enabled !== true) errors.push(`provider_switched_off:${provider}`);
+  }
+  if (new Set(used).size !== used.length) errors.push("provider_listed_twice");
+  if (new Set(used).size > 1 && !(routing.kyc_passed.whop && routing.kyc_passed.paddle)) {
+    errors.push("second_provider_before_both_kyc");
+  }
+
+  switch (routing.mode) {
+    case "single": {
+      if (routing.single.fallback === routing.single.primary) errors.push("fallback_equals_primary");
+      break;
+    }
+    case "distribute": {
+      if (routing.distribute.weights.length === 0) errors.push("distribute_empty");
+      if (routing.distribute.weights.some((w) => !(Number.isFinite(w.weight) && w.weight > 0))) errors.push("distribute_weight_not_positive");
+      break;
+    }
+    case "cascade": {
+      if (routing.cascade.order.length === 0) errors.push("cascade_empty");
+      break;
+    }
+    case "two_d": {
+      if (routing.two_d.weights.length === 0) errors.push("two_d_tier_empty");
+      if (routing.two_d.weights.some((w) => !(Number.isFinite(w.weight) && w.weight > 0))) errors.push("two_d_weight_not_positive");
+      break;
+    }
+  }
+  return errors;
+}
+
+// The routes MatrixRouter may choose from for one product, for the active mode. A provider with no rail for this product is
+// not offered. A product with no route at all has nothing to sell, and checkout refuses it. Routes for providers outside the
+// config are never built, so an unrouted rail row can never take a buyer.
+export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRouting = PAYMENT_ROUTING): ProviderRoute[] {
+  const has = (provider: string) => rails.some((rail) => rail.provider === provider);
+  const positive = (list: readonly WeightedProvider[]): ProviderRoute[] =>
+    list.filter((w) => has(w.provider)).map((w) => ({ provider: w.provider, weight: w.weight }));
+  const cascadeTier = (order: readonly string[]): ProviderRoute[] =>
+    order.filter((p) => has(p)).map((p) => ({ provider: p, weight: 0 }));
+
+  switch (routing.mode) {
+    case "single": {
+      // Single uses only the primary. Its weight is not used, since no other positive route exists; 1 keeps it positive.
+      const { primary, fallback } = routing.single;
+      if (!has(primary)) return [];
+      const routes: ProviderRoute[] = [{ provider: primary, weight: 1 }];
+      if (fallback !== null && has(fallback)) routes.push({ provider: fallback, weight: 0 });
+      return routes;
+    }
+    case "distribute":
+      return positive(routing.distribute.weights);
+    case "cascade":
+      return cascadeTier(routing.cascade.order);
+    case "two_d":
+      return [...positive(routing.two_d.weights), ...cascadeTier(routing.two_d.cascade)];
+    default:
+      return [];
+  }
+}

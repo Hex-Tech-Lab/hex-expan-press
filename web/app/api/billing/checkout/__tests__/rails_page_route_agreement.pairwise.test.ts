@@ -17,7 +17,7 @@ vi.mock("server-only", () => ({}));
 // both the route and the storefront read. Everything else in the registry is the real one.
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
-  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "paddle" || name === "creem" };
+  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "whop" || name === "creem" };
 });
 
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
@@ -27,7 +27,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -42,7 +42,7 @@ const RAIL_COUNTS: RailCount[] = ["zero", "one", "two"];
 /** The same product_rails rows the database would hold for each count. Two rails: paddle (weight 100) then creem (50). */
 function railRows(count: RailCount) {
   if (count === "zero") return [];
-  const paddle = { provider: "paddle", weight: 100, checkout_url: PADDLE_URL, active: true };
+  const paddle = { provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true };
   if (count === "one") return [paddle];
   return [paddle, { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true }];
 }
@@ -90,7 +90,7 @@ function clientFor(count: RailCount) {
 
 beforeEach(() => {
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
 
 launchedLiveSwitch();
@@ -116,14 +116,14 @@ describe("checkout page and route agree on rails (PICT rails axis: zero, one, tw
       expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));
     } else if (count === "one") {
       // Buy form, merchant of record named, and the route redirects to that one rail.
-      expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: "paddle" });
+      expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: "whop" });
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(PADDLE_URL);
     } else {
       // Buy form (POST fallback), no merchant of record, and the route still redirects to one of the usable rails.
       expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: null });
       expect(res.status).toBe(302);
-      // MatrixRouter is mocked to pick paddle, so the redirect must be exactly the paddle rail (not creem).
+      // MatrixRouter is mocked to pick whop, so the redirect must be exactly the whop rail (not creem).
       expect(res.headers.get("location")).toBe(PADDLE_URL);
     }
   });

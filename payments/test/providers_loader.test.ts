@@ -81,7 +81,8 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
   });
 
-  it("a file that switches Fungies off is honoured over the inline default", async () => {
+  it("the routing config wins over providers.json: a file cannot switch on a provider the config has off", async () => {
+    // payments/config/routing.ts has paddle and fungies off in phase 1. The file says paddle is on; the config is the authority.
     fsState.files = {
       "providers.json": JSON.stringify({
         payments: {
@@ -91,15 +92,21 @@ describe("providers.json: loader precedence through the real module", () => {
       }),
     };
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("paddle")).toBe(true);
+    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
   });
 
-  it("a provider absent from the file is not registered, so it is off", async () => {
+  it("a provider absent from the file takes its switch from the routing config, so it is registered and off here", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
     const m = await import("../src/settings_registry");
-    expect(m.isRegisteredPaymentProvider("fungies")).toBe(false);
+    expect(m.isRegisteredPaymentProvider("fungies")).toBe(true);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
+  });
+
+  it("a provider with no switch in the routing config is not enabled, whatever the file says", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { made_up_rail: { enabled: true, route: "made_up_rail" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("made_up_rail")).toBe(false);
   });
 });
 

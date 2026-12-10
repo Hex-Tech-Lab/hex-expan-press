@@ -1,27 +1,22 @@
 import { SettingsRegistryPort, PortalSettings } from "../../domain/settings/settings.port.ts";
-import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { ESIGN_CONFIG } from "../../config/esign.ts";
 
+// B2B only. The e-sign defaults come from src/config/esign.ts; env vars override them at deploy time.
 export class EnvSettingsAdapter implements SettingsRegistryPort {
   async getPortalSettings(): Promise<PortalSettings> {
-    const routing = GLOBAL.payments.routing;
+    const primary = process.env.ESIGN_PRIMARY_PROVIDER || ESIGN_CONFIG.primary;
+    const fallbacks = process.env.ESIGN_FALLBACKS
+      ? process.env.ESIGN_FALLBACKS.split(",")
+      : [...ESIGN_CONFIG.fallbacks];
     return {
       esign: {
         strategy: {
-          mode: '2d',
-          distribution: [
-            { provider: process.env.ESIGN_PRIMARY_PROVIDER || "firma", weight: 100 }
-          ],
-          fallbacks: process.env.ESIGN_FALLBACKS ? process.env.ESIGN_FALLBACKS.split(',') : []
+          distribution: [{ provider: primary, weight: 100 }],
+          fallbacks,
         },
-        revenueSplitDocumentPath: process.env.ESIGN_REVENUE_SPLIT_DOCUMENT_PATH || "legal-docs/revenue_split_agreement_v0.4.pdf"
+        revenueSplitDocumentPath:
+          process.env.ESIGN_REVENUE_SPLIT_DOCUMENT_PATH || ESIGN_CONFIG.revenueSplitDocumentPath,
       },
-      payments: {
-        checkoutStrategy: {
-          mode: routing.mode,
-          distribution: routing.distribution.map((route) => ({ ...route })),
-          fallbacks: [...routing.fallbacks],
-        }
-      }
     };
   }
 }

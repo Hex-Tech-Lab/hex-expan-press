@@ -4,7 +4,7 @@ import { EnvSettingsAdapter } from "../../../../../src/adapters/settings/env_set
 import { SupabaseAdapter } from "../../../../../src/adapters/database/supabase.adapter";
 import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process_esign_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { ESIGN_CONFIG } from "../../../../../src/config/esign";
 import { clientIp } from "../../../../src/lib/client-ip";
 
 export const runtime = "nodejs";
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<void>((resolve) => {
-        timer = setTimeout(() => { controller.abort(); resolve(); }, GLOBAL.payments.http_timeout_ms);
+        timer = setTimeout(() => { controller.abort(); resolve(); }, ESIGN_CONFIG.terminal_reject_audit_timeout_ms);
       });
       try {
         await Promise.race([insertTerminalRejectAudit(bodyBuffer, err, controller.signal), timeout]);

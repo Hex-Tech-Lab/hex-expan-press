@@ -308,3 +308,43 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
     }
   });
 });
+
+// Phase 1 single mode and the cascade tier: a route with weight 0 is the failover. It is picked only when every route with
+// a positive weight is marked down. This is the rule the payment spec relies on (docs/specs/payment-routing-phase1.md, section 2).
+describe("MatrixRouter cascade tier (weight-0 failover)", () => {
+  const singleWithFallback: ProviderRoute[] = [
+    { provider: "whop", weight: 100 },
+    { provider: "paddle", weight: 0 },
+  ];
+
+  it("never picks the weight-0 fallback while the primary is healthy", async () => {
+    const picks: string[] = [];
+    for (let i = 0; i < 10; i++) picks.push(await MatrixRouter.getNextProvider(NS, CTX, singleWithFallback));
+    expect(picks.every((p) => p === "whop")).toBe(true);
+  });
+
+  it("uses the fallback only once the primary is marked down", async () => {
+    await MatrixRouter.markProviderDown(NS, CTX, "whop");
+    const picks: string[] = [];
+    for (let i = 0; i < 6; i++) picks.push(await MatrixRouter.getNextProvider(NS, CTX, singleWithFallback));
+    expect(picks.every((p) => p === "paddle")).toBe(true);
+  });
+
+  it("returns the primary again after its down window passes (recovery)", async () => {
+    await MatrixRouter.markProviderDown(NS, CTX, "whop", -1000);
+    expect(await MatrixRouter.getNextProvider(NS, CTX, singleWithFallback)).toBe("whop");
+  });
+
+  it("throws MatrixRouterUnavailableError when the primary and the fallback are both down", async () => {
+    await MatrixRouter.markProviderDown(NS, CTX, "whop");
+    await MatrixRouter.markProviderDown(NS, CTX, "paddle");
+    await expect(MatrixRouter.getNextProvider(NS, CTX, singleWithFallback)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+  });
+
+  it("with no fallback route, a down primary is a 503, never a silent pick of another provider", async () => {
+    await MatrixRouter.markProviderDown(NS, CTX, "whop");
+    await expect(MatrixRouter.getNextProvider(NS, CTX, [{ provider: "whop", weight: 100 }])).rejects.toBeInstanceOf(
+      MatrixRouterUnavailableError,
+    );
+  });
+});

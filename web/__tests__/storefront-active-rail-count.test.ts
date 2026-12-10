@@ -59,7 +59,7 @@ function clientWithRails(rails: Array<Record<string, unknown>>) {
   };
 }
 
-const PADDLE = { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
+const WHOP = { provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan_live_rail", active: true };
 
 describe("fetchCheckoutProduct activeRailCount mapping (activeCount, not the usable count)", () => {
   beforeEach(() => {
@@ -67,14 +67,14 @@ describe("fetchCheckoutProduct activeRailCount mapping (activeCount, not the usa
   });
 
   it("one active, enabled, verified rail: activeRailCount 1 and one usable rail", async () => {
-    adminModule.mockAdminClient = clientWithRails([PADDLE]);
+    adminModule.mockAdminClient = clientWithRails([WHOP]);
     const found = await fetchCheckoutProduct(PID);
     expect(found?.activeRailCount).toBe(1);
     expect(found?.usableRails).toHaveLength(1);
   });
 
   it("two active enabled rails: activeRailCount is 2, the number of active rails, not the highest-weight pick", async () => {
-    adminModule.mockAdminClient = clientWithRails([PADDLE, { ...PADDLE, weight: 50 }]);
+    adminModule.mockAdminClient = clientWithRails([WHOP, { ...WHOP, weight: 50 }]);
     const found = await fetchCheckoutProduct(PID);
     expect(found?.activeRailCount).toBe(2);
     expect(found?.usableRails).toHaveLength(2);
@@ -85,14 +85,14 @@ describe("fetchCheckoutProduct activeRailCount mapping (activeCount, not the usa
     vi.resetModules();
     const { fetchCheckoutProduct: freshFetch } = await import("../src/components/storefront/storefront");
     verifierOverride.names = new Set(["creem"]);
-    adminModule.mockAdminClient = clientWithRails([PADDLE]);
+    adminModule.mockAdminClient = clientWithRails([WHOP]);
     const found = await freshFetch(PID);
     expect(found?.activeRailCount).toBe(1);
     expect(found?.usableRails).toHaveLength(0);
   });
 
   it("a switched-off rail (active=false) is not counted: activeRailCount 0 (designed Coming soon state)", async () => {
-    adminModule.mockAdminClient = clientWithRails([{ ...PADDLE, active: false }]);
+    adminModule.mockAdminClient = clientWithRails([{ ...WHOP, active: false }]);
     const found = await fetchCheckoutProduct(PID);
     expect(found?.activeRailCount).toBe(0);
     expect(found?.usableRails).toHaveLength(0);
@@ -100,7 +100,7 @@ describe("fetchCheckoutProduct activeRailCount mapping (activeCount, not the usa
 
   it("a malformed active row (weight 0) answers activeRailCount 0, railKind malformed, and exactly one storefront report", async () => {
     vi.mocked(Sentry.captureException).mockClear();
-    adminModule.mockAdminClient = clientWithRails([{ ...PADDLE, weight: 0 }]);
+    adminModule.mockAdminClient = clientWithRails([{ ...WHOP, weight: 0 }]);
     const found = await fetchCheckoutProduct(PID);
     expect(found?.activeRailCount).toBe(0);
     expect(found?.usableRails).toHaveLength(0);

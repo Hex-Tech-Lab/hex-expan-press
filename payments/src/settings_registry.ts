@@ -4,6 +4,7 @@
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or
 // missing/unreadable registry) with identical behavior.
 import { existsSync, readFileSync } from "node:fs";
+import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { reportPaymentFault } from "./fault_reporter";
@@ -66,12 +67,6 @@ export interface PaddleOverlaySettings {
   order_ref_key: string;
   /** customData key carrying the buyer's consent ("true" or "false"). Buyer-supplied: recorded on the order, never a trust decision. */
   buyer_consent_key: string;
-}
-
-export interface PaymentRoutingSettings {
-  mode: "single" | "distribute" | "cascade" | "2d";
-  distribution: Array<{ provider: string; weight: number }>;
-  fallbacks: string[];
 }
 
 export interface BrandCheckoutSettings {
@@ -175,7 +170,6 @@ export interface GlobalSettings {
      *  CR, LF and control characters; the route also escapes U+2028 and U+2029 (JSON leaves them raw), so the logged line is one line and its length is bounded. */
     rail_label_log_max_chars: number;
     paddle: { api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
-    routing: PaymentRoutingSettings;
     /** Creem TEST mode is accepted only when this is true, creem_test_database_ref is non-empty,
      *  AND new URL(SUPABASE_URL).hostname equals `${creem_test_database_ref}.supabase.co`.
      *  Production has no global.json, so this stays false there. Test-only; see creem.adapter.ts. */
@@ -592,11 +586,6 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         order_ref_key: "order_ref",
         buyer_consent_key: "buyer_consent",
       },
-    },
-    routing: {
-      mode: "2d",
-      distribution: [{ provider: "paddle", weight: 100 }],
-      fallbacks: ["lemonsqueezy", "fastspring"],
     },
   },
   // Home target for every buyer-side logo and home link (thank-you page, checkout). Absolute, so a buyer on
@@ -1143,47 +1132,6 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_buyer_countries");
     }
   }
-  let routing = defaults.routing;
-  if (p.routing !== undefined) {
-    const rawRouting = p.routing as unknown as Record<string, unknown> | null;
-    const modes = new Set(["single", "distribute", "cascade", "2d"]);
-    const modeOk =
-      rawRouting &&
-      typeof rawRouting === "object" &&
-      !Array.isArray(rawRouting) &&
-      typeof rawRouting.mode === "string" &&
-      modes.has(rawRouting.mode);
-    const distOk =
-      rawRouting &&
-      Array.isArray(rawRouting.distribution) &&
-      rawRouting.distribution.length > 0 &&
-      rawRouting.distribution.every(
-        (distItem) =>
-          distItem &&
-          typeof distItem === "object" &&
-          typeof (distItem as { provider?: unknown }).provider === "string" &&
-          (distItem as { provider: string }).provider.trim() !== "" &&
-          typeof (distItem as { weight?: unknown }).weight === "number" &&
-          Number.isFinite((distItem as { weight: number }).weight) &&
-          (distItem as { weight: number }).weight >= 0,
-      );
-    const fbOk =
-      rawRouting &&
-      Array.isArray(rawRouting.fallbacks) &&
-      rawRouting.fallbacks.every((fbItem) => typeof fbItem === "string" && fbItem.trim() !== "");
-    if (modeOk && distOk && fbOk) {
-      routing = {
-        mode: rawRouting.mode as PaymentRoutingSettings["mode"],
-        distribution: (rawRouting.distribution as Array<{ provider: string; weight: number }>).map((distItem) => ({
-          provider: distItem.provider.trim(),
-          weight: distItem.weight,
-        })),
-        fallbacks: (rawRouting.fallbacks as string[]).map((fbItem) => fbItem.trim()),
-      };
-    } else {
-      fallbacks.push("routing");
-    }
-  }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {
     allowed_currencies: currencies,
@@ -1206,7 +1154,6 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     checkout_db_retry_after_seconds: checkoutDbRetryAfterSeconds,
     rail_label_log_max_chars: railLabelLogMaxChars,
     paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
-    routing,
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
@@ -2854,11 +2801,36 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   return out;
 }
 
+// The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch. A
+// providers.json value that disagrees is reported, and the routing config wins. A provider with no switch is OFF, and reported.
+function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
+  const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
+  const out: Record<string, PaymentProviderSetting> = { ...map };
+  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
+    const sw = PAYMENT_PROVIDER_SWITCHES[name];
+    const base = map[name] ?? catalogue[name];
+    if (!sw) {
+      console.error(`[settings-registry] provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`);
+      if (base) out[name] = { ...base, enabled: false };
+      continue;
+    }
+    if (!base) {
+      console.error(`[settings-registry] provider '${name}' has a switch but no descriptor — OFF (fail closed)`);
+      continue;
+    }
+    if (map[name] && map[name].enabled !== sw.enabled) {
+      console.error(`[settings-registry] providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`);
+    }
+    out[name] = { ...base, enabled: sw.enabled };
+  }
+  return out;
+}
+
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
     warnFallback("providers.json", "missing");
-    return DEFAULT_PAYMENT_PROVIDERS;
+    return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
     console.error("[settings-registry] providers.json exists but cannot be used — ALL providers OFF (fail closed)");
@@ -2869,7 +2841,7 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
     console.error("[settings-registry] providers.json has no usable 'payments' section — ALL providers OFF (fail closed)");
     return allProvidersOff();
   }
-  return parsePaymentProviders(payments as Record<string, unknown>);
+  return applyLaunchSwitches(parsePaymentProviders(payments as Record<string, unknown>));
 }
 
 export const PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> = loadPaymentProviders();

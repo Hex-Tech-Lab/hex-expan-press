@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
+import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
@@ -325,9 +326,29 @@ async function handleCheckout(
   const attribution = buildAttributionRef(getAttr);
   const creatorHandle = creatorHandleOf(resolvedProduct, product);
 
+  // Routing comes from the tracked config (payments/config/routing.ts), never from database weights. A broken config is a
+  // misconfiguration on a revenue path: answer 503 and report it. Only the routes it allows can take a buyer.
+  const routingErrors = validateRouting();
+  if (routingErrors.length > 0) {
+    console.error(`[billing/checkout] payment routing config is invalid (${routingErrors.join(", ")}) — answering 503 routing_config_invalid`);
+    Sentry.captureException(new Error(`checkout: payment routing config invalid (${routingErrors.join(",")})`), { tags: { surface: "checkout_route", reason: "routing_config_invalid" } });
+    return retryAfterUnavailable(
+      "Checkout is temporarily unavailable. Please try again shortly.",
+      "routing_config_invalid",
+      GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+    );
+  }
+  const routes = checkoutRoutes(rails);
+  if (routes.length === 0) {
+    // The routed primary has no rail for this product. The product is not sellable until a primary rail exists.
+    console.error(`[billing/checkout] product '${product}' has no rail for the routed primary provider — refusing checkout`);
+    Sentry.captureException(new Error("checkout: no rail for the routed primary provider"), { tags: { surface: "checkout_route", reason: "no_routed_rail" } });
+    return noActiveRailResponse();
+  }
+
   let selectedRail: CheckoutRail | undefined;
   try {
-    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, rails);
+    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, routes);
     selectedRail = rails.find((r) => r.provider === providerName);
     if (!selectedRail?.checkout_url) {
       // The router named a rail that is not among the usable rails (or it has no checkout URL). Fail closed with a
