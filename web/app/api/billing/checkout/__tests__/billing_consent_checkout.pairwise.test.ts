@@ -1,6 +1,6 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (52 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (51 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: creem is routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
@@ -80,7 +80,7 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 import { testRouting } from "./support/test_routing";
 
 // The providers the test world can route (docs/testing/pairwise/billing_consent_checkout.model.txt, provider factor).
-const ROUTABLE_IN_TEST_WORLD = new Set(["paddle", "creem"]);
+const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
 
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));

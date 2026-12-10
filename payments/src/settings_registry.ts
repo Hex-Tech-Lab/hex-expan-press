@@ -2808,8 +2808,17 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
-    // Capabilities come from the catalogue. A providers.json entry overrides the fields it sets and never drops the rest, so a
-    // partial file cannot hide a provider's buyer parameters or webhook shape. The on/off switch stays the routing config's.
+    // Capabilities default to the catalogue. A providers.json entry overrides only the fields it sets. A catalogue field the
+    // file omits is inherited and reported, so a partial file is visible in Sentry rather than silently completed. The on/off
+    // switch stays the routing config's.
+    const inherited = map[name] && catalogue[name] ? Object.keys(catalogue[name]).filter((k) => !(k in map[name])) : [];
+    if (inherited.length > 0) {
+      reportPaymentFault(new Error(`providers.json '${name}' omits catalogue fields: ${inherited.join(", ")}`), {
+        area: "settings_registry.providers",
+        level: "warning",
+        tags: { provider: name, path: "catalogue_field_inherited" },
+      });
+    }
     const base: PaymentProviderSetting | undefined =
       catalogue[name] || map[name] ? ({ ...(catalogue[name] ?? {}), ...(map[name] ?? {}) } as PaymentProviderSetting) : undefined;
     if (!sw) {
