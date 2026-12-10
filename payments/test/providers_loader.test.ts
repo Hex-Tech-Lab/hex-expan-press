@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Every registry fault must reach the fault reporter (console + Sentry). The reporter is replaced so the calls can be asserted.
+// Every registry fault must reach the fault reporter. The reporter is mocked, so these tests assert the call; console and Sentry output are not exercised.
 vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
@@ -242,5 +242,43 @@ describe("providers.json: a broken copy does not hide or get bypassed", () => {
     fsState.files = { "providers.json": "{ not json" };
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+  });
+});
+
+describe("providers.json: fault paths the reviews required", () => {
+  it("an unknown key set to null is rejected and reported, not dropped", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", typo_field: null } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem).not.toHaveProperty("typo_field");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
+  it("a file-only entry with no catalogue descriptor is removed from the map, reported, and stays OFF", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { made_up_rail: { enabled: true, route: "made_up_rail" } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS).not.toHaveProperty("made_up_rail");
+    expect(m.isEnabledPaymentProvider("made_up_rail")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "descriptor_missing", provider: "made_up_rail" }) }),
+    );
+  });
+
+  it("a missing providers.json is reported at warning level, because production runs without it by design", async () => {
+    const fr = await import("../src/fault_reporter");
+    await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
   });
 });

@@ -51,7 +51,7 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
-function warnFallback(file: string, why: string): void {
+function faultFallback(file: string, why: string): void {
   // Error level: a fallback means an operator value was missing or invalid, so it is alerted, not left as a quiet warning.
   registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
 }
@@ -1133,7 +1133,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_buyer_countries");
     }
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
@@ -1354,7 +1354,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   }
   const houseNote = strField("house_title_note");
   const productLayout = loadStorefrontProductLayout(raw.product_layout, fallbacks);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
   return {
     b2c_landing_url: b2cLanding,
     brand_name: brandName,
@@ -1401,7 +1401,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
   const tokens = hasStrings ? new Set((candidate as string[]).join(" ").toLowerCase().match(/\b[a-z]+\b/g) ?? []) : null;
   const usable = Boolean(tokens && required.every((term) => tokens.has(term.toLowerCase())));
   if (candidate !== undefined && !usable) {
-    warnFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
+    faultFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
   }
   return {
     fallbacks: (raw?.fallbacks as GlobalSettings["landing"]["fallbacks"] | undefined) ?? defaults.fallbacks,
@@ -1443,7 +1443,7 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     intInRange(raw.button_border_radius_px, 0, 100)
       ? raw.button_border_radius_px
       : (raw.button_border_radius_px !== undefined && fallbacks.push("button_border_radius_px"), defaults.button_border_radius_px);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
   return {
     version: str(raw.version, defaults.version, "version"),
     theme_mode: themeMode,
@@ -1488,7 +1488,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
   const defaults = DEFAULT_GLOBAL.endpoints;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid endpoints section (expected object)");
+    faultFallback("global.json", "invalid endpoints section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -1505,7 +1505,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
     openrouter_chat: httpsEndpoint("openrouter_chat"),
     openrouter_stt: httpsEndpoint("openrouter_stt"),
@@ -1516,7 +1516,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
-    warnFallback("global.json", "missing/unreadable");
+    faultFallback("global.json", "missing/unreadable");
     // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
     return {
       ...DEFAULT_GLOBAL,
@@ -1644,7 +1644,7 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
       memory_bytes: pick(u.memory_bytes, defaults.upstash.memory_bytes, "upstash.memory_bytes", positive),
     },
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1700,7 +1700,7 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
   } else if (rawSize !== undefined) {
     fallbacks.push("audit_log_page_size");
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
 }
 
@@ -1794,7 +1794,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1807,7 +1807,7 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
     Array.isArray(domains) &&
     domains.length > 0 &&
     domains.every((d) => typeof d === "string" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d));
-  if (raw.typo_domains !== undefined && !valid) warnFallback("global.json", "invalid email_address values for typo_domains");
+  if (raw.typo_domains !== undefined && !valid) faultFallback("global.json", "invalid email_address values for typo_domains");
   return { ...base, ...raw, typo_domains: valid ? (domains as string[]) : base.typo_domains };
 }
 
@@ -1820,7 +1820,7 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
     if (!isAddr(merged[roleKey])) {
-      warnFallback("global.json", `invalid email values for ${roleKey}`);
+      faultFallback("global.json", `invalid email values for ${roleKey}`);
       merged[roleKey] = defaults[roleKey];
     } else {
       merged[roleKey] = merged[roleKey].trim();
@@ -1830,11 +1830,11 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const rawSender = rawEmail.sender;
   const rawFrom = rawEmail.from;
   if (rawSender !== undefined && !isAddr(rawSender)) {
-    warnFallback("global.json", "invalid email values for sender");
+    faultFallback("global.json", "invalid email values for sender");
     merged.sender = defaults.sender;
   }
   if (rawFrom !== undefined && !isAddr(rawFrom)) {
-    warnFallback("global.json", "invalid email values for from");
+    faultFallback("global.json", "invalid email values for from");
     merged.from = defaults.from;
   }
   if (rawSender !== undefined && rawFrom === undefined && isAddr(merged.sender)) {
@@ -1844,20 +1844,20 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   }
   const names = rawEmail.retryable_error_names;
   if (names !== undefined && !(Array.isArray(names) && names.length > 0 && names.every((entry) => typeof entry === "string" && entry !== "" && entry === entry.trim()))) {
-    warnFallback("global.json", "invalid email values for retryable_error_names");
+    faultFallback("global.json", "invalid email values for retryable_error_names");
     merged.retryable_error_names = DEFAULT_GLOBAL.email.retryable_error_names;
   }
   // The concurrent-request status must be a 4xx; anything else would silently never match and reclassify the outcome.
   if (!intInRange(merged.concurrent_request_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for concurrent_request_status");
+    faultFallback("global.json", "invalid email values for concurrent_request_status");
     merged.concurrent_request_status = DEFAULT_GLOBAL.email.concurrent_request_status;
   }
   if (typeof merged.concurrent_request_error_name !== "string" || merged.concurrent_request_error_name.trim() === "") {
-    warnFallback("global.json", "invalid email values for concurrent_request_error_name");
+    faultFallback("global.json", "invalid email values for concurrent_request_error_name");
     merged.concurrent_request_error_name = DEFAULT_GLOBAL.email.concurrent_request_error_name;
   }
   if (!intInRange(merged.address_rejected_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for address_rejected_status");
+    faultFallback("global.json", "invalid email values for address_rejected_status");
     merged.address_rejected_status = DEFAULT_GLOBAL.email.address_rejected_status;
   }
   return merged;
@@ -2330,7 +2330,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     }
   }
 
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
   return {
     pdf_worker_src: pdfWorkerSrc,
     render_scale: floatField("render_scale"),
@@ -2788,7 +2788,7 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      registryFault(`providers.json '${name}' is not an object — dropped (off)`, "error", "entry_not_object", name);
+      registryFault(`providers.json '${name}' is not an object — ignored; the routing config sets the provider`, "error", "entry_not_object", name);
       continue;
     }
     const setting = value as PaymentProviderSetting;
@@ -2829,7 +2829,7 @@ function overlayDescriptor(
   }
   for (const [key, v] of Object.entries(file)) {
     const at = path ? `${path}.${key}` : key;
-    if (!(key in base)) {
+    if (!Object.prototype.hasOwnProperty.call(base, key)) {
       rejected.push(`${at} (not a field the catalogue defines)`);
       continue;
     }
@@ -2840,7 +2840,7 @@ function overlayDescriptor(
       continue;
     }
     // A catalogue value fixes the kind (string, number, boolean, array, object). A catalogue null fixes nothing, so only a
-    // string is accepted there: every nullable catalogue field is a string such as a URL, a parameter name or a header.
+    // string is accepted there: a catalogue-null field takes only a string. Null object fields (base_urls, field_map) cannot be set from providers.json.
     const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
     if (!accepted) {
       rejected.push(at);
@@ -2851,7 +2851,7 @@ function overlayDescriptor(
   return out;
 }
 
-// Every registry fault goes through the one fault reporter: to the console always, and to Sentry when the host initialises it.
+// Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Wiring Sentry into
 // those entry points is a scheduled action, not done here.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
@@ -2870,7 +2870,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
     // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
-    // key). A field the file omits or nulls keeps the catalogue value and is reported; a wrong-typed value is rejected and
+    // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and
     // reported. The on/off switch stays the routing config's.
     const fileEntry = map[name];
     const catalogueEntry = catalogue[name];
@@ -2888,6 +2888,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     } else if (fileEntry) {
       // Without a catalogue descriptor no field can be checked, so the entry is not applied at all (fail closed).
       registryFault(`providers.json '${name}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", name);
+      delete out[name];
       base = undefined;
     } else {
       base = catalogueEntry ? { ...catalogueEntry } : undefined;
@@ -2901,12 +2902,12 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     if (!sw) {
       registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);
       if (base) out[name] = { ...base, enabled: false };
-      else if (out[name]) out[name] = { ...out[name], enabled: false };
+      else delete out[name];
       continue;
     }
     if (!base) {
       registryFault(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", name);
-      if (out[name]) out[name] = { ...out[name], enabled: false };
+      delete out[name];
       continue;
     }
     if (map[name] && map[name].enabled !== sw.enabled) {
@@ -3127,7 +3128,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
   const defaults = DEFAULT_GLOBAL.voice_narration;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid voice_narration section (expected object)");
+    faultFallback("global.json", "invalid voice_narration section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -3223,7 +3224,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     max_poll_attempts: numField("max_poll_attempts", true),
     request_timeout_ms: numField("request_timeout_ms", true),
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
   return out;
 }
 
