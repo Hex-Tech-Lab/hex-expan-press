@@ -4,9 +4,9 @@
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or
 // missing/unreadable registry) with identical behavior.
 import { existsSync, readFileSync } from "node:fs";
-import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import { reportPaymentFault } from "./fault_reporter";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
