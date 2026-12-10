@@ -23,4 +23,14 @@ describe("checkout routes: a configured provider with no rail is reported, not s
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ provider: "paddle", path: "route_dropped" }) }),
     );
   });
+
+  it("single mode with a configured fallback that has no rail reports the drop", () => {
+    const single = { mode: "single", single: { primary: "whop", fallback: "paddle" }, distribute: { weights: [] }, cascade: { order: [] }, two_d: { weights: [], cascade: [] } } as unknown as PaymentRouting;
+    const routes = checkoutRoutes([{ provider: "whop" }] as never, single);
+    expect(routes.map((r) => r.provider)).toEqual(["whop"]);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ provider: "paddle", path: "route_dropped" }) }),
+    );
+  });
 });
