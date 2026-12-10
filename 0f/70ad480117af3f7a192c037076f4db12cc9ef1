@@ -1,0 +1,33 @@
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_b642954504ed51 80,83,86-89,92,95,97-100
+  s_0c865bbd36aa90::t_a9a4c993e27664 176-210
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_0c865bbd36aa90::t_a8e0f0c33a4adf 22
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.oracle.ts
+  s_0c865bbd36aa90::t_c4487658da8b7e 119
+web/app/api/billing/checkout/__tests__/support/test_routing.ts
+  s_0c865bbd36aa90::t_930335ef11b3d4 9-11
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_012140879025cf 2893
+  s_0c865bbd36aa90::t_1b61e4d9ea608e 2808-2814
+  s_0c865bbd36aa90::t_750dbcbdadeb45 2833-2836,2842-2845
+  s_0c865bbd36aa90::t_be98c6f6d2aadb 2826-2828
+  s_0c865bbd36aa90::t_6298c8a2b6a0a4 2806
+  s_0c865bbd36aa90::t_308d117c600b1e 2807
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f70ad480117af3f7a192c037076f4db12cc9ef1",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
