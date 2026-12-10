@@ -42,14 +42,14 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   }
 }
 
-/** Reads a settings file across candidate directories. If any candidate exists but cannot be
- *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
- *  fall back to a secondary copy). */
 // In production a missing settings source is an error: the system must not run on inline defaults without a report.
 function missingSettingsLevel(): "error" | "warning" {
   return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production" ? "error" : "warning";
 }
 
+/** Reads a settings file across candidate directories. If any candidate exists but cannot be
+ *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
+ *  fall back to a secondary copy). */
 function readRegistryResult(name: string): RegistryRead {
   const fromEnv = readRegistryEnv(name);
   if (fromEnv) return fromEnv;
@@ -2897,8 +2897,8 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Tracked as a KYC-wave
-// item in docs/handover/THOS_KYC_ROLLING.md.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. This is a KYC-wave
+// item (CLI Sentry initialisation), tracked in the internal handover, not in this repository.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
