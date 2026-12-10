@@ -1516,8 +1516,9 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
-    faultFallback("global.json", "missing/unreadable");
-    // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
+    // Production deploys no global.json by design, so a missing file is a warning. An unreadable or invalid file is already
+    // reported as an error by readRegistryFile. Env overrides (ADMIN_USER_IDS) must still apply.
+    registryFault("global.json missing: inline fallbacks in effect", "warning", "file_missing");
     return {
       ...DEFAULT_GLOBAL,
       payments: loadPaymentsSection(undefined),
@@ -2783,7 +2784,7 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
 }
 
 /** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF, with a warning, and a
- *  non-object entry is dropped. A provider absent from the file is not registered, so it is off too. */
+ *  non-object entry is dropped. A provider absent from the file takes its switch from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2796,6 +2797,10 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
       registryFault(`providers.json '${name}.enabled' is missing or not a boolean — the value is ignored; the routing config sets '${name}'`, "error", "enabled_not_boolean", name);
       out[name] = { ...setting, enabled: false };
     } else {
+      if (name === "__proto__") {
+        registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", name);
+        continue;
+      }
       out[name] = setting;
     }
   }
@@ -2803,6 +2808,10 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// Own-property lookup: a provider name such as "constructor" must not read Object.prototype.
+function ownOf<T>(obj: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
 const kindOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
 // Overlays a providers.json entry on its catalogue descriptor, merging nested objects key by key. These rules are the
@@ -2839,8 +2848,8 @@ function overlayDescriptor(
       out[key] = overlayDescriptor(b, v, at, inherited, rejected);
       continue;
     }
-    // A catalogue value fixes the kind (string, number, boolean, array, object). A catalogue null fixes nothing, so only a
-    // string is accepted there: a catalogue-null field takes only a string. Null object fields (base_urls, field_map) cannot be set from providers.json.
+    // A non-null catalogue value fixes the kind (string, number, boolean, array, object). A catalogue-null field accepts only a
+    // string. Objects merge key by key, and a key the catalogue does not define is rejected.
     const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
     if (!accepted) {
       rejected.push(at);
@@ -2852,8 +2861,8 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Wiring Sentry into
-// those entry points is a scheduled action, not done here.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. This branch does
+// not change that.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2868,12 +2877,12 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
-    const sw = PAYMENT_PROVIDER_SWITCHES[name];
+    const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
     // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
     // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and
     // reported. The on/off switch stays the routing config's.
-    const fileEntry = map[name];
-    const catalogueEntry = catalogue[name];
+    const fileEntry = ownOf(map, name);
+    const catalogueEntry = ownOf(catalogue, name);
     const inherited: string[] = [];
     const rejected: string[] = [];
     let base: PaymentProviderSetting | undefined;
@@ -2945,7 +2954,7 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
 export const PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> = loadPaymentProviders();
 
 export function paymentProviderSetting(name: string): PaymentProviderSetting | undefined {
-  return PAYMENT_PROVIDERS[name];
+  return ownOf(PAYMENT_PROVIDERS, name);
 }
 
 /** Buyer-facing processor name for the Merchant of Record line on checkout (registry display_name, falling back to default or key). */
@@ -2998,7 +3007,7 @@ export function readProviderField(payload: unknown, provider: string, fieldKey: 
 
 /** True only for a provider that is defined AND switched on. Use this for anything that takes or routes a sale. */
 export function isEnabledPaymentProvider(name: string): boolean {
-  return isRegisteredPaymentProvider(name) && PAYMENT_PROVIDERS[name]?.enabled === true;
+  return isRegisteredPaymentProvider(name) && ownOf(PAYMENT_PROVIDERS, name)?.enabled === true;
 }
 
 export function isRegisteredPaymentProvider(name: string): boolean {

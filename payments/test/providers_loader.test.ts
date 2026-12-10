@@ -245,7 +245,7 @@ describe("providers.json: a broken copy does not hide or get bypassed", () => {
   });
 });
 
-describe("providers.json: fault paths the reviews required", () => {
+describe("providers.json: fault paths reach the fault reporter with the right level", () => {
   it("an unknown key set to null is rejected and reported, not dropped", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", typo_field: null } } }),
@@ -279,6 +279,55 @@ describe("providers.json: fault paths the reviews required", () => {
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+});
+
+describe("providers.json: prototype keys cannot bypass the registry", () => {
+  it("a __proto__ provider key is reported and not applied as a prototype write", async () => {
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    const out = m.parsePaymentProviders(JSON.parse('{"__proto__": {"enabled": true, "route": "x"}, "whop": {"enabled": true, "route": "whop"}}'));
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect(out).not.toHaveProperty("__proto__");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "entry_proto_key" }) }),
+    );
+  });
+
+  it("a provider named constructor is not registered from Object.prototype", async () => {
+    const m = await import("../src/settings_registry");
+    expect(m.paymentProviderSetting("constructor")).toBeUndefined();
+    expect(m.isEnabledPaymentProvider("constructor")).toBe(false);
+  });
+});
+
+describe("providers.json: inherited Object.prototype names are not catalogue fields", () => {
+  it("a null on toString in a creem entry is rejected and reported (the old code accepted it silently)", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", toString: null } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem).not.toHaveProperty("toString", null);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
+  it("a file-only provider named constructor is removed and reported, never read from Object.prototype", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { constructor: { enabled: true, route: "x" } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.isRegisteredPaymentProvider("constructor")).toBe(false);
+    expect(m.isEnabledPaymentProvider("constructor")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "descriptor_missing", provider: "constructor" }) }),
     );
   });
 });
