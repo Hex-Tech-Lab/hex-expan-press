@@ -1551,7 +1551,7 @@ function loadGlobal(): GlobalSettings {
   if (!raw) {
     // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is also
     // reported as an error by readRegistryFile before this point. Env overrides (ADMIN_USER_IDS) must still apply.
-    registryFault("global.json missing: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
+    registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
       payments: loadPaymentsSection(undefined),
@@ -2919,7 +2919,8 @@ function registryFault(message: string, level: "error" | "warning", path: string
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
-  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
+  // Every catalogue provider is visited too, so a provider present in no source is reported (switch_missing), never dropped.
+  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
     const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
     // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
     // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and

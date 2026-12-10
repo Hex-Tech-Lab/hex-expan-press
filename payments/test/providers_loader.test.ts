@@ -368,7 +368,7 @@ describe("global.json: a missing file is a warning outside production", () => {
     expect(m.GLOBAL.payments).toBeDefined();
     const fr = await import("../src/fault_reporter");
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining("global.json missing") }),
+      expect.objectContaining({ message: expect.stringContaining("global.json is missing or unusable") }),
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
     );
   });
