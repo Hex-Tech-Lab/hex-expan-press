@@ -151,6 +151,17 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it("with no providers.json, the catalogue's own null fields are not reported as inherited on every boot", async () => {
+    // No file: the catalogue is its own map, so its null fields must not look like omitted settings.
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem.buyer_email_param).toBeNull();
+    const inheritedCalls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "catalogue_field_inherited",
+    );
+    expect(inheritedCalls).toHaveLength(0);
+  });
+
   it("a nested object merges key by key: a partial base_urls keeps the catalogue sandbox URL", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop", base_urls: { live: "https://custom.example/v1" } } } }),

@@ -2793,7 +2793,7 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
-      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`, "error", "enabled_not_boolean", name);
+      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — the value is ignored; the routing config sets '${name}'`, "error", "enabled_not_boolean", name);
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2807,7 +2807,7 @@ const kindOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ?
 
 // Overlays a providers.json entry on its catalogue descriptor, merging nested objects key by key. These rules are the
 // registry's own; they deliberately differ from JSON Merge Patch (RFC 7396), where null deletes a member. Here:
-// - a key the file omits, or sets to null, keeps the catalogue value and is collected as inherited;
+// - a key the file omits, or sets to null, keeps the catalogue value; when the catalogue value is non-null it is collected as inherited;
 // - a value whose kind (string, number, boolean, array, object) differs from a non-null catalogue value is rejected;
 // - a value for a catalogue-null field must be a string;
 // - a key the catalogue does not define is rejected, so a typo is never a silent no-op.
@@ -2824,16 +2824,16 @@ function overlayDescriptor(
     const at = path ? `${path}.${key}` : key;
     const v = file[key];
     // A catalogue null inherited by a missing file key is not a lost setting (the catalogue has no value there), so it is not
-    // reported. Without this, every production boot (which loads the catalogue as its own map) would warn on each null field.
+    // reported. Without this, every boot with no providers.json (the catalogue loaded as its own map) would warn on each null field.
     if ((v === undefined || v === null) && base[key] !== null && base[key] !== undefined) inherited.push(at);
   }
   for (const [key, v] of Object.entries(file)) {
     const at = path ? `${path}.${key}` : key;
-    if (v === undefined || v === null) continue;
     if (!(key in base)) {
       rejected.push(`${at} (not a field the catalogue defines)`);
       continue;
     }
+    if (v === undefined || v === null) continue;
     const b = base[key];
     if (isPlainObject(v) && isPlainObject(b)) {
       out[key] = overlayDescriptor(b, v, at, inherited, rejected);
@@ -2851,7 +2851,9 @@ function overlayDescriptor(
   return out;
 }
 
-// Every registry fault goes to the console and to Sentry through the one fault reporter. Nothing here is console-only.
+// Every registry fault goes through the one fault reporter: to the console always, and to Sentry when the host initialises it.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Wiring Sentry into
+// those entry points is a scheduled action, not done here.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2883,8 +2885,12 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
         inherited,
         rejected,
       ) as unknown as PaymentProviderSetting;
+    } else if (fileEntry) {
+      // Without a catalogue descriptor no field can be checked, so the entry is not applied at all (fail closed).
+      registryFault(`providers.json '${name}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", name);
+      base = undefined;
     } else {
-      base = fileEntry ?? (catalogueEntry ? { ...catalogueEntry } : undefined);
+      base = catalogueEntry ? { ...catalogueEntry } : undefined;
     }
     if (inherited.length > 0) {
       registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
@@ -2895,10 +2901,12 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     if (!sw) {
       registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);
       if (base) out[name] = { ...base, enabled: false };
+      else if (out[name]) out[name] = { ...out[name], enabled: false };
       continue;
     }
     if (!base) {
       registryFault(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", name);
+      if (out[name]) out[name] = { ...out[name], enabled: false };
       continue;
     }
     if (map[name] && map[name].enabled !== sw.enabled) {
@@ -2917,7 +2925,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    warnFallback("providers.json", "missing");
+    // Production runs without providers.json by design: the catalogue and the routing config are the source. A warning, not an error.
+    registryFault("providers.json is missing: the catalogue and the routing config are the source", "warning", "file_missing");
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
