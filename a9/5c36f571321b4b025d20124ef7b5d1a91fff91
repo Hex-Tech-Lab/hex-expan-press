@@ -1,0 +1,26 @@
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_4b6b6f5bac76e9 248
+  s_0c865bbd36aa90::t_6024cad1a39202 285-333
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_3228b0c19b8fee 1519-1521
+  s_0c865bbd36aa90::t_85fd7cc785c100 2787
+  s_0c865bbd36aa90::t_28c0393b023539 2864-2865,2957
+  s_0c865bbd36aa90::t_bdb85f2946b25e 2802-2803,2851-2852
+  s_0c865bbd36aa90::t_c6651c67f7fc72 2800-2801,2811-2814,2880,2884-2885,3010
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a95c36f571321b4b025d20124ef7b5d1a91fff91",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
