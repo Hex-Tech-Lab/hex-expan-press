@@ -24,11 +24,22 @@ const registryOverride = vi.hoisted(() => ({
   polarEnabled: false,
   creemEnabled: false,
   allProvidersOff: false,
+  routingInvalid: false,
 }));
 
 // Test world only: the route reports to Sentry through captureException. This spy lets the tests assert the report tags.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
+
+// Test world only: a case can make the routing config invalid, so the route answers 503 routing_config_invalid.
+vi.mock("../../../../../../payments/src/checkout_routes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/checkout_routes")>();
+  return {
+    ...actual,
+    validateRouting: (...args: Parameters<typeof actual.validateRouting>) =>
+      registryOverride.routingInvalid ? ["injected invalid routing (test)"] : actual.validateRouting(...args),
+  };
+});
 
 // Test world only: the routed provider (testRouting.provider) is the single primary in the routing config and is enabled in the
 // registry. Production config is unchanged. See support/test_routing.ts.
@@ -893,6 +904,27 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
       );
     } finally {
       registryOverride.allProvidersOff = false;
+    }
+  });
+
+  it("answers 503 routing_config_invalid with Retry-After and reports the invalid routing config", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan-live-1", active: true }],
+      error: null,
+    });
+    sentry.captureException.mockClear();
+    registryOverride.routingInvalid = true;
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).not.toBeNull();
+      expect(sentry.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tags: expect.objectContaining({ reason: "routing_config_invalid" }) }),
+      );
+    } finally {
+      registryOverride.routingInvalid = false;
     }
   });
 

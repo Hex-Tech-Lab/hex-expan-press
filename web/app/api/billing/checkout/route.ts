@@ -292,8 +292,9 @@ async function handleCheckout(
 
     if (dbRails.length === 0) {
       console.error(`[billing/checkout] product '${product}' has ${activeRailCount} active enabled rail(s) and none usable — refusing checkout`);
-      // Report only when an active, enabled rail exists and none is usable. A switched-off rail and a product with no rail
-      // are designed states and are not reported.
+      // Report (no_active_rail) only when an active, enabled rail exists and none is usable. A switched-off rail, or a product with
+      // no rail while a provider is enabled, is a designed state and is not reported here. Every provider switched off is reported
+      // below (no_provider_enabled).
       if (activeRailCount > 0) {
         Sentry.captureException(new Error("checkout: active enabled rails, none usable"), { tags: { surface: "checkout_route", reason: "no_active_rail" } });
       }
