@@ -1,0 +1,36 @@
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_352405a674bd58 108,114-118,120
+  s_0c865bbd36aa90::t_f3b235c0b4e007 202,210-214
+  s_0c865bbd36aa90::t_b21ba08c4c7539 2-3
+  s_0c865bbd36aa90::t_9dcd7f4bd86cc7 160-169
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_184e387b520c87 76
+  s_0c865bbd36aa90::t_5ed28a55c9d504 115-116
+  s_0c865bbd36aa90::t_aa40bdd9efc2a9 77-78
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_df2ac3ab50565f 147-148,161-179
+  s_0c865bbd36aa90::t_bc99ec6f965c31 149-160
+  s_0c865bbd36aa90::t_71526d292e1efd 140,143-146
+web/app/api/billing/checkout/__tests__/support/test_routing.ts
+  s_0c865bbd36aa90::t_3c2e9c8e667e0c 9-10
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_692e7f9229f715 2719-2720
+  s_0c865bbd36aa90::t_654cca520cf06d 2832
+  s_0c865bbd36aa90::t_b9efb420004771 2784-2785
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1eabd6d32435a69322d85629b0074bbbaaa86e4",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
