@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
 import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
-import { GLOBAL, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
+import { GLOBAL, PAYMENT_PROVIDERS, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
@@ -307,6 +307,10 @@ async function handleCheckout(
   }
 
   if (dbRails.length === 0) {
+    // A product with no rail is a designed state and is not reported. Every provider switched off is a total outage: report it.
+    if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
+      Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
+    }
     console.error(`[billing/checkout] product '${product}' has no active payment rail — answering 503, no order and no provider label`);
     return noActiveRailResponse();
   }

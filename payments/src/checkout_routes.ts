@@ -2,6 +2,7 @@
 // MatrixRouter picks among the routes it is given: turn-taking and the breaker stay there. Checkout only passes the routes
 // and acts on the answer.
 import { PAYMENT_PROVIDER_SWITCHES, PAYMENT_ROUTING, PHASE1_PROVIDERS, type PaymentRouting, type WeightedProvider } from "../config/routing.ts";
+import { reportPaymentFault } from "./fault_reporter.ts";
 import type { ProviderRoute } from "../../src/domain/settings/settings.port.ts";
 
 export interface RailRow {
@@ -74,10 +75,25 @@ export function validateRouting(
 // config are never built, so an unrouted rail row can never take a buyer.
 export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRouting = PAYMENT_ROUTING): ProviderRoute[] {
   const has = (provider: string) => rails.some((rail) => rail.provider === provider);
-  const positive = (list: readonly WeightedProvider[]): ProviderRoute[] =>
-    list.filter((w) => has(w.provider)).map((w) => ({ provider: w.provider, weight: w.weight }));
-  const cascadeTier = (order: readonly string[]): ProviderRoute[] =>
-    order.filter((p) => has(p)).map((p) => ({ provider: p, weight: 0 }));
+  // A configured provider with no rail for this product is dropped from the routes. That silently changes the split (distribute
+  // 50/50 becomes 100/0), so each drop is reported at warning level.
+  const reportDrops = (missing: readonly string[], mode: string) => {
+    for (const provider of missing) {
+      reportPaymentFault(new Error(`routing: configured provider '${provider}' has no rail for this product and is not offered`), {
+        area: "checkout_routes",
+        level: "warning",
+        tags: { provider, mode, path: "route_dropped" },
+      });
+    }
+  };
+  const positive = (list: readonly WeightedProvider[]): ProviderRoute[] => {
+    reportDrops(list.filter((w) => !has(w.provider)).map((w) => w.provider), routing.mode);
+    return list.filter((w) => has(w.provider)).map((w) => ({ provider: w.provider, weight: w.weight }));
+  };
+  const cascadeTier = (order: readonly string[]): ProviderRoute[] => {
+    reportDrops(order.filter((p) => !has(p)), routing.mode);
+    return order.filter((p) => has(p)).map((p) => ({ provider: p, weight: 0 }));
+  };
 
   switch (routing.mode) {
     case "single": {
