@@ -1,0 +1,28 @@
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_6938befac48d27 7-10
+  s_0c865bbd36aa90::t_758077e762ecc9 102,107-114
+  s_0c865bbd36aa90::t_1f509d98515964 115,132-154
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_a25d567a6ad4b8 32-38
+  s_0c865bbd36aa90::t_f579991be62804 61-62,66-69
+  s_0c865bbd36aa90::t_49108d2ea3122f 88,90,94-97,100,102,105-108
+  s_0c865bbd36aa90::t_d52f045698a30d 46,50-53
+  s_0c865bbd36aa90::t_9ddd34a2ef8655 121,125-128
+  s_0c865bbd36aa90::t_51e3472788a2ff 146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "77f0f2fc97cc9ec09e885c0b31a2d7d313eb9cf5",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
