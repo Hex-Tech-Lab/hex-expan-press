@@ -358,6 +358,23 @@ describe("providers.json: merged product-id and display fields are validated", (
       expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "product_id_column_invalid" }) }),
     );
   });
+
+  it("an unsafe extra_product_id_columns name is reported and dropped; the value is not echoed", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({
+        payments: { polar: { enabled: false, route: "polar", extra_product_id_columns: ["Bad-Col", "ok_col"] } },
+      }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    // Only polar defines extra_product_id_columns in the catalogue, so only polar reaches this validation.
+    expect(m.PAYMENT_PROVIDERS.polar.extra_product_id_columns).toEqual(["ok_col"]);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "extra_column_invalid" }) }),
+    );
+    expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("Bad-Col");
+  });
 });
 
 describe("settings delivered as environment variables", () => {
