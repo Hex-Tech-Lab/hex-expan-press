@@ -1,0 +1,20 @@
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_6169ce8d760a07 236,238-243,249,251-253
+  s_0c865bbd36aa90::t_654a6025f54882 244-248,250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6f3d2276bd82f77c98851ba25e6ba0dcb8e3fa0d",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
