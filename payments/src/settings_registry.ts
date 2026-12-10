@@ -2818,6 +2818,10 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
 
 /** Normalises a providers.json "payments" map. A non-boolean `enabled` is ignored and reported (the routing config decides), and a
  *  non-object entry is ignored and reported. A provider absent from the file takes its switch from the routing config. */
+// Providers whose providers.json entry is malformed. They are forced OFF by applyLaunchSwitches, whatever the routing config says
+// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of each load.
+const malformedProviders = new Set<string>();
+
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2826,12 +2830,14 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
       continue;
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      registryFault(`providers.json '${name}' is not an object — ignored; the routing config sets the provider`, "error", "entry_not_object", name);
+      malformedProviders.add(name);
+      registryFault(`providers.json '${name}' is not an object — '${name}' is OFF (fail closed)`, "error", "entry_not_object", name);
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
-      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — the value is ignored; the routing config sets '${name}'`, "error", "enabled_not_boolean", name);
+      malformedProviders.add(name);
+      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`, "error", "enabled_not_boolean", name);
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2980,12 +2986,14 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
         name,
       );
     }
-    out[name] = { ...base, enabled: sw.enabled };
+    // A malformed entry is OFF whatever the routing config says (fail closed).
+    out[name] = { ...base, enabled: malformedProviders.has(name) ? false : sw.enabled };
   }
   return out;
 }
 
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
+  malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
     // A missing providers.json is a warning outside production and an error in production (missingSettingsLevel).

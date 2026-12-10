@@ -241,6 +241,18 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it("a malformed whop entry is OFF even though the routing config has whop on (fail closed)", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: "off" } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+
+  it("an enabled that is not a boolean keeps its provider OFF even though the routing config has it on (fail closed)", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: "true", route: "whop" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+
   it("a non-object providers.json entry is ignored and reported as entry_not_object", async () => {
     const fr = await import("../src/fault_reporter");
     const m = await import("../src/settings_registry");
