@@ -2716,8 +2716,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   creem: {
     display_name: "Creem",
-    // Defined so the registry knows Creem, but off until the founder approves it as a launch rail (Paddle-only launch).
-    // Production has no providers.json, so this entry is the only switch; flip it to route Creem checkout and webhooks.
+    // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (Paddle-only launch).
+    // The on/off switch is payments/config/routing.ts: applyLaunchSwitches overrides `enabled` here, so flip it there.
     enabled: false,
     route: "creem",
     signature_header: "creem-signature",
@@ -2781,8 +2781,8 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF, with a warning, and a
- *  non-object entry is dropped. A provider absent from the file is not registered, so it is off too. */
+/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF and reported at error
+ *  level, and a non-object entry is dropped. A provider absent from the file is not registered, so it is off too. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2829,7 +2829,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    warnFallback("providers.json", "missing");
+    reportPaymentFault(new Error(`providers.json is missing — inline provider defaults in effect (expected at ${CANDIDATE_DIRS[0]})`), { area: "settings_registry.providers", level: "warning", tags: { path: "file_missing" } });
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CompositeEsignAdapter, type EsignAdapter } from "../esign.factory.ts";
+import { CompositeEsignAdapter, createEsignAdapter, type EsignAdapter } from "../esign.factory.ts";
+import type { EsignSettings } from "../../../domain/settings/settings.port.ts";
 import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts";
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../../infrastructure/matrix_router/matrix_router.ts";
@@ -104,15 +105,19 @@ describe("CompositeEsignAdapter", () => {
     await expect(composite.createEnvelope(dummyCommand)).rejects.toThrowError(
       /All configured esign providers failed \(firma: Firma create-and-send failed \(500\): internal error; docusign: DocuSign create-and-send failed \(402\): insufficient credits\)/
     );
-    // Each failed send is reported, and the total failure is reported once (a silent e-sign outage is not allowed).
+    // Each failed send is reported, and the total failure is reported exactly once (a silent e-sign outage is not allowed).
     expect(reportPaymentFault).toHaveBeenCalledWith(
       primaryErr,
       expect.objectContaining({ tags: expect.objectContaining({ path: "provider_failed", provider: "firma" }) }),
     );
     expect(reportPaymentFault).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ tags: expect.objectContaining({ path: "all_providers_failed" }) }),
+      fallbackErr,
+      expect.objectContaining({ tags: expect.objectContaining({ path: "provider_failed", provider: "docusign" }) }),
     );
+    const totalReports = vi.mocked(reportPaymentFault).mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "all_providers_failed",
+    );
+    expect(totalReports).toHaveLength(1);
 
     try {
       await composite.createEnvelope(dummyCommand);
@@ -152,6 +157,16 @@ describe("CompositeEsignAdapter", () => {
     );
   });
 
+  it("a provider name that is not registered fails at construction and is reported as provider_not_registered", () => {
+    vi.mocked(reportPaymentFault).mockClear();
+    const settings = { strategy: { distribution: [{ provider: "bogus", weight: 100 }], fallbacks: [] } } as unknown as EsignSettings;
+    expect(() => createEsignAdapter(settings)).toThrowError("E-sign provider(s) not registered: bogus");
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "provider_not_registered" }) }),
+    );
+  });
+
   it("requires a validated webhook before evidence operations", () => {
     const adapterMap = new Map<string, EsignAdapter>([["firma", createMockAdapter("firma")]]);
     const strategy: ProviderStrategy = {
@@ -184,6 +199,7 @@ describe("CompositeEsignAdapter", () => {
     };
 
     const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    vi.mocked(reportPaymentFault).mockClear();
     const err = await composite.createEnvelope(dummyCommand).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(Error);
@@ -191,5 +207,10 @@ describe("CompositeEsignAdapter", () => {
     expect(((err as Error).cause as AggregateError).errors[0]).toBeInstanceOf(MatrixRouterUnavailableError);
     expect(primary.createEnvelope).not.toHaveBeenCalled();
     expect(fallback.createEnvelope).not.toHaveBeenCalled();
+    // A router failure is reported under its own tag, not as every provider failing.
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "router_failed" }) }),
+    );
   });
 });

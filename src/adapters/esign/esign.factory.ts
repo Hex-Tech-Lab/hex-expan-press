@@ -73,8 +73,9 @@ export class CompositeEsignAdapter implements EsignAdapter {
     const error = new Error(`All configured esign providers failed (${detail}${router})`, {
       cause: new AggregateError(causes, "All esign providers failed"),
     });
-    // Every e-sign route failed: the creator cannot sign, so this is reported before it is thrown.
-    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "all_providers_failed" } });
+    // No e-sign route succeeded (every provider failed, or the router itself errored): the creator cannot sign, so this is reported before it is thrown.
+    // A router error is tagged apart from provider exhaustion, so a breaker outage is not read as every provider failing.
+    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: routerError === undefined ? "all_providers_failed" : "router_failed" } });
     return error;
   }
 
@@ -111,7 +112,8 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
   const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
   if (unknown.length > 0) {
-    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS must fail here, not at the moment a creator is sent a document.
+    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built. That happens per envelope
+    // (create_esign_envelope.ts), not at startup, so the failure surfaces during a send. No startup check exists yet.
     const error = new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
     reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "provider_not_registered" } });
     throw error;
