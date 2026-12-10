@@ -232,8 +232,9 @@ describe("providers.json: loader precedence through the real module", () => {
 
   it("a provider with no switch in the routing config is not enabled, whatever the file says", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { made_up_rail: { enabled: true, route: "made_up_rail" } } }) };
-    const m = await import("../src/settings_registry");
     const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("made_up_rail")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
@@ -263,6 +264,41 @@ describe("providers.json: loader precedence through the real module", () => {
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ path: "entry_not_object", provider: "paddle" }) }),
     );
+  });
+
+  it("a missing providers.json falls back to the inline catalogue and is reported as file_missing", async () => {
+    fsState.files = {};
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+    expect(m.isRegisteredPaymentProvider("paddle")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+
+  it("a switch with no descriptor is OFF and reported as descriptor_missing", async () => {
+    // A switch that has no catalogue entry and no providers.json entry: the only way to reach descriptor_missing.
+    vi.doMock("../config/routing.ts", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../config/routing.ts")>();
+      return { ...actual, PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, ghost_rail: { enabled: true } } };
+    });
+    try {
+      fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
+      const fr = await import("../src/fault_reporter");
+      vi.mocked(fr.reportPaymentFault).mockClear();
+      const m = await import("../src/settings_registry");
+      expect(m.isEnabledPaymentProvider("ghost_rail")).toBe(false);
+      expect(m.isRegisteredPaymentProvider("ghost_rail")).toBe(false);
+      expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tags: expect.objectContaining({ path: "descriptor_missing", provider: "ghost_rail" }) }),
+      );
+    } finally {
+      vi.doUnmock("../config/routing.ts");
+    }
   });
 });
 

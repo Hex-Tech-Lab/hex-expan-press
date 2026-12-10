@@ -2751,8 +2751,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   creem: {
     display_name: "Creem",
-    // Defined so the registry knows Creem, but off until the founder approves it as a launch rail (Paddle-only launch).
-    // Production has no providers.json, so this entry is the only switch; flip it to route Creem checkout and webhooks.
+    // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (Paddle-only launch).
+    // The on/off switch is payments/config/routing.ts: applyLaunchSwitches overrides `enabled` here, so flip it there.
     enabled: false,
     route: "creem",
     signature_header: "creem-signature",
