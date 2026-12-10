@@ -31,8 +31,9 @@ export class CompositeEsignAdapter implements EsignAdapter {
 
   async createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
     // One decision point: MatrixRouter. Primary routes carry their weight. Fallbacks are weight-0 cascade routes, used only when
-    // every primary route is unavailable. Within this request, a provider that failed is excluded, so the cascade never depends
-    // on the Redis breaker being readable. Across requests, a failed send is marked down in the breaker. The loop is bounded by
+    // every primary route is unavailable. Within this request, a provider that failed is excluded, so it is never retried. The
+    // router is still consulted on each attempt: if the breaker cannot be read on a later attempt, the cascade ends with an error
+    // (reported), it does not continue. Across requests, a failed send is marked down in the breaker. The loop is bounded by
     // the route count, so it cannot spin.
     const routes: ProviderRoute[] = [
       ...this.strategy.distribution,
@@ -111,7 +112,9 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
   if (unknown.length > 0) {
     // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS must fail here, not at the moment a creator is sent a document.
-    throw new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
+    const error = new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
+    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "provider_not_registered" } });
+    throw error;
   }
   return new CompositeEsignAdapter(settings.strategy, availableAdapters);
 }
