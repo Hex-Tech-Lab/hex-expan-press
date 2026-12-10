@@ -1,0 +1,23 @@
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_64d222042ffb1c 295-296,298,300-304
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_0c865bbd36aa90::t_4e59cb649b3809 156,161-164,333,338-341
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_0c865bbd36aa90::t_f374b9a0f77ea7 135,140-143,146,151-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "237311c2013661e36c83cb58dd535a2dcbc7b7e9",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
