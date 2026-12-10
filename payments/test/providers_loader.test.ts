@@ -417,6 +417,31 @@ describe("settings delivered as environment variables", () => {
     expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-env-sig");
   });
 
+  it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and reported as env_blank", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "   ");
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "env_blank" }) }),
+    );
+  });
+
+  it("a blank display_name in providers.json keeps the catalogue value and is reported as display_name_blank", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", display_name: "   " } } }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.paddle.display_name).toBe(DEFAULT_PAYMENT_PROVIDERS.paddle.display_name);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "display_name_blank", provider: "paddle" }) }),
+    );
+  });
+
   it("an invalid EXPAN_SETTINGS_PROVIDERS is reported without echoing its content", async () => {
     vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", '{"payments":{"secret_marker_value": nope');
     await import("../src/settings_registry");

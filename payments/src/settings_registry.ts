@@ -2816,12 +2816,12 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-/** Normalises a providers.json "payments" map. A non-boolean `enabled` is ignored and reported (the routing config decides), and a
- *  non-object entry is ignored and reported. A provider absent from the file takes its switch from the routing config. */
 // Providers whose providers.json entry is malformed. They are forced OFF by applyLaunchSwitches, whatever the routing config says
 // (fail closed: a malformed entry must never switch a provider on). Cleared at the start of each load.
 const malformedProviders = new Set<string>();
 
+/** Normalises a providers.json "payments" map. A non-object entry, or a non-boolean `enabled`, is reported and the provider is
+ *  forced OFF (see malformedProviders). A provider absent from the file takes its switch from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2913,8 +2913,9 @@ function registryFault(message: string, level: "error" | "warning", path: string
   });
 }
 
-// The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch. A
-// providers.json value that disagrees is reported, and the routing config wins. A provider with no switch is OFF, and reported.
+// The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch for a well-formed
+// entry. A providers.json value that disagrees is reported, and the routing config wins. A malformed entry is OFF whatever the
+// routing config says (see malformedProviders). A provider with no switch is OFF, and reported.
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
@@ -2980,7 +2981,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     }
     if (map[name] && map[name].enabled !== sw.enabled) {
       registryFault(
-        `providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`,
+        `providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config sets it${malformedProviders.has(name) ? ", but the malformed entry forces it OFF" : ""}`,
         "error",
         "switch_disagrees",
         name,
