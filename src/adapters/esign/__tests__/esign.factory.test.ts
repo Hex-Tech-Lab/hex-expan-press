@@ -4,6 +4,10 @@ import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts"
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../../infrastructure/matrix_router/matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../../../infrastructure/matrix_router/matrix_router_errors.ts";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
+
+// Test world only: the e-sign router reports through the shared fault reporter. The tests assert the report tags.
+vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
 function createMockAdapter(name: string, overrides: Partial<EsignAdapter> = {}): EsignAdapter {
   return {
@@ -95,9 +99,19 @@ describe("CompositeEsignAdapter", () => {
     };
 
     const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    vi.mocked(reportPaymentFault).mockClear();
 
     await expect(composite.createEnvelope(dummyCommand)).rejects.toThrowError(
       /All configured esign providers failed \(firma: Firma create-and-send failed \(500\): internal error; docusign: DocuSign create-and-send failed \(402\): insufficient credits\)/
+    );
+    // Each failed send is reported, and the total failure is reported once (a silent e-sign outage is not allowed).
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      primaryErr,
+      expect.objectContaining({ tags: expect.objectContaining({ path: "provider_failed", provider: "firma" }) }),
+    );
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "all_providers_failed" }) }),
     );
 
     try {
@@ -113,6 +127,29 @@ describe("CompositeEsignAdapter", () => {
       expect(agg.errors[1]).toBe(fallbackErr);
       expect((agg.errors[1] as unknown as { status: number }).status).toBe(402);
     }
+  });
+
+  it("reports a failed breaker write and still falls back to the next provider", async () => {
+    const primaryErr = new Error("Firma create-and-send failed (500)");
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(primaryErr) });
+    const fallback = createMockAdapter("docusign");
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", primary],
+      ["docusign", fallback],
+    ]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: ["docusign"],
+    };
+    vi.spyOn(MatrixRouter, "markProviderDown").mockRejectedValueOnce(new Error("redis unavailable"));
+    vi.mocked(reportPaymentFault).mockClear();
+
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).resolves.toMatchObject({ envelopeId: "env_docusign" });
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "breaker_mark_failed", provider: "firma" }) }),
+    );
   });
 
   it("requires a validated webhook before evidence operations", () => {

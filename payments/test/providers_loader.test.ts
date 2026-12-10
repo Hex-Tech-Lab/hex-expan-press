@@ -29,6 +29,13 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
+// Test world only: the real reporter still runs (console output is kept); the wrapper lets the tests assert the path tags.
+vi.mock("../src/fault_reporter", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/fault_reporter")>();
+  return { ...actual, reportPaymentFault: vi.fn(actual.reportPaymentFault) };
+});
+import { reportPaymentFault } from "../src/fault_reporter";
+
 describe("providers.json: pure normalisation", () => {
   it("a boolean enabled is kept as written", () => {
     const out = parsePaymentProviders({ paddle: { enabled: true, route: "paddle" } });
@@ -36,9 +43,14 @@ describe("providers.json: pure normalisation", () => {
   });
 
   it("a missing enabled is OFF, with a warning", () => {
+    vi.mocked(reportPaymentFault).mockClear();
     const out = parsePaymentProviders({ paddle: { route: "paddle" } });
     expect(out.paddle.enabled).toBe(false);
     expect(console.error).toHaveBeenCalled();
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "enabled_not_boolean", provider: "paddle" }) }),
+    );
   });
 
   it("a string \"true\" is OFF, not coerced", () => {
@@ -46,10 +58,15 @@ describe("providers.json: pure normalisation", () => {
     expect(out.paddle.enabled).toBe(false);
   });
 
-  it("a non-object entry is dropped", () => {
+  it("a non-object entry is dropped and reported", () => {
+    vi.mocked(reportPaymentFault).mockClear();
     const out = parsePaymentProviders({ paddle: "yes", fungies: { enabled: true } });
     expect(out.paddle).toBeUndefined();
     expect(out.fungies.enabled).toBe(true);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "entry_not_object", provider: "paddle" }) }),
+    );
   });
 
   it("allProvidersOff keeps every default provider and switches each one off", () => {
@@ -68,17 +85,27 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.isEnabledPaymentProvider("polar")).toBe(false);
   });
 
-  it("an unparseable providers.json switches EVERY provider off (fail closed, not the defaults)", async () => {
+  it("an unparseable providers.json switches EVERY provider off (fail closed, not the defaults) and is reported", async () => {
     fsState.files = { "providers.json": "{ not json" };
+    vi.mocked(reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "file_unusable" }) }),
+    );
   });
 
-  it("a file with no payments section switches every provider off", async () => {
+  it("a file with no payments section switches every provider off and is reported", async () => {
     fsState.files = { "providers.json": JSON.stringify({ other: {} }) };
+    vi.mocked(reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "payments_section_missing" }) }),
+    );
   });
 
   it("the routing config wins over providers.json: a file cannot switch on a provider the config has off", async () => {
@@ -91,9 +118,14 @@ describe("providers.json: loader precedence through the real module", () => {
         },
       }),
     };
+    vi.mocked(reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_disagrees", provider: "paddle" }) }),
+    );
   });
 
   it("a provider absent from the file takes its switch from the routing config, so it is registered and off here", async () => {
@@ -111,7 +143,7 @@ describe("providers.json: loader precedence through the real module", () => {
 });
 
 describe("providers.json: a broken copy does not hide or get bypassed", () => {
-  it("reporting an unparseable candidate fails closed and switches every provider off", async () => {
+  it("an unparseable candidate fails closed: paddle is OFF (the report itself is asserted above)", async () => {
     fsState.files = { "providers.json": "{ not json" };
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
