@@ -233,7 +233,24 @@ describe("providers.json: loader precedence through the real module", () => {
   it("a provider with no switch in the routing config is not enabled, whatever the file says", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { made_up_rail: { enabled: true, route: "made_up_rail" } } }) };
     const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
     expect(m.isEnabledPaymentProvider("made_up_rail")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_missing", provider: "made_up_rail" }) }),
+    );
+  });
+
+  it("a non-object providers.json entry is ignored and reported as entry_not_object", async () => {
+    const fr = await import("../src/fault_reporter");
+    const m = await import("../src/settings_registry");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const out = m.parsePaymentProviders({ paddle: "yes" });
+    expect(out.paddle).toBeUndefined();
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "entry_not_object", provider: "paddle" }) }),
+    );
   });
 });
 
