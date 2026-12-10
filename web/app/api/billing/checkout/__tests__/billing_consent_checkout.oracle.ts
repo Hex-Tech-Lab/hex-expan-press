@@ -25,7 +25,7 @@ export const MODEL_COLUMNS = [
 export const COLUMN_VALUES = {
   consent_kind: CONSENT_KINDS,
   decision: ["given", "refused", "forked", "resolved_by_set"],
-  provider: ["paddle", "polar", "creem", "fungies", "lemonsqueezy"],
+  provider: ["whop", "paddle", "polar", "creem", "fungies", "lemonsqueezy"],
   provider_path: ["overlay", "redirect"],
   checkout_mode: ["live", "sandbox", "gated"],
   sandbox_flag: ["false", "true"],
@@ -118,7 +118,7 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
 
   // 7. Rails: none configured, or none routable (switched-off or unverified provider). No active rail is 503 + Retry-After.
   if (row.product_state === "no_rails") return { status: 503 };
-  if (row.provider !== "paddle" && row.provider !== "creem") return { status: 503 };
+  if (row.provider !== "whop" && row.provider !== "paddle" && row.provider !== "creem") return { status: 503 };
 
   // 8. Rail host class must match the product's mode. A sandbox host is refused unless sandbox checkout may open.
   const railSandbox = row.rail_mode === "sandbox";

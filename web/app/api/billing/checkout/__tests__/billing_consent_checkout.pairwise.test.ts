@@ -1,4 +1,3 @@
-// PR 1 skips the buyer-parameter cases below; PR 2 (feat/checkout-buyer-params) fixes the catalogue capability lookup and unskips them.
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
 // Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (52 generated PICT rows, every row asserted below)
@@ -86,7 +85,7 @@ const ROUTABLE_IN_TEST_WORLD = new Set(["paddle", "creem"]);
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 52;
+const EXPECTED_ROW_COUNT = 51;
 /** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
 const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
@@ -577,7 +576,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it.skip("creem rail on a live product redirects with the buyer's consent carried as creem metadata", async () => {
+  it("creem rail on a live product redirects with the buyer's consent carried as creem metadata", async () => {
     const row: PairwiseRow = {
       rowNum: 106,
       creator_kind: "creator",
@@ -602,7 +601,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it.skip("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
+  it("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",

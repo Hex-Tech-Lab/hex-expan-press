@@ -2808,7 +2808,10 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
-    const base = map[name] ?? catalogue[name];
+    // Capabilities come from the catalogue. A providers.json entry overrides the fields it sets and never drops the rest, so a
+    // partial file cannot hide a provider's buyer parameters or webhook shape. The on/off switch stays the routing config's.
+    const base: PaymentProviderSetting | undefined =
+      catalogue[name] || map[name] ? ({ ...(catalogue[name] ?? {}), ...(map[name] ?? {}) } as PaymentProviderSetting) : undefined;
     if (!sw) {
       console.error(`[settings-registry] provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`);
       if (base) out[name] = { ...base, enabled: false };
