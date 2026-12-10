@@ -296,6 +296,10 @@ async function handleCheckout(
       if (activeRailCount > 0) {
         Sentry.captureException(new Error("checkout: active enabled rails, none usable"), { tags: { surface: "checkout_route", reason: "no_active_rail" } });
       }
+      // Every provider switched off is a total outage, and it is reported here, where the empty list is handled.
+      if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
+        Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
+      }
       return noActiveRailResponse();
     }
   } catch (err) {
@@ -308,9 +312,6 @@ async function handleCheckout(
 
   if (dbRails.length === 0) {
     // A product with no rail is a designed state and is not reported. Every provider switched off is a total outage: report it.
-    if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
-      Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
-    }
     console.error(`[billing/checkout] product '${product}' has no active payment rail — answering 503, no order and no provider label`);
     return noActiveRailResponse();
   }

@@ -102,6 +102,7 @@ export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRoutin
       if (!has(primary)) return [];
       const routes: ProviderRoute[] = [{ provider: primary, weight: 1 }];
       if (fallback !== null && has(fallback)) routes.push({ provider: fallback, weight: 0 });
+      else if (fallback !== null) reportDrops([fallback], routing.mode);
       return routes;
     }
     case "distribute":
