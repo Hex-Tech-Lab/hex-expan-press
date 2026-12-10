@@ -2787,12 +2787,12 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      console.error(`[settings-registry] providers.json '${name}' is not an object — dropped (off)`);
+      reportPaymentFault(new Error(`providers.json '${name}' is not an object — dropped (off)`), { area: "settings_registry.providers", level: "error", tags: { path: "entry_not_object", provider: name } });
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
-      console.error(`[settings-registry] providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`);
+      reportPaymentFault(new Error(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "enabled_not_boolean", provider: name } });
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2810,16 +2810,16 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
     const base = map[name] ?? catalogue[name];
     if (!sw) {
-      console.error(`[settings-registry] provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`);
+      reportPaymentFault(new Error(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "switch_missing", provider: name } });
       if (base) out[name] = { ...base, enabled: false };
       continue;
     }
     if (!base) {
-      console.error(`[settings-registry] provider '${name}' has a switch but no descriptor — OFF (fail closed)`);
+      reportPaymentFault(new Error(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "descriptor_missing", provider: name } });
       continue;
     }
     if (map[name] && map[name].enabled !== sw.enabled) {
-      console.error(`[settings-registry] providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`);
+      reportPaymentFault(new Error(`providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`), { area: "settings_registry.providers", level: "error", tags: { path: "switch_disagrees", provider: name } });
     }
     out[name] = { ...base, enabled: sw.enabled };
   }
@@ -2833,12 +2833,12 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
-    console.error("[settings-registry] providers.json exists but cannot be used — ALL providers OFF (fail closed)");
+    reportPaymentFault(new Error("providers.json exists but cannot be used — ALL providers OFF (fail closed)"), { area: "settings_registry.providers", level: "error", tags: { path: "file_unusable" } });
     return allProvidersOff();
   }
   const payments = read.data["payments"];
   if (!payments || typeof payments !== "object" || Array.isArray(payments)) {
-    console.error("[settings-registry] providers.json has no usable 'payments' section — ALL providers OFF (fail closed)");
+    reportPaymentFault(new Error("providers.json has no usable 'payments' section — ALL providers OFF (fail closed)"), { area: "settings_registry.providers", level: "error", tags: { path: "payments_section_missing" } });
     return allProvidersOff();
   }
   return applyLaunchSwitches(parsePaymentProviders(payments as Record<string, unknown>));

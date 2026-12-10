@@ -82,7 +82,7 @@ describe("providers.json: loader precedence through the real module", () => {
   });
 
   it("the routing config wins over providers.json: a file cannot switch on a provider the config has off", async () => {
-    // payments/config/routing.ts has paddle and fungies off in phase 1. The file says paddle is on; the config is the authority.
+    // payments/config/routing.ts has paddle and fungies off in phase 1. The fixture providers.json says paddle is on; the config is the authority.
     fsState.files = {
       "providers.json": JSON.stringify({
         payments: {

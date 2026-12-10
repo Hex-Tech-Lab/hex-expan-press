@@ -97,7 +97,7 @@ export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRoutin
 
   switch (routing.mode) {
     case "single": {
-      // Single uses only the primary. Its weight is not used, since no other positive route exists; 1 keeps it positive.
+      // Single uses the primary at weight 1, and adds the fallback at weight 0 only when it has a rail (line below). Weight 1 keeps the primary positive.
       const { primary, fallback } = routing.single;
       if (!has(primary)) return [];
       const routes: ProviderRoute[] = [{ provider: primary, weight: 1 }];

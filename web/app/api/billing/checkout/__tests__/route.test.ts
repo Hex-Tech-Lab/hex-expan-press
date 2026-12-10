@@ -24,7 +24,23 @@ const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
   polarEnabled: false,
   creemEnabled: false,
+  allProvidersOff: false,
+  routingInvalid: false,
 }));
+
+// Test world only: the route reports to Sentry through captureException. This spy lets the tests assert the report tags.
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
+
+// Test world only: a case can make the routing config invalid, so the route answers 503 routing_config_invalid.
+vi.mock("../../../../../../payments/src/checkout_routes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/checkout_routes")>();
+  return {
+    ...actual,
+    validateRouting: (...args: Parameters<typeof actual.validateRouting>) =>
+      registryOverride.routingInvalid ? ["injected invalid routing (test)"] : actual.validateRouting(...args),
+  };
+});
 
 // Test world only: the routed provider (testRouting.provider) is the single primary in the routing config and is enabled in the
 // registry. Production config is unchanged. See support/test_routing.ts.
@@ -40,6 +56,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) =>
+      registryOverride.allProvidersOff ? false :
       testRouting.provider === name ||
       (name === "polar" && registryOverride.polarEnabled) ||
       (name === "creem" && registryOverride.creemEnabled) ||
@@ -141,7 +158,7 @@ function routableLabel(provider: string): boolean {
 }
 
 function railsTableMock(rails: DbResult) {
-  // Test world only: the case routes the provider label of the first rail it installs (support/test_routing.ts). The label is
+  // Test world only: the case routes the provider label of the first routable rail row it installs, or none (support/test_routing.ts). The label is
   // the rail's own provider, so a Paddle, Polar or Creem case routes its own rail. Production routing is never read from here.
   const rows = Array.isArray(rails.data) ? (rails.data as Array<{ provider?: unknown }>) : [];
   const routed = rows.find((row) => typeof row.provider === "string" && routableLabel(row.provider));
@@ -178,7 +195,7 @@ function gateAdminClient(
 
 // The checkout URL under test is a DB rail for this product now (no env override exists).
 // The rail is labelled by its checkout host only for Paddle. Every other URL here tests the URL guard (sandbox, scheme, host),
-// which applies to any provider, so those rails stay on the phase-1 provider. Polar and Creem cases label their own rows.
+// which applies to any provider, so those rails are labelled whop here. Polar and Creem cases set their own rows and routing.
 function setLiveRail(checkoutUrl: string): void {
   const provider = /paddle\./.test(checkoutUrl) ? "paddle" : "whop";
   adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
@@ -874,6 +891,65 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
     expect(res.headers.get("location")).toBeNull();
   });
 
+  it("reports no_provider_enabled and answers 503 when every provider is switched off (total outage)", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, { data: [], error: null });
+    sentry.captureException.mockClear();
+    registryOverride.allProvidersOff = true;
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(503);
+      expect(sentry.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tags: expect.objectContaining({ reason: "no_provider_enabled" }) }),
+      );
+    } finally {
+      registryOverride.allProvidersOff = false;
+    }
+  });
+
+  it("answers 503 routing_config_invalid with Retry-After and reports the invalid routing config", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan-live-1", active: true }],
+      error: null,
+    });
+    sentry.captureException.mockClear();
+    registryOverride.routingInvalid = true;
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).not.toBeNull();
+      expect(await res.json()).toMatchObject({ ok: false, code: "routing_config_invalid" });
+      expect(sentry.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tags: expect.objectContaining({ reason: "routing_config_invalid" }) }),
+      );
+    } finally {
+      registryOverride.routingInvalid = false;
+    }
+  });
+
+  it("reports no_routed_rail with the routing mode and answers 503 when the routed primary has no rail for the product", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    // railsTableMock would re-label the routed provider from the whop row, so this case serves its product_rails rows directly.
+    testRouting.provider = "paddle";
+    const whopRows = { data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan-live-1", active: true }], error: null };
+    const base = gateAdminClient(undefined, undefined, whopRows);
+    adminModule.mockAdminClient = {
+      ...base,
+      from: (table: string) =>
+        table === "product_rails" ? { select: () => ({ eq: () => ({ order: async () => whopRows }) }) } : base.from(table),
+    };
+    sentry.captureException.mockClear();
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_routed_rail", routing_mode: "single" }) }),
+    );
+  });
+
   it("serves the DB rail when SOME configured rails are active (inactive ones excluded from routing)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
@@ -1195,7 +1271,7 @@ describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
     vi.unstubAllEnvs();
   });
 
-  // reference_id forwarding was Polar-only; Polar is no longer routable (PR 102), so no
+  // reference_id forwarding was Polar-only; Polar routes only when a case enables it (registryOverride.polarEnabled), so no
   // provider forwards attribution through the link. Paddle reads custom_data, not the link query.
   it("does not add reference_id to a Paddle rail, whatever src the buyer arrived with", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
@@ -1210,7 +1286,7 @@ describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
   });
 });
 
-describe("billing/checkout fail-closed without rails, and Polar never routes (PR 102)", () => {
+describe("billing/checkout fail-closed without rails (PR 102)", () => {
   beforeEach(() => {
     vi.mocked(MatrixRouter.getNextProvider).mockClear();
   });
