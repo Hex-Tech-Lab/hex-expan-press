@@ -1549,7 +1549,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
-    // Production deploys no global.json by design, so a missing or invalid file is a warning here. An invalid file is also
+    // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is also
     // reported as an error by readRegistryFile before this point. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json missing: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
@@ -2939,13 +2939,13 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     if (base) {
       const pc = base.product_id_column;
       if (typeof pc === "string" && !SAFE_COLUMN_RE.test(pc)) {
-        registryFault(`providers.json '${name}.product_id_column' ('${pc}') is not a safe column name — catalogue value kept`, "error", "product_id_column_invalid", name);
+        registryFault(`providers.json '${name}.product_id_column' is not a safe column name (length ${pc.length}) — catalogue value kept`, "error", "product_id_column_invalid", name);
         base = { ...base, product_id_column: catalogueEntry?.product_id_column ?? null };
       }
       const extra = base.extra_product_id_columns ?? [];
       const badExtra = extra.filter((c) => !(typeof c === "string" && SAFE_COLUMN_RE.test(c)));
       if (badExtra.length > 0) {
-        registryFault(`providers.json '${name}.extra_product_id_columns' has unsafe names (dropped): ${badExtra.map(String).join(", ")}`, "error", "extra_column_invalid", name);
+        registryFault(`providers.json '${name}.extra_product_id_columns' has ${badExtra.length} unsafe name(s) (dropped; values not reported)`, "error", "extra_column_invalid", name);
         base = { ...base, extra_product_id_columns: extra.filter((c) => typeof c === "string" && SAFE_COLUMN_RE.test(c)) };
       }
       if (typeof base.display_name === "string" && base.display_name.trim() === "") {
@@ -2986,7 +2986,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    // Production runs without providers.json by design: the catalogue and the routing config are the source. A warning, not an error.
+    // A missing providers.json is a warning outside production and an error in production (missingSettingsLevel).
     registryFault("providers.json is missing: the catalogue and the routing config are the source", missingSettingsLevel(), "file_missing");
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
