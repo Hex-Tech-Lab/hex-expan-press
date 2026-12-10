@@ -919,6 +919,7 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
       const res = await GET(request());
       expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).not.toBeNull();
+      expect(await res.json()).toMatchObject({ ok: false, code: "routing_config_invalid" });
       expect(sentry.captureException).toHaveBeenCalledWith(
         expect.any(Error),
         expect.objectContaining({ tags: expect.objectContaining({ reason: "routing_config_invalid" }) }),

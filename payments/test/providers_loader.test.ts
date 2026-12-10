@@ -332,7 +332,7 @@ describe("providers.json: inherited Object.prototype names are rejected, never r
   });
 });
 
-describe("global.json: a missing file is a warning outside production and an error in production", () => {
+describe("global.json: a missing file is a warning outside production", () => {
   it("with no global.json, the fault is file_missing at warning level naming global.json", async () => {
     fsState.files = {};
     const m = await import("../src/settings_registry");
