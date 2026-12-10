@@ -2808,19 +2808,22 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
-    // Capabilities default to the catalogue. A providers.json entry overrides only the fields it sets. A catalogue field the
-    // file omits is inherited and reported, so a partial file is visible in Sentry rather than silently completed. The on/off
-    // switch stays the routing config's.
-    const inherited = map[name] && catalogue[name] ? Object.keys(catalogue[name]).filter((k) => !(k in map[name])) : [];
+    // Capabilities default to the catalogue. A providers.json entry overrides only the fields it sets to a value. A field the
+    // file omits or sets to null is inherited and reported, so a partial file is visible in Sentry rather than silently
+    // completed. The on/off switch stays the routing config's.
+    const fileFields: Record<string, unknown> = map[name]
+      ? Object.fromEntries(Object.entries(map[name]).filter(([, v]) => v !== null && v !== undefined))
+      : {};
+    const inherited = map[name] && catalogue[name] ? Object.keys(catalogue[name]).filter((k) => !(k in fileFields)) : [];
     if (inherited.length > 0) {
-      reportPaymentFault(new Error(`providers.json '${name}' omits catalogue fields: ${inherited.join(", ")}`), {
+      reportPaymentFault(new Error(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`), {
         area: "settings_registry.providers",
         level: "warning",
         tags: { provider: name, path: "catalogue_field_inherited" },
       });
     }
     const base: PaymentProviderSetting | undefined =
-      catalogue[name] || map[name] ? ({ ...(catalogue[name] ?? {}), ...(map[name] ?? {}) } as PaymentProviderSetting) : undefined;
+      catalogue[name] || map[name] ? ({ ...(catalogue[name] ?? {}), ...fileFields } as PaymentProviderSetting) : undefined;
     if (!sw) {
       console.error(`[settings-registry] provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`);
       if (base) out[name] = { ...base, enabled: false };

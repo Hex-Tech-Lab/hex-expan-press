@@ -103,6 +103,22 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
   });
 
+  it("a partial file keeps the catalogue capability it omits, and an explicit null does not replace it", async () => {
+    // creem's catalogue order_ref_param is "metadata[order_ref]". The file nulls it (must inherit) and sets signature_header
+    // (must override). The switch stays the routing config's, so creem is off here; only the fields are under test.
+    fsState.files = {
+      "providers.json": JSON.stringify({
+        payments: {
+          creem: { enabled: false, route: "creem", order_ref_param: null, signature_header: "x-custom-sig" },
+        },
+      }),
+    };
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.creem.order_ref_param).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.order_ref_param);
+    expect(m.PAYMENT_PROVIDERS.creem.supports_reference_id).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.supports_reference_id);
+    expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-custom-sig");
+  });
+
   it("a provider with no switch in the routing config is not enabled, whatever the file says", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { made_up_rail: { enabled: true, route: "made_up_rail" } } }) };
     const m = await import("../src/settings_registry");
