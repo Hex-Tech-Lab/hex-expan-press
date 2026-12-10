@@ -4,6 +4,7 @@ import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/ma
 import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL, PAYMENT_PROVIDERS, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
+import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
@@ -310,11 +311,6 @@ async function handleCheckout(
     return jsonError(500, CONSENT_VERIFICATION_FAILED);
   }
 
-  if (dbRails.length === 0) {
-    // A product with no rail is a designed state and is not reported. Every provider switched off is a total outage: report it.
-    console.error(`[billing/checkout] product '${product}' has no active payment rail — answering 503, no order and no provider label`);
-    return noActiveRailResponse();
-  }
   const rails: CheckoutRail[] = dbRails;
 
   for (const rail of rails) {
@@ -347,7 +343,9 @@ async function handleCheckout(
   if (routes.length === 0) {
     // The routed primary has no rail for this product. The product is not sellable until a primary rail exists.
     console.error(`[billing/checkout] product '${product}' has no rail for the routed primary provider — refusing checkout`);
-    Sentry.captureException(new Error("checkout: no rail for the routed primary provider"), { tags: { surface: "checkout_route", reason: "no_routed_rail" } });
+    Sentry.captureException(new Error("checkout: no rail for the routed primary provider"), {
+      tags: { surface: "checkout_route", reason: "no_routed_rail", routing_mode: PAYMENT_ROUTING.mode },
+    });
     return noActiveRailResponse();
   }
 

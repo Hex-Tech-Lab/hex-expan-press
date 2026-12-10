@@ -2873,7 +2873,9 @@ function overlayDescriptor(
   for (const [key, v] of Object.entries(file)) {
     const at = path ? `${path}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(base, key)) {
-      rejected.push(`${at} (not a field the catalogue defines)`);
+      // A key that is not a safe identifier is reported by length only: a key is file content, and a secret written as a key must not reach Sentry.
+      const label = SAFE_COLUMN_RE.test(key) ? at : `${path ? `${path}.` : ""}(non-identifier key, length ${key.length})`;
+      rejected.push(`${label} (not a field the catalogue defines)`);
       continue;
     }
     if (v === undefined || v === null) continue;
