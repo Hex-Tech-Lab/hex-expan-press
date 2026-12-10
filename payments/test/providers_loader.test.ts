@@ -14,7 +14,7 @@ vi.mock("node:fs", async (importOriginal) => {
     // providers.json is always test-controlled: a file on the real disk (in the main checkout) must never leak in.
     existsSync: (p: string) => {
       if (find(p) !== undefined) return true;
-      if (p.endsWith("/providers.json")) return false;
+      if (p.endsWith("/providers.json") || p.endsWith("/global.json")) return false;
       return actual.existsSync(p);
     },
     readFileSync: (p: string, enc: BufferEncoding) => {
@@ -246,7 +246,7 @@ describe("providers.json: a broken copy does not hide or get bypassed", () => {
 });
 
 describe("providers.json: fault paths reach the fault reporter with the right level", () => {
-  it("an unknown key set to null is rejected and reported, not dropped", async () => {
+  it("characterisation: an unknown key set to null is rejected and reported", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", typo_field: null } } }),
     };
@@ -283,7 +283,7 @@ describe("providers.json: fault paths reach the fault reporter with the right le
   });
 });
 
-describe("providers.json: prototype keys cannot bypass the registry", () => {
+describe("providers.json: prototype keys cannot bypass the provider lookups", () => {
   it("a __proto__ provider key is reported and not applied as a prototype write", async () => {
     const m = await import("../src/settings_registry");
     const fr = await import("../src/fault_reporter");
@@ -303,8 +303,8 @@ describe("providers.json: prototype keys cannot bypass the registry", () => {
   });
 });
 
-describe("providers.json: inherited Object.prototype names are not catalogue fields", () => {
-  it("a null on toString in a creem entry is rejected and reported (the old code accepted it silently)", async () => {
+describe("providers.json: inherited Object.prototype names are rejected, never read", () => {
+  it("a null on toString in a creem entry is rejected and reported", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", toString: null } } }),
     };
@@ -328,6 +328,34 @@ describe("providers.json: inherited Object.prototype names are not catalogue fie
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "descriptor_missing", provider: "constructor" }) }),
+    );
+  });
+});
+
+describe("global.json: a missing file is a warning, not an error", () => {
+  it("with no global.json, the fault is file_missing at warning level naming global.json", async () => {
+    fsState.files = {};
+    const m = await import("../src/settings_registry");
+    expect(m.GLOBAL.payments).toBeDefined();
+    const fr = await import("../src/fault_reporter");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("global.json missing") }),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+});
+
+describe("providers.json: merged product-id and display fields are validated", () => {
+  it("an unsafe product_id_column is reported and the catalogue column is kept", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", product_id_column: "Paddle-ID" } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.paddle.product_id_column).toBe(DEFAULT_PAYMENT_PROVIDERS.paddle.product_id_column);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "product_id_column_invalid" }) }),
     );
   });
 });

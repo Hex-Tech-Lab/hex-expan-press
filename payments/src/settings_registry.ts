@@ -1516,8 +1516,8 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
-    // Production deploys no global.json by design, so a missing file is a warning. An unreadable or invalid file is already
-    // reported as an error by readRegistryFile. Env overrides (ADMIN_USER_IDS) must still apply.
+    // Production deploys no global.json by design, so a missing or invalid file is a warning here. An invalid file is also
+    // reported as an error by readRegistryFile before this point. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json missing: inline fallbacks in effect", "warning", "file_missing");
     return {
       ...DEFAULT_GLOBAL,
@@ -2783,11 +2783,15 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF, with a warning, and a
- *  non-object entry is dropped. A provider absent from the file takes its switch from the routing config. */
+/** Normalises a providers.json "payments" map. A non-boolean `enabled` is ignored and reported (the routing config decides), and a
+ *  non-object entry is ignored and reported. A provider absent from the file takes its switch from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
+    if (name === "__proto__") {
+      registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", name);
+      continue;
+    }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       registryFault(`providers.json '${name}' is not an object — ignored; the routing config sets the provider`, "error", "entry_not_object", name);
       continue;
@@ -2797,16 +2801,13 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
       registryFault(`providers.json '${name}.enabled' is missing or not a boolean — the value is ignored; the routing config sets '${name}'`, "error", "enabled_not_boolean", name);
       out[name] = { ...setting, enabled: false };
     } else {
-      if (name === "__proto__") {
-        registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", name);
-        continue;
-      }
       out[name] = setting;
     }
   }
   return out;
 }
 
+const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 // Own-property lookup: a provider name such as "constructor" must not read Object.prototype.
 function ownOf<T>(obj: Record<string, T>, key: string): T | undefined {
@@ -2861,8 +2862,8 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. This branch does
-// not change that.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Tracked as a KYC-wave
+// item in docs/handover/THOS_KYC_ROLLING.md.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2901,6 +2902,23 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       base = undefined;
     } else {
       base = catalogueEntry ? { ...catalogueEntry } : undefined;
+    }
+    if (base) {
+      const pc = base.product_id_column;
+      if (typeof pc === "string" && !SAFE_COLUMN_RE.test(pc)) {
+        registryFault(`providers.json '${name}.product_id_column' ('${pc}') is not a safe column name — catalogue value kept`, "error", "product_id_column_invalid", name);
+        base = { ...base, product_id_column: catalogueEntry?.product_id_column ?? null };
+      }
+      const extra = base.extra_product_id_columns ?? [];
+      const badExtra = extra.filter((c) => !(typeof c === "string" && SAFE_COLUMN_RE.test(c)));
+      if (badExtra.length > 0) {
+        registryFault(`providers.json '${name}.extra_product_id_columns' has unsafe names (dropped): ${badExtra.map(String).join(", ")}`, "error", "extra_column_invalid", name);
+        base = { ...base, extra_product_id_columns: extra.filter((c) => typeof c === "string" && SAFE_COLUMN_RE.test(c)) };
+      }
+      if (typeof base.display_name === "string" && base.display_name.trim() === "") {
+        registryFault(`providers.json '${name}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", name);
+        base = { ...base, display_name: catalogueEntry?.display_name };
+      }
     }
     if (inherited.length > 0) {
       registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
@@ -2963,8 +2981,6 @@ export function paymentProviderDisplayName(name: string): string {
   const raw = paymentProviderSetting(name)?.display_name ?? defaults[name]?.display_name;
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : name;
 }
-
-const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */
 export function paymentProviderProductIdColumn(name: string): string | null {
