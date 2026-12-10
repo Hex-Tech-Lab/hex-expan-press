@@ -34,10 +34,10 @@ function readRegistryResult(name: string): RegistryRead {
         }
         continue;
       }
-      console.error(`[settings-registry] ${p} is not a JSON object — skipped`);
+      registryFault(`${p} is not a JSON object — skipped`, "error", "file_not_object");
       sawInvalid = true;
     } catch (err) {
-      console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
+      registryFault(`${p} unreadable/invalid JSON — skipped: ${err instanceof Error ? err.message : String(err)}`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }
@@ -52,7 +52,8 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 }
 
 function warnFallback(file: string, why: string): void {
-  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
+  // Error level: a fallback means an operator value was missing or invalid, so it is alerted, not left as a quiet warning.
+  registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
@@ -2787,18 +2788,62 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      console.error(`[settings-registry] providers.json '${name}' is not an object — dropped (off)`);
+      registryFault(`providers.json '${name}' is not an object — dropped (off)`, "error", "entry_not_object", name);
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
-      console.error(`[settings-registry] providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`);
+      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`, "error", "enabled_not_boolean", name);
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
     }
   }
   return out;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+// Overlays a providers.json entry on its catalogue descriptor, following JSON Merge Patch (RFC 7396) through nested objects.
+// A key the file omits, or sets to null, keeps the catalogue value. A value whose type differs from the catalogue's is
+// rejected and the catalogue value kept. Both cases are collected so the caller reports them.
+function overlayDescriptor(
+  base: Record<string, unknown>,
+  file: Record<string, unknown>,
+  path: string,
+  inherited: string[],
+  rejected: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const key of Object.keys(base)) {
+    const at = path ? `${path}.${key}` : key;
+    const v = file[key];
+    if (v === undefined || v === null) inherited.push(at);
+  }
+  for (const [key, v] of Object.entries(file)) {
+    const at = path ? `${path}.${key}` : key;
+    if (v === undefined || v === null) continue;
+    const b = base[key];
+    if (isPlainObject(v) && isPlainObject(b)) {
+      out[key] = overlayDescriptor(b, v, at, inherited, rejected);
+      continue;
+    }
+    if (b !== undefined && b !== null && typeof b !== typeof v) {
+      rejected.push(at);
+      continue;
+    }
+    out[key] = v;
+  }
+  return out;
+}
+
+// Every registry fault goes to the console and to Sentry through the one fault reporter. Nothing here is console-only.
+function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
+  reportPaymentFault(new Error(message), {
+    area: "settings_registry.providers",
+    level,
+    tags: { path, ...(provider ? { provider } : {}) },
+  });
 }
 
 // The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch. A
@@ -2808,33 +2853,47 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
     const sw = PAYMENT_PROVIDER_SWITCHES[name];
-    // Capabilities default to the catalogue. A providers.json entry overrides only the fields it sets to a value. A field the
-    // file omits or sets to null is inherited and reported, so a partial file is visible in Sentry rather than silently
-    // completed. The on/off switch stays the routing config's.
-    const fileFields: Record<string, unknown> = map[name]
-      ? Object.fromEntries(Object.entries(map[name]).filter(([, v]) => v !== null && v !== undefined))
-      : {};
-    const inherited = map[name] && catalogue[name] ? Object.keys(catalogue[name]).filter((k) => !(k in fileFields)) : [];
-    if (inherited.length > 0) {
-      reportPaymentFault(new Error(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`), {
-        area: "settings_registry.providers",
-        level: "warning",
-        tags: { provider: name, path: "catalogue_field_inherited" },
-      });
+    // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
+    // key). A field the file omits or nulls keeps the catalogue value and is reported; a wrong-typed value is rejected and
+    // reported. The on/off switch stays the routing config's.
+    const fileEntry = map[name];
+    const catalogueEntry = catalogue[name];
+    const inherited: string[] = [];
+    const rejected: string[] = [];
+    let base: PaymentProviderSetting | undefined;
+    if (fileEntry && catalogueEntry) {
+      base = overlayDescriptor(
+        catalogueEntry as unknown as Record<string, unknown>,
+        fileEntry as unknown as Record<string, unknown>,
+        "",
+        inherited,
+        rejected,
+      ) as unknown as PaymentProviderSetting;
+    } else {
+      base = fileEntry ?? (catalogueEntry ? { ...catalogueEntry } : undefined);
     }
-    const base: PaymentProviderSetting | undefined =
-      catalogue[name] || map[name] ? ({ ...(catalogue[name] ?? {}), ...fileFields } as PaymentProviderSetting) : undefined;
+    if (inherited.length > 0) {
+      registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
+    }
+    if (rejected.length > 0) {
+      registryFault(`providers.json '${name}' has wrong-typed values, rejected: ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", name);
+    }
     if (!sw) {
-      console.error(`[settings-registry] provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`);
+      registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);
       if (base) out[name] = { ...base, enabled: false };
       continue;
     }
     if (!base) {
-      console.error(`[settings-registry] provider '${name}' has a switch but no descriptor — OFF (fail closed)`);
+      registryFault(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", name);
       continue;
     }
     if (map[name] && map[name].enabled !== sw.enabled) {
-      console.error(`[settings-registry] providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`);
+      registryFault(
+        `providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`,
+        "error",
+        "switch_disagrees",
+        name,
+      );
     }
     out[name] = { ...base, enabled: sw.enabled };
   }
@@ -2848,12 +2907,12 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
-    console.error("[settings-registry] providers.json exists but cannot be used — ALL providers OFF (fail closed)");
+    registryFault("providers.json exists but cannot be used — ALL providers OFF (fail closed)", "error", "file_invalid");
     return allProvidersOff();
   }
   const payments = read.data["payments"];
   if (!payments || typeof payments !== "object" || Array.isArray(payments)) {
-    console.error("[settings-registry] providers.json has no usable 'payments' section — ALL providers OFF (fail closed)");
+    registryFault("providers.json has no usable 'payments' section — ALL providers OFF (fail closed)", "error", "payments_section_missing");
     return allProvidersOff();
   }
   return applyLaunchSwitches(parsePaymentProviders(payments as Record<string, unknown>));

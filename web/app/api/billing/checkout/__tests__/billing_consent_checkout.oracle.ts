@@ -116,7 +116,7 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
   // 6. Release hash: the creator's approved C2 document, or for a house title its pinned digest, must match the release hash.
   if (row.product_state === "release_hash_mismatch") return { status: 403 };
 
-  // 7. Rails: none configured, or none routable (switched-off or unverified provider). No active rail is 503 + Retry-After.
+  // 7. Rails: none configured, or none routable in the test world (only whop, paddle and creem are routable; the rest are switched off). No active rail is 503.
   if (row.product_state === "no_rails") return { status: 503 };
   if (row.provider !== "whop" && row.provider !== "paddle" && row.provider !== "creem") return { status: 503 };
 

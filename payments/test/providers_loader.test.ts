@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// Every registry fault must reach the fault reporter (console + Sentry). The reporter is replaced so the calls can be asserted.
+vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
+
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
 const fsState = vi.hoisted(() => ({ files: {} as Record<string, string> }));
 
@@ -35,10 +38,16 @@ describe("providers.json: pure normalisation", () => {
     expect(out.paddle.enabled).toBe(true);
   });
 
-  it("a missing enabled is OFF, with a warning", () => {
-    const out = parsePaymentProviders({ paddle: { route: "paddle" } });
+  it("a missing enabled is OFF, reported to Sentry as an error", async () => {
+    // Load the module in this test so the registry and the reporter mock share one module instance.
+    const m = await import("../src/settings_registry");
+    const out = m.parsePaymentProviders({ paddle: { route: "paddle" } });
     expect(out.paddle.enabled).toBe(false);
-    expect(console.error).toHaveBeenCalled();
+    const fr = await import("../src/fault_reporter");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "enabled_not_boolean", provider: "paddle" }) }),
+    );
   });
 
   it("a string \"true\" is OFF, not coerced", () => {
@@ -117,6 +126,52 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.PAYMENT_PROVIDERS.creem.order_ref_param).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.order_ref_param);
     expect(m.PAYMENT_PROVIDERS.creem.supports_reference_id).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.supports_reference_id);
     expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-custom-sig");
+  });
+
+  it("an omitted or nulled catalogue field is reported to Sentry as a warning", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", order_ref_param: null } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem.order_ref_param).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.order_ref_param);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "catalogue_field_inherited", provider: "creem" }) }),
+    );
+  });
+
+  it("a nested object merges key by key: a partial base_urls keeps the catalogue sandbox URL", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop", base_urls: { live: "https://custom.example/v1" } } } }),
+    };
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.whop.base_urls?.live).toBe("https://custom.example/v1");
+    expect(m.PAYMENT_PROVIDERS.whop.base_urls?.sandbox).toBe(DEFAULT_PAYMENT_PROVIDERS.whop.base_urls?.sandbox);
+  });
+
+  it("a wrong-typed value is rejected: the catalogue value stays and Sentry records an error", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", signature_header: 123 } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.signature_header);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
+  it("a file that disagrees with the routing config on enabled is reported to Sentry, and the config wins", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "switch_disagrees", provider: "paddle" }) }),
+    );
   });
 
   it("a provider with no switch in the routing config is not enabled, whatever the file says", async () => {

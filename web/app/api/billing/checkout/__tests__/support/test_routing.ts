@@ -6,8 +6,8 @@
 // ends with the case.
 //
 // Wiring, in each suite: vi.mock(payments/config/routing.ts) returns testRoutingConfig(actual). The registry lookup is
-// overridden with testRouting.provider as well. Only paddle and creem are routable in the test world, the same set the PICT
-// model names (docs/testing/pairwise/billing_consent_checkout.model.txt).
+// overridden with testRouting.provider as well. Only whop, paddle and creem are routable in the test world. The PICT model
+// (docs/testing/pairwise/billing_consent_checkout.model.txt) lists all six providers; polar, fungies and lemonsqueezy are off.
 import { afterEach, beforeEach } from "vitest";
 
 export const testRouting: { provider: string | null } = { provider: null };

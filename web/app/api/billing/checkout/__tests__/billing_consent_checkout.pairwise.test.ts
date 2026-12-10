@@ -2,7 +2,7 @@
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
 // Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (51 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
-// Test world only: creem is routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
+// Test world only: whop, paddle and creem are routable here; creem through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -296,8 +296,8 @@ function checkoutRequest(row: PairwiseRow, productParam: string): NextRequest {
 }
 
 function sendCheckout(row: PairwiseRow, productParam: string): Promise<Response> {
-  // Test world only: paddle and creem rows are the routed provider for their case. Polar, Fungies and LemonSqueezy rows keep the
-  // phase-1 primary, so their rail is not offered and checkout answers no_active_rail, as before. See support/test_routing.ts.
+  // Test world only: whop, paddle and creem rows are the routed provider for their case. Polar, Fungies and LemonSqueezy are
+  // switched off, so their rail is not offered and checkout answers no_active_rail. See support/test_routing.ts.
   testRouting.provider = ROUTABLE_IN_TEST_WORLD.has(row.provider) ? row.provider : null;
   const req = checkoutRequest(row, productParam);
   return row.provider_path === "overlay" ? POST(req) : GET(req);
