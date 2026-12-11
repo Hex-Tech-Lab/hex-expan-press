@@ -12,6 +12,8 @@ export interface ProviderStrategy {
 export interface EsignSettings {
   strategy: ProviderStrategy;
   revenueSplitDocumentPath: string;
+  /** Title of the creator agreement (registry key esign.agreement_title). Names the signing request. */
+  agreementTitle: string;
 }
 
 // The portal settings port serves B2B (e-sign) only. Payment (B2C) checkout settings are not part of this port.

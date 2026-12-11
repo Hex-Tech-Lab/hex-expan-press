@@ -10,6 +10,7 @@ import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, m } from "framer-motion";
 import { BrandButton, BrandField, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import { ESIGN_CONFIG } from "../../../../src/config/esign";
 import { signConsentAction, type ConsentFormState } from "./actions";
 import { startPublisherAgreementAction } from "../dashboard/actions";
 
@@ -181,7 +182,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, supportEm
               aria-label="Revenue split agreement"
             >
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">
-                3. Revenue Split Agreement
+                3. {ESIGN_CONFIG.agreement_title}
               </span>
               <h2 className="mt-2 text-lg font-bold text-gray-900">Publisher agreement (C3)</h2>
               {hasC3 ? (

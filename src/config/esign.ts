@@ -6,6 +6,9 @@ export const ESIGN_CONFIG = {
   primary: "firma",
   fallbacks: [] as string[],
   revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
+  // Title of the creator agreement (ADR 0075). It names the Firma signing request and the creator consent card. The template file
+  // keeps its name until counsel reviews the ownership clause (ADR 0075 holds the retitle).
+  agreement_title: "Creator Publishing Agreement",
   // Budget for the terminal-reject audit insert on the e-sign webhook (was payments.http_timeout_ms; same value, now B2B-owned).
   terminal_reject_audit_timeout_ms: 5000,
   // Firma HTTP deadlines (ms). The create-and-send deadline bounds the one call that is not idempotent. An expired deadline is a

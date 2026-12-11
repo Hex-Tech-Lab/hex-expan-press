@@ -11,6 +11,8 @@ import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { toError } from "../../../src/lib/error-reporting";
 import { createEsignEnvelopeUseCase } from "../../../../src/use_cases/create_esign_envelope";
 import { EsignLegalNameUnavailableError } from "../../../../src/domain/esign/legal_name_unavailable";
+import { siteOrigin } from "../../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 
 /**
  * Server Action: sign out of the creator portal — revokes the session at
@@ -81,10 +83,12 @@ export async function startPublisherAgreementAction(): Promise<void> {
   }
 
   const productId = primary.id;
-  const siteOrigin = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "https://expanpress.com";
+  // The public origin comes from the settings registry (site.origin). A missing origin throws a named error here, outside the
+  // try, so it fails loudly and is not misreported as an e-sign failure.
+  const hostUrl = siteOrigin();
   try {
     const result = await createEsignEnvelopeUseCase(
-      { productId, userId: user.id, userEmail: user.email ?? "", hostUrl: siteOrigin },
+      { productId, userId: user.id, userEmail: user.email ?? "", hostUrl },
       new EnvSettingsAdapter(),
     );
     redirect(result.signUrl);
@@ -93,7 +97,6 @@ export async function startPublisherAgreementAction(): Promise<void> {
     // or a SUCCESSFUL envelope creation would be eaten by this catch and
     // misreported as an esign failure (caught in Wave 6 review 2026-09-29).
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
-    console.error("[dashboard] envelope creation failed:", err);
     // The legal name could not be read after the capped retries (ADR 0072, D3). The use case reported it to Sentry; the creator sees
     // "preparing your agreement", never an email as the name and never a raw failure.
     if (err instanceof EsignLegalNameUnavailableError) redirect("/creator/dashboard?error=agreement_pending");
@@ -107,6 +110,12 @@ export async function startPublisherAgreementAction(): Promise<void> {
       (typeof AggregateError !== "undefined" && err instanceof Error && err.cause instanceof AggregateError &&
         err.cause.errors.some((e) => (e as unknown as { status?: number })?.status === 402));
     const isCreditError = hasStatus402 || /\b402\b|insufficient[ _]credits/i.test(msg);
+    // Every failure reaches Sentry with a reason tag before the creator is redirected (no console-only catch).
+    reportPaymentFault(err, {
+      area: "esign.dashboard",
+      tags: { path: "envelope_creation_failed", provider: "firma", reason: isCreditError ? "credits" : "envelope_failed" },
+      extra: { productId },
+    });
     redirect(isCreditError ? "/creator/dashboard?error=credits" : "/creator/dashboard?error=esign");
   }
 }

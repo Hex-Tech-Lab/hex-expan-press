@@ -144,6 +144,8 @@ export interface GlobalSettings {
   server: { bind_host: string; bind_port: number; max_body_bytes: number };
   user_agent: string;
   defaults: { currency: string };
+  /** The public web origin (https, host only, no path). Read through siteOrigin(); never through an env fallback in code. */
+  site: { origin: string };
   payments: {
     allowed_currencies: string[];
     webhook_tolerance_seconds: number;
@@ -541,6 +543,7 @@ type VoiceNarrationNumericKey = Exclude<
 >;
 
 export const DEFAULT_GLOBAL: GlobalSettings = {
+  site: { origin: "https://expanpress.com" },
   paths: {
     sales_ledger: "data/db/sales.jsonl",
     reports_dir: "data/db/reports",
@@ -1546,6 +1549,7 @@ function loadGlobal(): GlobalSettings {
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
     server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
+    site: loadSiteSection(g.site as Record<string, unknown> | undefined),
     payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
     delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
@@ -2367,6 +2371,49 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     read_aloud: readAloud,
     text_structure: textStructure,
   };
+}
+
+/** True for an https origin with no userinfo, path, query or fragment (the form `site.origin` must take). */
+export function isBareHttpsOrigin(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
+/** site section: an invalid override falls back to the reviewed default, with a logged warning. */
+export function loadSiteSection(raw: Record<string, unknown> | undefined): GlobalSettings["site"] {
+  const defaults = DEFAULT_GLOBAL.site;
+  const origin = raw?.origin;
+  if (origin === undefined) return { ...defaults };
+  if (isBareHttpsOrigin(origin)) return { origin };
+  warnFallback("global.json", "invalid site.origin (expected a bare https origin)");
+  return { ...defaults };
+}
+
+/** Thrown when the public site origin is missing or not a bare https origin. The caller must not send anything without it. */
+export class SiteOriginUnconfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SiteOriginUnconfiguredError";
+  }
+}
+
+/**
+ * The public site origin, read from the settings registry (GLOBAL.site.origin). If it is missing or malformed, the fault is
+ * reported to Sentry and a named SiteOriginUnconfiguredError is thrown. There is no literal fallback at the call site.
+ */
+export function siteOrigin(): string {
+  const origin = GLOBAL.site?.origin;
+  if (!isBareHttpsOrigin(origin)) {
+    const error = new SiteOriginUnconfiguredError("site origin is missing or not a bare https origin in the settings registry (site.origin)");
+    reportPaymentFault(error, { area: "settings_registry.site", tags: { path: "site_origin_unconfigured" } });
+    throw error;
+  }
+  return origin;
 }
 
 export const GLOBAL: GlobalSettings = loadGlobal();

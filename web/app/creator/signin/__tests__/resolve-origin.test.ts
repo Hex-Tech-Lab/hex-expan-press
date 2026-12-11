@@ -81,11 +81,13 @@ describe("resolveOrigin production allow-list (Wave 6.2)", () => {
     expect(await resolvedRedirectTo()).toBe("https://auth.internal.example.com/auth/callback");
   });
 
-  it("honors NEXT_PUBLIC_SITE_ORIGIN as the canonical fallback", async () => {
+  // H3: the canonical origin comes from the settings registry (site.origin), not from an env var and not from a literal in code.
+  // The env var is ignored: a stubbed NEXT_PUBLIC_SITE_ORIGIN must not change the redirect origin.
+  it("uses the registry site origin as the canonical fallback and ignores NEXT_PUBLIC_SITE_ORIGIN", async () => {
     setProduction();
     vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://canonical.expanpress.com");
     headerMap.set("host", "spoofed.example.com"); // bare host header, no XFF
-    expect(await resolvedRedirectTo()).toBe("https://canonical.expanpress.com/auth/callback");
+    expect(await resolvedRedirectTo()).toBe("https://expanpress.com/auth/callback");
   });
 });
 

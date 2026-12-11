@@ -20,10 +20,12 @@ import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
 
 // Test world only: the attempt store is an in-memory fake (the real one needs the Supabase service role). Its calls are asserted.
 const store = vi.hoisted(() => ({
-  begin: vi.fn<(attempt: { attemptId: string; creatorId: string; createdAt: string }) => Promise<void>>(),
+  begin: vi.fn<(attempt: { attemptId: string; creatorId: string; productId: string; createdAt: string }) => Promise<void>>(),
   markCreated: vi.fn<(attemptId: string, providerRequestId: string) => Promise<void>>(),
   markNotCreated: vi.fn<(attemptId: string, reason: string) => Promise<void>>(),
   markUnresolved: vi.fn<(attemptId: string, reason: string) => Promise<void>>(),
+  findActiveAttempt: vi.fn<(productId: string) => Promise<{ attemptId: string; status: string } | null>>(),
+  resetActiveAttempt: vi.fn<(attemptId: string, reset: { resetBy: string; resetAt: string }) => Promise<void>>(),
 }));
 vi.mock("../esign_attempt_store.ts", () => ({
   SupabaseEsignCreateAttemptStore: class {
@@ -31,15 +33,21 @@ vi.mock("../esign_attempt_store.ts", () => ({
     markCreated = store.markCreated;
     markNotCreated = store.markNotCreated;
     markUnresolved = store.markUnresolved;
+    findActiveAttempt = store.findActiveAttempt;
+    resetActiveAttempt = store.resetActiveAttempt;
   },
 }));
 vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
 function resetStore(): void {
-  for (const method of [store.begin, store.markCreated, store.markNotCreated, store.markUnresolved]) {
+  for (const method of [store.begin, store.markCreated, store.markNotCreated, store.markUnresolved, store.findActiveAttempt, store.resetActiveAttempt]) {
     method.mockReset();
+  }
+  for (const method of [store.begin, store.markCreated, store.markNotCreated, store.markUnresolved, store.resetActiveAttempt]) {
     method.mockResolvedValue(undefined);
   }
+  // No active attempt for the product by default (the single-active-attempt guard lets the create through).
+  store.findActiveAttempt.mockResolvedValue(null);
 }
 
 const SECRET = "test-webhook-secret";
@@ -817,13 +825,15 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
 
 // createEnvelope (T7): the create is at-most-once. Every attempt is recorded before the call. An ambiguous outcome is reconciled by
 // the attempt marker, never by a second create. Test world only: the attempt store is an in-memory fake, and the fault reporter is a mock.
-const MARKER_PREFIX = "Creator Revenue-Split Agreement ";
+const MARKER_PREFIX = "Creator Publishing Agreement ";
 const CREATOR_ID = "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
+const PRODUCT_ID = "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const command = {
   agreementPath: "agreements/ann.pdf",
+  agreementTitle: "Creator Publishing Agreement",
   signers: [{ name: "Ann Lee", email: "ann@example.com" }],
-  metadata: { userId: CREATOR_ID },
+  metadata: { userId: CREATOR_ID, productId: PRODUCT_ID },
   redirectUrl: "https://example.com/done",
   webhookUrl: "https://example.com/webhook",
 };

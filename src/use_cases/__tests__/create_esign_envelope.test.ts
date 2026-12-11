@@ -33,6 +33,7 @@ const settingsRegistry: SettingsRegistryPort = {
     esign: {
       strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
       revenueSplitDocumentPath: "agreements/revenue_split.pdf",
+      agreementTitle: "Creator Publishing Agreement",
     },
     payments: {
       checkoutStrategy: { mode: "single", distribution: [{ provider: "paddle", weight: 100 }], fallbacks: [] },
@@ -115,6 +116,41 @@ describe("createEsignEnvelopeUseCase — the legal name never falls back to the 
 
     expect(mockCreateEnvelope).toHaveBeenCalledTimes(1);
     expect(mockCreateEnvelope.mock.calls[0][0].signers[0].name).toBe("Ada Lovelace");
+  });
+
+  it("the envelope command carries the registry agreement title, not the retired Revenue-Split title (ADR 0075)", async () => {
+    mockGetSupabaseAdmin.mockResolvedValueOnce(fakeAdmin([TYPED_NAME_OK], [USER_WITHOUT_NAME]));
+
+    await createEsignEnvelopeUseCase(REQUEST, settingsRegistry);
+
+    expect(mockCreateEnvelope.mock.calls[0][0].agreementTitle).toBe("Creator Publishing Agreement");
+  });
+
+  it("H1: every retry is logged as a warning with its attempt number and reason", async () => {
+    mockGetSupabaseAdmin.mockResolvedValueOnce(fakeAdmin([CONSENT_LOOKUP_ERROR, CONSENT_LOOKUP_ERROR, TYPED_NAME_OK], [USER_WITHOUT_NAME]));
+
+    await createEsignEnvelopeUseCase(REQUEST, settingsRegistry);
+
+    const retries = vi.mocked(reportPaymentFault).mock.calls.filter(
+      ([, context]) => (context as { tags?: { path?: string } }).tags?.path === "legal_name_lookup_retry",
+    );
+    expect(retries).toHaveLength(2);
+    expect(retries[0][1]).toEqual(expect.objectContaining({
+      level: "warning",
+      extra: expect.objectContaining({ attempt: 1, attempts: ESIGN_CONFIG.legal_name_lookup_attempts, reason: expect.stringContaining("consents table unavailable") }),
+    }));
+    expect(retries[1][1]).toEqual(expect.objectContaining({ extra: expect.objectContaining({ attempt: 2 }) }));
+  });
+
+  it("H1: when the retries are exhausted, the Sentry report carries the retries_exhausted reason tag", async () => {
+    mockGetSupabaseAdmin.mockResolvedValueOnce(fakeAdmin([CONSENT_LOOKUP_ERROR], [USER_WITHOUT_NAME]));
+
+    await expect(createEsignEnvelopeUseCase(REQUEST, settingsRegistry)).rejects.toBeInstanceOf(EsignLegalNameUnavailableError);
+
+    expect(reportPaymentFault).toHaveBeenLastCalledWith(
+      expect.any(EsignLegalNameUnavailableError),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "legal_name_lookup_failed", reason: "retries_exhausted" }) }),
+    );
   });
 
   it("a consent lookup that keeps failing stops at the configured cap: a retryable failure, no envelope, the email never the name, and the fault reported", async () => {

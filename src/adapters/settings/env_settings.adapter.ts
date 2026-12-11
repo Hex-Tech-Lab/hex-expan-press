@@ -16,6 +16,7 @@ export class EnvSettingsAdapter implements SettingsRegistryPort {
         },
         revenueSplitDocumentPath:
           process.env.ESIGN_REVENUE_SPLIT_DOCUMENT_PATH || ESIGN_CONFIG.revenueSplitDocumentPath,
+        agreementTitle: ESIGN_CONFIG.agreement_title,
       },
     };
   }

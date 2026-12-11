@@ -9,7 +9,7 @@ function truncate(text: string, max: number): string {
 
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
-import { EsignCreateAttemptStore, EsignCreateOutcomeUnknownError, EsignCreateRetryableError } from "../../domain/esign/esign_attempt.port.ts";
+import { EsignActiveAttemptError, EsignAttemptStatus, EsignCreateAttemptStore, EsignCreateOutcomeUnknownError, EsignCreateRetryableError } from "../../domain/esign/esign_attempt.port.ts";
 import { SupabaseEsignCreateAttemptStore } from "./esign_attempt_store.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
@@ -574,8 +574,12 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     // The attempt id is the reconciliation marker: unique per call, placed in the request name, searched with GET /signing-requests?name=.
     const attemptId = crypto.randomUUID();
+    // The title comes from the settings registry (esign.agreement_title) through the command. An empty title is a configuration fault.
+    if (!command.agreementTitle || !command.agreementTitle.trim()) {
+      throw new Error("Firma createEnvelope: agreementTitle is empty (configuration fault; registry key esign.agreement_title)");
+    }
     const body: Record<string, unknown> = {
-      name: `Creator Revenue-Split Agreement ${attemptId}`,
+      name: `${command.agreementTitle.trim()} ${attemptId}`,
       document: Buffer.from(pdf).toString("base64"),
       expiration_hours: 168,
       recipients,
@@ -598,11 +602,37 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const headers = this.authHeaders();
     const creatorId = command.metadata?.userId;
     if (!creatorId) throw new Error("Firma createEnvelope: metadata.userId is required to record the create attempt (configuration fault)");
+    const productId = command.metadata?.productId;
+    if (!productId) throw new Error("Firma createEnvelope: metadata.productId is required to guard the product's single active attempt (configuration fault)");
     const payload = JSON.stringify(body);
+
+    // Single active attempt (H2): a product with an attempt in created or unresolved is refused before anything is recorded or sent.
+    // There is no automatic override; an operator resets the attempt by id. A failed read is refused too (fail closed).
+    let active: { attemptId: string; status: EsignAttemptStatus } | null;
+    try {
+      active = await this.attempts.findActiveAttempt(productId);
+    } catch (cause) {
+      reportPaymentFault(cause, { area: "esign.create", tags: { path: "active_attempt_lookup_failed", provider: "firma" }, extra: { productId, attemptId } });
+      throw new Error(`Firma create not started: the active-attempt check for product ${productId} failed (${describeError(cause)})`, { cause });
+    }
+    if (active) {
+      const refused = new EsignActiveAttemptError(
+        `Firma create refused: product ${productId} has an active attempt ${active.attemptId} (${active.status}); an operator must reset it first`,
+        productId,
+        active.attemptId,
+        active.status,
+      );
+      reportPaymentFault(refused, {
+        area: "esign.create",
+        tags: { path: "active_attempt_refused", provider: "firma", reason: "active_attempt" },
+        extra: { productId, attemptId, activeAttemptId: active.attemptId, activeStatus: active.status },
+      });
+      throw refused;
+    }
 
     // At-most-once: the attempt is recorded before the call. If it cannot be recorded, nothing is sent and a retry is safe.
     try {
-      await this.attempts.begin({ attemptId, creatorId, createdAt: new Date().toISOString() });
+      await this.attempts.begin({ attemptId, creatorId, productId, createdAt: new Date().toISOString() });
     } catch (cause) {
       reportPaymentFault(cause, { area: "esign.create", tags: { path: "attempt_begin_failed", provider: "firma" }, extra: { attemptId } });
       throw new EsignCreateRetryableError(`Firma create not started: attempt ${attemptId} could not be recorded (${describeError(cause)})`, attemptId, { cause });

@@ -65,7 +65,17 @@ async function lookupLegalNameSources(
       return { typedName, metaName };
     } catch (cause) {
       lastCause = cause;
-      if (attempt < attempts) await pause(ESIGN_CONFIG.legal_name_lookup_retry_delay_ms);
+      const reason = cause instanceof Error ? cause.message : "unknown error";
+      if (attempt < attempts) {
+        // Every retry is logged with its attempt number and reason (no silent retry). The next attempt follows the pause.
+        reportPaymentFault(cause, {
+          area: "esign.create",
+          level: "warning",
+          tags: { path: "legal_name_lookup_retry", provider: "firma" },
+          extra: { productId: req.productId, attempt, attempts, reason },
+        });
+        await pause(ESIGN_CONFIG.legal_name_lookup_retry_delay_ms);
+      }
     }
   }
   const failure = new EsignLegalNameUnavailableError(
@@ -74,8 +84,8 @@ async function lookupLegalNameSources(
   );
   reportPaymentFault(failure, {
     area: "esign.create",
-    tags: { path: "legal_name_lookup_failed", provider: "firma" },
-    extra: { productId: req.productId, attempts },
+    tags: { path: "legal_name_lookup_failed", provider: "firma", reason: "retries_exhausted" },
+    extra: { productId: req.productId, attempts, reason: lastCause instanceof Error ? lastCause.message : "unknown error" },
   });
   throw failure;
 }
@@ -108,6 +118,7 @@ export async function createEsignEnvelopeUseCase(
   // 4. Build the provider-agnostic domain command
   const command = {
     agreementPath: settings.esign.revenueSplitDocumentPath,
+    agreementTitle: settings.esign.agreementTitle,
     signers: [{ email: req.userEmail, name: creatorName }],
     // textVersion is snapshotted now: the webhook records the version the creator was shown,
     // even if the registry version changes during the signing window.

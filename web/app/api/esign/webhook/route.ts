@@ -5,6 +5,7 @@ import { SupabaseAdapter } from "../../../../../src/adapters/database/supabase.a
 import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process_esign_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import { ESIGN_CONFIG } from "../../../../../src/config/esign";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { clientIp } from "../../../../src/lib/client-ip";
 
 export const runtime = "nodejs";
@@ -110,7 +111,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // retryable, so it is logged as a server fault and never written as a
     // terminal reject. The same mapping as the billing webhook's 5xx path.
     if (status >= 500) {
-      console.error(`[esign-webhook] server fault (status ${status}): retryable, not recorded as a terminal reject`);
+      // Reported to Sentry with a reason tag (the error class), not only to the console. Retryable: never a terminal reject.
+      reportPaymentFault(err, {
+        area: "esign.webhook",
+        tags: { path: "webhook_server_fault", provider: "firma", reason: err instanceof Error ? err.name : "unknown" },
+        extra: { status },
+      });
     }
     if (status >= 400 && status < 500 && status !== 401) {
       const controller = new AbortController();

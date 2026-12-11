@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { createSsrClient } from "../../../src/lib/supabase-ssr";
 import { emailSchema } from "../../../src/lib/zod-rules";
-import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry";
+import { AUTH_REDIRECT_HOSTS, siteOrigin } from "../../../../payments/src/settings_registry";
 
 /**
  * Sign-in Server Actions (Wave 5): authentication lives entirely server-side.
@@ -44,7 +44,7 @@ async function resolveOrigin(): Promise<string> {
     // canonical origin (the OAuth provider allow-list and every deployed asset
     // expect one domain there). Always https.
     if (host && allowedProdHosts().has(host)) return `https://${host}`;
-    return process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "https://expanpress.com";
+    return siteOrigin();
   }
 
   // Previews/local: bind the OAuth round-trip to the EXACT host the user is

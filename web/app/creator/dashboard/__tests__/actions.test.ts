@@ -93,7 +93,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
+
 import { startPublisherAgreementAction } from "../actions";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { getVerifiedPortalSession } from "../../../../src/lib/supabase-server";
 
 const SIGNIN = "NEXT_REDIRECT:/creator/signin";
@@ -367,6 +370,45 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     createEnvelopeMock.mockRejectedValueOnce(new Error("Connection timeout"));
 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+  });
+
+  it("C1: a generic envelope failure reaches Sentry with a reason tag before the redirect (not console-only)", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    createEnvelopeMock.mockRejectedValueOnce(new Error("Connection timeout"));
+    vi.mocked(reportPaymentFault).mockClear();
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "esign.dashboard", tags: expect.objectContaining({ path: "envelope_creation_failed", reason: "envelope_failed" }) }),
+    );
+  });
+
+  it("C1: a credit refusal is reported with the credits reason tag and redirects to ?error=credits", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    createEnvelopeMock.mockRejectedValueOnce(new Error("Insufficient credits. Please purchase more credits to send signing requests."));
+    vi.mocked(reportPaymentFault).mockClear();
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=credits");
+
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "envelope_creation_failed", reason: "credits" }) }),
+    );
+  });
+
+  it("H3: the envelope's host origin is read from the settings registry (site.origin), not from an env literal", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    createEnvelopeMock.mockClear();
+    createEnvelopeMock.mockResolvedValueOnce({ signUrl: "https://firma.im/sign/envelope_h3" });
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:https://firma.im/sign/envelope_h3");
+
+    expect(createEnvelopeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ hostUrl: "https://expanpress.com" }),
+      expect.anything(),
+    );
   });
 
   it("redirects to ?error=agreement_pending when the legal name cannot be read (the creator sees 'preparing your agreement')", async () => {

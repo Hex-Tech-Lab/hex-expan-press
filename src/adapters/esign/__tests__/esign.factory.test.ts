@@ -19,11 +19,16 @@ vi.mock("../../../infrastructure/matrix_router/matrix_router.ts", () => ({
 }));
 
 function settingsWith(distribution: Array<{ provider: string; weight: number }>, fallbacks: string[] = []): EsignSettings {
-  return { strategy: { distribution, fallbacks }, revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf" };
+  return {
+    strategy: { distribution, fallbacks },
+    revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
+    agreementTitle: "Creator Publishing Agreement",
+  };
 }
 
 const dummyCommand: CreateEnvelopeCommand = {
   agreementPath: "agreements/prod_test.pdf",
+  agreementTitle: "Creator Publishing Agreement",
   signers: [{ name: "Alex Creator", email: "alex@example.com" }],
   metadata: { productId: "prod_test", userId: "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f", creatorName: "Alex Creator" },
   redirectUrl: "https://expanpress.com/creator/dashboard",

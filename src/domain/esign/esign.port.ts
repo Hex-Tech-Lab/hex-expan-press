@@ -9,6 +9,8 @@ export interface CreateEnvelopeCommand {
    * Adapters resolve this to their own storage/document fetch.
    */
   agreementPath: string;
+  /** Title of the agreement; the provider names the signing request with it plus the attempt marker (registry key esign.agreement_title). */
+  agreementTitle: string;
   signers: Signer[];
   metadata: Record<string, string>;
   redirectUrl: string;
