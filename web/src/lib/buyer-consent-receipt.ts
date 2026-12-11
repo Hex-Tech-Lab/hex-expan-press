@@ -10,6 +10,7 @@
  * Text versions and purposes are passed in from the settings registry (payments/src/settings_registry.ts), never hard-coded here.
  * Times are stored as UTC milliseconds; display converts to Cairo time.
  */
+import { z } from "zod";
 import type { getSupabaseAdmin } from "../../../payments/src/supabase_admin";
 
 type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
@@ -31,6 +32,22 @@ export interface ConsentReceiptRow {
   purposes: string[];
   recorded_at_ms: number;
 }
+
+/** Validates every row before it reaches the database. A consent record is evidence, so a malformed row is refused, never stored. */
+export const ConsentReceiptRowsSchema = z
+  .array(
+    z.object({
+      sale_intent_id: z.string().min(1),
+      product_id: z.string().min(1),
+      provider: z.string().min(1),
+      consent_kind: z.enum([NOTICE_CONSENT_KIND, MARKETING_CONSENT_KIND] as const),
+      granted: z.literal(true),
+      consent_text_version: z.string().min(1),
+      purposes: z.array(z.string().min(1)).min(1),
+      recorded_at_ms: z.number().int().nonnegative(),
+    }),
+  )
+  .min(1);
 
 /** A row as the database returned it (only the columns the route needs). */
 export interface PersistedConsentReceipt {
@@ -103,6 +120,12 @@ export async function persistBuyerConsentReceipts(
   supabase: SupabaseAdmin,
   rows: ConsentReceiptRow[],
 ): Promise<PersistedConsentReceipt[]> {
+  const checked = ConsentReceiptRowsSchema.safeParse(rows);
+  if (!checked.success) {
+    throw new ConsentReceiptWriteError(`buyer consent receipt rows failed validation: ${checked.error.message}`, {
+      cause: checked.error,
+    });
+  }
   let result: { data: unknown; error: { message: string } | null };
   try {
     result = await supabase.from(CONSENT_RECEIPT_TABLE).insert(rows).select("id, consent_kind");
