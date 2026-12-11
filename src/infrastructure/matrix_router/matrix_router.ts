@@ -180,6 +180,15 @@ export class MatrixRouter {
       });
       throw new MatrixRouterUnavailableError(namespace, id);
     }
+    // INCR returns a positive integer. Anything else would pick a rail by position, so it is refused, not used as an index.
+    if (!Number.isSafeInteger(value) || value < 1) {
+      reportPaymentFault(new Error("routing counter returned an invalid position"), {
+        area: "matrix_router",
+        level: "error",
+        tags: { path: "counter_invalid" },
+      });
+      throw new MatrixRouterUnavailableError(namespace, id);
+    }
     return value - 1;
   }
 

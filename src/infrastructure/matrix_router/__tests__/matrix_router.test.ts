@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   getFail: false,
   setFail: false,
   incrFail: false,
+  incrInvalid: false,
 }));
 
 vi.mock("../../redis/redis.client.ts", () => ({
@@ -35,6 +36,7 @@ vi.mock("../../redis/redis.client.ts", () => ({
         failure.name = "UpstashTimeoutError";
         throw failure;
       }
+      if (fake.incrInvalid) return Number.NaN;
       const next = Number(fake.store.get(key) ?? "0") + 1;
       fake.store.set(key, String(next));
       return next;
@@ -57,6 +59,7 @@ beforeEach(() => {
   fake.getFail = false;
   fake.setFail = false;
   fake.incrFail = false;
+  fake.incrInvalid = false;
   vi.clearAllMocks();
 });
 
@@ -176,6 +179,15 @@ describe("MatrixRouter round-robin counter is atomic", () => {
     expect(ctx).toEqual(expect.objectContaining({ area: "matrix_router", level: "error" }));
     expect((reported as Error).name).toBe("UpstashTimeoutError");
     expect((reported as Error).message).not.toContain("upstash unreachable");
+  });
+
+  it("refuses to route when INCR returns a non-integer position, never using it as a rail index", async () => {
+    fake.incrInvalid = true;
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    const invalidReports = vi
+      .mocked(reportPaymentFault)
+      .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "counter_invalid");
+    expect(invalidReports).toHaveLength(1);
   });
 
   it("returns the first rail with no Redis calls when Redis is not configured", async () => {
