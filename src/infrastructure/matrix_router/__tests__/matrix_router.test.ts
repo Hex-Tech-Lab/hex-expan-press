@@ -202,6 +202,14 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
       expect(logged).toContain("degraded");
       expect(logged).not.toContain("secret-redis-cred");
       expect(logged).not.toContain("redis get failed");
+      const readReports = vi
+        .mocked(reportPaymentFault)
+        .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "state_read_failed");
+      expect(readReports).toHaveLength(1);
+      const [reported, ctx] = readReports[0] ?? [];
+      expect(ctx).toEqual(expect.objectContaining({ area: "matrix_router", level: "error" }));
+      expect((reported as Error).name).toBe("TypeError");
+      expect((reported as Error).message).not.toContain("secret-redis-cred");
     } finally {
       warn.mockRestore();
     }
@@ -275,6 +283,14 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
       expect(logged).toContain("RangeError");
       expect(logged).toContain("degraded");
       expect(logged).not.toContain("secret-redis-cred");
+      const saveReports = vi
+        .mocked(reportPaymentFault)
+        .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "state_save_failed");
+      expect(saveReports).toHaveLength(1);
+      const [reported, ctx] = saveReports[0] ?? [];
+      expect(ctx).toEqual(expect.objectContaining({ area: "matrix_router", level: "error" }));
+      expect((reported as Error).name).toBe("RangeError");
+      expect((reported as Error).message).not.toContain("secret-redis-cred");
     } finally {
       warn.mockRestore();
     }
