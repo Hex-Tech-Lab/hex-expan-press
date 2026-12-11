@@ -91,7 +91,7 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 function faultFallback(file: string, why: string): void {
   // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
   // by section. A key the file omits takes its inline default with no report.
-  registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
+  registryFault(`${file} ${why} — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`, "error", "fallback_in_effect");
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
