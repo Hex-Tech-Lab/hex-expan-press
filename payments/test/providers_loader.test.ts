@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
-const fsState = vi.hoisted(() => ({ files: {} as Record<string, string> }));
+const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, denied: [] as string[] }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -9,22 +9,39 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     // providers.json is always test-controlled: a file on the real disk (in the main checkout) must never leak in.
-    existsSync: (p: string) => {
-      if (find(p) !== undefined) return true;
-      if (p.endsWith("/providers.json")) return false;
-      return actual.existsSync(p);
-    },
+    // Absent here means ENOENT (the loader reads once and treats ENOENT as missing), and a denied name means EACCES.
     readFileSync: (p: string, enc: BufferEncoding) => {
+      if (fsState.denied.some((d) => p.endsWith(`/${d}`))) {
+        throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: "EACCES" });
+      }
       const k = find(p);
-      return k !== undefined ? fsState.files[k] : actual.readFileSync(p, enc);
+      if (k !== undefined) return fsState.files[k];
+      if (p.endsWith("/providers.json")) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${p}'`), { code: "ENOENT" });
+      }
+      return actual.readFileSync(p, enc);
     },
   };
 });
 
 import { allProvidersOff, parsePaymentProviders, DEFAULT_PAYMENT_PROVIDERS } from "../src/settings_registry";
 
+describe("providers.json: an unreadable file is not treated as missing", () => {
+  beforeEach(() => {
+    fsState.denied = [];
+  });
+
+  it("a providers.json that cannot be read (EACCES) switches every provider off, and the error names the cause", async () => {
+    fsState.denied = ["providers.json"];
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("unreadable/invalid JSON"), expect.stringContaining("EACCES"));
+  });
+});
+
 beforeEach(() => {
   fsState.files = {};
+  fsState.denied = [];
   vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });

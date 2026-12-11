@@ -4,7 +4,7 @@
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
 // missing registry). A missing providers.json falls back to the catalogue with the routing
 // config's switches; an unusable one turns every provider OFF (fail closed).
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
@@ -27,7 +27,7 @@ function readRegistryResult(name: string): RegistryRead {
   for (const dir of CANDIDATE_DIRS) {
     const p = path.join(dir, name);
     try {
-      if (!existsSync(p)) continue;
+      // One read, no existence probe: an existence check reports an unreadable file (EACCES, EIO) as missing, which would fail open.
       const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         if (!firstOk) {
@@ -38,6 +38,10 @@ function readRegistryResult(name: string): RegistryRead {
       console.error(`[settings-registry] ${p} is not a JSON object — skipped`);
       sawInvalid = true;
     } catch (err) {
+      // A missing file (ENOENT) or a path through a non-directory (ENOTDIR) is not a fault: the next candidate is tried.
+      // Any other read error means the file is there but unusable (EACCES, EIO, EISDIR), so it fails closed like a corrupt file.
+      const code = typeof err === "object" && err !== null ? (err as NodeJS.ErrnoException).code : undefined;
+      if (code === "ENOENT" || code === "ENOTDIR") continue;
       console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
       sawInvalid = true;
     }
@@ -2577,7 +2581,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    // Off for phase one (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
+    // Off until its own KYC clears (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
     enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
@@ -2604,7 +2608,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   whop: {
-    // Sole phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
+    // Phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
     // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
     enabled: true,
     route: "whop",
@@ -2616,8 +2620,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
-    // This entry is the sandbox rail. The Whop adapter refuses provider_mode "live" until launch (a code guard). At launch that guard
-    // becomes a registry launch switch (plan B), made with the founder's go.
+    // This entry is the sandbox rail. The Whop adapter accepts both provider modes; live is gated by the product checkout_mode match
+    // and the booking switch, not by the adapter. Going live needs the founder's go (plan B).
     provider_mode: "sandbox",
     // The merchant-of-record line a buyer reads on checkout.
     display_name: "Whop",

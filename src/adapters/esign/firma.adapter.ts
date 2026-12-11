@@ -551,11 +551,12 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     try {
       res = await this.fetchWithRelease(endpoint, { method: "POST", headers, body: payload });
     } catch (cause) {
-      // The Firma call itself failed in transport (fetch rejected, or the request aborted or timed out). That is a provider
-      // outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
+      // The Firma call itself failed in transport: fetch rejected with a network-level TypeError (or an abort or timeout name).
+      // That is a provider outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
       const name = (cause as { name?: unknown } | null)?.name;
-      // undici reports a request it refused to build (an invalid header or argument) as a TypeError whose cause is UND_ERR_INVALID_ARG.
-      // That is a configuration fault, not a network outage, so it is not wrapped.
+      // Some refused requests (for example a DEL character in a header) come back as a TypeError whose cause is UND_ERR_INVALID_ARG.
+      // That is a configuration fault, not a network outage, so it is not wrapped. authHeaders() rejects the other invalid characters
+      // before the call; a character that slips past it (a NUL or a curly quote, with no cause code) is still wrapped as an outage.
       const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
       if (undiciCode === "UND_ERR_INVALID_ARG") throw cause;
       if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
