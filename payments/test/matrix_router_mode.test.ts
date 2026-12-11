@@ -1,0 +1,89 @@
+// Matrix router no-op mode (fail-closed decision, option A). The setting has one explicit value per environment and no default.
+// A missing or invalid value is a configuration fault: it is reported through reportPaymentFault and resolves to ok:false, so the
+// router refuses. The no-op is allowed only when the value is "true" AND the runtime is not a deployed (money-path) runtime.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { matrixRouterMode, MATRIX_ROUTER_ENV_VARS } from "../src/settings_registry";
+import { reportPaymentFault } from "../src/fault_reporter";
+
+vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
+
+const KEYS = ["NODE_ENV", "VERCEL_ENV", "AWS_LAMBDA_FUNCTION_NAME", MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] as const;
+const saved: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const k of KEYS) saved[k] = process.env[k];
+  // A bare local/test runtime: no VERCEL_ENV at all (an empty string still counts as a Vercel runtime to isMoneyPath).
+  delete process.env.VERCEL_ENV;
+  delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+  process.env.NODE_ENV = "test";
+  delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+  vi.mocked(reportPaymentFault).mockClear();
+});
+
+afterEach(() => {
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+describe("matrixRouterMode: explicit per-environment value, no default", () => {
+  it("resolves \"true\" to the no-op in a local or test runtime", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    expect(matrixRouterMode()).toEqual({ ok: true, unconfiguredNoop: true });
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("resolves \"false\" to fail-closed in a local or test runtime", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
+    expect(matrixRouterMode()).toEqual({ ok: true, unconfiguredNoop: false });
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing value as a reported configuration fault, never as a no-op", () => {
+    const result = matrixRouterMode();
+    expect(result).toEqual({ ok: false, reason: "missing" });
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({
+      area: "settings_registry.matrix_router",
+      level: "error",
+      tags: { path: "matrix_router_mode_missing" },
+    });
+  });
+
+  it("treats an empty value as missing", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "";
+    expect(matrixRouterMode()).toEqual({ ok: false, reason: "missing" });
+  });
+
+  it.each(["TRUE", "1", " true", "yes", "on"])("refuses the non-exact value %j as invalid, reported", (raw) => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = raw;
+    expect(matrixRouterMode()).toEqual({ ok: false, reason: "invalid" });
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { path: "matrix_router_mode_invalid" } });
+  });
+
+  it.each([
+    ["Vercel preview", { VERCEL_ENV: "preview" }],
+    ["Vercel production", { VERCEL_ENV: "production" }],
+    ["NODE_ENV production", { NODE_ENV: "production" }],
+    ["AWS Lambda", { AWS_LAMBDA_FUNCTION_NAME: "checkout" }],
+  ])("refuses the no-op \"true\" in a deployed runtime (%s), reported", (_label, env) => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    for (const [k, v] of Object.entries(env)) process.env[k] = v;
+    expect(matrixRouterMode()).toEqual({ ok: false, reason: "noop_in_deployed_environment" });
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { path: "matrix_router_noop_deployed" } });
+  });
+
+  it("allows the no-op \"true\" under local vercel dev (VERCEL_ENV=development), which is a local runtime", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    process.env.VERCEL_ENV = "development";
+    expect(matrixRouterMode()).toEqual({ ok: true, unconfiguredNoop: true });
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("allows an explicit \"false\" in a deployed runtime (fail closed is the deployed value)", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
+    process.env.VERCEL_ENV = "production";
+    expect(matrixRouterMode()).toEqual({ ok: true, unconfiguredNoop: false });
+  });
+});

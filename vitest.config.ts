@@ -16,6 +16,9 @@ export default defineConfig({
       "scripts/**/__tests__/**/*.test.ts",
     ],
     environment: "node",
+    // Explicit test-runtime value for the matrix router no-op (payments/src/settings_registry.ts, matrixRouterMode). Test runs are
+    // non-deployed runtimes, so "true" is accepted here; deployed environments must set "false" in their own environment.
+    env: { MATRIX_ROUTER_UNCONFIGURED_NOOP: "true" },
     // PGlite cold start in beforeAll exceeded the default hook timeout under full-suite load (observed on 13ef31f7 and this tree).
     // This is the suite-wide hook timeout. Test files must not set their own hook timeouts, because a per-hook value overrides it.
     hookTimeout: 120_000,

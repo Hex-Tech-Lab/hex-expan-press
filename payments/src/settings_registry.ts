@@ -2465,6 +2465,47 @@ export function isProductionDeployment(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
+// ---------------------------------------------------------------------------
+// Matrix router no-op mode (option A, fail closed). When Redis is not configured the breaker keeps no state. Only the explicit
+// value "true" in a non-deployed runtime may run without it. The value is one env var per environment; there is no default. A
+// missing or invalid value is a configuration fault: it is reported to Sentry and the router refuses.
+// ---------------------------------------------------------------------------
+export const MATRIX_ROUTER_ENV_VARS = {
+  unconfiguredNoop: "MATRIX_ROUTER_UNCONFIGURED_NOOP",
+} as const;
+
+export type MatrixRouterModeResult =
+  | { ok: true; unconfiguredNoop: boolean }
+  | { ok: false; reason: "missing" | "invalid" | "noop_in_deployed_environment" };
+
+/** A deployed runtime: any money-path runtime (isMoneyPath) except local `vercel dev`, which is VERCEL_ENV=development. Previews are
+ *  deployed, so they are included. */
+export function isDeployedRuntime(): boolean {
+  return isMoneyPath() && process.env.VERCEL_ENV !== "development";
+}
+
+/** Resolves the matrix router mode for this runtime. Exact "true" or "false" only. "true" is refused on any deployed runtime
+ *  (isDeployedRuntime), so no deployed environment can run the no-op. */
+export function matrixRouterMode(): MatrixRouterModeResult {
+  const name = MATRIX_ROUTER_ENV_VARS.unconfiguredNoop;
+  const fault = (path: string, message: string): void =>
+    reportPaymentFault(new Error(message), { area: "settings_registry.matrix_router", level: "error", tags: { path, env: name } });
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") {
+    fault("matrix_router_mode_missing", `${name} is not set: every environment must set it to "true" (non-deployed) or "false" (deployed)`);
+    return { ok: false, reason: "missing" };
+  }
+  if (raw !== "true" && raw !== "false") {
+    fault("matrix_router_mode_invalid", `${name} must be exactly "true" or "false"; the matrix router refuses until it is corrected`);
+    return { ok: false, reason: "invalid" };
+  }
+  if (raw === "true" && isDeployedRuntime()) {
+    fault("matrix_router_noop_deployed", `${name}=true is refused on a deployed runtime; the no-op is for non-deployed runtimes only`);
+    return { ok: false, reason: "noop_in_deployed_environment" };
+  }
+  return { ok: true, unconfiguredNoop: raw === "true" };
+}
+
 /** The single booking rule (spec section 3). Unknown or missing mode refuses. Sandbox needs S2 and I1, and is refused on any
  *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
  *  and S2 is sandbox-only. */
