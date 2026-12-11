@@ -128,7 +128,7 @@ export async function persistBuyerConsentReceipts(
   }
   let result: { data: unknown; error: { message: string } | null };
   try {
-    result = await supabase.from(CONSENT_RECEIPT_TABLE).insert(rows).select("id, consent_kind");
+    result = await supabase.from(CONSENT_RECEIPT_TABLE).insert(checked.data).select("id, consent_kind");
   } catch (err) {
     throw new ConsentReceiptWriteError("buyer consent receipt insert threw", { cause: err });
   }
