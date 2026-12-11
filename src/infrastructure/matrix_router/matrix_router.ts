@@ -24,9 +24,9 @@ interface LoadDownStateResult {
   degraded: boolean;
 }
 
-interface DegradedResult {
-  degraded: boolean;
-}
+/** Outcome of markProviderDown. Only "marked" means the breaker holds the mark. "degraded": the Redis save failed. "breaker_off": the
+ *  explicit non-deployed no-op ran and nothing was written. Callers must treat every status except "marked" as not marked. */
+export type MarkProviderDownResult = { status: "marked" } | { status: "degraded" } | { status: "breaker_off" };
 
 const DEFAULT_DOWN_MS = 15 * 60 * 1000;
 
@@ -241,12 +241,12 @@ export class MatrixRouter {
    * Marks a provider down for durationMs. A failed Redis save returns degraded. With no Redis it throws
    * MatrixRouterUnavailableError (refused, reported) unless the explicit non-deployed no-op mode is set, which is a reported no-op.
    */
-  public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<DegradedResult> {
+  public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<MarkProviderDownResult> {
     const noopAllowed = this.modeOrRefuse(namespace, contextId);
     if (!this.isRedisConfigured()) {
       if (!noopAllowed) this.refuseWithoutRedis(namespace, contextId, "markProviderDown");
       this.reportUnconfigured();
-      return { degraded: false };
+      return { status: "breaker_off" };
     }
     const now = new Date();
     const safeDurationMs = Number.isFinite(durationMs) ? durationMs : DEFAULT_DOWN_MS;
@@ -259,7 +259,7 @@ export class MatrixRouter {
         updated_at: now.toISOString(),
       };
       await expanRedis.set(this.providerDownKey(namespace, contextId, provider), JSON.stringify(payload), exSeconds);
-      return { degraded: false };
+      return { status: "marked" };
     } catch (err) {
       // Non-fatal: a transient save failure only loses breaker state.
       console.warn(`[matrix_router] routing state save failed (degraded): ${this.errorName(err)}`);
@@ -268,7 +268,7 @@ export class MatrixRouter {
         level: "error",
         tags: { path: "state_save_failed" },
       });
-      return { degraded: true };
+      return { status: "degraded" };
     }
   }
 }

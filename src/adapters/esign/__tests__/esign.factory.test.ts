@@ -183,7 +183,30 @@ describe("CompositeEsignAdapter", () => {
       distribution: [{ provider: "firma", weight: 100 }],
       fallbacks: ["docusign"],
     };
-    vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValueOnce({ degraded: true });
+    vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValueOnce({ status: "degraded" });
+    vi.mocked(reportPaymentFault).mockClear();
+
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).resolves.toMatchObject({ envelopeId: "env_docusign" });
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("was not saved") }),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "breaker_mark_failed", provider: "firma" }) }),
+    );
+  });
+
+  it("treats a breaker_off marker as not marked: the skipped write is reported, never read as a successful mark (F2)", async () => {
+    const primaryErr = Object.assign(new Error("Firma create-and-send failed (500)"), { status: 500 });
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(primaryErr) });
+    const fallback = createMockAdapter("docusign");
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", primary],
+      ["docusign", fallback],
+    ]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: ["docusign"],
+    };
+    vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValueOnce({ status: "breaker_off" });
     vi.mocked(reportPaymentFault).mockClear();
 
     const composite = new CompositeEsignAdapter(strategy, adapterMap);

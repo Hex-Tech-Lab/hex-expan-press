@@ -19,6 +19,20 @@ export function isProviderOutage(err: unknown): boolean {
   return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
 }
 
+/** Why a breaker write did not mark the provider. An unhandled status fails loudly here; it never falls back to a default message. */
+function unmarkedReason(status: "degraded" | "breaker_off"): string {
+  switch (status) {
+    case "degraded":
+      return "the Redis save failed";
+    case "breaker_off":
+      return "the breaker is off in this runtime (no-op mode)";
+    default: {
+      const unhandled: never = status;
+      throw new Error(`unhandled breaker mark status: ${String(unhandled)}`);
+    }
+  }
+}
+
 export class CompositeEsignAdapter implements EsignAdapter {
   /** Adapter whose webhook validation last succeeded — evidence operations
    * for the current delivery dispatch to that same provider. */
@@ -73,15 +87,16 @@ export class CompositeEsignAdapter implements EsignAdapter {
         reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
         if (!isProviderOutage(err)) throw err;
         failed.set(providerName, err);
-        // markProviderDown does not throw on a failed Redis write: it returns degraded and logs a warning only. In production with no
-        // Redis it throws MatrixRouterUnavailableError, which the .catch below reports. A degraded
-        // result must be reported here, or the breaker silently fails open and the next request goes to the same provider.
+        // markProviderDown does not throw on a failed Redis write: it returns status "degraded" and logs a warning only. A
+        // refused mark throws MatrixRouterUnavailableError, which the .catch below reports. Status "breaker_off" (the non-deployed
+        // no-op) wrote nothing, so it is not a mark either. Every status except "marked" is reported here, or the breaker
+        // silently fails open and the next request goes to the same provider.
         const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
           reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
           return null;
         });
-        if (marked?.degraded) {
-          reportPaymentFault(new Error(`breaker state for '${providerName}' was not saved; the next request may route to it again`), {
+        if (marked !== null && marked.status !== "marked") {
+          reportPaymentFault(new Error(`breaker state for '${providerName}' was not saved: ${unmarkedReason(marked.status)}; the next request may route to it again`), {
             area: "esign.router",
             level: "error",
             tags: { path: "breaker_mark_failed", provider: providerName },

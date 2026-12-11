@@ -273,7 +273,7 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
     fake.getFail = true;
 
     const res = await MatrixRouter.markProviderDown(NS, CTX, "paddle", 500);
-    expect(res).toEqual({ degraded: false });
+    expect(res).toEqual({ status: "marked" });
     expect(vi.mocked(expanRedis.get)).not.toHaveBeenCalled();
     expect(vi.mocked(expanRedis.set)).toHaveBeenLastCalledWith(
       `matrix:${NS}:${CTX}:down:paddle`,
@@ -290,7 +290,7 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const res = await MatrixRouter.markProviderDown(NS, CTX, "paddle");
-      expect(res).toEqual({ degraded: true });
+      expect(res).toEqual({ status: "degraded" });
       expect(warn).toHaveBeenCalledTimes(1);
       const logged = String(warn.mock.calls[0]?.[0] ?? "");
       expect(logged).toContain("RangeError");
@@ -314,7 +314,7 @@ describe("MatrixRouter Redis failure handling (fail closed on read, degraded on 
     try {
       // now + MAX_SAFE_INTEGER ms is past the Date maximum, so toISOString() throws RangeError.
       const res = await MatrixRouter.markProviderDown(NS, CTX, "paddle", Number.MAX_SAFE_INTEGER);
-      expect(res).toEqual({ degraded: true });
+      expect(res).toEqual({ status: "degraded" });
       expect(vi.mocked(expanRedis.set)).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]?.[0] ?? "")).toContain("RangeError");
@@ -368,14 +368,14 @@ describe("MatrixRouter cascade tier (weight-0 failover)", () => {
 vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
 describe("MatrixRouter without Redis reports the breaker as off", () => {
-  it("reports breaker_disabled_no_redis once, and the no-op still answers degraded false", async () => {
+  it("reports breaker_disabled_no_redis once, and the no-op answers an explicit breaker_off marker, never marked", async () => {
     fake.configured = false;
     vi.resetModules();
     const { MatrixRouter: Fresh } = await import("../matrix_router.ts");
     const { reportPaymentFault: report } = await import("../../../../payments/src/fault_reporter.ts");
     vi.mocked(report).mockClear();
 
-    expect(await Fresh.markProviderDown(NS, CTX, "paddle")).toEqual({ degraded: false });
+    expect(await Fresh.markProviderDown(NS, CTX, "paddle")).toEqual({ status: "breaker_off" });
     await Fresh.markProviderDown(NS, CTX, "polar");
     const breakerReports = vi.mocked(report).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "breaker_disabled_no_redis");
     expect(breakerReports).toHaveLength(1);
