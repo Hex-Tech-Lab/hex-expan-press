@@ -1,0 +1,19 @@
+web/.measure-marker.txt
+  s_b85572deb9a870::t_9941ecb0b2a51b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e509ef0974026271652bff5b4373697c00560614",
+  "prompts": {},
+  "sessions": {
+    "s_b85572deb9a870": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed9ad232-2bf4-47b3-842a-d07a32ad3a70",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
