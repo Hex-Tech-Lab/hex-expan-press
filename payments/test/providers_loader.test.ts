@@ -15,17 +15,14 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     // providers.json is always test-controlled: a file on the real disk (in the main checkout) must never leak in.
-    existsSync: (p: string) => {
-      if (p in fsState.exact) return true;
-      if (find(p) !== undefined) return true;
-      if (p.endsWith("/providers.json") || p.endsWith("/global.json")) return false;
-      return actual.existsSync(p);
-    },
+    // Absent here means ENOENT (the loader reads once and treats ENOENT as missing), and a denied name means EACCES.
     // lstat must agree with the reads: an absent providers.json or global.json does not exist, even if the real checkout has one.
     lstatSync: (...args: Parameters<typeof actual.lstatSync>) => {
-      const [p] = args;
-      if (typeof p === "string" && find(p) === undefined && (p.endsWith("/providers.json") || p.endsWith("/global.json"))) {
-        throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${p}'`), { code: "ENOENT" });
+      const [p, options] = args;
+      const absent = typeof p === "string" && find(p) === undefined && (p.endsWith("/providers.json") || p.endsWith("/global.json"));
+      if (absent) {
+        if (typeof options === "object" && options !== null && (options as { throwIfNoEntry?: boolean }).throwIfNoEntry === false) return undefined;
+        throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${String(p)}'`), { code: "ENOENT" });
       }
       return actual.lstatSync(...args);
     },

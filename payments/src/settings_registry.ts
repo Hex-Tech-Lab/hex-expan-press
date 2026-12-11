@@ -54,12 +54,9 @@ function missingSettingsLevel(): "error" | "warning" {
  *  fall back to a secondary copy). */
 /** True when a directory entry exists at p, even if its target is gone (a dangling symlink). */
 function entryExists(candidatePath: string): boolean {
-  try {
-    lstatSync(candidatePath);
-    return true;
-  } catch {
-    return false;
-  }
+  // throwIfNoEntry: false returns undefined for an absent entry. Any other lstat error (for example EACCES on the parent) still throws,
+  // so it is not hidden.
+  return lstatSync(candidatePath, { throwIfNoEntry: false }) !== undefined;
 }
 
 function readRegistryResult(name: string): RegistryRead {

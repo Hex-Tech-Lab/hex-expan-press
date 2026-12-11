@@ -8,8 +8,9 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     // providers.json is absent in this test: a read reports ENOENT, which the loader treats as missing.
     lstatSync: (...args: Parameters<typeof actual.lstatSync>) => {
-      const [p] = args;
+      const [p, options] = args;
       if (typeof p === "string" && p.endsWith("/providers.json")) {
+        if (typeof options === "object" && options !== null && (options as { throwIfNoEntry?: boolean }).throwIfNoEntry === false) return undefined;
         throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${p}'`), { code: "ENOENT" });
       }
       return actual.lstatSync(...args);
