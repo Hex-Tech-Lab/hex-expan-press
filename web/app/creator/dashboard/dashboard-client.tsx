@@ -52,7 +52,7 @@ export interface DashboardClientProps {
   hasC3: boolean;
   journeyActive: number;
   /** Dashboard ?error= param from a failed Step 3 Server Action redirect. */
-  actionError?: "credits" | "esign" | "no_product" | "load_failed";
+  actionError?: "credits" | "esign" | "no_product" | "load_failed" | "agreement_pending";
   c2RequiredBanner?: boolean;
 }
 
@@ -65,6 +65,8 @@ function actionErrorCopy(
       return "The signing service is awaiting credit activation — please try again shortly.";
     case "esign":
       return "Something went wrong starting your agreement — please try again.";
+    case "agreement_pending":
+      return "We are preparing your agreement. This can take a few minutes — please try again shortly.";
     case "no_product":
       return `No product is linked to your account yet — contact ${supportEmail}.`;
     case "load_failed":

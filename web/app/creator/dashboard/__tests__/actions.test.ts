@@ -30,6 +30,8 @@ vi.mock("@sentry/nextjs", () => ({
 
 const createEnvelopeMock = vi.fn().mockResolvedValue({ signUrl: "https://firma.im/sign/envelope_123" });
 
+import { EsignLegalNameUnavailableError } from "../../../../../src/domain/esign/legal_name_unavailable";
+
 vi.mock("../../../../../src/use_cases/create_esign_envelope", () => ({
   createEsignEnvelopeUseCase: vi.fn((...args) => createEnvelopeMock(...args)),
 }));
@@ -365,5 +367,12 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     createEnvelopeMock.mockRejectedValueOnce(new Error("Connection timeout"));
 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+  });
+
+  it("redirects to ?error=agreement_pending when the legal name cannot be read (the creator sees 'preparing your agreement')", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    createEnvelopeMock.mockRejectedValueOnce(new EsignLegalNameUnavailableError("legal-name lookup failed for product p1"));
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=agreement_pending");
   });
 });

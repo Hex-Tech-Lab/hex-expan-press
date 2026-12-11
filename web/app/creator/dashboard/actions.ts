@@ -10,6 +10,7 @@ import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { toError } from "../../../src/lib/error-reporting";
 import { createEsignEnvelopeUseCase } from "../../../../src/use_cases/create_esign_envelope";
+import { EsignLegalNameUnavailableError } from "../../../../src/domain/esign/legal_name_unavailable";
 
 /**
  * Server Action: sign out of the creator portal — revokes the session at
@@ -93,6 +94,9 @@ export async function startPublisherAgreementAction(): Promise<void> {
     // misreported as an esign failure (caught in Wave 6 review 2026-09-29).
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
     console.error("[dashboard] envelope creation failed:", err);
+    // The legal name could not be read after the capped retries (ADR 0072, D3). The use case reported it to Sentry; the creator sees
+    // "preparing your agreement", never an email as the name and never a raw failure.
+    if (err instanceof EsignLegalNameUnavailableError) redirect("/creator/dashboard?error=agreement_pending");
     const causeStr = err instanceof Error && err.cause
       ? (typeof AggregateError !== "undefined" && err.cause instanceof AggregateError
           ? err.cause.errors.map((e) => (e instanceof Error ? e.message : String(e))).join(" ")

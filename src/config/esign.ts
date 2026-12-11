@@ -16,4 +16,8 @@ export const ESIGN_CONFIG = {
   api_read_timeout_ms: 30_000,
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
+  // Legal-name lookup (ADR 0072, D3): a failed read is retried up to this many attempts in total, with this pause between attempts.
+  // When every attempt fails the creator sees "preparing your agreement" and no envelope is created with the email as the name.
+  legal_name_lookup_attempts: 3,
+  legal_name_lookup_retry_delay_ms: 250,
 } as const;

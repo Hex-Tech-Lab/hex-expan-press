@@ -1,7 +1,12 @@
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
+import { EsignLegalNameUnavailableError } from "../domain/esign/legal_name_unavailable.ts";
 import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { consentTextVersion } from "../../payments/src/settings_registry.ts";
+import { reportPaymentFault } from "../../payments/src/fault_reporter.ts";
+import { ESIGN_CONFIG } from "../config/esign.ts";
+
+export { EsignLegalNameUnavailableError };
 
 interface CreateEsignEnvelopeRequest {
   productId: string;
@@ -14,17 +19,65 @@ interface CreateEsignEnvelopeResponse {
   signUrl: string;
 }
 
+type ServiceRoleClient = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
+
 /**
  * Resolve the signer's real legal name. Priority:
  * 1. The typed name from the signed C1 Data Accuracy consent (validated first+last there).
  * 2. Auth user metadata name.
- * 3. Email (last resort — ugly, but never blocks the flow).
+ * Returns null when neither holds a first and last name. The caller refuses the envelope; the email is never the legal name.
  */
-function resolveCreatorName(typedName: string | null | undefined, metaName: string | null | undefined, email: string): string {
+function resolveCreatorName(typedName: string | null | undefined, metaName: string | null | undefined): string | null {
   const clean = (s?: string | null) => (s || "").trim();
   const candidate = clean(typedName) || clean(metaName);
   if (candidate && candidate.split(/\s+/).length >= 2) return candidate;
-  return email;
+  return null;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Reads the C1 typed name and the auth metadata name. A failed read is retried up to ESIGN_CONFIG.legal_name_lookup_attempts
+ * in total (ADR 0072, D3). When every attempt fails, the failure is reported to Sentry and raised as a retryable error, and
+ * the creator's email is never used in its place.
+ */
+async function lookupLegalNameSources(
+  supabase: ServiceRoleClient,
+  req: CreateEsignEnvelopeRequest,
+): Promise<{ typedName: string | null; metaName: string | null }> {
+  const attempts = ESIGN_CONFIG.legal_name_lookup_attempts;
+  let lastCause: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const { data: consents, error: consentErr } = await supabase
+        .from("consents")
+        .select("typed_name")
+        .eq("product_id", req.productId)
+        .eq("kind", "C1_data_accuracy")
+        .eq("decision", "given")
+        .order("signed_at", { ascending: false })
+        .limit(1);
+      if (consentErr) throw new Error(`C1 typed-name lookup failed: ${consentErr.message}`, { cause: consentErr });
+      const typedName = consents?.[0]?.typed_name ?? null;
+      const { data: userData, error: userErr } = await supabase.auth.admin.getUserById(req.userId);
+      if (userErr) throw new Error(`user metadata lookup failed: ${userErr.message}`, { cause: userErr });
+      const metaName = (userData?.user?.user_metadata as Record<string, string> | undefined)?.name ?? null;
+      return { typedName, metaName };
+    } catch (cause) {
+      lastCause = cause;
+      if (attempt < attempts) await pause(ESIGN_CONFIG.legal_name_lookup_retry_delay_ms);
+    }
+  }
+  const failure = new EsignLegalNameUnavailableError(
+    `legal-name lookup failed for product ${req.productId} after ${attempts} attempts: ${lastCause instanceof Error ? lastCause.message : "unknown error"}`,
+    { cause: lastCause },
+  );
+  reportPaymentFault(failure, {
+    area: "esign.create",
+    tags: { path: "legal_name_lookup_failed", provider: "firma" },
+    extra: { productId: req.productId, attempts },
+  });
+  throw failure;
 }
 
 export async function createEsignEnvelopeUseCase(
@@ -40,27 +93,14 @@ export async function createEsignEnvelopeUseCase(
   // legal revenue-split envelope with the creator's raw email as the legal name.
   if (!supabase) throw new Error("service-role Supabase client unconfigured");
 
-  let typedName: string | null = null;
-  let metaName: string | null = null;
-  try {
-    const { data: consents, error: consentErr } = await supabase
-      .from("consents")
-      .select("typed_name")
-      .eq("product_id", req.productId)
-      .eq("kind", "C1_data_accuracy")
-      .eq("decision", "given")
-      .order("signed_at", { ascending: false })
-      .limit(1);
-    if (consentErr) console.warn("[esign] C1 typed-name lookup failed; falling back:", consentErr.message);
-    typedName = consents?.[0]?.typed_name ?? null;
-    const { data: userData, error: userErr } = await supabase.auth.admin.getUserById(req.userId);
-    if (userErr) console.warn("[esign] user metadata lookup failed; falling back:", userErr.message);
-    metaName = (userData?.user?.user_metadata as Record<string, string> | undefined)?.name ?? null;
-  } catch (err) {
-    // name resolution is best-effort; the adapter falls back to the email
-    console.warn("[esign] creator name lookup failed; falling back to email:", err instanceof Error ? err.message : err);
+  const { typedName, metaName } = await lookupLegalNameSources(supabase, req);
+  const creatorName = resolveCreatorName(typedName, metaName);
+  if (creatorName === null) {
+    // Both lookups succeeded and neither holds a first and last name. Not retryable: a retry reads the same data.
+    const missing = new Error(`no two-part legal name for product ${req.productId}; the envelope is not sent with the email as the legal name`);
+    reportPaymentFault(missing, { area: "esign.create", tags: { path: "legal_name_missing", provider: "firma" }, extra: { productId: req.productId } });
+    throw missing;
   }
-  const creatorName = resolveCreatorName(typedName, metaName, req.userEmail);
 
   // 3. Instantiate the correct provider via cascade/factory
   const esignProvider = createEsignAdapter(settings.esign);
