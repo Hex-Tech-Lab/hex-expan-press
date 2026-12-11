@@ -1,0 +1,28 @@
+payments/test/matrix_router_mode.test.ts
+  s_0c865bbd36aa90::t_784e876eef47d5 77-83
+  s_0c865bbd36aa90::t_c0b9a4933f3655 1-76,84-89
+vitest.config.ts
+  s_0c865bbd36aa90::t_c7b4a490e8e043 21
+  s_0c865bbd36aa90::t_d9df2975651157 19-20
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_3e1f49ea695c50 2481,2483-2488
+  s_0c865bbd36aa90::t_3c58e6422432d4 2502
+  s_0c865bbd36aa90::t_96639ba71344f1 2468,2472-2480,2489-2490,2493-2494,2496-2498,2500-2501,2504-2508
+  s_0c865bbd36aa90::t_2c5a2255dc0fef 2469-2471,2482,2491-2492,2495,2499,2503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28f7c556512fb2f6fa20963de8c60fc650722d03",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
