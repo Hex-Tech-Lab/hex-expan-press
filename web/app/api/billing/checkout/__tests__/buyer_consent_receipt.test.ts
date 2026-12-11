@@ -206,6 +206,28 @@ describe("buyer consent receipt: required purchase notice", () => {
     expect(inserted).toHaveLength(0);
     expect(events).not.toContain("redirect");
   });
+
+  it("refuses a JSON checkout whose purchase notice is unticked (buyer_consent false) with the notice message: nothing written, no redirect", async () => {
+    testRouting.provider = "paddle";
+    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    const req = new NextRequest(CHECKOUT, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false }),
+    });
+
+    const res = await POST(req);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      code: "buyer_notice_required",
+      error: "Accept the purchase notice to continue. The download link for this purchase is sent to your email.",
+    });
+    expect(res.headers.get("location")).toBeNull();
+    expect(inserted).toHaveLength(0);
+    expect(events).not.toContain("redirect");
+  });
 });
 
 describe("buyer consent receipt: optional marketing opt-in", () => {

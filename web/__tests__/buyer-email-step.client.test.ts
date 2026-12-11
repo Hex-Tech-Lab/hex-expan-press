@@ -146,10 +146,12 @@ describe("BuyerEmailStep client overlay & redirect flows", () => {
     setInput(el.querySelector("#buyer-email")!, "buyer@example.com");
     setInput(el.querySelector("#buyer-email-confirm")!, "buyer@example.com");
     const checkbox = el.querySelector('input[name="buyer_consent"]') as HTMLInputElement;
+    // The purchase notice is unticked by default; the buyer ticks it before submitting.
+    expect(checkbox.checked).toBe(false);
     act(() => {
       checkbox.click();
     });
-    expect(checkbox.checked).toBe(false);
+    expect(checkbox.checked).toBe(true);
 
     await act(async () => {
       el.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -161,7 +163,7 @@ describe("BuyerEmailStep client overlay & redirect flows", () => {
       product: PRODUCT_ID,
       buyer_email: "buyer@example.com",
       buyer_email_confirm: "buyer@example.com",
-      buyer_consent: false,
+      buyer_consent: true,
       buyer_marketing_optin: false,
       src: "ig",
     });

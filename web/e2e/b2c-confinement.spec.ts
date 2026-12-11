@@ -99,7 +99,7 @@ test("(b3) checkout page renders single-hop BuyerEmailStep POST form with MoR di
   await expect(form.locator('input[name="product"]')).toHaveValue(E2E.liveProductId);
   await expect(form.locator('input[name="buyer_email"]')).toBeVisible();
   await expect(form.locator('input[name="buyer_email_confirm"]')).toBeVisible();
-  await expect(form.locator('input[name="buyer_consent"]')).toBeChecked();
+  await expect(form.locator('input[name="buyer_consent"]')).not.toBeChecked();
   await expect(form.locator('input[name="src"]')).toHaveValue("ig");
   await expect(form.locator('[data-checkout-slot="primary"]')).toBeDisabled();
   await form.locator('input[name="buyer_email"]').fill("buyer@example.com");

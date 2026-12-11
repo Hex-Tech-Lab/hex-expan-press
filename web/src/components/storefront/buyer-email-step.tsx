@@ -65,7 +65,8 @@ type CheckoutJsonResponse =
  * without JavaScript; once hydrated, the button disables until the email is valid and confirmed.
  * When `paddleClient` is configured, submitting requests the overlay payload and opens Paddle.js on pay.expanpress.com
  * (falling back to `window.location.assign` when the server routes another provider's redirect URL).
- * A probable typo is suggested with a one-click accept and is never applied silently. The consent box is checked by default.
+ * A probable typo is suggested with a one-click accept and is never applied silently. The purchase-notice box starts unticked
+ * and must be ticked by the buyer; the server refuses checkout without it (400 buyer_notice_required).
  */
 export function BuyerEmailStep({
   action = "/api/billing/checkout",
@@ -80,7 +81,8 @@ export function BuyerEmailStep({
 }: BuyerEmailStepProps) {
   const [email, setEmail] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [consent, setConsent] = useState(true);
+  // The required purchase notice is unchecked by default (never pre-ticked). The buyer must tick it; the server refuses checkout without it.
+  const [consent, setConsent] = useState(false);
   // The optional marketing opt-in is unchecked by default (never pre-ticked). The download does not depend on it.
   const [marketing, setMarketing] = useState(false);
   const [submitting, setSubmitting] = useState(false);

@@ -34,12 +34,12 @@ describe("BuyerEmailStep initial render (Option A single-hop POST)", () => {
     expect(html).not.toContain('novalidate=""');
   });
 
-  it("renders the consent checkbox checked by default with name=buyer_consent and value=true", () => {
+  it("renders the purchase-notice checkbox unchecked by default with name=buyer_consent and value=true", () => {
     const html = render();
-    const checkbox = html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "";
+    const checkbox = html.match(/<input[^>]*type="checkbox"[^>]*name="buyer_consent"[^>]*>/)?.[0] ?? "";
     expect(checkbox).toContain('name="buyer_consent"');
     expect(checkbox).toContain('value="true"');
-    expect(checkbox).toContain('checked=""');
+    expect(checkbox).not.toContain('checked=""');
   });
 
   it("shows the consent line verbatim, with the registry delivery promise", () => {
