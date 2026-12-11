@@ -44,7 +44,9 @@ function keptRequestIdFrom(detail: string): string | undefined {
   try {
     const id = (JSON.parse(detail) as { signing_request_id?: unknown } | null)?.signing_request_id;
     return typeof id === "string" && id.length > 0 ? id : undefined;
-  } catch {
+  } catch (err) {
+    // A 409 body that is not JSON cannot name a kept request. Reported, so the unreadable body is not silently treated as "none kept".
+    reportPaymentFault(err, { area: "esign.create", tags: { path: "kept_request_unparseable", provider: "firma" }, level: "warning", extra: { bodyLength: detail.length } });
     return undefined;
   }
 }
@@ -613,6 +615,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       // undici refused to build the request (for example a DEL character in a header). Nothing left the process.
       if (transportCode(cause) === "UND_ERR_INVALID_ARG") {
         await this.record("attempt_refused_store_failed", attemptId, () => this.attempts.markNotCreated(attemptId, "UND_ERR_INVALID_ARG"));
+        // Reported here, not left to the caller: a refused request is a local fault that must reach Sentry with the attempt.
+        reportPaymentFault(cause, { area: "esign.create", tags: { path: "attempt_refused_invalid_arg", provider: "firma" }, extra: { attemptId } });
         throw cause;
       }
       if (DEFINITE_PRE_SEND_CODES.has(transportCode(cause) ?? "")) {
@@ -709,7 +713,19 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const page = (await res.json()) as { results?: unknown } | null;
     if (!Array.isArray(page?.results)) throw new Error("Firma signing-request lookup returned no results array");
     type ListItem = { id?: unknown; name?: unknown; recipients?: Array<{ id?: unknown }> };
-    return (page.results as ListItem[])
+    const items = page.results as ListItem[];
+    // A list item without a string id or name cannot be matched, so it is dropped. Counted and reported, never silent:
+    // a dropped match would make reconcile report "not created" and allow a second create.
+    const malformed = items.filter((item) => typeof item.id !== "string" || typeof item.name !== "string").length;
+    if (malformed > 0) {
+      reportPaymentFault(new Error(`Firma signing-request lookup returned ${malformed} item(s) without a string id or name`), {
+        area: "esign.create",
+        tags: { path: "lookup_malformed_items", provider: "firma" },
+        level: "warning",
+        extra: { attemptId, malformed },
+      });
+    }
+    return items
       .filter((item) => typeof item.id === "string" && typeof item.name === "string" && item.name.includes(attemptId))
       .map((item) => {
         const recipient = item.recipients?.[0]?.id;

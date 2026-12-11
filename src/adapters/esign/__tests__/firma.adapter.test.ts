@@ -1209,6 +1209,42 @@ describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation b
     expect(err).toBe(invalidArg);
     expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), "UND_ERR_INVALID_ARG");
     expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      invalidArg,
+      expect.objectContaining({ tags: expect.objectContaining({ path: "attempt_refused_invalid_arg" }) }),
+    );
+  });
+
+  it("a lookup item without a string id or name is dropped and reported, so the attempt is not silently recorded as absent", async () => {
+    let marker = "";
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/signing-requests/create-and-send")) {
+        marker = markerOf(init);
+        throw abortError();
+      }
+      if (url.pathname.endsWith("/signing-requests")) {
+        return Response.json({ results: [{ name: marker }], pagination: { current_page: 1, page_size: 50, total_count: 1, total_pages: 1 } });
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "lookup_malformed_items" }) }),
+    );
+  });
+
+  it("a 409 whose body is not JSON is reported, not read as 'no request kept' silently", async () => {
+    const fetchMock = routeFirma(async () => new Response("<html>conflict</html>", { status: 409 }), []);
+    vi.stubGlobal("fetch", fetchMock);
+    await adapterWithPdf().createEnvelope(command).catch(() => undefined);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(SyntaxError),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "kept_request_unparseable" }) }),
+    );
   });
 
   it("the create-and-send carries the deadline from ESIGN_CONFIG", async () => {
