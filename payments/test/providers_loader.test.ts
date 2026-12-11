@@ -627,6 +627,9 @@ describe("a provider absent from a present providers.json is reported, not taken
     const calls = vi.mocked(fr.reportPaymentFault).mock.calls;
     expect(calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "entry_not_object")).toBe(true);
     expect(calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "enabled_not_boolean")).toBe(true);
+    // An Error serialises to {} in JSON, so the message text is checked directly.
+    const messages = calls.map(([err]) => (err instanceof Error ? err.message : String(err)));
+    expect(messages.join("\n")).not.toContain("SECRET_Marker");
     expect(JSON.stringify(calls)).not.toContain("SECRET_Marker");
   });
 
