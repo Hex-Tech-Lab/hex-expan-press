@@ -1352,4 +1352,26 @@ describe("FirmaAdapter download rejections and cleanup failures are reported, ne
     await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
     expect(reportedPaths()).toContain("download_candidate_threw");
   });
+
+  it("H4: a dispatcher that fails to close after a complete download is reported (download_dispatcher_close_failed), and the verified bytes are still returned", async () => {
+    stubFirma(() => Promise.reject(new Error("unused: the download seam answers")));
+    const adapter = new FirmaAdapter(
+      async () => [{ address: PUBLIC_HOST_ADDRESS }],
+      async () => bytesResponse(200, PDF_BYTES),
+      () => ({ close: async () => { throw new Error("close refused"); } }),
+    );
+
+    const bytes = await adapter.fetchCompletedDocument("env_rep");
+    expect(Buffer.from(bytes.slice(0, 5)).toString("latin1")).toBe("%PDF-");
+    expect(reportedPaths()).toContain("download_dispatcher_close_failed");
+  });
+
+  it("H4: a rejected download whose body cannot be cancelled is reported (download_body_cancel_failed), and the download is still rejected", async () => {
+    stubFirma(() => Promise.reject(new Error("unused: the download seam answers")));
+    const rejected = { ok: false, status: 500, headers: new Headers(), body: { cancel: async () => { throw new Error("cancel refused"); } } } as unknown as Response;
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], async () => rejected);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_body_cancel_failed");
+  });
 });

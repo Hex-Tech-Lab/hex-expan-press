@@ -362,7 +362,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       if (!res.ok) {
         // Cancel the rejected body so the socket is released immediately —
         // abandoned bodies retain sockets until GC (Cubic P2, PR #82). A cancel that fails is reported; the download is rejected either way.
-        await res.body?.cancel?.().catch?.(() => {});
+        await res.body?.cancel?.().catch((err: unknown) => reportDownloadFault(err, "download_body_cancel_failed", { host: pin.host }));
         return null;
       }
       const contentLength = res.headers?.get?.("content-length");
@@ -397,7 +397,9 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       }
       return out;
     } finally {
-      await dispatcher.close?.().catch?.(() => {});
+      // Reported, not rethrown: the body is already fully read and verified, and a failed socket close must not turn a complete download
+      // into a failure. The fault still reaches Sentry; the caller receives the bytes it was returned.
+      await dispatcher.close?.().catch((err: unknown) => reportDownloadFault(err, "download_dispatcher_close_failed", { host: pin.host }));
     }
   }
 
