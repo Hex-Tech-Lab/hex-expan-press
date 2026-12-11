@@ -3,6 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MatrixRouter } from "../matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../matrix_router_errors.ts";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
+
+vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
 const fake = vi.hoisted(() => ({ store: new Map<string, string>() }));
 
@@ -43,6 +46,11 @@ describe("MatrixRouter legacy breaker state is validated, not trusted", () => {
     ["a down timestamp is not a date", JSON.stringify({ down: { paddle: "not-a-date" } })],
     ["a down timestamp is a number", JSON.stringify({ down: { paddle: 12345 } })],
     ["one entry is invalid next to a valid one", JSON.stringify({ down: { paddle: FUTURE, creem: "garbage" } })],
+    ["the document is a number", "42"],
+    ["the document is a boolean", "true"],
+    ["the document is a JSON string", JSON.stringify("paddle")],
+    ["the document is zero", "0"],
+    ["the document is truncated JSON", "{\"down\": {\"paddle\": "],
   ])("throws into the degraded handler when %s", async (_label, raw) => {
     fake.store.set(LEGACY_KEY, raw);
     await expect(MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
@@ -60,5 +68,28 @@ describe("MatrixRouter legacy breaker state is validated, not trusted", () => {
     const seen = new Set<string>();
     for (let i = 0; i < 4; i++) seen.add(await MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES));
     expect([...seen].sort()).toEqual(["creem", "paddle"]);
+  });
+});
+
+describe("MatrixRouter legacy breaker state: the malformed-JSON path is reported to Sentry", () => {
+  beforeEach(() => {
+    fake.store.clear();
+    vi.mocked(reportPaymentFault).mockClear();
+  });
+
+  it("reports a SyntaxError by name with a fixed message, never the raw stored value, and refuses with state_invalid", async () => {
+    const raw = '{"down": {"paddle": "RAW-SECRET-PAYLOAD';
+    fake.store.set(LEGACY_KEY, raw);
+    const attempt = MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES);
+    await expect(attempt).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    await expect(attempt).rejects.toMatchObject({ cause: "state_invalid" });
+
+    const reports = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "state_read_failed");
+    expect(reports).toHaveLength(1);
+    const [reported, ctx] = reports[0];
+    expect(ctx).toEqual({ area: "matrix_router", level: "error", tags: { path: "state_read_failed" } });
+    expect((reported as Error).name).toBe("SyntaxError");
+    expect((reported as Error).message).toBe("routing state read failed");
+    expect(JSON.stringify(reported)).not.toContain("RAW-SECRET-PAYLOAD");
   });
 });

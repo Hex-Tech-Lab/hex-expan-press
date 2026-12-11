@@ -562,3 +562,18 @@ describe("MatrixRouterUnavailableError carries the cause of each refusal", () =>
     expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("config_missing");
   });
 });
+
+// Fixed text per cause: a log line or a Sentry grouping never depends on a message that was rephrased elsewhere.
+describe("MatrixRouterUnavailableError has a fixed message per refusal", () => {
+  it.each([
+    ["all_rails_down", "MatrixRouter: routing unavailable (all_rails_down) for payments/product_1"],
+    ["redis_unreachable", "MatrixRouter: routing unavailable (redis_unreachable) for payments/product_1"],
+    ["config_missing", "MatrixRouter: routing unavailable (config_missing) for payments/product_1"],
+  ] as const)("%s carries the exact message and the cause", (cause, message) => {
+    const err = new MatrixRouterUnavailableError("payments", "product_1", cause);
+    expect(err.message).toBe(message);
+    expect(err.cause).toBe(cause);
+    expect(err.name).toBe("MatrixRouterUnavailableError");
+    expect(err.code).toBe("MATRIX_ROUTER_UNAVAILABLE");
+  });
+});
