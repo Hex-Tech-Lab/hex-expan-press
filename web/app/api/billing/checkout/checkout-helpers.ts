@@ -96,16 +96,17 @@ export function liveAllowed(): boolean {
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
-  return paymentProviderSetting(provider) ?? defaults[provider];
+  // Own properties only: a name such as "constructor" must not resolve to Object.prototype.
+  const ownDefault = Object.prototype.hasOwnProperty.call(defaults, provider) ? defaults[provider] : undefined;
+  return paymentProviderSetting(provider) ?? ownDefault;
 }
 
 /**
- * True when a consent given at checkout reaches the sale for this provider: either its checkout link carries the flag
- * (`metadata[<buyer_consent_metadata_key>]`), or it is the Paddle overlay, which sends it as custom_data (see
- * resolvePaddleOverlay, which gates on the same provider). A rail that is neither cannot carry it; the caller reports that loss.
+ * True when this provider's checkout link carries the buyer consent flag (`metadata[<buyer_consent_metadata_key>]`).
+ * The Paddle overlay also carries consent (custom_data), but that is decided per request in the route, not per provider:
+ * the Paddle redirect link does not carry it.
  */
 export function consentCarriedByRail(provider: string): boolean {
-  if (provider === "paddle") return true;
   return providerCapabilities(provider)?.supports_consent_metadata === true;
 }
 

@@ -31,6 +31,10 @@ const registryOverride = vi.hoisted(() => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
+// Test world only: payments/src/fault_reporter.ts reports through @sentry/node. This spy lets a case assert the fault tags it sends.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", () => ({ captureException: nodeSentry.captureException }));
+
 // Test world only: a case can make the routing config invalid, so the route answers 503 routing_config_invalid.
 vi.mock("../../../../../../payments/src/checkout_routes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/checkout_routes")>();
@@ -1609,6 +1613,68 @@ describe("billing/checkout buyer email and consent (product page email step)", (
 
   beforeEach(() => {
     adminModule.mockAdminClient = gateAdminClient();
+  });
+
+  // Whop's checkout link cannot carry consent, so a consented checkout reports the loss (consent_not_carried) and an unconsented
+  // one does not. Creem carries consent in its link metadata, so a consented Creem checkout reports nothing.
+  const consentFaults = () =>
+    nodeSentry.captureException.mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried");
+
+  it("reports consent_not_carried when a consented Whop checkout cannot carry the consent", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(302);
+    expect(consentFaults()).toHaveLength(1);
+    expect(nodeSentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "consent_not_carried" }) }),
+    );
+  });
+
+  it("does not report consent_not_carried when a Whop checkout has no consent (buyer_consent=false)", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
+    expect(res.status).toBe(302);
+    expect(consentFaults()).toHaveLength(0);
+  });
+
+  it("reports consent_not_carried for a consented Paddle redirect (the redirect link documents no consent parameter)", async () => {
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(302);
+    expect(consentFaults()).toHaveLength(1);
+  });
+
+  it("does not report consent_not_carried for a consented Creem checkout (its link carries the consent metadata)", async () => {
+    registryOverride.creemEnabled = true;
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(302);
+    expect(consentFaults()).toHaveLength(0);
   });
 
   it("answers 400 for a malformed buyer email before any product lookup", async () => {

@@ -400,17 +400,20 @@ async function handleCheckout(
   }
 
   const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
-  if (buyer.value.consent && !consentCarriedByRail(selectedRail.provider)) {
-    // The buyer gave consent, but this rail's checkout link cannot carry it, so the sale records NULL (not captured).
-    // Reported as an error, not silently: the consent is known to be lost on this checkout.
-    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (its checkout link has no consent metadata); the sale records buyer_email_consent as NULL`), {
+  const overlayRequested = redirectStatus === 303 && wantsCheckoutOverlayJson(request);
+  const overlayPayload = overlayRequested
+    ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
+    : null;
+  // The overlay sends consent as custom_data; a redirect link does so only when its provider's link has the metadata flag.
+  // Otherwise a consent given here is lost before the sale, so the sale records NULL (not captured). Reported as an error.
+  if (buyer.value.consent && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
+    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); the sale records buyer_email_consent as NULL`), {
       area: "billing.checkout",
       level: "error",
       tags: { path: "consent_not_carried" },
     });
   }
-  if (redirectStatus === 303 && wantsCheckoutOverlayJson(request)) {
-    const overlayPayload = resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  if (overlayRequested) {
     const body = overlayPayload
       ? { ok: true, kind: "paddle_overlay" as const, payload: overlayPayload }
       : { ok: true, kind: "redirect" as const, redirectUrl };

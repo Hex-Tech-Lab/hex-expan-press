@@ -603,6 +603,33 @@ describe("a provider absent from a present providers.json is reported, not taken
     );
   });
 
+  it("in production, an absent catalogue entry is an error, not a warning", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("whop") }),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "entry_absent" }) }),
+    );
+  });
+
+  it("a non-identifier provider name on a malformed entry is reported by length, never echoed", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({
+        payments: { "SECRET_Marker not-ident!": 5, "SECRET_Marker other-ident!": { enabled: "yes" }, whop: { enabled: true, route: "whop" } },
+      }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    const calls = vi.mocked(fr.reportPaymentFault).mock.calls;
+    expect(calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "entry_not_object")).toBe(true);
+    expect(calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "enabled_not_boolean")).toBe(true);
+    expect(JSON.stringify(calls)).not.toContain("SECRET_Marker");
+  });
+
   it("a malformed whop entry is reported as malformed, not also as absent", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { whop: "off" } }) };
     const fr = await import("../src/fault_reporter");

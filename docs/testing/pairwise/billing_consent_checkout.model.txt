@@ -19,7 +19,7 @@
 #   product_state : product lookup, C2 release hash, and rail presence (active_rail = one active rail row)
 #   rail_mode     : host class of the active rail's checkout_url (live host, or sandbox host)
 #   buyer_email   : buyer_email parameter (absent; valid; invalid shape; typo_suggested = valid shape with a likely domain typo)
-#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on the checkout request. Persisted by the webhook for Paddle (overlay custom_data) and Creem (checkout metadata). Whop cannot carry it: the checkout route reports a consent_not_carried error when checked, and the sale records NULL. The overlay path is Paddle-only, see the constraint on provider_path)
+#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on the checkout request. Persisted by the webhook for the Paddle overlay (custom_data) and for Creem (checkout metadata). Not carried by the Paddle redirect link or by Whop: the checkout route reports a consent_not_carried error when checked on those paths, and the sale records NULL. The overlay path is Paddle-only, see the constraint on provider_path)
 #   buyer_country : x-vercel-ip-country header (us = US; us_territory = PR, VI, GU, AS, MP; non_us = outside the allow list)
 #   creator_kind  : owner of the product (creator = external creator, C1-C3 gate applies; house = creators.is_house, consent gate skipped)
 
