@@ -1,0 +1,21 @@
+src/adapters/esign/__tests__/esign_attempt_migration.test.ts
+  s_0c865bbd36aa90::t_abad6eeb410613 1-18
+supabase/migrations/20261211120000_esign_create_attempts.sql
+  s_0c865bbd36aa90::t_aefd865f189083 29-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "51a304a239a99330d99822b926c80d840092b599",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
