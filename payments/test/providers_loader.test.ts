@@ -158,6 +158,19 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it("a malformed whop entry stays OFF even though the routing config switches whop on (fail closed)", async () => {
+    // whop is ON in the routing config. A non-boolean enabled must not let the routing switch turn it on.
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: "yes", route: "whop" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "enabled_not_boolean", provider: "whop" }) }),
+    );
+  });
+
   it("a missing providers.json still applies the routing switch: a rail switched off in the routing config stays off", async () => {
     // The catalogue has whop ON. Only the routing switch turns it OFF, so a fallback that skips applyLaunchSwitches would fail here.
     vi.doMock("../config/routing.ts", async (importOriginal) => {

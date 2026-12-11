@@ -126,6 +126,9 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   private authHeaders(): Record<string, string> {
     const apiKey = process.env.FIRMA_API_KEY;
     if (!apiKey) throw new Error("FIRMA_API_KEY is not configured");
+    // A control character makes the request headers invalid. That is a configuration fault, detected here before any request.
+    // The value itself is never echoed.
+    if (/[\u0000-\u001f\u007f]/.test(apiKey)) throw new Error("FIRMA_API_KEY contains a control character (configuration fault)");
     return { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" };
   }
 
@@ -550,6 +553,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       // The Firma call itself failed in transport (fetch rejected, or the request aborted or timed out). That is a provider
       // outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
       const name = (cause as { name?: unknown } | null)?.name;
+      // undici reports a request it refused to build (an invalid header or argument) as a TypeError whose cause is UND_ERR_INVALID_ARG.
+      // That is a configuration fault, not a network outage, so it is not wrapped.
+      const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
+      if (undiciCode === "UND_ERR_INVALID_ARG") throw cause;
       if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
         throw Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
       }
@@ -558,7 +565,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     if (!res.ok) {
       // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
-      const detail = await res.text().catch(() => "");
+      const detail = await res.text().catch(() => "[body unreadable]");
       const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
       (err as unknown as { status: number }).status = res.status;
       throw err;

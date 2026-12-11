@@ -917,12 +917,33 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
   });
 
   it("gives a missing FIRMA_API_KEY no status and sends no request (a configuration fault, not an outage)", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
     expect(err.message).toBe("FIRMA_API_KEY is not configured");
     expect(err.status).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gives a FIRMA_API_KEY with a control character no status and sends no request (invalid headers are a configuration fault)", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key\r\nX-Injected: 1");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a control character (configuration fault)");
+    expect(err.message).not.toContain("X-Injected");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not wrap an undici UND_ERR_INVALID_ARG TypeError as an outage (a request the client refused to build)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const invalidArg = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("invalid header"), { code: "UND_ERR_INVALID_ARG" }) });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(invalidArg)));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err).toBe(invalidArg);
+    expect(err.status).toBeUndefined();
   });
 
   it("gives a storage HTTP failure while fetching the agreement PDF no status (storage is not the provider)", async () => {
