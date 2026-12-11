@@ -537,9 +537,11 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (command.webhookUrl) body.webhook_url = command.webhookUrl;
     if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
+    // A malformed base URL is a configuration fault. It throws here, before the outage wrap below, so it never reads as an outage.
+    const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`).toString();
     let res: Response;
     try {
-      res = await this.fetchWithRelease(`${this.base()}/signing-requests/create-and-send`, {
+      res = await this.fetchWithRelease(endpoint, {
         method: "POST",
         headers: this.authHeaders(),
         body: JSON.stringify(body)
@@ -555,7 +557,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     }
 
     if (!res.ok) {
-      const detail = await res.text();
+      // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
+      const detail = await res.text().catch(() => "");
       const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
       (err as unknown as { status: number }).status = res.status;
       throw err;

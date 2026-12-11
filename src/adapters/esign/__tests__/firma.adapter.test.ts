@@ -814,6 +814,54 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
     expect(err.status).toBe(503);
   });
 
+  it("reports a timed-out Firma call (AbortError or TimeoutError) as status 503", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const abort = new Error("the request timed out");
+      abort.name = name;
+      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(abort)));
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err.status).toBe(503);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rethrows a non-network error from the Firma call unchanged, with no status (a disallowed protocol is a configuration fault)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_BASE = "http://insecure.example.com/api";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err.message).toContain("Disallowed protocol");
+      expect(err.status).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FIRMA_API_BASE;
+    }
+  });
+
+  it("a malformed base URL is a configuration fault that throws before any request, with no status", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_BASE = "not a url";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err).toBeInstanceOf(TypeError);
+      expect(err.status).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FIRMA_API_BASE;
+    }
+  });
+
   it("does not give a storage failure a status: the router must not mark Firma down for it", async () => {
     process.env.FIRMA_API_KEY = "test_key";
     const fetchMock = vi.fn();
