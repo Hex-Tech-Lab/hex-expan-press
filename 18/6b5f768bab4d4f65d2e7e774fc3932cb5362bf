@@ -1,0 +1,42 @@
+web/app/creator/dashboard/dashboard-client.tsx
+  s_0c865bbd36aa90::t_391bc63d53e6e4 55
+  s_0c865bbd36aa90::t_7826510d7fa8f4 68-69
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_0c865bbd36aa90::t_46248b45a5309d 3,21,44-54,56-64,66-68,73,76,103,111-122,128,137,139,153-154,164
+  s_0c865bbd36aa90::t_5c449d1f9c0881 18,22,24-43,65,69-72,74-75,78,90-102,104-110,123-127,129-136,138,140-152,155-163,166,169-172
+  s_0c865bbd36aa90::t_ce4a7182b55cfc 19
+  s_0c865bbd36aa90::t_2d7238db235dd8 165
+src/config/esign.ts
+  s_0c865bbd36aa90::t_c855389a668b69 19-22
+web/app/creator/dashboard/page.tsx
+  s_0c865bbd36aa90::t_29cbb0ad3f6fac 43
+web/app/creator/dashboard/actions.ts
+  s_0c865bbd36aa90::t_cf816d140d6bbb 97-99
+  s_0c865bbd36aa90::t_16cea1c47b3d79 13
+src/use_cases/create_esign_envelope.ts
+  s_0c865bbd36aa90::t_ff7deb1878ae5d 97-102
+  s_0c865bbd36aa90::t_841ac0d1a18925 6
+  s_0c865bbd36aa90::t_ba2702516dcfbf 2,7-9,22,35-80,96
+  s_0c865bbd36aa90::t_c8a5249790dbe4 23,28,30,34
+web/app/creator/dashboard/__tests__/actions.test.ts
+  s_0c865bbd36aa90::t_9a6b2f089f3c78 33-34
+  s_0c865bbd36aa90::t_9194c82249026a 371-377
+src/domain/esign/legal_name_unavailable.ts
+  s_0c865bbd36aa90::t_c2b518d1fa64f3 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "186b5f768bab4d4f65d2e7e774fc3932cb5362bf",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
