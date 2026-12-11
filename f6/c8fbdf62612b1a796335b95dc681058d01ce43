@@ -1,0 +1,29 @@
+web/__tests__/buyer-email-step.client.test.ts
+  s_0c865bbd36aa90::t_1eb9bec152224d 149-150,154
+  s_0c865bbd36aa90::t_f1827947816d79 166
+web/__tests__/buyer-email-step.test.ts
+  s_0c865bbd36aa90::t_f92bee89bda1e1 37,39,42
+web/e2e/b2c-confinement.spec.ts
+  s_0c865bbd36aa90::t_9bbc90cc32e17b 102
+web/app/api/billing/checkout/__tests__/buyer_consent_receipt.test.ts
+  s_0c865bbd36aa90::t_3fb26b9c09cf4e 209-230
+web/src/components/storefront/buyer-email-step.tsx
+  s_0c865bbd36aa90::t_e0ca9bf9ac8a86 84-85
+  s_0c865bbd36aa90::t_e5bf02f00301c0 68-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f6c8fbdf62612b1a796335b95dc681058d01ce43",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
