@@ -53,7 +53,7 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 }
 
 function warnFallback(file: string, why: string): void {
-  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
+  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`);
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
@@ -2839,7 +2839,7 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    reportPaymentFault(new Error(`providers.json is missing — inline provider defaults in effect (expected at ${CANDIDATE_DIRS[0]})`), { area: "settings_registry.providers", level: "warning", tags: { path: "file_missing" } });
+    reportPaymentFault(new Error(`providers.json is missing — inline provider defaults in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`), { area: "settings_registry.providers", level: "warning", tags: { path: "file_missing" } });
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
