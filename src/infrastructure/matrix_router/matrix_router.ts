@@ -2,6 +2,7 @@ import { expanRedis, isRedisRestConfigured } from "../redis/redis.client.ts";
 import { ProviderRoute } from "../../domain/settings/settings.port.ts";
 import { MatrixRouterUnavailableError } from "./matrix_router_errors.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { isProductionDeployment } from "../../../payments/src/settings_registry.ts";
 
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any
@@ -27,12 +28,6 @@ interface DegradedResult {
   degraded: boolean;
 }
 
-interface NextIndexResult {
-  index: number;
-  degraded: boolean;
-  error?: unknown;
-}
-
 const DEFAULT_DOWN_MS = 15 * 60 * 1000;
 
 export class MatrixRouter {
@@ -50,8 +45,8 @@ export class MatrixRouter {
     return isRedisRestConfigured();
   }
 
-  // Without Redis the breaker keeps no state, so an outage never trips it. That is a configuration fault, not a quiet default:
-  // it is reported once per process at error level (Sentry), and every no-op site below calls this first.
+  // Without Redis the breaker keeps no state, so an outage never trips it. Outside production that is a configuration fault
+  // that is reported once per process at error level (Sentry), and the breaker is a no-op there (tests, local).
   private static unconfiguredReported = false;
   private static reportUnconfigured(): void {
     if (this.unconfiguredReported) return;
@@ -61,6 +56,29 @@ export class MatrixRouter {
       level: "error",
       tags: { path: "breaker_disabled_no_redis" },
     });
+  }
+
+  // In production the same condition is a refusal, not a no-op: routing without a breaker is not allowed, so every
+  // no-Redis site calls this. It reports the cause to Sentry at error level on every refusal, then throws the 503 error.
+  private static onUnconfigured(namespace: string, contextId: string, operation: string): void {
+    if (!isProductionDeployment()) {
+      this.reportUnconfigured();
+      return;
+    }
+    reportPaymentFault(new Error(`Redis REST is not configured in production: routing refused (${operation}), the breaker has no state`), {
+      area: "matrix_router",
+      level: "error",
+      tags: { path: "refused_no_redis", operation },
+    });
+    throw new MatrixRouterUnavailableError(namespace, contextId);
+  }
+
+  // Sentry gets the original error NAME for grouping, and a fixed message. The raw message is never used: Upstash error text
+  // can echo a response body, so it is not logged or reported.
+  private static redactedError(err: unknown, message: string): Error {
+    const reported = new Error(message);
+    reported.name = this.errorName(err);
+    return reported;
   }
 
   private static redisKey(namespace: string, id: string): string {
@@ -89,7 +107,7 @@ export class MatrixRouter {
     nowMs: number,
   ): Promise<LoadDownStateResult> {
     if (!this.isRedisConfigured()) {
-      this.reportUnconfigured();
+      this.onUnconfigured(namespace, id, "loadDownState");
       return { down: {}, degraded: false };
     }
     const providers = [...new Set(routes.map((r) => r.provider))];
@@ -131,26 +149,38 @@ export class MatrixRouter {
       return { down, degraded: false };
     } catch (err) {
       console.warn(`[matrix_router] routing state read failed (degraded): ${this.errorName(err)}`);
+      reportPaymentFault(this.redactedError(err, "routing state read failed"), {
+        area: "matrix_router",
+        level: "error",
+        tags: { path: "state_read_failed" },
+      });
       return { down: {}, degraded: true };
     }
   }
 
   /**
    * Zero-based round-robin position. INCR is one atomic Redis operation, so concurrent requests each receive a distinct
-   * position (no lost update). The first call maps to index 0. A Redis failure is non-fatal and falls back to index 0.
+   * position (no lost update). The first call maps to index 0. A Redis failure does NOT fall back to a rail: the split
+   * cannot be kept without the counter, so it is reported (Sentry, error level) and the request is refused with
+   * MatrixRouterUnavailableError.
    */
-  private static async nextIndex(namespace: string, id: string): Promise<NextIndexResult> {
+  private static async nextIndex(namespace: string, id: string): Promise<number> {
     if (!this.isRedisConfigured()) {
-      this.reportUnconfigured();
-      return { index: 0, degraded: false };
+      this.onUnconfigured(namespace, id, "nextIndex");
+      return 0;
     }
+    let value: number;
     try {
-      const value = await expanRedis.incr(this.counterKey(namespace, id));
-      return { index: value - 1, degraded: false };
+      value = await expanRedis.incr(this.counterKey(namespace, id));
     } catch (err) {
-      console.warn(`[matrix_router] routing counter increment failed (degraded): ${this.errorName(err)}`);
-      return { index: 0, degraded: true, error: err };
+      reportPaymentFault(this.redactedError(err, "routing counter increment failed"), {
+        area: "matrix_router",
+        level: "error",
+        tags: { path: "counter_read_failed" },
+      });
+      throw new MatrixRouterUnavailableError(namespace, id);
     }
+    return value - 1;
   }
 
   private static liveRoutes(routes: ProviderRoute[], down: Record<string, string>): ProviderRoute[] {
@@ -186,16 +216,17 @@ export class MatrixRouter {
     // One live rail has nothing to rotate, so skip the counter round trip.
     if (live.length === 1) return live[0].provider;
 
-    const next = await this.nextIndex(namespace, contextId);
-    if (next.degraded) {
-      console.error(`[matrix_router] routing fallback to first rail (degraded): ${this.errorName(next.error)}`);
-    }
-    return this.pickAtIndex(next.index, live);
+    const index = await this.nextIndex(namespace, contextId);
+    return this.pickAtIndex(index, live);
   }
 
+  /**
+   * Marks a provider down for durationMs. A failed Redis save returns degraded. In production with no Redis it throws
+   * MatrixRouterUnavailableError (refused, reported); outside production it is a reported no-op.
+   */
   public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<DegradedResult> {
     if (!this.isRedisConfigured()) {
-      this.reportUnconfigured();
+      this.onUnconfigured(namespace, contextId, "markProviderDown");
       return { degraded: false };
     }
     const now = new Date();
@@ -213,6 +244,11 @@ export class MatrixRouter {
     } catch (err) {
       // Non-fatal: a transient save failure only loses breaker state.
       console.warn(`[matrix_router] routing state save failed (degraded): ${this.errorName(err)}`);
+      reportPaymentFault(this.redactedError(err, "routing state save failed"), {
+        area: "matrix_router",
+        level: "error",
+        tags: { path: "state_save_failed" },
+      });
       return { degraded: true };
     }
   }

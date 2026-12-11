@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MatrixRouter } from "../matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../matrix_router_errors.ts";
 import type { ProviderRoute } from "../../../domain/settings/settings.port.ts";
 import { expanRedis } from "../../redis/redis.client.ts";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
 
 // In-memory Redis with an atomic INCR (one synchronous step per call, like Redis). Only the client surface the router
 // uses is faked; the real ExpanRedisClient is never reached.
@@ -29,7 +30,11 @@ vi.mock("../../redis/redis.client.ts", () => ({
       return "OK";
     }),
     incr: vi.fn(async (key: string) => {
-      if (fake.incrFail) throw new Error("upstash unreachable");
+      if (fake.incrFail) {
+        const failure = new Error("upstash unreachable");
+        failure.name = "UpstashTimeoutError";
+        throw failure;
+      }
       const next = Number(fake.store.get(key) ?? "0") + 1;
       fake.store.set(key, String(next));
       return next;
@@ -155,41 +160,22 @@ describe("MatrixRouter round-robin counter is atomic", () => {
     expect(first).toBe("paddle");
   });
 
-  it("falls back to the default route when INCR fails, without throwing", async () => {
+  it("refuses to route when INCR fails: throws MatrixRouterUnavailableError, never the highest-weight rail", async () => {
     fake.incrFail = true;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
-      expect(warn).toHaveBeenCalledTimes(1);
-      const logged = String(warn.mock.calls[0]?.[0] ?? "");
-      expect(logged).toContain("Error");
-      expect(logged).toContain("degraded");
-      expect(logged).not.toContain("upstash unreachable");
-    } finally {
-      warn.mockRestore();
-    }
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
   });
 
-  it("emits console.error with error name on INCR failure while keeping the chosen rail unchanged", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const baseline = await MatrixRouter.getNextProvider(NS, CTX, routes3to1);
-      expect(errorSpy).not.toHaveBeenCalled();
-
-      fake.incrFail = true;
-      const degraded = await MatrixRouter.getNextProvider(NS, CTX, routes3to1);
-      expect(degraded).toBe(baseline);
-      expect(degraded).toBe("paddle");
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      const logged = String(errorSpy.mock.calls[0]?.[0] ?? "");
-      expect(logged).toContain("Error");
-      expect(logged).toContain("degraded");
-      expect(logged).not.toContain("upstash unreachable");
-    } finally {
-      errorSpy.mockRestore();
-      warnSpy.mockRestore();
-    }
+  it("reports the INCR failure through reportPaymentFault at error level, with the error name only and no raw message", async () => {
+    fake.incrFail = true;
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    const counterReports = vi
+      .mocked(reportPaymentFault)
+      .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "counter_read_failed");
+    expect(counterReports).toHaveLength(1);
+    const [reported, ctx] = counterReports[0] ?? [];
+    expect(ctx).toEqual(expect.objectContaining({ area: "matrix_router", level: "error" }));
+    expect((reported as Error).name).toBe("UpstashTimeoutError");
+    expect((reported as Error).message).not.toContain("upstash unreachable");
   });
 
   it("returns the first rail with no Redis calls when Redis is not configured", async () => {
@@ -366,5 +352,84 @@ describe("MatrixRouter without Redis reports the breaker as off", () => {
     expect(breakerReports).toHaveLength(1);
     expect(breakerReports[0]?.[1]).toEqual(expect.objectContaining({ level: "error" }));
     fake.configured = true;
+  });
+});
+
+// Production refuses to route without Redis, instead of running with no breaker. The runtime is read through
+// isProductionDeployment (settings registry): VERCEL_ENV decides when set, otherwise NODE_ENV. Each test sets and restores both.
+describe("MatrixRouter without Redis in production refuses to route", () => {
+  const savedVercelEnv = process.env.VERCEL_ENV;
+  const savedNodeEnv = process.env.NODE_ENV;
+
+  function setRuntime(vercelEnv: string | undefined, nodeEnv: string): void {
+    if (vercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = vercelEnv;
+    process.env.NODE_ENV = nodeEnv;
+  }
+
+  function refusedReports(): unknown[][] {
+    return vi
+      .mocked(reportPaymentFault)
+      .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "refused_no_redis");
+  }
+
+  beforeEach(() => {
+    fake.configured = false;
+  });
+
+  afterEach(() => {
+    if (savedVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = savedVercelEnv;
+    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = savedNodeEnv;
+    fake.configured = true;
+  });
+
+  it("production + no Redis: getNextProvider throws MatrixRouterUnavailableError for a single rail and for many rails, and reports each refusal", async () => {
+    setRuntime("production", "production");
+    await expect(MatrixRouter.getNextProvider(NS, CTX, [{ provider: "paddle", weight: 1 }])).rejects.toBeInstanceOf(
+      MatrixRouterUnavailableError,
+    );
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(vi.mocked(expanRedis.incr)).not.toHaveBeenCalled();
+    const reports = refusedReports();
+    expect(reports).toHaveLength(2);
+    expect(reports[0]?.[1]).toEqual(
+      expect.objectContaining({ area: "matrix_router", level: "error", tags: { path: "refused_no_redis", operation: "loadDownState" } }),
+    );
+  });
+
+  it("production + no Redis: markProviderDown throws MatrixRouterUnavailableError and reports, so a failed breaker mark is never a silent no-op", async () => {
+    setRuntime("production", "production");
+    await expect(MatrixRouter.markProviderDown(NS, CTX, "paddle")).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(vi.mocked(expanRedis.set)).not.toHaveBeenCalled();
+    const reports = refusedReports();
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.[1]).toEqual(expect.objectContaining({ tags: { path: "refused_no_redis", operation: "markProviderDown" } }));
+  });
+
+  it("production declared by NODE_ENV alone (no VERCEL_ENV) also refuses", async () => {
+    setRuntime(undefined, "production");
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+  });
+
+  it("preview + no Redis keeps the reported no-op: no throw and no refused_no_redis report", async () => {
+    setRuntime("preview", "production");
+    await expect(MatrixRouter.markProviderDown(NS, CTX, "paddle")).resolves.toEqual({ degraded: false });
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
+    expect(refusedReports()).toHaveLength(0);
+  });
+
+  it("development + no Redis keeps the reported no-op", async () => {
+    setRuntime("development", "development");
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
+    expect(refusedReports()).toHaveLength(0);
+  });
+
+  it("production with Redis configured routes normally: the refusal is only for a missing Redis", async () => {
+    setRuntime("production", "production");
+    fake.configured = true;
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
+    expect(refusedReports()).toHaveLength(0);
   });
 });
