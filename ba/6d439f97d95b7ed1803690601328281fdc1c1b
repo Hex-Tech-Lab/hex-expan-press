@@ -1,0 +1,24 @@
+web/src/lib/buyer-consent-receipt.ts
+  s_0c865bbd36aa90::t_65206e2034f448 13
+  s_0c865bbd36aa90::t_95b61c4dc3972d 36-51
+  s_0c865bbd36aa90::t_60904fe0e1d448 123-128
+web/src/lib/__tests__/buyer-consent-receipt.test.ts
+  s_0c865bbd36aa90::t_d92a1f632b8621 38,42,46,65
+  s_0c865bbd36aa90::t_c883ed5a0ade38 1-37,39-41,43-45,47-64,66-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ba6d439f97d95b7ed1803690601328281fdc1c1b",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
