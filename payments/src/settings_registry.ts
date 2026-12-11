@@ -2478,10 +2478,16 @@ export type MatrixRouterModeResult =
   | { ok: true; unconfiguredNoop: boolean }
   | { ok: false; reason: "missing" | "invalid" | "noop_in_deployed_environment" };
 
-/** A deployed runtime: any money-path runtime (isMoneyPath) except local `vercel dev`, which is VERCEL_ENV=development. Previews are
- *  deployed, so they are included. */
+/** Only two runtimes are non-deployed: local `vercel dev` (VERCEL_ENV=development) and tests (NODE_ENV=test). Every other runtime is
+ *  deployed, including Preview, Production, AWS Lambda, and any runtime whose environment is unset (fail closed). A deployment marker
+ *  wins over NODE_ENV=test, so a Vercel or Lambda runtime is never treated as a test runtime. */
 export function isDeployedRuntime(): boolean {
-  return isMoneyPath() && process.env.VERCEL_ENV !== "development";
+  const vercelEnv = process.env.VERCEL_ENV;
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) return true;
+  if (process.env.NODE_ENV === "production") return true;
+  if (vercelEnv !== undefined && vercelEnv !== "" && vercelEnv !== "development") return true;
+  if (vercelEnv === "development" || process.env.NODE_ENV === "test") return false;
+  return true;
 }
 
 /** Resolves the matrix router mode for this runtime. Exact "true" or "false" only. "true" is refused on any deployed runtime

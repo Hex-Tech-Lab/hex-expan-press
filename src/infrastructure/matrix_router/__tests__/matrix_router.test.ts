@@ -577,3 +577,90 @@ describe("MatrixRouterUnavailableError has a fixed message per refusal", () => {
     expect(err.code).toBe("MATRIX_ROUTER_UNAVAILABLE");
   });
 });
+
+// Decision 1 (fail closed on deployed runtimes) and Decision 2 (c, d): the no-op is refused on every deployed runtime whatever the
+// setting says, the refusal cause tells a setting fault (config_missing) from a missing Redis (redis_unconfigured), and the
+// breaker-off report says the breaker is off.
+describe("MatrixRouter fail-closed refinements: deployed runtimes and the breaker-off report", () => {
+  const savedVercelEnv = process.env.VERCEL_ENV;
+  const savedNodeEnv = process.env.NODE_ENV;
+  const savedNoopMode = process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+
+  function setRuntime(vercelEnv: string | undefined, nodeEnv: string): void {
+    if (vercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = vercelEnv;
+    process.env.NODE_ENV = nodeEnv;
+  }
+
+  async function refusalCause(attempt: Promise<unknown>): Promise<string> {
+    try {
+      await attempt;
+    } catch (err) {
+      expect(err).toBeInstanceOf(MatrixRouterUnavailableError);
+      return (err as MatrixRouterUnavailableError).cause;
+    }
+    throw new Error("expected MatrixRouterUnavailableError, but the attempt resolved");
+  }
+
+  beforeEach(() => {
+    fake.configured = false;
+    fake.store.clear();
+    vi.mocked(reportPaymentFault).mockClear();
+  });
+
+  afterEach(() => {
+    if (savedVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = savedVercelEnv;
+    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = savedNodeEnv;
+    if (savedNoopMode === undefined) delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    else process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = savedNoopMode;
+    fake.configured = true;
+  });
+
+  it.each([
+    ["Vercel preview", "preview", "production"],
+    ["Vercel production", "production", "production"],
+    ["NODE_ENV production with no VERCEL_ENV", undefined, "production"],
+  ])("%s with no Redis and mode \"true\" is refused with config_missing, never the no-op", async (_label, vercelEnv, nodeEnv) => {
+    setRuntime(vercelEnv, nodeEnv);
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    expect(await refusalCause(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("config_missing");
+    expect(await refusalCause(MatrixRouter.markProviderDown(NS, CTX, "paddle"))).toBe("config_missing");
+    expect(vi.mocked(expanRedis.set)).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Vercel preview", "preview", "production"],
+    ["Vercel production", "production", "production"],
+  ])("%s with no Redis and mode \"false\" is refused with redis_unconfigured", async (_label, vercelEnv, nodeEnv) => {
+    setRuntime(vercelEnv, nodeEnv);
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
+    expect(await refusalCause(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("redis_unconfigured");
+  });
+
+  it("a deployed runtime with no Redis and no mode is config_missing, a setting fault distinct from redis_unconfigured", async () => {
+    setRuntime("production", "production");
+    delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    expect(await refusalCause(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("config_missing");
+  });
+
+  it("the breaker-off report says the breaker is off and never claims Redis is unconfigured", async () => {
+    setRuntime(undefined, "test");
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    vi.resetModules();
+    const { MatrixRouter: Fresh } = await import("../matrix_router.ts");
+    const { reportPaymentFault: report } = await import("../../../../payments/src/fault_reporter.ts");
+    vi.mocked(report).mockClear();
+
+    expect(await Fresh.markProviderDown(NS, CTX, "paddle")).toEqual({ status: "breaker_off" });
+    const offReports = vi
+      .mocked(report)
+      .mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "breaker_disabled_no_redis");
+    expect(offReports).toHaveLength(1);
+    const [reported, ctx] = offReports[0];
+    expect((reported as Error).message).toContain("provider breaker is off");
+    expect((reported as Error).message).not.toContain("Redis");
+    expect(ctx).toEqual(expect.objectContaining({ area: "matrix_router", level: "error" }));
+  });
+});

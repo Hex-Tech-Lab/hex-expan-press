@@ -3,7 +3,8 @@
  * a Redis or counter outage must never read as "no payment rail is accepting orders". Each cause also gets its own Sentry reason.
  *   redis_unconfigured  Redis is not configured in a deployed runtime, and the no-op mode is not allowed there.
  *   redis_unreachable   the breaker state could not be read from Redis (the read request failed).
- *   state_invalid       the breaker state read from Redis is malformed (a legacy or per-provider value does not parse).
+ *   state_invalid       the breaker state read from Redis is malformed. Each malformed shape has its own Sentry reason (the path tag in
+ *                       matrix_router.ts: state_read_failed for legacy JSON that does not parse, state_invalid_* for every other shape).
  *   counter_unreadable  the round-robin counter INCR failed.
  *   counter_invalid     INCR returned a value that is not a positive integer.
  *   all_rails_down      every rail in the routing context is marked down by the breaker.

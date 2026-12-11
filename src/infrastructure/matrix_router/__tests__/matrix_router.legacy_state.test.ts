@@ -93,3 +93,47 @@ describe("MatrixRouter legacy breaker state: the malformed-JSON path is reported
     expect(JSON.stringify(reported)).not.toContain("RAW-SECRET-PAYLOAD");
   });
 });
+
+describe("MatrixRouter malformed breaker state: each shape reports its own Sentry reason tag", () => {
+  const PROVIDER_KEY = "matrix:checkout:ctx-1:down:paddle";
+
+  beforeEach(() => {
+    fake.store.clear();
+    vi.mocked(reportPaymentFault).mockClear();
+  });
+
+  it.each([
+    ["legacy JSON does not parse", LEGACY_KEY, '{"down": {"paddle": "RAW-SECRET-PAYLOAD', "state_read_failed", "SyntaxError"],
+    ["legacy document is a JSON string", LEGACY_KEY, JSON.stringify("RAW-SECRET-PAYLOAD"), "state_invalid_legacy_document", "SyntaxError"],
+    ["legacy down map is a string", LEGACY_KEY, JSON.stringify({ down: "RAW-SECRET-PAYLOAD" }), "state_invalid_legacy_down_map", "SyntaxError"],
+    ["legacy down timestamp is not a date", LEGACY_KEY, JSON.stringify({ down: { paddle: "RAW-SECRET-PAYLOAD" } }), "state_invalid_legacy_timestamp", "SyntaxError"],
+    ["provider value does not parse", PROVIDER_KEY, "{RAW-SECRET-PAYLOAD", "state_invalid_provider_json", "SyntaxError"],
+    ["provider document is a number", PROVIDER_KEY, "42", "state_invalid_provider_document", "SyntaxError"],
+    ["provider down_until is not a date", PROVIDER_KEY, JSON.stringify({ down_until: "RAW-SECRET-PAYLOAD" }), "state_invalid_provider_timestamp", "SyntaxError"],
+  ])("%s: refuses with state_invalid and the exact reason tag %s", async (_label, key, raw, reason, name) => {
+    fake.store.set(key, raw);
+    const attempt = MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES);
+    await expect(attempt).rejects.toMatchObject({ cause: "state_invalid" });
+
+    const reports = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === reason);
+    expect(reports).toHaveLength(1);
+    const [reported, ctx] = reports[0];
+    expect(ctx).toEqual({ area: "matrix_router", level: "error", tags: { path: reason } });
+    expect((reported as Error).name).toBe(name);
+    expect(JSON.stringify(reported)).not.toContain("RAW-SECRET-PAYLOAD");
+  });
+
+  it("an empty legacy value is a stored value, not an absent mark: it is refused as state_invalid", async () => {
+    fake.store.set(LEGACY_KEY, "");
+    await expect(MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES)).rejects.toMatchObject({ cause: "state_invalid" });
+    const reports = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "state_read_failed");
+    expect(reports).toHaveLength(1);
+  });
+
+  it("an empty per-provider value is a stored value, not an absent mark: it is refused as state_invalid", async () => {
+    fake.store.set(PROVIDER_KEY, "");
+    await expect(MatrixRouter.getNextProvider("checkout", "ctx-1", ROUTES)).rejects.toMatchObject({ cause: "state_invalid" });
+    const reports = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "state_invalid_provider_json");
+    expect(reports).toHaveLength(1);
+  });
+});

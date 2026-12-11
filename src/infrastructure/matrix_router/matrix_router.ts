@@ -7,6 +7,15 @@ import { matrixRouterMode } from "../../../payments/src/settings_registry.ts";
 /** The causes a failed breaker-state read can produce (a subset of MatrixRouterUnavailableCause). */
 type DegradedCause = Extract<MatrixRouterUnavailableCause, "redis_unreachable" | "state_invalid">;
 
+/** The Sentry reason (path tag) for each malformed stored state. Each one has its own branch in loadDownState. */
+type InvalidStatePath =
+  | "state_invalid_legacy_document"
+  | "state_invalid_legacy_down_map"
+  | "state_invalid_legacy_timestamp"
+  | "state_invalid_provider_json"
+  | "state_invalid_provider_document"
+  | "state_invalid_provider_timestamp";
+
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any
  * already-open breaker written before per-provider keys is respected. New writes use per-provider keys so
@@ -62,17 +71,17 @@ export class MatrixRouter {
     const noopAllowed = this.modeOrRefuse(namespace, contextId);
     if (this.isRedisConfigured()) return false;
     if (!noopAllowed) this.refuseWithoutRedis(namespace, contextId, operation);
-    this.reportUnconfigured();
+    this.reportBreakerOff();
     return true;
   }
 
   // Without Redis the breaker keeps no state, so it cannot trip on an outage. The explicit no-op is reported once per process
-  // at error level (Sentry), so the disabled breaker is never silent.
-  private static unconfiguredReported = false;
-  private static reportUnconfigured(): void {
-    if (this.unconfiguredReported) return;
-    this.unconfiguredReported = true;
-    reportPaymentFault(new Error("Redis REST is not configured: the provider breaker keeps no state and cannot trip on an outage"), {
+  // at error level (Sentry), so the disabled breaker is never silent. The report says the breaker is off, not that Redis is absent.
+  private static breakerOffReported = false;
+  private static reportBreakerOff(): void {
+    if (this.breakerOffReported) return;
+    this.breakerOffReported = true;
+    reportPaymentFault(new Error("provider breaker is off: MATRIX_ROUTER_UNCONFIGURED_NOOP=true on a non-deployed runtime, routing without breaker state"), {
       area: "matrix_router",
       level: "error",
       tags: { path: "breaker_disabled_no_redis" },
@@ -128,6 +137,18 @@ export class MatrixRouter {
     return { down: {}, degraded: true, cause };
   }
 
+  // A stored value that parses but has an invalid shape is a degraded read with its own Sentry reason (the path tag), so each
+  // malformed state can be told apart in Sentry. The cause stays state_invalid. Only the error name is logged or reported.
+  private static invalidState(path: InvalidStatePath, err: unknown): LoadDownStateResult {
+    console.warn(`[matrix_router] routing state invalid (degraded): ${this.errorName(err)} at ${path}`);
+    reportPaymentFault(this.redactedError(err, "routing state invalid"), {
+      area: "matrix_router",
+      level: "error",
+      tags: { path },
+    });
+    return { down: {}, degraded: true, cause: "state_invalid" };
+  }
+
   private static async loadDownState(
     namespace: string,
     id: string,
@@ -146,40 +167,60 @@ export class MatrixRouter {
     } catch (err) {
       return this.degradedRead(err, "redis_unreachable");
     }
-    try {
-      const down: Record<string, string> = {};
-      if (legacyRaw) {
-        // Valid JSON is not enough: a legacy breaker that is not an object, or whose `down` map holds a value that is not a
-        // parseable timestamp, is invalid state. It is a degraded read, so no rail is re-enabled silently.
-        const legacyState = JSON.parse(legacyRaw) as unknown;
-        if (legacyState === null || typeof legacyState !== "object" || Array.isArray(legacyState)) {
-          throw new SyntaxError("Invalid legacy breaker state");
+    // Valid JSON is not enough: every shape is checked on its own branch, and each refusal has its own Sentry reason. A stored
+    // value of "" is a stored value, not an absent mark, so it fails to parse and is refused. Only null or undefined means no mark.
+    const down: Record<string, string> = {};
+    if (legacyRaw !== null && legacyRaw !== undefined) {
+      let legacyState: unknown;
+      try {
+        legacyState = JSON.parse(legacyRaw);
+      } catch (err) {
+        // Keeps the existing reason (state_read_failed) for a stored value that does not parse as JSON.
+        return this.degradedRead(err, "state_invalid");
+      }
+      if (legacyState === null || typeof legacyState !== "object" || Array.isArray(legacyState)) {
+        return this.invalidState("state_invalid_legacy_document", new SyntaxError("Invalid legacy breaker state"));
+      }
+      const legacyDown = (legacyState as RouterState).down;
+      if (legacyDown !== undefined) {
+        if (legacyDown === null || typeof legacyDown !== "object" || Array.isArray(legacyDown)) {
+          return this.invalidState("state_invalid_legacy_down_map", new SyntaxError("Invalid legacy breaker down map"));
         }
-        const legacyDown = (legacyState as RouterState).down;
-        if (legacyDown !== undefined) {
-          if (legacyDown === null || typeof legacyDown !== "object" || Array.isArray(legacyDown)) {
-            throw new SyntaxError("Invalid legacy breaker down map");
+        for (const [provider, iso] of Object.entries(legacyDown)) {
+          let untilMs: number;
+          try {
+            untilMs = this.parseDownUntilMs(iso);
+          } catch (err) {
+            return this.invalidState("state_invalid_legacy_timestamp", err);
           }
-          for (const [provider, iso] of Object.entries(legacyDown)) {
-            const untilMs = this.parseDownUntilMs(iso);
-            if (untilMs > nowMs) down[provider] = iso;
-          }
+          if (untilMs > nowMs) down[provider] = iso;
         }
       }
-
-      for (let i = 0; i < providers.length; i++) {
-        const raw = providerRaws[i];
-        if (!raw) continue;
-        const parsed = JSON.parse(raw) as Partial<ProviderDownState>;
-        if (this.parseDownUntilMs(parsed?.down_until) > nowMs) {
-          down[providers[i]] = parsed.down_until!;
-        }
-      }
-
-      return { down, degraded: false };
-    } catch (err) {
-      return this.degradedRead(err, "state_invalid");
     }
+
+    for (let i = 0; i < providers.length; i++) {
+      const raw = providerRaws[i];
+      if (raw === null || raw === undefined) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        return this.invalidState("state_invalid_provider_json", err);
+      }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return this.invalidState("state_invalid_provider_document", new SyntaxError("Invalid provider breaker state"));
+      }
+      const downUntil = (parsed as Partial<ProviderDownState>).down_until;
+      let untilMs: number;
+      try {
+        untilMs = this.parseDownUntilMs(downUntil);
+      } catch (err) {
+        return this.invalidState("state_invalid_provider_timestamp", err);
+      }
+      if (untilMs > nowMs) down[providers[i]] = downUntil as string;
+    }
+
+    return { down, degraded: false };
   }
 
   /**

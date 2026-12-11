@@ -2,7 +2,7 @@
 // A missing or invalid value is a configuration fault: it is reported through reportPaymentFault and resolves to ok:false, so the
 // router refuses. The no-op is allowed only when the value is "true" AND the runtime is not a deployed (money-path) runtime.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { matrixRouterMode, MATRIX_ROUTER_ENV_VARS } from "../src/settings_registry";
+import { isDeployedRuntime, matrixRouterMode, MATRIX_ROUTER_ENV_VARS } from "../src/settings_registry";
 import { reportPaymentFault } from "../src/fault_reporter";
 
 vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
@@ -85,5 +85,31 @@ describe("matrixRouterMode: explicit per-environment value, no default", () => {
     process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
     process.env.VERCEL_ENV = "production";
     expect(matrixRouterMode()).toEqual({ ok: true, unconfiguredNoop: false });
+  });
+});
+
+describe("isDeployedRuntime: only vercel dev and tests are non-deployed; everything else fails closed", () => {
+  it.each([
+    ["Vercel development (vercel dev)", { VERCEL_ENV: "development", NODE_ENV: "test" }, false],
+    ["NODE_ENV test with no Vercel", { NODE_ENV: "test" }, false],
+    ["Vercel preview", { VERCEL_ENV: "preview", NODE_ENV: "test" }, true],
+    ["Vercel production even with NODE_ENV test", { VERCEL_ENV: "production", NODE_ENV: "test" }, true],
+    ["NODE_ENV production", { NODE_ENV: "production" }, true],
+    ["AWS Lambda even with NODE_ENV test", { AWS_LAMBDA_FUNCTION_NAME: "checkout", NODE_ENV: "test" }, true],
+    ["NODE_ENV unset (fail closed)", {}, true],
+    ["NODE_ENV development without Vercel (fail closed)", { NODE_ENV: "development" }, true],
+  ])("%s is deployed: %s", (_label, env, deployed) => {
+    delete process.env.VERCEL_ENV;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.NODE_ENV;
+    for (const [k, v] of Object.entries(env)) process.env[k] = v;
+    expect(isDeployedRuntime()).toBe(deployed);
+  });
+
+  it("a deployed runtime refuses the no-op \"true\" even when the environment is otherwise unmarked", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    delete process.env.VERCEL_ENV;
+    process.env.NODE_ENV = "development";
+    expect(matrixRouterMode()).toEqual({ ok: false, reason: "noop_in_deployed_environment" });
   });
 });
