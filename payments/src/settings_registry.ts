@@ -2617,7 +2617,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    // Off for phase one (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
+    // Off for phase one (WAP first). Paddle gets its own per-provider route later. Its redirect link prefills the buyer email
+    // (user_email, below); it documents no consent parameter, so a consent given on a Paddle redirect is not carried.
     enabled: false,
     display_name: "Paddle.com",
     route: "paddle",

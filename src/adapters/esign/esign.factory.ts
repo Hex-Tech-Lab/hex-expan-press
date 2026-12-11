@@ -6,6 +6,19 @@ import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
+// HTTP statuses that mean the provider cannot serve any envelope right now: credentials (401, 403), credits (402), request
+// timeout (408), rate limit (429), and every 5xx. Other 4xx concern this request's content and are not outages.
+const PROVIDER_WIDE_STATUSES = new Set([401, 402, 403, 408, 429]);
+
+/** True when a failed send means the provider is down for every creator, so the route is marked down and the router moves on.
+ *  The Firma adapter sets `status` on an HTTP failure. Without a status, a transport failure is a TypeError (fetch rejects) or
+ *  an abort or timeout. */
+export function isProviderOutage(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null | undefined)?.status;
+  if (typeof status === "number") return status >= 500 || PROVIDER_WIDE_STATUSES.has(status);
+  return err instanceof TypeError || (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
+}
+
 export class CompositeEsignAdapter implements EsignAdapter {
   /** Adapter whose webhook validation last succeeded — evidence operations
    * for the current delivery dispatch to that same provider. */
@@ -53,8 +66,11 @@ export class CompositeEsignAdapter implements EsignAdapter {
       try {
         return await this.resolveAdapter(providerName).createEnvelope(command);
       } catch (err) {
-        // A failed send is reported (CLAUDE rule 11), and the router moves on to the next live route.
+        // Every failed send is reported (CLAUDE rule 11). Only a provider-wide outage marks the route down for every creator and
+        // moves to the next live route. A request-level failure (for example a 400 for this envelope) would fail on any route,
+        // so it is rethrown instead of tripping the shared breaker.
         reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
+        if (!isProviderOutage(err)) throw err;
         failed.set(providerName, err);
         await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
           reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });

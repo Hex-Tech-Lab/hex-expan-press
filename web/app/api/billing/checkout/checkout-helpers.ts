@@ -8,6 +8,7 @@ import {
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
 import { isHouse } from "../../../../src/lib/house";
@@ -235,9 +236,33 @@ export function resolvePaddleOverlay(
 ): PaddleOverlayPayload | null {
   if (rail.provider !== "paddle") return null;
   const priceId = typeof product.paddle_price_id === "string" ? product.paddle_price_id.trim() : "";
-  if (!priceId || !creatorHandle) return null;
+  // A null here sends the buyer to the plain redirect. Each null on a Paddle rail is a configuration fault, so it is reported
+  // with its reason: the buyer is not refused, but the fallback is never silent.
+  if (!priceId || !creatorHandle) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${!priceId ? "paddle_price_id is missing on the product" : "creator handle is missing"}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_product_unusable" },
+    });
+    return null;
+  }
   const cfg = paddleOverlayConfig();
-  if (!cfg.ok || !paddleOverlayUsable(cfg.client, product.checkout_mode)) return null;
+  if (!cfg.ok) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${cfg.reason}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_config_unusable" },
+    });
+    return null;
+  }
+  if (!paddleOverlayUsable(cfg.client, product.checkout_mode)) {
+    reportPaymentFault(new Error(`paddle overlay not used: environment ${cfg.client.environment} does not match the product checkout_mode`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_environment_mismatch" },
+    });
+    return null;
+  }
   return buildPaddleOverlayPayload({
     priceId,
     creatorHandle,
