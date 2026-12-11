@@ -1,0 +1,27 @@
+web/app/api/billing/checkout/__tests__/consent_carried_by_rail.test.ts
+  s_0c865bbd36aa90::t_19c5049a400b2c 1-21
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_7fca56e144fff6 20
+  s_0c865bbd36aa90::t_cafa6635ec3203 403-411
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_0c865bbd36aa90::t_ab798c909cfa07 22
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_0c865bbd36aa90::t_1a50d802d00543 102,106-107,109-111
+  s_0c865bbd36aa90::t_313472d187c880 103-105,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a423ff6bf604047838678ec39624322927c1188",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
