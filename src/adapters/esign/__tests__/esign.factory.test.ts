@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CompositeEsignAdapter, createEsignAdapter, type EsignAdapter } from "../esign.factory.ts";
+import { CompositeEsignAdapter, createEsignAdapter, isProviderOutage, type EsignAdapter } from "../esign.factory.ts";
 import type { EsignSettings } from "../../../domain/settings/settings.port.ts";
 import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts";
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
@@ -56,8 +56,49 @@ describe("CompositeEsignAdapter", () => {
     expect(fallback.createEnvelope).not.toHaveBeenCalled();
   });
 
+  describe("isProviderOutage: which failures mark a provider down for every creator", () => {
+    const withStatus = (status: number) => Object.assign(new Error(`status ${status}`), { status });
+    it.each([503, 500, 502, 401, 402, 403, 408, 429])("treats HTTP %i as a provider-wide outage", (status) => {
+      expect(isProviderOutage(withStatus(status))).toBe(true);
+    });
+    it.each([400, 404, 409, 422])("treats HTTP %i as a request-level failure, not an outage", (status) => {
+      expect(isProviderOutage(withStatus(status))).toBe(false);
+    });
+    it("treats a transport failure (fetch rejects with a TypeError) as an outage", () => {
+      expect(isProviderOutage(new TypeError("fetch failed"))).toBe(true);
+    });
+    it("treats an abort or timeout as an outage", () => {
+      const abort = new Error("aborted");
+      abort.name = "AbortError";
+      expect(isProviderOutage(abort)).toBe(true);
+    });
+    it("treats a plain error with no status as not an outage", () => {
+      expect(isProviderOutage(new Error("Firma response missing id/recipients"))).toBe(false);
+    });
+  });
+
+  it("a request-level 400 from the primary is rethrown: no fallback, no breaker mark (it would fail on any route)", async () => {
+    const badRequest = Object.assign(new Error("Firma create-and-send failed (400): bad envelope"), { status: 400 });
+    const markSpy = vi.spyOn(MatrixRouter, "markProviderDown");
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(badRequest) });
+    const fallback = createMockAdapter("docusign");
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", primary],
+      ["docusign", fallback],
+    ]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: ["docusign"],
+    };
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).rejects.toBe(badRequest);
+    expect(fallback.createEnvelope).not.toHaveBeenCalled();
+    expect(markSpy).not.toHaveBeenCalled();
+  });
+
   it("cascades to fallback provider when primary fails", async () => {
     const primaryErr = new Error("Firma primary down (503)");
+    (primaryErr as unknown as { status: number }).status = 503;
     const primary = createMockAdapter("firma", {
       createEnvelope: vi.fn().mockRejectedValue(primaryErr),
     });
@@ -81,6 +122,7 @@ describe("CompositeEsignAdapter", () => {
 
   it("accumulates all errors in AggregateError cause when primary and fallbacks fail (Cubic P2)", async () => {
     const primaryErr = new Error("Firma create-and-send failed (500): internal error");
+    (primaryErr as unknown as { status: number }).status = 500;
     const fallbackErr = new Error("DocuSign create-and-send failed (402): insufficient credits");
     (fallbackErr as unknown as { status: number }).status = 402;
 
@@ -136,6 +178,7 @@ describe("CompositeEsignAdapter", () => {
 
   it("reports a failed breaker write and still falls back to the next provider", async () => {
     const primaryErr = new Error("Firma create-and-send failed (500)");
+    (primaryErr as unknown as { status: number }).status = 500;
     const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(primaryErr) });
     const fallback = createMockAdapter("docusign");
     const adapterMap = new Map<string, EsignAdapter>([
