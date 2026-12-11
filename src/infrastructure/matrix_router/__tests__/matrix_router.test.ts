@@ -4,6 +4,7 @@ import { MatrixRouterUnavailableError } from "../matrix_router_errors.ts";
 import type { ProviderRoute } from "../../../domain/settings/settings.port.ts";
 import { expanRedis } from "../../redis/redis.client.ts";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
+import { MATRIX_ROUTER_ENV_VARS } from "../../../../payments/src/settings_registry.ts";
 
 // In-memory Redis with an atomic INCR (one synchronous step per call, like Redis). Only the client surface the router
 // uses is faked; the real ExpanRedisClient is never reached.
@@ -388,6 +389,7 @@ describe("MatrixRouter without Redis reports the breaker as off", () => {
 describe("MatrixRouter without Redis in production refuses to route", () => {
   const savedVercelEnv = process.env.VERCEL_ENV;
   const savedNodeEnv = process.env.NODE_ENV;
+  const savedNoopMode = process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
 
   function setRuntime(vercelEnv: string | undefined, nodeEnv: string): void {
     if (vercelEnv === undefined) delete process.env.VERCEL_ENV;
@@ -403,6 +405,8 @@ describe("MatrixRouter without Redis in production refuses to route", () => {
 
   beforeEach(() => {
     fake.configured = false;
+    // A deployed environment sets its own mode value. "false" is the fail-closed value every deployed environment must set.
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
   });
 
   afterEach(() => {
@@ -410,6 +414,8 @@ describe("MatrixRouter without Redis in production refuses to route", () => {
     else process.env.VERCEL_ENV = savedVercelEnv;
     if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = savedNodeEnv;
+    if (savedNoopMode === undefined) delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    else process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = savedNoopMode;
     fake.configured = true;
   });
 
@@ -441,17 +447,41 @@ describe("MatrixRouter without Redis in production refuses to route", () => {
     await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
   });
 
-  it("preview + no Redis keeps the reported no-op: no throw and no refused_no_redis report", async () => {
+  it("preview + no Redis refuses: a preview is a deployed environment and fails closed like production", async () => {
     setRuntime("preview", "production");
-    await expect(MatrixRouter.markProviderDown(NS, CTX, "paddle")).resolves.toEqual({ degraded: false });
+    await expect(MatrixRouter.markProviderDown(NS, CTX, "paddle")).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(refusedReports().length).toBeGreaterThan(0);
+  });
+
+  it("a deployed runtime with no Redis and mode \"true\" is a configuration fault, not a no-op", async () => {
+    setRuntime("production", "production");
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(refusedReports()).toHaveLength(0);
+    expect(vi.mocked(reportPaymentFault).mock.calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "matrix_router_noop_deployed")).toBe(true);
+  });
+
+  it("a missing mode refuses even when Redis is configured, and reports the missing setting", async () => {
+    setRuntime("production", "production");
+    fake.configured = true;
+    delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    expect(vi.mocked(reportPaymentFault).mock.calls.some(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "matrix_router_mode_missing")).toBe(true);
+  });
+
+  it("development + no Redis keeps the reported no-op when the mode is \"true\"", async () => {
+    setRuntime("development", "development");
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
     await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
     expect(refusedReports()).toHaveLength(0);
   });
 
-  it("development + no Redis keeps the reported no-op", async () => {
-    setRuntime("development", "development");
-    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).resolves.toBe("paddle");
-    expect(refusedReports()).toHaveLength(0);
+  it("a non-deployed runtime with no Redis and mode \"false\" refuses: the no-op needs the explicit \"true\"", async () => {
+    setRuntime(undefined, "test");
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
+    await expect(MatrixRouter.getNextProvider(NS, CTX, routes3to1)).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
+    await expect(MatrixRouter.markProviderDown(NS, CTX, "paddle")).rejects.toBeInstanceOf(MatrixRouterUnavailableError);
   });
 
   it("production with Redis configured routes normally: the refusal is only for a missing Redis", async () => {

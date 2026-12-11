@@ -2,7 +2,7 @@ import { expanRedis, isRedisRestConfigured } from "../redis/redis.client.ts";
 import { ProviderRoute } from "../../domain/settings/settings.port.ts";
 import { MatrixRouterUnavailableError } from "./matrix_router_errors.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
-import { isProductionDeployment } from "../../../payments/src/settings_registry.ts";
+import { matrixRouterMode } from "../../../payments/src/settings_registry.ts";
 
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any
@@ -45,8 +45,16 @@ export class MatrixRouter {
     return isRedisRestConfigured();
   }
 
-  // Without Redis the breaker keeps no state, so an outage never trips it. Outside production that is a configuration fault
-  // that is reported once per process at error level (Sentry), and the breaker is a no-op there (tests, local).
+  // The mode is read on every entry point, so a missing or invalid setting refuses even while Redis is configured. A
+  // deployed runtime with no Redis is refused below. Only the explicit non-deployed no-op ("true") gets past the refusal.
+  private static modeOrRefuse(namespace: string, contextId: string): boolean {
+    const mode = matrixRouterMode();
+    if (!mode.ok) throw new MatrixRouterUnavailableError(namespace, contextId);
+    return mode.unconfiguredNoop;
+  }
+
+  // Without Redis the breaker keeps no state, so it cannot trip on an outage. The explicit no-op is reported once per process
+  // at error level (Sentry), so the disabled breaker is never silent.
   private static unconfiguredReported = false;
   private static reportUnconfigured(): void {
     if (this.unconfiguredReported) return;
@@ -58,14 +66,10 @@ export class MatrixRouter {
     });
   }
 
-  // In production the same condition is a refusal, not a no-op: routing without a breaker is not allowed, so every
-  // no-Redis site calls this. It reports the cause to Sentry at error level on every refusal, then throws the 503 error.
-  private static onUnconfigured(namespace: string, contextId: string, operation: string): void {
-    if (!isProductionDeployment()) {
-      this.reportUnconfigured();
-      return;
-    }
-    reportPaymentFault(new Error(`Redis REST is not configured in production: routing refused (${operation}), the breaker has no state`), {
+  // Routing without Redis and without the explicit no-op is refused on every call: the breaker has no state, so it is not
+  // allowed to route. Each refusal is reported at error level, then answered with MatrixRouterUnavailableError (503).
+  private static refuseWithoutRedis(namespace: string, contextId: string, operation: string): never {
+    reportPaymentFault(new Error(`Redis REST is not configured: routing refused (${operation}), the breaker has no state`), {
       area: "matrix_router",
       level: "error",
       tags: { path: "refused_no_redis", operation },
@@ -106,8 +110,10 @@ export class MatrixRouter {
     routes: ProviderRoute[],
     nowMs: number,
   ): Promise<LoadDownStateResult> {
+    const noopAllowed = this.modeOrRefuse(namespace, id);
     if (!this.isRedisConfigured()) {
-      this.onUnconfigured(namespace, id, "loadDownState");
+      if (!noopAllowed) this.refuseWithoutRedis(namespace, id, "loadDownState");
+      this.reportUnconfigured();
       return { down: {}, degraded: false };
     }
     const providers = [...new Set(routes.map((r) => r.provider))];
@@ -165,8 +171,10 @@ export class MatrixRouter {
    * MatrixRouterUnavailableError.
    */
   private static async nextIndex(namespace: string, id: string): Promise<number> {
+    const noopAllowed = this.modeOrRefuse(namespace, id);
     if (!this.isRedisConfigured()) {
-      this.onUnconfigured(namespace, id, "nextIndex");
+      if (!noopAllowed) this.refuseWithoutRedis(namespace, id, "nextIndex");
+      this.reportUnconfigured();
       return 0;
     }
     let value: number;
@@ -230,12 +238,14 @@ export class MatrixRouter {
   }
 
   /**
-   * Marks a provider down for durationMs. A failed Redis save returns degraded. In production with no Redis it throws
-   * MatrixRouterUnavailableError (refused, reported); outside production it is a reported no-op.
+   * Marks a provider down for durationMs. A failed Redis save returns degraded. With no Redis it throws
+   * MatrixRouterUnavailableError (refused, reported) unless the explicit non-deployed no-op mode is set, which is a reported no-op.
    */
   public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<DegradedResult> {
+    const noopAllowed = this.modeOrRefuse(namespace, contextId);
     if (!this.isRedisConfigured()) {
-      this.onUnconfigured(namespace, contextId, "markProviderDown");
+      if (!noopAllowed) this.refuseWithoutRedis(namespace, contextId, "markProviderDown");
+      this.reportUnconfigured();
       return { degraded: false };
     }
     const now = new Date();
