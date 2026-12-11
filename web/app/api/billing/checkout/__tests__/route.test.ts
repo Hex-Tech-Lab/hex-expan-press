@@ -1961,6 +1961,54 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect((firstFault?.[0] as Error | undefined)?.message).toContain("paddle overlay not used");
   });
 
+  it("reports consent_not_carried as well when a consented Paddle JSON POST falls back to the redirect, so the lost consent is not silent", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_config_unusable"]);
+    const consentReports = nodeSentry.captureException.mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+    );
+    expect(consentReports).toHaveLength(1);
+  });
+
+  it("reports overlay_product_unusable when the creator has no handle, and answers the redirect", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: null } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_product_unusable"]);
+  });
+
   it("answers a JSON POST for a consented Whop rail with a redirect body and reports consent_not_carried (no overlay on Whop)", async () => {
     testRouting.provider = "whop";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
