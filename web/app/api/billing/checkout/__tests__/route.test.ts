@@ -6,6 +6,7 @@ import { portRails } from "../../../../../../scripts/lib/heritage-rails";
 import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection } from "../../../../../../payments/src/settings_registry";
 import { testRouting } from "./support/test_routing";
+import { consentReceiptsTableMock, storedReceipts } from "./support/consent_receipts";
 
 // The router pick the mocked MatrixRouter gives: the first route checkout offered for the case (mirrors the real router's single-route pick).
 const pickFirstRoute = async (_scope: string, _productId: string, rails: Array<{ provider: string }>) => rails[0]?.provider;
@@ -94,7 +95,11 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 }));
 
 // The product id, the form the checkout page sends. A bare slug is never resolved (ADR 0065), so the default URL uses the id.
-const CHECKOUT_URL = "http://localhost:3000/api/billing/checkout?product=57596c19-c550-4bde-b17a-e87b86d005c5";
+// The bare URL sends no purchase-notice acceptance, so checkout refuses it (400 buyer_notice_required). Tests that set buyer_consent
+// themselves in the URL start from this one, so no duplicate parameter is sent.
+const CHECKOUT_URL_NO_NOTICE = "http://localhost:3000/api/billing/checkout?product=57596c19-c550-4bde-b17a-e87b86d005c5";
+// The default checkout URL: the buyer accepted the purchase notice (required). The marketing opt-in stays unchecked.
+const CHECKOUT_URL = `${CHECKOUT_URL_NO_NOTICE}&buyer_consent=true`;
 
 // Consent-gate mock plumbing: the product lookup chains .select().eq() and then either .eq().maybeSingle()
 // (id, or handle form) or .limit(2) (bare-slug ambiguity check). consents use .select().eq() (creator_id scoping).
@@ -182,6 +187,7 @@ function gateAdminClient(
 ) {
   return {
     from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "products") {
         return productTableMock(products);
       }
@@ -190,6 +196,9 @@ function gateAdminClient(
       }
       if (table === "product_rails") {
         return railsTableMock(rails);
+      }
+      if (table === "buyer_consent_receipts") {
+        return consentReceiptsTableMock();
       }
       return {};
     },
@@ -218,6 +227,7 @@ function request(): NextRequest {
 // to pass sets its own mock (the rail describes do so in their beforeEach).
 beforeEach(() => {
   adminModule.mockAdminClient = null;
+  storedReceipts.length = 0;
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
   registryOverride.creemEnabled = false;
@@ -580,7 +590,7 @@ describe("billing/checkout path traversal sanitization (P3)", () => {
       "a".repeat(100),
       "invalid!product",
     ]) {
-      const req = new NextRequest(`http://localhost:3000/api/billing/checkout?product=${encodeURIComponent(badProduct)}`);
+      const req = new NextRequest(`http://localhost:3000/api/billing/checkout?product=${encodeURIComponent(badProduct)}&buyer_consent=true`);
       const res = await GET(req);
       expect(res.status).toBe(400);
       const json = await res.json();
@@ -623,6 +633,7 @@ describe("billing/checkout active consent gate (P1)", () => {
     // Any read past the products lookup throws, so the route's catch would answer 500. A 403 proves nothing else ran.
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "gated" }, error: null });
         }
@@ -704,7 +715,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
   });
 
   it("rejects a product reference that fails the slug rule with 400", async () => {
-    const req = new NextRequest("http://localhost:3000/api/billing/checkout?product=never-heard-of-it");
+    const req = new NextRequest("http://localhost:3000/api/billing/checkout?product=never-heard-of-it&buyer_consent=true");
     adminModule.mockAdminClient = gateAdminClient({ data: null, error: null });
     const res = await GET(req);
     expect(res.status).toBe(400);
@@ -718,11 +729,12 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const eqCalls: Array<[string, string]> = [];
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") return productTableMock({ data: null, error: null }, { data: [], error: null }, eqCalls);
         throw new Error(`table ${table} must not be queried for an unresolved alias`);
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=duane_retirement_playbook_v1"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=duane_retirement_playbook_v1&buyer_consent=true"));
     expect(res.status).toBe(404);
     expect(res.headers.get("location")).toBeNull();
     expect(eqCalls).toEqual([["slug", "duane_retirement_playbook_v1"]]);
@@ -737,7 +749,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
         throw new Error("DB must not be queried for a non-conforming product reference");
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k-500k-playbook"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k-500k-playbook&buyer_consent=true"));
     expect(res.status).toBe(400);
     expect(res.headers.get("location")).toBeNull();
   });
@@ -751,7 +763,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
           throw new Error("DB must not be queried for an invalid product reference");
         },
       };
-      const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${slug}`));
+      const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${slug}&buyer_consent=true`));
       expect(res.status).toBe(400);
     },
   );
@@ -761,13 +773,14 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const eqCalls: Array<[string, string]> = [];
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: null, error: null }, { data: [{ id: "p-a" }, { id: "p-b" }], error: null }, eqCalls);
         }
         return consentsTableMock({ data: givenConsents(), error: null });
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=constructor"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=constructor&buyer_consent=true"));
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_slug_ambiguous" });
     expect(res.headers.get("location")).toBeNull();
@@ -778,13 +791,14 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null }, { data: [{ id: PID }], error: null });
         }
         return consentsTableMock({ data: givenConsents(), error: null });
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_new_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_new_book&buyer_consent=true"));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_ref_requires_handle" });
     expect(res.headers.get("location")).toBeNull();
@@ -793,7 +807,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
   it("a bare slug with no matching product answers 404 product_not_found", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     adminModule.mockAdminClient = gateAdminClient({ data: null, error: null });
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_new_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_new_book&buyer_consent=true"));
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: "product_not_found" });
   });
@@ -803,6 +817,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const eqCalls: Array<[string, string]> = [];
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null }, undefined, eqCalls);
         }
@@ -812,7 +827,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
         return consentsTableMock({ data: givenConsents(), error: null });
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k%2F500k_playbook"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k%2F500k_playbook&buyer_consent=true"));
     expect(res.status).toBe(302);
     expect(eqCalls).toEqual([["slug", "500k_playbook"], ["creators.handle", "retirearly500k"]]);
   });
@@ -820,7 +835,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
   it("a handle form with no matching creator product answers 404 and never resolves another creator's product", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     adminModule.mockAdminClient = gateAdminClient({ data: null, error: null });
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=nobody_here%2Fsome_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=nobody_here%2Fsome_book&buyer_consent=true"));
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: "product_not_found" });
     expect(res.headers.get("location")).toBeNull();
@@ -844,6 +859,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const eqCalls: Array<[string, string]> = [];
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "consents") {
           return {
             select: () => ({
@@ -988,10 +1004,11 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
   });
 
   it("returns 404 for an unknown product with no DB rails, no env override, and no legacy mapping", async () => {
-    const req = new NextRequest("http://localhost:3000/api/billing/checkout?product=some_other_product");
+    const req = new NextRequest("http://localhost:3000/api/billing/checkout?product=some_other_product&buyer_consent=true");
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: { id: "11111111-1111-1111-1111-111111111111", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
         }
@@ -1020,6 +1037,7 @@ describe("billing/checkout sandbox-rail purge regression (Sprint 17)", () => {
     const railRows: Array<Record<string, unknown>> = [];
     const store = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "product_rails") {
           return {
             upsert: async (row: Record<string, unknown>) => {
@@ -1046,7 +1064,7 @@ describe("billing/checkout sandbox-rail purge regression (Sprint 17)", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("CHECKOUT_URL_SANDBOXED_BOOK", "https://buy.paddle.com/live-sandboxed-book");
     adminModule.mockAdminClient = store;
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=57596c19-c550-4bde-b17a-e87b86d005c5"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=57596c19-c550-4bde-b17a-e87b86d005c5&buyer_consent=true"));
     expect(res.status).toBe(503);
     expect(res.headers.get("location")).toBeNull();
   });
@@ -1360,10 +1378,10 @@ describe("billing/checkout matrix router: every rail marked down (Argon F-16)", 
   it("keys MatrixRouter by resolvedProduct.id for both <uuid> and <handle>/<slug>", async () => {
     vi.mocked(MatrixRouter.getNextProvider).mockClear();
 
-    const uuidRes = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}`));
+    const uuidRes = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`));
     expect(uuidRes.status).toBe(302);
 
-    const handleRes = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k%2F500k_playbook"));
+    const handleRes = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=retirearly500k%2F500k_playbook&buyer_consent=true"));
     expect(handleRes.status).toBe(302);
 
     expect(vi.mocked(MatrixRouter.getNextProvider).mock.calls.map((c) => c[1])).toEqual([PID, PID]);
@@ -1437,7 +1455,7 @@ describe("billing/checkout HEAD handler", () => {
       data: [{ provider: "polar", weight: 100, checkout_url: "https://buy.polar.sh/live-polar", active: true }],
       error: null,
     });
-    const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
+    const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
     expect(polarHead.status).toBe(302);
     expect(new URL(polarHead.headers.get("location")!).searchParams.get("customer_email")).toBe("ann@example.com");
     expect(await polarHead.text()).toBe("");
@@ -1450,7 +1468,7 @@ describe("billing/checkout HEAD handler", () => {
       undefined,
       { data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live", active: true }], error: null },
     );
-    const creemHead = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
+    const creemHead = await HEAD(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
     expect(creemHead.status).toBe(302);
     const loc = new URL(creemHead.headers.get("location")!);
     expect(loc.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("true");
@@ -1487,7 +1505,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
 
   it("returns 503 lookup_unavailable when <handle>/<slug> product lookup errors", async () => {
     adminModule.mockAdminClient = gateAdminClient({ data: null, error: { message: "handle lookup failed" } });
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=creator_handle%2Fsome_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=creator_handle%2Fsome_book&buyer_consent=true"));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "lookup_unavailable" });
   });
@@ -1495,13 +1513,14 @@ describe("billing/checkout additional defensive and lookup branches", () => {
   it("returns 503 lookup_unavailable when bare slug lookup errors", async () => {
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: null, error: null }, { data: null, error: { message: "slug lookup failed" } });
         }
         return {};
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_book&buyer_consent=true"));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "lookup_unavailable" });
   });
@@ -1509,13 +1528,14 @@ describe("billing/checkout additional defensive and lookup branches", () => {
   it("returns 404 product_not_found when bare slug lookup returns null matches", async () => {
     adminModule.mockAdminClient = {
       from: (table: string) => {
+        if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
         if (table === "products") {
           return productTableMock({ data: null, error: null }, { data: null, error: null });
         }
         return {};
       },
     };
-    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_book"));
+    const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_book&buyer_consent=true"));
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_not_found" });
   });
@@ -1637,16 +1657,17 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     );
   });
 
-  it("does not report consent_not_carried when a Whop checkout has no consent (buyer_consent=false)", async () => {
+  it("refuses a Whop checkout the buyer declined the purchase notice on (buyer_consent=false): 400 buyer_notice_required, no redirect, no consent fault", async () => {
     testRouting.provider = "whop";
-    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
       data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/prod_live", active: true }],
       error: null,
     });
     nodeSentry.captureException.mockClear();
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
-    expect(res.status).toBe(302);
+    const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=false`));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_notice_required" });
+    expect(res.headers.get("location")).toBeNull();
     expect(consentFaults()).toHaveLength(0);
   });
 
@@ -1685,7 +1706,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
   });
 
   it("answers 400 for a consent value other than true or false", async () => {
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_consent=yes`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_consent=yes`));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, error: "Invalid buyer consent", code: "buyer_consent_invalid" });
   });
@@ -1727,10 +1748,10 @@ describe("billing/checkout buyer email and consent (product page email step)", (
       data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live", active: true }],
       error: null,
     });
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=true`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
-    expect(parsed.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("false");
+    expect(parsed.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("true");
     expect(parsed.searchParams.get("customer_email")).toBeNull();
     expect(parsed.searchParams.get("reference_id")).toBeNull();
   });
@@ -1745,7 +1766,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
   });
 
   it("leaves the Paddle redirect exactly as configured when the buyer gave no email", async () => {
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_consent=true`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_consent=true`));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
   });
@@ -1759,7 +1780,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
       undefined,
       { data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live", active: true }], error: null },
     );
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&src=ig&dub_id=d1&buyer_email=ann%40example.com&buyer_consent=true`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&src=ig&dub_id=d1&buyer_email=ann%40example.com&buyer_consent=true`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
     expect(parsed.searchParams.get("metadata[order_ref]")).toBe("ig:d1");
@@ -1771,7 +1792,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
       undefined,
       { data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fcustom", active: true }], error: null },
     );
-    const presetRes = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`));
+    const presetRes = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=true`));
     const presetUrl = new URL(presetRes.headers.get("location")!);
     expect(presetUrl.searchParams.get("metadata[product_id]")).toBe(PID);
     expect(presetUrl.searchParams.get("success_url")).toBe("https://expanpress.com/books/custom");
@@ -1813,10 +1834,9 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(location.searchParams.get("user_email")).toBe("ann@example.com");
   });
 
-  it("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
+  it("refuses a Creem POST that omits the purchase-notice acceptance: 400 buyer_notice_required, no metadata, no redirect", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
-    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, store_product_id: "sp_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null },
       undefined,
@@ -1828,12 +1848,10 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       buyer_email_confirm: "ann@example.com",
       src: "yt",
     }));
-    expect(res.status).toBe(303);
-    const loc = new URL(res.headers.get("location")!);
-    expect(loc.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("false");
-    expect(loc.searchParams.get("metadata[order_ref]")).toBe("yt");
-    expect(loc.searchParams.get("metadata[product_id]")).toBe("sp_1");
-    expect(loc.searchParams.get("success_url")).toBe(`${GLOBAL.delivery.download_origin}/books/duane/thanks`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_notice_required" });
+    expect(res.headers.get("location")).toBeNull();
+    expect(storedReceipts).toHaveLength(0);
   });
 
   it("supports JSON POST bodies and returns 303", async () => {
@@ -1904,7 +1922,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
@@ -1926,7 +1944,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
@@ -1948,7 +1966,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
@@ -2002,7 +2020,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
@@ -2100,7 +2118,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
         product: PID,
         buyer_email: "ann@example.com",
         buyer_email_confirm: "ann@example.com",
-        buyer_consent: false,
+        buyer_consent: true,
         src: "ig",
         dub_id: "dub_7",
       }),
@@ -2115,7 +2133,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
         customer: { email: "ann@example.com" },
         customData: {
           [o.order_ref_key]: "ig:dub_7",
-          [o.buyer_consent_key]: "false",
+          [o.buyer_consent_key]: "true",
         },
         settings: {
           displayMode: "overlay",

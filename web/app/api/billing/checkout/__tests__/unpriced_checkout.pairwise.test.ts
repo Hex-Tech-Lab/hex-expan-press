@@ -3,6 +3,7 @@
 // Rows:  docs/testing/pairwise/unpriced_checkout.rows.tsv (every generated row is asserted below)
 // Expected outcomes come from expectedOutcome() below, written from the specification, not from route.ts.
 import { execFileSync } from "node:child_process";
+import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -115,6 +116,7 @@ function clientFor(row: Row) {
           select: () => ({ eq: () => ({ in: async () => ({ data: consents, error: null, count: consents.length }) }) }),
         };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return { select: () => ({ eq: () => ({ order: async () => ({ data: rails, error: null }) }) }) };
       }
@@ -148,7 +150,7 @@ describe(`billing / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows (price x 
   it.each(ROWS.map((row, i) => [i + 1, row] as const))("row #%i: price=%s rail=%s checkout_mode=%s", async (_i, row) => {
     adminModule.mockAdminClient = clientFor(row);
     const want = expectedOutcome(row);
-    const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}`));
+    const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`));
     expect(res.status).toBe(want.status);
     if (want.code) expect(await res.json()).toMatchObject({ code: want.code });
     if (want.retryAfter === "no_active_rail") expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));

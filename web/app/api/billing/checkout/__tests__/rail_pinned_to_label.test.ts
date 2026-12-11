@@ -1,6 +1,7 @@
 // The rail a buyer is shown (the merchant of record label) must be the rail the route charges. The page sends the rail it labelled
 // as `rail`; the route answers 409 rail_changed, with no redirect and no order, when the router would pick a different rail.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
@@ -56,6 +57,7 @@ function adminClient(rails: Array<Record<string, unknown>>) {
           select: () => ({ eq: () => ({ in: async () => ({ data: consents, error: null, count: consents.length }) }) }),
         };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return { select: () => ({ eq: () => ({ order: async () => ({ data: rails, error: null }) }) }) };
       }
@@ -65,7 +67,7 @@ function adminClient(rails: Array<Record<string, unknown>>) {
 }
 
 function checkoutRequest(rail?: string): NextRequest {
-  const qs = new URLSearchParams({ product: PID });
+  const qs = new URLSearchParams({ product: PID, buyer_consent: "true" });
   if (rail !== undefined) qs.set("rail", rail);
   return new NextRequest(`http://localhost:3000/api/billing/checkout?${qs.toString()}`);
 }
@@ -346,7 +348,7 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     return new NextRequest("http://localhost:3000/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ product: PID, rail, buyer_email: "buyer@example.com", buyer_email_confirm: "buyer@example.com" }),
+      body: JSON.stringify({ product: PID, rail, buyer_email: "buyer@example.com", buyer_email_confirm: "buyer@example.com", buyer_consent: true }),
     });
   }
 

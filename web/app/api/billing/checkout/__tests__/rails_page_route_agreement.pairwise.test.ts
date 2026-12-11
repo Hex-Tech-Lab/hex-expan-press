@@ -3,6 +3,7 @@
 // fetchCheckoutProduct, then the page's decision (checkoutRailView, the one buyer rule) is compared with the route's outcome.
 // Model: docs/testing/pairwise/checkout_rails_resolver.model.txt (rails axis). Oracle written from the specification.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
@@ -80,6 +81,7 @@ function clientFor(count: RailCount) {
         const consents = givenConsents();
         return { select: () => ({ eq: () => ({ in: async () => ({ data: consents, error: null, count: consents.length }) }) }) };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return { select: () => ({ eq: () => ({ order: async () => ({ data: rails, error: null }) }) }) };
       }
@@ -100,7 +102,7 @@ describe("checkout page and route agree on rails (PICT rails axis: zero, one, tw
     adminModule.mockAdminClient = clientFor(count);
 
     // Route side: the real GET answers the buy request.
-    const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}`));
+    const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`));
 
     // Page side: the real storefront read, then the one buyer rule the page uses.
     const found = await fetchCheckoutProduct(PID);

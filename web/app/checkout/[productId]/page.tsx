@@ -14,7 +14,7 @@ import {
   priceOf,
 } from "../../../src/components/storefront/storefront";
 import { ATTRIBUTION_KEYS } from "../../../src/lib/attribution";
-import { buyerConsentText } from "../../../src/lib/buyer-email";
+import { buyerConsentText, buyerMarketingText } from "../../../src/lib/buyer-email";
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
@@ -150,6 +150,7 @@ export default async function CheckoutPage({
             domains={[...GLOBAL.email_address.typo_domains]}
             maxEmailLength={GLOBAL.email_address.max_length}
             consentText={buyerConsentText(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support)}
+            marketingText={buyerMarketingText(GLOBAL.delivery.buyer_marketing_purpose)}
             initialAttribution={initialAttribution}
             paddleClient={paddleClient}
           />

@@ -1,6 +1,7 @@
 // House title exemption at the checkout route (founder decision, 2026-11-19). A house product (creators.is_house) skips the creator
 // consents C1-C3 and must still match its pinned release digest (house_release_pins). Creator products keep the consent gate.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
@@ -22,7 +23,7 @@ const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
-const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
+const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`;
 const HOUSE_RAIL = "https://buy.paddle.com/house-live";
 const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 
@@ -85,6 +86,7 @@ function buildClient(s: Scenario) {
           }),
         };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return {
           select: () => ({

@@ -347,6 +347,14 @@ product_slug: { min_length: number; max_length: number; separator: string };
     buyer_support_after_hours: number;
     /** Checkout metadata key that carries the buyer's consent (true or false) on a provider whose checkout link documents metadata. */
     buyer_consent_metadata_key: string;
+    /** Version label of the required purchase-notice text the buyer accepts before any redirect. Stored on each consent receipt. */
+    buyer_notice_text_version: string;
+    /** Purpose of the required notice, stored on its consent receipt. The notice is not marketing. */
+    buyer_notice_purpose: string;
+    /** Version label of the optional marketing opt-in text. Stored on each marketing receipt. */
+    buyer_marketing_text_version: string;
+    /** Purpose of the optional marketing opt-in (default unchecked), stored on its consent receipt. Exact founder wording. */
+    buyer_marketing_purpose: string;
   };
   /** Transactional email & role routing (Resend). `sender`/`from` must be on `sending_domain` (DKIM-verified in Resend). */
   email: EmailRolesSettings;
@@ -857,6 +865,11 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     buyer_typical_minutes: 2,
     buyer_support_after_hours: 1,
     buyer_consent_metadata_key: "buyer_email_consent",
+    buyer_notice_text_version: "buyer-notice-v1",
+    buyer_notice_purpose: "Sending the download link for this purchase to the buyer's email address",
+    buyer_marketing_text_version: "buyer-marketing-v1",
+    buyer_marketing_purpose:
+      "product updates for books you bought, related book offers, and other updates we think are relevant to you as a buyer.",
   },
   email: {
     support: "support@expanpress.com",
@@ -1781,7 +1794,11 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
       | "link_key_id"
       | "download_origin"
       | "stored_message_since"
-      | "buyer_consent_metadata_key",
+      | "buyer_consent_metadata_key"
+      | "buyer_notice_text_version"
+      | "buyer_notice_purpose"
+      | "buyer_marketing_text_version"
+      | "buyer_marketing_purpose",
   ): string => {
     if (!(key in record)) return defaults[key];
     const candidate = record[key];
@@ -1845,6 +1862,11 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     buyer_consent_metadata_key: /^[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
+    // Consent receipt text labels and purposes. Each is a non-empty string; an invalid value falls back to its default and is reported.
+    buyer_notice_text_version: str("buyer_notice_text_version"),
+    buyer_notice_purpose: str("buyer_notice_purpose"),
+    buyer_marketing_text_version: str("buyer_marketing_text_version"),
+    buyer_marketing_purpose: str("buyer_marketing_purpose"),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
   return out;

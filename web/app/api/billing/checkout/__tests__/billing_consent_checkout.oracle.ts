@@ -17,6 +17,7 @@ export const MODEL_COLUMNS = [
   "rail_mode",
   "buyer_email",
   "buyer_consent",
+  "buyer_marketing",
   "buyer_country",
   "creator_kind",
 ] as const;
@@ -35,6 +36,7 @@ export const COLUMN_VALUES = {
   rail_mode: ["live", "sandbox"],
   buyer_email: ["absent", "valid", "invalid", "typo_suggested"],
   buyer_consent: ["checked", "unchecked"],
+  buyer_marketing: ["checked", "unchecked"],
   buyer_country: ["us", "us_territory", "non_us"],
   creator_kind: ["creator", "house"],
 } as const satisfies Record<(typeof MODEL_COLUMNS)[number], readonly string[]>;
@@ -100,6 +102,10 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
   if (row.buyer_email === "invalid" || (row.provider_path === "overlay" && row.buyer_email === "absent")) {
     return { status: 400, code: "buyer_email_invalid" };
   }
+
+  // 2b. Purchase notice (buyer_consent, required): refused 400 before any product lookup, so the rest of the order never runs.
+  //     A marketing opt-in never changes the outcome (it writes a marketing receipt only when checked).
+  if (row.buyer_consent === "unchecked") return { status: 400, code: "buyer_notice_required" };
 
   // 3. Product reference: a bare slug is ambiguous (409) or needs its creator handle (400).
   if (row.product_state === "bare_slug_ambiguous") return { status: 409, code: "product_slug_ambiguous" };

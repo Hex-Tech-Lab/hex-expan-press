@@ -1,9 +1,10 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (51 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (52 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: whop, paddle and creem are routable here; creem through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
+import { consentReceiptsTableMock, storedReceipts } from "./support/consent_receipts";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -85,7 +86,7 @@ const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 51;
+const EXPECTED_ROW_COUNT = 52;
 /** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
 const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
@@ -214,6 +215,7 @@ function buildAdminMock(row: PairwiseRow) {
           }),
         };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return {
           select: () => ({
@@ -270,6 +272,7 @@ function checkoutRequest(row: PairwiseRow, productParam: string): NextRequest {
     const body: Record<string, unknown> = {
       product: productParam,
       buyer_consent: consentBool,
+      buyer_marketing_optin: row.buyer_marketing === "checked",
     };
     if (email !== undefined) {
       body.buyer_email = email;
@@ -288,6 +291,7 @@ function checkoutRequest(row: PairwiseRow, productParam: string): NextRequest {
   const params = new URLSearchParams({
     product: productParam,
     buyer_consent: consentBool ? "true" : "false",
+    buyer_marketing_optin: row.buyer_marketing === "checked" ? "true" : "false",
   });
   if (email !== undefined) params.set("buyer_email", email);
   return new NextRequest(`http://localhost:3000/api/billing/checkout?${params.toString()}`, {
@@ -428,7 +432,8 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
 });
 
 describe("billing / consent / checkout: explicit valid paths", () => {
-  const US_BUYER = { buyer_email: "absent", buyer_consent: "unchecked", buyer_country: "us" } as const;
+  // buyer_consent is the required purchase-notice acceptance: checkout needs "checked" to reach a rail (an unchecked notice is refused 400).
+  const US_BUYER = { buyer_email: "absent", buyer_consent: "checked", buyer_marketing: "unchecked", buyer_country: "us" } as const;
 
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -592,6 +597,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       rail_mode: "live",
       buyer_email: "valid",
       buyer_consent: "checked",
+      buyer_marketing: "unchecked",
       buyer_country: "us",
     };
     applyRuntimeEnv(row);
@@ -617,6 +623,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       rail_mode: "live",
       buyer_email: "valid",
       buyer_consent: "checked",
+      buyer_marketing: "unchecked",
       buyer_country: "us",
     };
     applyRuntimeEnv(row);
@@ -630,7 +637,35 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(wh.buyerEmailConsent).toBeUndefined();
   });
 
-  it.each(["checked", "unchecked"] as const)(
+  it("paddle overlay path with an unchecked purchase notice is refused 400 buyer_notice_required, with no overlay payload", async () => {
+    const row: PairwiseRow = {
+      rowNum: 110,
+      creator_kind: "creator",
+      consent_kind: "C2_release_approval",
+      decision: "given",
+      provider: "paddle",
+      provider_path: "overlay",
+      checkout_mode: "live",
+      sandbox_flag: "false",
+      sandbox_identity: "matches",
+      vercel_env: "production",
+      product_state: "active_rail",
+      rail_mode: "live",
+      buyer_email: "valid",
+      buyer_consent: "unchecked",
+      buyer_marketing: "unchecked",
+      buyer_country: "us",
+    };
+    storedReceipts.length = 0;
+    applyRuntimeEnv(row);
+    adminModule.mockAdminClient = buildAdminMock(row);
+    const res = await sendCheckout(row, PID);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_notice_required" });
+    expect(storedReceipts).toHaveLength(0);
+  });
+
+  it.each(["checked"] as const)(
     "paddle overlay path with buyer_consent=%s returns 200 payload and reaches transaction.completed webhook as %s",
     async (consentState) => {
       const row: PairwiseRow = {
@@ -648,6 +683,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
         rail_mode: "live",
         buyer_email: "valid",
         buyer_consent: consentState,
+        buyer_marketing: "unchecked",
         buyer_country: "us",
       };
       applyRuntimeEnv(row);

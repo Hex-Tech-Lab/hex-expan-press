@@ -47,7 +47,10 @@ export function isHouseProduct(product: ProductRow): boolean {
 
 export interface BuyerFields {
   email?: string;
+  /** The required purchase-notice acceptance (wire name `buyer_consent`). Checkout is refused unless it is true. */
   consent?: boolean;
+  /** The optional marketing opt-in (wire name `buyer_marketing_optin`). Absent or false means unchecked: no marketing receipt. */
+  marketingOptIn?: boolean;
 }
 
 export interface ParsedCheckoutRequest {
@@ -144,7 +147,21 @@ export function parseBuyerQuery(sp: URLSearchParams): { ok: true; value: BuyerFi
     }
     consent = rawConsent === "true";
   }
-  return { ok: true, value: { email, consent } };
+  const marketing = parseMarketingFlag(sp.get("buyer_marketing_optin"));
+  if (!marketing.ok) return marketing;
+  return { ok: true, value: { email, consent, ...(marketing.value === undefined ? {} : { marketingOptIn: marketing.value }) } };
+}
+
+/**
+ * Parses the optional marketing opt-in. Absent (null or undefined) is not an error and means unchecked; a present value must be
+ * "true" or "false" (or a boolean on the JSON path). Anything else is a 400, never read as a yes.
+ */
+export function parseMarketingFlag(raw: string | boolean | null | undefined): { ok: true; value: boolean | undefined } | { ok: false; error: string; code: string } {
+  if (raw === null || raw === undefined) return { ok: true, value: undefined };
+  if (typeof raw === "boolean") return { ok: true, value: raw };
+  if (raw === "true") return { ok: true, value: true };
+  if (raw === "false") return { ok: true, value: false };
+  return { ok: false, error: "Invalid marketing opt-in", code: "buyer_marketing_invalid" };
 }
 
 /** Parses and enforces buyer email + confirm match + consent for POST submissions. */
@@ -170,7 +187,9 @@ export function parseBuyerPost(
       return { ok: false, error: "Invalid buyer consent", code: "buyer_consent_invalid" };
     }
   }
-  return { ok: true, value: { email: rawEmail.trim(), consent } };
+  const marketing = parseMarketingFlag(getRaw("buyer_marketing_optin"));
+  if (!marketing.ok) return marketing;
+  return { ok: true, value: { email: rawEmail.trim(), consent, ...(marketing.value === undefined ? {} : { marketingOptIn: marketing.value }) } };
 }
 
 /**

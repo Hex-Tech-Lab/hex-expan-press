@@ -15,7 +15,7 @@ vi.mock("../src/lib/paddle-overlay", () => ({
 }));
 
 import { BuyerEmailStep } from "../src/components/storefront/buyer-email-step";
-import { buyerConsentText } from "../src/lib/buyer-email";
+import { buyerConsentText, buyerMarketingText } from "../src/lib/buyer-email";
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const PRODUCT_ID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -40,6 +40,7 @@ function mount(paddleClient: typeof PADDLE_CLIENT | null = PADDLE_CLIENT, railPr
           DEFAULT_GLOBAL.delivery.buyer_support_after_hours,
           DEFAULT_GLOBAL.email.reply_to,
         ),
+        marketingText: buyerMarketingText(DEFAULT_GLOBAL.delivery.buyer_marketing_purpose),
         initialAttribution: { src: "ig" },
         paddleClient,
         railProvider,
@@ -161,6 +162,7 @@ describe("BuyerEmailStep client overlay & redirect flows", () => {
       buyer_email: "buyer@example.com",
       buyer_email_confirm: "buyer@example.com",
       buyer_consent: false,
+      buyer_marketing_optin: false,
       src: "ig",
     });
     expect(overlayMock.openPaddleOverlay).toHaveBeenCalledWith(PADDLE_CLIENT, payload);

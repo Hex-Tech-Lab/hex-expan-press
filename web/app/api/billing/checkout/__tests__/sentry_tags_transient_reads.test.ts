@@ -36,7 +36,7 @@ vi.mock("../../webhook/verifiers", async (importOriginal) => {
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
-const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
+const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`;
 const PRODUCT = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" };
 const CONSENTS = [
   { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: PID, supersedes: null },

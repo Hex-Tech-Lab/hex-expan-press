@@ -1,52 +1,53 @@
-consent_kind	decision	provider	provider_path	checkout_mode	sandbox_flag	sandbox_identity	vercel_env	product_state	rail_mode	buyer_email	buyer_consent	buyer_country	creator_kind
-C2_release_approval	resolved_by_set	lemonsqueezy	redirect	live	false	unset	unset_node_prod	active_rail	live	absent	checked	non_us	creator
-C3_revenue_split	forked	lemonsqueezy	redirect	sandbox	true	matches	development	active_rail	sandbox	valid	unchecked	us_territory	house
-C1_data_accuracy	given	whop	redirect	sandbox	true	mismatch	production	active_rail	live	invalid	unchecked	us	creator
-C1_data_accuracy	refused	lemonsqueezy	redirect	sandbox	false	mismatch	production	active_rail	sandbox	typo_suggested	checked	non_us	house
-C2_release_approval	refused	polar	redirect	gated	true	unset	unset_node_prod	active_rail	live	typo_suggested	unchecked	us	house
-C3_revenue_split	given	paddle	overlay	sandbox	false	matches	unset_node_prod	active_rail	sandbox	invalid	checked	us_territory	creator
-C2_release_approval	resolved_by_set	lemonsqueezy	redirect	sandbox	false	matches	preview	active_rail	live	valid	checked	us	house
-C1_data_accuracy	forked	creem	redirect	live	true	unset	preview	active_rail	sandbox	absent	unchecked	us_territory	creator
-C3_revenue_split	resolved_by_set	whop	redirect	gated	true	unset	preview	active_rail	sandbox	invalid	checked	non_us	house
-C1_data_accuracy	forked	paddle	redirect	sandbox	false	mismatch	unset_node_prod	bare_slug_ambiguous	live	valid	unchecked	non_us	house
-C3_revenue_split	given	polar	redirect	sandbox	false	mismatch	development	active_rail	live	absent	checked	non_us	creator
-C2_release_approval	forked	paddle	overlay	sandbox	true	mismatch	preview	active_rail	sandbox	typo_suggested	checked	us	creator
-C3_revenue_split	refused	paddle	redirect	sandbox	false	matches	development	release_hash_mismatch	live	absent	unchecked	us	house
-C2_release_approval	given	paddle	redirect	gated	false	unset	production	bare_slug_single	live	valid	unchecked	us_territory	house
-C3_revenue_split	resolved_by_set	paddle	redirect	sandbox	false	matches	production	no_rails	live	typo_suggested	unchecked	us_territory	house
-C2_release_approval	refused	paddle	overlay	sandbox	false	mismatch	unset_node_test	active_rail	live	invalid	unchecked	us_territory	house
-C3_revenue_split	refused	paddle	redirect	sandbox	true	matches	unset_node_test	bare_slug_ambiguous	live	valid	checked	us	creator
-C1_data_accuracy	resolved_by_set	creem	redirect	sandbox	false	matches	unset_node_prod	active_rail	live	invalid	checked	non_us	house
-C2_release_approval	given	creem	redirect	sandbox	false	mismatch	production	active_rail	live	typo_suggested	checked	us	creator
-C1_data_accuracy	forked	paddle	redirect	sandbox	true	matches	development	bare_slug_single	live	invalid	checked	us	creator
-C1_data_accuracy	forked	paddle	redirect	gated	false	unset	production	bare_slug_ambiguous	live	absent	unchecked	us_territory	creator
-C3_revenue_split	refused	fungies	redirect	live	false	unset	preview	active_rail	live	invalid	checked	non_us	creator
-C2_release_approval	given	paddle	redirect	live	true	unset	preview	release_hash_mismatch	live	valid	checked	us_territory	creator
-C2_release_approval	resolved_by_set	fungies	redirect	live	true	unset	development	active_rail	sandbox	typo_suggested	unchecked	us	house
-C1_data_accuracy	resolved_by_set	fungies	redirect	sandbox	true	mismatch	production	active_rail	sandbox	absent	checked	us_territory	creator
-C1_data_accuracy	forked	paddle	redirect	gated	true	unset	unset_node_test	no_rails	live	absent	checked	non_us	creator
-C3_revenue_split	refused	creem	redirect	gated	true	unset	development	active_rail	live	valid	unchecked	non_us	house
-C3_revenue_split	resolved_by_set	paddle	redirect	sandbox	false	mismatch	unset_node_test	bare_slug_single	live	typo_suggested	unchecked	non_us	creator
-C2_release_approval	refused	paddle	redirect	sandbox	false	mismatch	preview	no_rails	live	valid	unchecked	us	house
-C3_revenue_split	given	creem	redirect	live	true	unset	unset_node_test	active_rail	sandbox	invalid	unchecked	non_us	creator
-C2_release_approval	forked	whop	redirect	sandbox	false	matches	unset_node_test	active_rail	sandbox	absent	unchecked	us_territory	house
-C3_revenue_split	given	paddle	redirect	live	false	unset	unset_node_prod	no_rails	live	invalid	unchecked	us_territory	creator
-C2_release_approval	refused	paddle	redirect	live	false	unset	preview	bare_slug_single	live	absent	unchecked	non_us	house
-C3_revenue_split	refused	whop	redirect	live	false	unset	development	active_rail	live	typo_suggested	unchecked	non_us	creator
-C2_release_approval	given	fungies	redirect	sandbox	false	matches	unset_node_prod	active_rail	sandbox	valid	unchecked	non_us	creator
-C1_data_accuracy	resolved_by_set	paddle	redirect	sandbox	false	mismatch	unset_node_test	release_hash_mismatch	live	invalid	checked	non_us	creator
-C1_data_accuracy	resolved_by_set	paddle	redirect	sandbox	true	unset	unset_node_prod	bare_slug_single	live	valid	unchecked	us_territory	house
-C1_data_accuracy	resolved_by_set	polar	redirect	sandbox	true	matches	production	active_rail	sandbox	invalid	checked	us_territory	house
-C2_release_approval	resolved_by_set	paddle	redirect	live	false	unset	preview	bare_slug_ambiguous	live	invalid	unchecked	non_us	creator
-C1_data_accuracy	forked	polar	redirect	live	false	unset	preview	active_rail	live	valid	checked	non_us	house
-C3_revenue_split	forked	paddle	redirect	gated	false	unset	production	release_hash_mismatch	live	typo_suggested	checked	non_us	creator
-C2_release_approval	forked	fungies	redirect	gated	true	unset	unset_node_test	active_rail	sandbox	typo_suggested	checked	non_us	creator
-C3_revenue_split	forked	whop	redirect	live	false	unset	unset_node_prod	active_rail	live	valid	unchecked	non_us	house
-C1_data_accuracy	given	paddle	redirect	gated	true	unset	development	bare_slug_ambiguous	live	typo_suggested	unchecked	non_us	creator
-C1_data_accuracy	resolved_by_set	paddle	overlay	live	false	unset	production	active_rail	live	valid	unchecked	non_us	creator
-C1_data_accuracy	given	paddle	redirect	sandbox	false	mismatch	unset_node_prod	release_hash_mismatch	live	invalid	checked	us_territory	creator
-C1_data_accuracy	resolved_by_set	polar	redirect	gated	true	unset	unset_node_test	active_rail	sandbox	absent	unchecked	us_territory	creator
-C1_data_accuracy	given	paddle	redirect	sandbox	false	mismatch	development	no_rails	live	absent	unchecked	us	creator
-C3_revenue_split	given	lemonsqueezy	redirect	sandbox	true	mismatch	unset_node_test	active_rail	sandbox	invalid	checked	us	creator
-C2_release_approval	forked	paddle	overlay	gated	false	unset	development	active_rail	live	absent	checked	non_us	creator
-C3_revenue_split	refused	lemonsqueezy	redirect	gated	false	unset	development	active_rail	live	invalid	checked	us_territory	house
+consent_kind	decision	provider	provider_path	checkout_mode	sandbox_flag	sandbox_identity	vercel_env	product_state	rail_mode	buyer_email	buyer_consent	buyer_marketing	buyer_country	creator_kind
+C1_data_accuracy	resolved_by_set	lemonsqueezy	redirect	gated	false	unset	unset_node_prod	active_rail	live	valid	checked	checked	non_us	creator
+C3_revenue_split	forked	lemonsqueezy	redirect	sandbox	true	matches	production	active_rail	sandbox	absent	unchecked	unchecked	us	house
+C2_release_approval	given	paddle	overlay	sandbox	false	mismatch	unset_node_test	active_rail	sandbox	invalid	checked	checked	us_territory	house
+C2_release_approval	refused	polar	redirect	sandbox	true	mismatch	production	active_rail	live	typo_suggested	unchecked	unchecked	us_territory	creator
+C1_data_accuracy	given	whop	redirect	live	true	unset	preview	active_rail	sandbox	valid	unchecked	unchecked	non_us	house
+C3_revenue_split	forked	whop	redirect	sandbox	false	matches	unset_node_test	active_rail	live	typo_suggested	checked	checked	us	creator
+C3_revenue_split	refused	creem	redirect	gated	true	unset	unset_node_test	active_rail	live	invalid	unchecked	unchecked	non_us	creator
+C1_data_accuracy	refused	polar	redirect	live	false	unset	development	active_rail	live	absent	checked	checked	us	house
+C2_release_approval	resolved_by_set	whop	redirect	gated	false	unset	production	active_rail	sandbox	absent	unchecked	checked	us_territory	creator
+C3_revenue_split	resolved_by_set	fungies	redirect	sandbox	true	mismatch	unset_node_prod	active_rail	sandbox	typo_suggested	checked	unchecked	us	house
+C3_revenue_split	given	paddle	redirect	sandbox	false	matches	preview	bare_slug_single	live	valid	unchecked	unchecked	us	creator
+C1_data_accuracy	forked	paddle	overlay	sandbox	true	matches	development	active_rail	sandbox	typo_suggested	unchecked	unchecked	non_us	creator
+C2_release_approval	forked	paddle	redirect	sandbox	true	mismatch	development	bare_slug_ambiguous	live	valid	unchecked	checked	us_territory	creator
+C1_data_accuracy	resolved_by_set	creem	redirect	sandbox	false	matches	development	active_rail	sandbox	invalid	checked	checked	us_territory	house
+C2_release_approval	refused	paddle	redirect	sandbox	false	matches	unset_node_prod	bare_slug_ambiguous	live	invalid	unchecked	unchecked	us	house
+C1_data_accuracy	resolved_by_set	paddle	redirect	sandbox	false	mismatch	preview	bare_slug_ambiguous	live	absent	checked	checked	non_us	creator
+C3_revenue_split	forked	paddle	redirect	live	false	unset	preview	release_hash_mismatch	live	invalid	unchecked	checked	us_territory	creator
+C2_release_approval	given	creem	redirect	gated	false	unset	preview	active_rail	live	typo_suggested	checked	checked	us	house
+C2_release_approval	resolved_by_set	paddle	redirect	live	false	unset	unset_node_test	bare_slug_ambiguous	live	valid	unchecked	checked	non_us	creator
+C1_data_accuracy	given	creem	redirect	sandbox	false	mismatch	unset_node_prod	active_rail	live	absent	checked	checked	us_territory	house
+C2_release_approval	forked	paddle	redirect	gated	true	unset	development	bare_slug_single	live	invalid	checked	checked	non_us	house
+C3_revenue_split	refused	polar	redirect	sandbox	true	matches	preview	active_rail	sandbox	valid	checked	unchecked	non_us	house
+C1_data_accuracy	given	paddle	redirect	live	true	unset	production	no_rails	live	valid	checked	unchecked	non_us	house
+C3_revenue_split	refused	paddle	redirect	sandbox	false	mismatch	development	no_rails	live	invalid	unchecked	checked	us_territory	creator
+C1_data_accuracy	forked	fungies	redirect	gated	false	unset	preview	active_rail	live	absent	unchecked	checked	non_us	creator
+C1_data_accuracy	forked	paddle	redirect	sandbox	false	matches	unset_node_test	no_rails	live	absent	unchecked	checked	us	house
+C2_release_approval	given	fungies	redirect	sandbox	false	matches	development	active_rail	live	valid	checked	unchecked	us_territory	house
+C1_data_accuracy	resolved_by_set	paddle	redirect	sandbox	true	mismatch	development	release_hash_mismatch	live	typo_suggested	checked	unchecked	us	house
+C3_revenue_split	refused	whop	redirect	sandbox	true	mismatch	development	active_rail	live	invalid	unchecked	checked	us_territory	creator
+C2_release_approval	forked	polar	redirect	gated	false	unset	unset_node_prod	active_rail	live	invalid	unchecked	unchecked	non_us	house
+C1_data_accuracy	resolved_by_set	paddle	redirect	sandbox	true	mismatch	production	bare_slug_single	live	invalid	unchecked	unchecked	us_territory	house
+C2_release_approval	refused	paddle	redirect	sandbox	false	matches	production	release_hash_mismatch	live	valid	checked	checked	non_us	house
+C2_release_approval	refused	lemonsqueezy	redirect	sandbox	false	mismatch	preview	active_rail	live	typo_suggested	checked	unchecked	us_territory	house
+C3_revenue_split	refused	fungies	redirect	live	false	unset	production	active_rail	live	invalid	checked	unchecked	us	creator
+C2_release_approval	resolved_by_set	paddle	redirect	live	true	unset	preview	no_rails	live	typo_suggested	checked	checked	us	house
+C1_data_accuracy	given	paddle	redirect	gated	true	unset	unset_node_test	release_hash_mismatch	live	absent	checked	checked	us	house
+C3_revenue_split	resolved_by_set	fungies	redirect	sandbox	false	unset	unset_node_test	active_rail	live	typo_suggested	checked	checked	us	house
+C3_revenue_split	given	polar	redirect	gated	false	unset	unset_node_test	active_rail	live	absent	checked	checked	us	house
+C2_release_approval	refused	paddle	redirect	live	false	unset	unset_node_prod	bare_slug_single	live	absent	unchecked	checked	us	creator
+C1_data_accuracy	forked	creem	redirect	live	true	unset	production	active_rail	live	valid	checked	checked	us	house
+C3_revenue_split	forked	paddle	redirect	live	false	unset	unset_node_test	bare_slug_single	live	typo_suggested	checked	unchecked	us	creator
+C3_revenue_split	given	paddle	redirect	gated	false	unset	production	bare_slug_ambiguous	live	typo_suggested	checked	checked	us	house
+C3_revenue_split	refused	paddle	overlay	live	true	unset	unset_node_prod	active_rail	live	valid	unchecked	unchecked	us	house
+C1_data_accuracy	refused	whop	redirect	sandbox	true	mismatch	unset_node_prod	active_rail	sandbox	absent	checked	checked	us	house
+C1_data_accuracy	resolved_by_set	paddle	overlay	sandbox	false	mismatch	preview	active_rail	sandbox	absent	checked	checked	us	creator
+C2_release_approval	refused	paddle	redirect	sandbox	true	matches	unset_node_prod	no_rails	live	invalid	checked	checked	non_us	house
+C2_release_approval	given	lemonsqueezy	redirect	sandbox	false	mismatch	unset_node_test	active_rail	sandbox	invalid	unchecked	checked	non_us	house
+C1_data_accuracy	given	paddle	overlay	gated	true	unset	production	active_rail	sandbox	invalid	checked	unchecked	us_territory	house
+C3_revenue_split	given	paddle	redirect	live	false	unset	unset_node_prod	release_hash_mismatch	live	typo_suggested	checked	checked	non_us	creator
+C3_revenue_split	resolved_by_set	lemonsqueezy	redirect	live	false	unset	development	active_rail	sandbox	valid	unchecked	unchecked	us_territory	house
+C3_revenue_split	resolved_by_set	polar	redirect	sandbox	false	matches	production	active_rail	live	invalid	unchecked	unchecked	non_us	creator
+C3_revenue_split	resolved_by_set	paddle	redirect	gated	true	unset	development	no_rails	live	valid	unchecked	checked	us_territory	house

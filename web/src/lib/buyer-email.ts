@@ -44,13 +44,21 @@ export function buyerEmailState(
 }
 
 /**
+ * The optional marketing opt-in line. The purpose comes from the settings registry (delivery.buyer_marketing_purpose). The line says
+ * the download does not depend on it, because it does not.
+ */
+export function buyerMarketingText(purpose: string): string {
+  return `Optional: email me ` + purpose + ` Your download does not depend on this.`;
+}
+
+/**
  * The consent line, verbatim, with the promise from the registry: the usual delay (delivery.buyer_typical_minutes), the hour
  * after which the buyer is sent to support (delivery.buyer_support_after_hours), and the support address (email.reply_to).
- * The wording is the founder's text and must not be reworded.
+ * The required notice. It is NOT marketing: the marketing opt-in is a separate checkbox (see buyerMarketingText).
  */
 export function buyerConsentText(typicalMinutes: number, supportAfterHours: number, supportEmail: string): string {
   const window = supportAfterHours === 1 ? "1 hour" : `${supportAfterHours} hours`;
-  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand. We may also email you about this purchase and related updates. You can unsubscribe at any time.`;
+  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand.`;
 }
 
 /**

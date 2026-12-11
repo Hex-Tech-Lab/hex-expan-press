@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuyerEmailStep } from "../src/components/storefront/buyer-email-step";
-import { buyerConsentText } from "../src/lib/buyer-email";
+import { buyerConsentText, buyerMarketingText } from "../src/lib/buyer-email";
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ACTION = "/api/billing/checkout";
@@ -16,6 +16,7 @@ function render(initialAttribution?: Record<string, string>): string {
       domains: [...DEFAULT_GLOBAL.email_address.typo_domains],
       maxEmailLength: DEFAULT_GLOBAL.email_address.max_length,
       consentText: buyerConsentText(DEFAULT_GLOBAL.delivery.buyer_typical_minutes, DEFAULT_GLOBAL.delivery.buyer_support_after_hours, DEFAULT_GLOBAL.email.reply_to),
+      marketingText: buyerMarketingText(DEFAULT_GLOBAL.delivery.buyer_marketing_purpose),
       initialAttribution,
     }),
   );
@@ -43,7 +44,7 @@ describe("BuyerEmailStep initial render (Option A single-hop POST)", () => {
 
   it("shows the consent line verbatim, with the registry delivery promise", () => {
     expect(render()).toContain(
-      "ExpanPress will email your e-book to this address, usually within 2 minutes. If it has not arrived within 1 hour, email support@expanpress.com and we will send it by hand. We may also email you about this purchase and related updates. You can unsubscribe at any time.",
+      "ExpanPress will email your e-book to this address, usually within 2 minutes. If it has not arrived within 1 hour, email support@expanpress.com and we will send it by hand.",
     );
   });
 

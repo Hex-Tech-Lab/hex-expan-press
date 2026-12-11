@@ -45,7 +45,7 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
-const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
+const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`;
 
 function makeAdminClient(
   checkoutMode = "live",

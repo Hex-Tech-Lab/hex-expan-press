@@ -18,6 +18,8 @@ interface BuyerEmailStepProps {
   maxEmailLength: number;
   /** The consent line, built from the registry's delivery promise (see buyerConsentText). */
   consentText: string;
+  /** The optional marketing opt-in line, default unchecked (see buyerMarketingText). Its receipt is written only when checked. */
+  marketingText: string;
   /** Server-read attribution parameters from searchParams so SSR / no-JS POST preserves attribution. */
   initialAttribution?: Record<string, string>;
   /** The single rail the page labelled as merchant of record. Sent so the route charges that rail or answers 409 rail_changed. */
@@ -71,6 +73,7 @@ export function BuyerEmailStep({
   domains,
   maxEmailLength,
   consentText,
+  marketingText,
   initialAttribution = EMPTY_ATTRIBUTION,
   railProvider = null,
   paddleClient = null,
@@ -78,6 +81,8 @@ export function BuyerEmailStep({
   const [email, setEmail] = useState("");
   const [confirm, setConfirm] = useState("");
   const [consent, setConsent] = useState(true);
+  // The optional marketing opt-in is unchecked by default (never pre-ticked). The download does not depend on it.
+  const [marketing, setMarketing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
@@ -113,6 +118,7 @@ export function BuyerEmailStep({
           buyer_email: email.trim(),
           buyer_email_confirm: confirm.trim(),
           buyer_consent: consent,
+          buyer_marketing_optin: marketing,
           ...attribution,
         }),
       });
@@ -208,6 +214,18 @@ export function BuyerEmailStep({
             className="mt-1 h-4 w-4 shrink-0 accent-[#2A2A2A]"
           />
           <span>{consentText}</span>
+        </label>
+
+        <label className="flex items-start gap-3 text-sm text-gray-700 leading-relaxed">
+          <input
+            type="checkbox"
+            name="buyer_marketing_optin"
+            value="true"
+            checked={marketing}
+            onChange={(event) => setMarketing(event.target.checked)}
+            className="mt-1 h-4 w-4 shrink-0 accent-[#2A2A2A]"
+          />
+          <span>{marketingText}</span>
         </label>
 
         {errorMessage && (

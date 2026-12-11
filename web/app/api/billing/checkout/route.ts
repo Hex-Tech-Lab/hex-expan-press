@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
 import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
@@ -11,6 +12,11 @@ import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
 import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
+import {
+  buildBuyerConsentReceipts,
+  ConsentReceiptNoticeMissingError,
+  persistBuyerConsentReceipts,
+} from "../../../../src/lib/buyer-consent-receipt";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import {
   buildAttributionRef,
@@ -189,10 +195,66 @@ async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedP
   return null;
 }
 
+const NOTICE_REQUIRED_MESSAGE = "Accept the purchase notice to continue. The download link for this purchase is sent to your email.";
+const CONSENT_RECEIPT_UNAVAILABLE = "Checkout is temporarily unavailable. Please try again shortly.";
+
+const WHOP_CONSENT_NOT_ON_RECORD =
+  "This purchase cannot continue because the buyer's consent is not on record. Reload the page and try again.";
+
+/**
+ * Records the buyer's consents server-side BEFORE any provider redirect or overlay payload is returned (GDPR Article 7(1)).
+ * The caller has already refused a request without the accepted purchase notice (handleCheckout, before any lookup).
+ * Returns a refusal, or null when the receipts are stored and checkout may continue. Nothing is swallowed; every fault goes
+ * through reportPaymentFault, which logs it and sends it to Sentry:
+ * - Write failure, or no stored notice receipt on a rail other than Whop: 503 consent_receipt_unavailable with Retry-After.
+ * - No stored notice receipt on Whop: 409 whop_consent_not_persisted (the sale's consent is not on record).
+ * The marketing receipt is written only when the buyer opted in. Its absence never refuses checkout.
+ * A HEAD probe (persist = false) gets the same checks but writes nothing: a probe is not a buyer action.
+ */
+async function recordBuyerConsent(args: {
+  supabase: SupabaseAdmin;
+  product: string;
+  productId: string;
+  provider: string;
+  marketingOptIn: boolean;
+  persist: boolean;
+}): Promise<NextResponse | null> {
+  if (!args.persist) return null;
+  const rows = buildBuyerConsentReceipts({
+    saleIntentId: randomUUID(),
+    productId: args.productId,
+    provider: args.provider,
+    recordedAtMs: Date.now(),
+    notice: { textVersion: GLOBAL.delivery.buyer_notice_text_version, purpose: GLOBAL.delivery.buyer_notice_purpose },
+    marketing: {
+      textVersion: GLOBAL.delivery.buyer_marketing_text_version,
+      purpose: GLOBAL.delivery.buyer_marketing_purpose,
+      optedIn: args.marketingOptIn,
+    },
+  });
+
+  try {
+    await persistBuyerConsentReceipts(args.supabase, rows);
+    return null;
+  } catch (err) {
+    const noticeMissing = err instanceof ConsentReceiptNoticeMissingError;
+    reportPaymentFault(err, {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: noticeMissing ? "consent_receipt_notice_missing" : "consent_receipt_write_failed" },
+    });
+    if (noticeMissing && args.provider === "whop") {
+      return jsonError(409, WHOP_CONSENT_NOT_ON_RECORD, "whop_consent_not_persisted");
+    }
+    return retryAfterUnavailable(CONSENT_RECEIPT_UNAVAILABLE, "consent_receipt_unavailable", GLOBAL.payments.checkout_db_retry_after_seconds);
+  }
+}
+
 async function handleCheckout(
   request: NextRequest,
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
+  persistReceipts: boolean,
 ): Promise<NextResponse> {
   const geoErr = buyerCountryError(request);
   if (geoErr) return geoErr;
@@ -206,8 +268,12 @@ async function handleCheckout(
 
   if (!buyer.ok) return jsonError(400, buyer.error, buyer.code);
 
+  // The required purchase notice gates checkout before any lookup: a request without it reads and writes nothing.
+  if (buyer.value.consent !== true) return jsonError(400, NOTICE_REQUIRED_MESSAGE, "buyer_notice_required");
+
   let dbRails: CheckoutRail[] = [];
   let resolvedProduct: ProductRow;
+  let adminClient: SupabaseAdmin | null = null;
   try {
     const supabase = await getSupabaseAdmin();
     if (!supabase) {
@@ -216,6 +282,7 @@ async function handleCheckout(
       Sentry.captureException(new Error("checkout: admin client unavailable"), { tags: { surface: "checkout_route", reason: "admin_client_unavailable" } });
       return jsonError(500, CONSENT_VERIFICATION_FAILED);
     }
+    adminClient = supabase;
 
     const lookup = await lookupProduct(supabase, product);
     if ("response" in lookup) return lookup.response;
@@ -399,6 +466,22 @@ async function handleCheckout(
     return jsonError(409, "The payment provider for this product has changed. Reload the page and try again.", "rail_changed");
   }
 
+  // The consent receipt is stored BEFORE the redirect URL or overlay payload is built and returned (GDPR Article 7(1)).
+  if (!adminClient) {
+    console.error(`[billing/checkout] admin client missing after gate for '${product}' — refusing checkout`);
+    Sentry.captureException(new Error("checkout: admin client missing before consent receipt"), { tags: { surface: "checkout_route", reason: "admin_client_missing_receipt" } });
+    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+  }
+  const consentRefusal = await recordBuyerConsent({
+    supabase: adminClient,
+    product,
+    productId: resolvedProduct.id,
+    provider: selectedRail.provider,
+    marketingOptIn: buyer.value.marketingOptIn === true,
+    persist: persistReceipts,
+  });
+  if (consentRefusal) return consentRefusal;
+
   const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
   const overlayRequested = redirectStatus === 303 && wantsCheckoutOverlayJson(request);
   const overlayPayload = overlayRequested
@@ -426,7 +509,7 @@ async function handleCheckout(
   return res;
 }
 
-export function GET(request: NextRequest): Promise<NextResponse> {
+function checkoutGet(request: NextRequest, persistReceipts: boolean): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
   return handleCheckout(
     request,
@@ -437,7 +520,12 @@ export function GET(request: NextRequest): Promise<NextResponse> {
       expectedRail: sp.get("rail")?.trim() || null,
     },
     302,
+    persistReceipts,
   );
+}
+
+export function GET(request: NextRequest): Promise<NextResponse> {
+  return checkoutGet(request, true);
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -445,10 +533,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (geoErr) return geoErr;
   const parsed = await parsePostBody(request);
   if (!parsed.ok) return parsed.response;
-  return handleCheckout(request, parsed.value, 303);
+  return handleCheckout(request, parsed.value, 303, true);
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {
-  const res = await GET(request);
+  const res = await checkoutGet(request, false);
   return new NextResponse(null, { status: res.status, headers: res.headers });
 }

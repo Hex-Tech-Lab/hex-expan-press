@@ -1,6 +1,7 @@
 // Fail-closed checkout contracts for a product with no price (409) and a product with no active payment rail (503 + Retry-After).
 // Neither path may write an order or label a provider: the router is never asked to pick a rail on either path.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
@@ -22,7 +23,7 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
-const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
+const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`;
 
 type Product = { id: string; creator_id: string; release_sha256: string; checkout_mode: string; price_usd?: unknown };
 
@@ -58,6 +59,7 @@ function adminClient(product: Product, rails: Array<Record<string, unknown>>) {
           }),
         };
       }
+      if (table === "buyer_consent_receipts") return consentReceiptsTableMock();
       if (table === "product_rails") {
         return {
           select: () => ({
