@@ -1,0 +1,98 @@
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_96cf291bee6385 470-481,483-484
+  s_0c865bbd36aa90::t_0a437e96b98346 2
+  s_0c865bbd36aa90::t_fd62e411b147b7 199-201,205-206,212,214-219,222-232,234-237,240,249-252,529
+  s_0c865bbd36aa90::t_a9877b7b504b52 15-19
+  s_0c865bbd36aa90::t_037b04bb352c7c 202-204,207-211,213,220,233,238-239,241-248
+  s_0c865bbd36aa90::t_278b5d366e8289 198,221,257,271-273,276,285,469,482,512,523,527-528,530,536,540
+docs/adr/0073-buyer-consent-receipts.md
+  s_0c865bbd36aa90::t_5bdc20e9a544e3 1-39
+supabase/migrations/20261211120000_buyer_consent_receipts.sql
+  s_0c865bbd36aa90::t_4f2065344fe8b8 1-49
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_0c865bbd36aa90::t_9a5e7685b4bcc4 150-164
+  s_0c865bbd36aa90::t_1973dcd66f9e11 190-192
+  s_0c865bbd36aa90::t_f3db9790e8a9db 50,52-53
+web/app/api/billing/checkout/__tests__/support/consent_receipts.ts
+  s_0c865bbd36aa90::t_0c5b2f8f158ed3 1-18
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_9458b969c05a7d 350-357
+  s_0c865bbd36aa90::t_55484d3bb2a561 1865-1869
+  s_0c865bbd36aa90::t_d1f900670eb730 868-872
+  s_0c865bbd36aa90::t_461f7af2b0bc8c 1797-1801
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_1563d63f3d55cb 435-436
+  s_0c865bbd36aa90::t_77059b853ddeaf 275,600,626,640-666
+  s_0c865bbd36aa90::t_be46da9b78d364 3,7,89,218,294,667-668,686
+web/src/components/storefront/buyer-email-step.tsx
+  s_0c865bbd36aa90::t_93274b19817292 76
+  s_0c865bbd36aa90::t_62dd5566b79201 84-85
+  s_0c865bbd36aa90::t_ff34ce897ed239 121
+  s_0c865bbd36aa90::t_fec8b3b0178d01 21-22
+  s_0c865bbd36aa90::t_bacf3d286764eb 219-230
+web/app/api/billing/checkout/__tests__/buyer_consent_receipt.test.ts
+  s_0c865bbd36aa90::t_9d3c42779cf2e4 1-19,33-127,129-190,193-301
+  s_0c865bbd36aa90::t_02b222cff64de1 20-30,32
+  s_0c865bbd36aa90::t_de15a269c1bc61 31,128,191-192,302-314
+web/src/lib/buyer-consent-receipt.ts
+  s_0c865bbd36aa90::t_983167b8967d7b 59-66
+  s_0c865bbd36aa90::t_17b8fcf1a42cd1 119-122
+  s_0c865bbd36aa90::t_060596eb1734f8 1-58,67-118,123-125
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_1ff500eee965dc 1837,1851-1854
+  s_0c865bbd36aa90::t_a03fdbde3f6187 100
+  s_0c865bbd36aa90::t_8105d90be02f37 1660,1667-1670
+  s_0c865bbd36aa90::t_b79159177e2679 1751,1754
+  s_0c865bbd36aa90::t_db2a42b5da5f86 9
+  s_0c865bbd36aa90::t_a5d9c579e1c57a 200-202
+  s_0c865bbd36aa90::t_ca482a9b75f2c4 230
+  s_0c865bbd36aa90::t_296be554e49d1c 98-99,101-102
+  s_0c865bbd36aa90::t_792524056a1d70 2136
+  s_0c865bbd36aa90::t_db6aa2f3651bc8 190,593,636,718,732,737,752,766,776,783,794,801,810,820,830,838,862,1007,1011,1040,1067,1381,1384,1458,1471,1508,1516,1523,1531,1538,1709,1769,1783,1795,1925,1947,1969,2023,2121
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_0c865bbd36aa90::t_89e7a74f2b81f6 7-8,25,41
+docs/testing/pairwise/billing_consent_checkout.rows.tsv
+  s_0c865bbd36aa90::t_4339dbbbe12cdc 1-53
+web/__tests__/buyer-email-step.client.test.ts
+  s_0c865bbd36aa90::t_dc13ac1af27220 18,43,165
+web/__tests__/buyer-email-step.test.ts
+  s_0c865bbd36aa90::t_1df87ab3746d44 5,19,47
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.oracle.ts
+  s_0c865bbd36aa90::t_a4e14c8d0af4d7 20,39,106-109
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_0c865bbd36aa90::t_485e64fcbb54bc 4,26,89
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_0c865bbd36aa90::t_7ef865dfe9f05b 4,60,70,351
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_0c865bbd36aa90::t_5fce4570158f30 6,84,105
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  s_0c865bbd36aa90::t_f692be87f31784 48
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_0c865bbd36aa90::t_52eb8a16c131cc 39
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_0c865bbd36aa90::t_cdd50385321c7e 4,26,62
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_4a671b34744071 6,119,153
+web/app/checkout/[productId]/page.tsx
+  s_0c865bbd36aa90::t_31709989f46607 17,153
+web/src/lib/__tests__/buyer-email.test.ts
+  s_0c865bbd36aa90::t_5239975c150033 100
+web/src/lib/buyer-email.ts
+  s_0c865bbd36aa90::t_d74cb8e45c75bd 46-53,57,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4859dee614189543fbde0ae43767a0c9154b41b0",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
