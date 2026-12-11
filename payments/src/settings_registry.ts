@@ -2827,7 +2827,8 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
 const malformedProviders = new Set<string>();
 
 /** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
- *  non-boolean `enabled` is reported, and the provider is forced OFF for a catalogue provider (see malformedProviders).
+ *  non-boolean `enabled` is reported, and the entry is forced OFF (see malformedProviders); applyLaunchSwitches then decides
+ *  the catalogue result.
  */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
@@ -2938,7 +2939,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   // Catalogue providers the file leaves out. Reported once, after the loop, as a single fault.
   const absent: string[] = [];
-  // Every catalogue provider is visited too, so a provider present in no source is reported (switch_missing). A file-only entry
+  // Every catalogue provider is visited too, so a catalogue provider with no switch is reported (switch_missing). A file-only entry
   // with no descriptor is deleted (not applied) and reported (descriptor_missing).
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
     const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);

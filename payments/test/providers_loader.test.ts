@@ -652,7 +652,7 @@ describe("review gaps: outcome of a missing switch, a secret-shaped key, and a b
     expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("SECRET_Marker");
   });
 
-  it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and the disk copy applies (whop stays ON from the routing config)", async () => {
+  it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and the disk copy applies", async () => {
     vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "   ");
     // The disk value replaces the catalogue value (paddle-signature), so the assertion shows the disk copy applied.
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", signature_header: "x-disk-sig" } } }) };
