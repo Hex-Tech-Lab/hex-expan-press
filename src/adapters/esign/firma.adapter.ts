@@ -538,14 +538,14 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
     // A malformed base URL is a configuration fault. It throws here, before the outage wrap below, so it never reads as an outage.
+    // The endpoint, credentials and body are built here, outside the outage wrap: a missing or malformed FIRMA_API_KEY or base
+    // URL is a configuration fault and must not be classified as a provider outage.
     const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`).toString();
+    const headers = this.authHeaders();
+    const payload = JSON.stringify(body);
     let res: Response;
     try {
-      res = await this.fetchWithRelease(endpoint, {
-        method: "POST",
-        headers: this.authHeaders(),
-        body: JSON.stringify(body)
-      });
+      res = await this.fetchWithRelease(endpoint, { method: "POST", headers, body: payload });
     } catch (cause) {
       // The Firma call itself failed in transport (fetch rejected, or the request aborted or timed out). That is a provider
       // outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
