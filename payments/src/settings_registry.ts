@@ -2782,13 +2782,13 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF and reported at error
- *  level, and a non-object entry is dropped. This function adds no provider the file lacks: applyLaunchSwitches takes an
- *  absent catalogue provider from the catalogue, with its on or off state from the routing config. */
 // Providers whose providers.json entry is malformed. applyLaunchSwitches forces them OFF whatever the routing config says
 // (fail closed: a malformed entry must never switch a provider on). Cleared at the start of loadPaymentProviders.
 const malformedProviders = new Set<string>();
 
+/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF and reported at error
+ *  level, and a non-object entry is dropped. This function adds no provider the file lacks: applyLaunchSwitches takes an
+ *  absent catalogue provider from the catalogue, with its on or off state from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {

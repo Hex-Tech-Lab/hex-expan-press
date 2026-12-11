@@ -931,8 +931,18 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toBe("FIRMA_API_KEY contains a control character (configuration fault)");
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
     expect(err.message).not.toContain("X-Injected");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gives a FIRMA_API_KEY with a non-ASCII character (a pasted curly quote) no status and sends no request", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key\u201d");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
     expect(err.status).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
