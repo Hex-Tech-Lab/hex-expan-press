@@ -47,14 +47,28 @@ describe("ConsentReceiptRowsSchema", () => {
     expect(ConsentReceiptRowsSchema.safeParse(badKind).success).toBe(false);
   });
 
-  it("refuses a non-integer or negative moment of consent", () => {
+  it("refuses a non-integer, zero or negative moment of consent", () => {
     const fractional = validRows();
     fractional[0].recorded_at_ms = 1.5;
     expect(ConsentReceiptRowsSchema.safeParse(fractional).success).toBe(false);
 
+    const zero = validRows();
+    zero[0].recorded_at_ms = 0;
+    expect(ConsentReceiptRowsSchema.safeParse(zero).success).toBe(false);
+
     const negative = validRows();
     negative[0].recorded_at_ms = -1;
     expect(ConsentReceiptRowsSchema.safeParse(negative).success).toBe(false);
+  });
+
+  it("refuses a blank text version and an empty purposes list, the evidence of what the buyer agreed to", () => {
+    const blankText = validRows();
+    blankText[0].consent_text_version = "   ";
+    expect(ConsentReceiptRowsSchema.safeParse(blankText).success).toBe(false);
+
+    const noPurpose = validRows();
+    noPurpose[0].purposes = [];
+    expect(ConsentReceiptRowsSchema.safeParse(noPurpose).success).toBe(false);
   });
 });
 
@@ -66,6 +80,23 @@ describe("persistBuyerConsentReceipts validation", () => {
 
     await expect(persistBuyerConsentReceipts(supabase, bad)).rejects.toBeInstanceOf(ConsentReceiptWriteError);
     expect(from).not.toHaveBeenCalled();
+  });
+
+  it("throws ConsentReceiptWriteError when the database stores fewer rows than were sent", async () => {
+    const rows = buildBuyerConsentReceipts({
+      saleIntentId: "intent-2",
+      productId: "product-1",
+      provider: "paddle",
+      recordedAtMs: 1_765_500_000_000,
+      notice: { textVersion: "v1", purpose: "purchase notice" },
+      marketing: { textVersion: "v1", purpose: "marketing", optedIn: true },
+    });
+    const { supabase } = fakeSupabase({
+      data: [{ id: "r1", consent_kind: NOTICE_CONSENT_KIND }],
+      error: null,
+    });
+
+    await expect(persistBuyerConsentReceipts(supabase, rows)).rejects.toThrow("stored 1 of 2 rows");
   });
 
   it("inserts valid rows and returns the stored notice receipt", async () => {
