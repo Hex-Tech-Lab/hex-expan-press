@@ -386,7 +386,7 @@ describe("MatrixRouter without Redis reports the breaker as off", () => {
 
 // Production refuses to route without Redis, instead of running with no breaker. The runtime is read through
 // isProductionDeployment (settings registry): VERCEL_ENV decides when set, otherwise NODE_ENV. Each test sets and restores both.
-describe("MatrixRouter without Redis in production refuses to route", () => {
+describe("MatrixRouter without Redis refuses unless the explicit no-op mode is \"true\" in a non-deployed runtime", () => {
   const savedVercelEnv = process.env.VERCEL_ENV;
   const savedNodeEnv = process.env.NODE_ENV;
   const savedNoopMode = process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];

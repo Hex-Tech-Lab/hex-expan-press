@@ -47,12 +47,23 @@ export class MatrixRouter {
     return isRedisRestConfigured();
   }
 
-  // The mode is read on every entry point, so a missing or invalid setting refuses even while Redis is configured. A
-  // deployed runtime with no Redis is refused below. Only the explicit non-deployed no-op ("true") gets past the refusal.
+  // The mode is read on every entry point, so a missing or invalid setting refuses even while Redis is configured. Only a mode
+  // that matrixRouterMode returns as unconfiguredNoop gets past the no-Redis refusal; matrixRouterMode itself refuses "true" on a
+  // deployed runtime.
   private static modeOrRefuse(namespace: string, contextId: string): boolean {
     const mode = matrixRouterMode();
     if (!mode.ok) throw new MatrixRouterUnavailableError(namespace, contextId, "config_missing");
     return mode.unconfiguredNoop;
+  }
+
+  // The one no-Redis path for every entry point. Returns false when Redis is configured (the caller goes on to Redis). Without Redis
+  // it returns true for the explicit no-op and refuses in every other case.
+  private static takeNoRedisPath(namespace: string, contextId: string, operation: string): boolean {
+    const noopAllowed = this.modeOrRefuse(namespace, contextId);
+    if (this.isRedisConfigured()) return false;
+    if (!noopAllowed) this.refuseWithoutRedis(namespace, contextId, operation);
+    this.reportUnconfigured();
+    return true;
   }
 
   // Without Redis the breaker keeps no state, so it cannot trip on an outage. The explicit no-op is reported once per process
@@ -123,12 +134,7 @@ export class MatrixRouter {
     routes: ProviderRoute[],
     nowMs: number,
   ): Promise<LoadDownStateResult> {
-    const noopAllowed = this.modeOrRefuse(namespace, id);
-    if (!this.isRedisConfigured()) {
-      if (!noopAllowed) this.refuseWithoutRedis(namespace, id, "loadDownState");
-      this.reportUnconfigured();
-      return { down: {}, degraded: false };
-    }
+    if (this.takeNoRedisPath(namespace, id, "loadDownState")) return { down: {}, degraded: false };
     const providers = [...new Set(routes.map((r) => r.provider))];
     let legacyRaw: string | null;
     let providerRaws: (string | null)[];
@@ -183,12 +189,7 @@ export class MatrixRouter {
    * MatrixRouterUnavailableError.
    */
   private static async nextIndex(namespace: string, id: string): Promise<number> {
-    const noopAllowed = this.modeOrRefuse(namespace, id);
-    if (!this.isRedisConfigured()) {
-      if (!noopAllowed) this.refuseWithoutRedis(namespace, id, "nextIndex");
-      this.reportUnconfigured();
-      return 0;
-    }
+    if (this.takeNoRedisPath(namespace, id, "nextIndex")) return 0;
     let value: number;
     try {
       value = await expanRedis.incr(this.counterKey(namespace, id));
@@ -254,12 +255,7 @@ export class MatrixRouter {
    * MatrixRouterUnavailableError (refused, reported) unless the explicit non-deployed no-op mode is set, which returns "breaker_off".
    */
   public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<MarkProviderDownResult> {
-    const noopAllowed = this.modeOrRefuse(namespace, contextId);
-    if (!this.isRedisConfigured()) {
-      if (!noopAllowed) this.refuseWithoutRedis(namespace, contextId, "markProviderDown");
-      this.reportUnconfigured();
-      return { status: "breaker_off" };
-    }
+    if (this.takeNoRedisPath(namespace, contextId, "markProviderDown")) return { status: "breaker_off" };
     const now = new Date();
     const safeDurationMs = Number.isFinite(durationMs) ? durationMs : DEFAULT_DOWN_MS;
     // ExpanRedisClient.set supports EX (integer seconds), not PX; keep exact ms expiry inside JSON.
