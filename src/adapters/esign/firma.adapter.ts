@@ -664,12 +664,18 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
   /** The create may or may not exist at Firma. It is looked up by the attempt marker. It is never created again from here. */
   private async reconcile(attemptId: string, reason: string, keptRequestId?: string): Promise<CreateEnvelopeResult> {
-    let found: Array<{ id: string; recipientId: string | undefined }>;
+    let lookup: { matches: Array<{ id: string; recipientId: string | undefined }>; malformed: number };
     try {
-      found = await this.findByMarker(attemptId);
+      lookup = await this.findByMarker(attemptId);
     } catch (lookupErr) {
       return this.unknownOutcome(attemptId, `${reason}; lookup by marker failed: ${describeError(lookupErr)}`, "reconcile_lookup_failed", lookupErr);
     }
+    // An item that cannot be matched may be the very request that carries the marker. Read as "absent", it would allow a second create,
+    // so any malformed item leaves the outcome unknown, whether or not valid matches were found.
+    if (lookup.malformed > 0) {
+      return this.unknownOutcome(attemptId, `${reason}; the lookup returned ${lookup.malformed} item(s) without a string id or name, so the marker match cannot be ruled out`, "reconcile_malformed_items");
+    }
+    const found = lookup.matches;
     if (found.length > 1) {
       // Two requests carry one marker: the adapter sent two creates for one attempt, which it never does. Fail loud; the caller must not act.
       return this.unknownOutcome(attemptId, `${reason}; ${found.length} requests carry this marker`, "reconcile_duplicate_marker");
@@ -702,7 +708,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   }
 
   /** Looks up signing requests whose name carries the attempt marker (Firma: partial, case-insensitive name filter). */
-  private async findByMarker(attemptId: string): Promise<Array<{ id: string; recipientId: string | undefined }>> {
+  private async findByMarker(attemptId: string): Promise<{ matches: Array<{ id: string; recipientId: string | undefined }>; malformed: number }> {
     const url = new URL(`${this.base()}/signing-requests`);
     url.searchParams.set("name", attemptId);
     const res = await this.fetchWithRelease(url.toString(), {
@@ -714,23 +720,16 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (!Array.isArray(page?.results)) throw new Error("Firma signing-request lookup returned no results array");
     type ListItem = { id?: unknown; name?: unknown; recipients?: Array<{ id?: unknown }> };
     const items = page.results as ListItem[];
-    // A list item without a string id or name cannot be matched, so it is dropped. Counted and reported, never silent:
-    // a dropped match would make reconcile report "not created" and allow a second create.
+    // A list item without a string id or name cannot be matched. It is counted and returned, and reconcile treats any such item as
+    // an unknown outcome. Dropping it silently would let reconcile read "no request carries the marker" and allow a second create.
     const malformed = items.filter((item) => typeof item.id !== "string" || typeof item.name !== "string").length;
-    if (malformed > 0) {
-      reportPaymentFault(new Error(`Firma signing-request lookup returned ${malformed} item(s) without a string id or name`), {
-        area: "esign.create",
-        tags: { path: "lookup_malformed_items", provider: "firma" },
-        level: "warning",
-        extra: { attemptId, malformed },
-      });
-    }
-    return items
+    const matches = items
       .filter((item) => typeof item.id === "string" && typeof item.name === "string" && item.name.includes(attemptId))
       .map((item) => {
         const recipient = item.recipients?.[0]?.id;
         return { id: item.id as string, recipientId: typeof recipient === "string" ? recipient : undefined };
       });
+    return { matches, malformed };
   }
 
   /** Runs one attempt-store write. A failed write is reported and does not change the outcome the caller is returning. */

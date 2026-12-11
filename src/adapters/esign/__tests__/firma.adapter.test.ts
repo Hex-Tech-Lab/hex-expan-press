@@ -1215,7 +1215,10 @@ describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation b
     );
   });
 
-  it("a lookup item without a string id or name is dropped and reported, so the attempt is not silently recorded as absent", async () => {
+  it.each([
+    { label: "with zero valid matches", results: (marker: string) => [{ name: marker }] },
+    { label: "beside one valid match", results: (marker: string) => [{ name: marker }, { id: "sr_valid", name: marker, recipients: [{ id: "rcp_valid" }] }] },
+  ])("a lookup item without a string id or name ($label) is fail-closed: unresolved and reported, never recorded as absent and never retried", async ({ results }) => {
     let marker = "";
     const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -1224,16 +1227,21 @@ describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation b
         throw abortError();
       }
       if (url.pathname.endsWith("/signing-requests")) {
-        return Response.json({ results: [{ name: marker }], pagination: { current_page: 1, page_size: 50, total_count: 1, total_pages: 1 } });
+        return Response.json({ results: results(marker), pagination: { current_page: 1, page_size: 50, total_count: 2, total_pages: 1 } });
       }
       throw new Error(`unexpected request ${url.pathname}`);
     });
     vi.stubGlobal("fetch", fetchMock);
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect(err).toBeInstanceOf(EsignCreateOutcomeUnknownError);
+    expect((err as EsignCreateOutcomeUnknownError).retryable).toBe(false);
+    expect(store.markUnresolved).toHaveBeenCalledWith(attemptOf(), expect.stringContaining("without a string id or name"));
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+    expect(store.markCreated).not.toHaveBeenCalled();
+    expect(createUrls(fetchMock)).toHaveLength(1);
     expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
       expect.any(Error),
-      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "lookup_malformed_items" }) }),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "reconcile_malformed_items" }) }),
     );
   });
 
