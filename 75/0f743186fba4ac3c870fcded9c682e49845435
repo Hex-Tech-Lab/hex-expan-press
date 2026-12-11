@@ -1,0 +1,22 @@
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_b4983df38bab01 1984-1987
+  s_0c865bbd36aa90::t_5c2b50b557de75 1964-1983,1988-2011
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_0c865bbd36aa90::t_3d3efcb9854a86 940-953
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "750f743186fba4ac3c870fcded9c682e49845435",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
