@@ -24,6 +24,26 @@ describe("checkout routes: a configured provider with no rail is reported, not s
     );
   });
 
+  it("cascade mode with a configured provider that has no rail reports the drop and keeps the rest of the order", () => {
+    const cascade = { mode: "cascade", single: { primary: "whop", fallback: null }, distribute: { weights: [] }, cascade: { order: ["whop", "paddle"] }, two_d: { weights: [], cascade: [] } } as unknown as PaymentRouting;
+    const routes = checkoutRoutes([{ provider: "whop" }] as never, cascade);
+    expect(routes.map((r) => r.provider)).toEqual(["whop"]);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ provider: "paddle", path: "route_dropped" }) }),
+    );
+  });
+
+  it("two_d mode reports a cascade provider with no rail, not only the weighted ones", () => {
+    const twoD = { mode: "two_d", single: { primary: "whop", fallback: null }, distribute: { weights: [] }, cascade: { order: [] }, two_d: { weights: [{ provider: "whop", weight: 50 }], cascade: ["paddle"] } } as unknown as PaymentRouting;
+    const routes = checkoutRoutes([{ provider: "whop" }] as never, twoD);
+    expect(routes.map((r) => r.provider)).toEqual(["whop"]);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ provider: "paddle", path: "route_dropped" }) }),
+    );
+  });
+
   it("single mode with a configured fallback that has no rail reports the drop", () => {
     const single = { mode: "single", single: { primary: "whop", fallback: "paddle" }, distribute: { weights: [] }, cascade: { order: [] }, two_d: { weights: [], cascade: [] } } as unknown as PaymentRouting;
     const routes = checkoutRoutes([{ provider: "whop" }] as never, single);

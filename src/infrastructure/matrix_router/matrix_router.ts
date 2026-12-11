@@ -1,6 +1,7 @@
 import { expanRedis, isRedisRestConfigured } from "../redis/redis.client.ts";
 import { ProviderRoute } from "../../domain/settings/settings.port.ts";
 import { MatrixRouterUnavailableError } from "./matrix_router_errors.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any
@@ -49,6 +50,19 @@ export class MatrixRouter {
     return isRedisRestConfigured();
   }
 
+  // Without Redis the breaker keeps no state, so an outage never trips it. That is a configuration fault, not a quiet default:
+  // it is reported once per process at error level (Sentry), and every no-op site below calls this first.
+  private static unconfiguredReported = false;
+  private static reportUnconfigured(): void {
+    if (this.unconfiguredReported) return;
+    this.unconfiguredReported = true;
+    reportPaymentFault(new Error("Redis REST is not configured: the provider breaker keeps no state and cannot trip on an outage"), {
+      area: "matrix_router",
+      level: "error",
+      tags: { path: "breaker_disabled_no_redis" },
+    });
+  }
+
   private static redisKey(namespace: string, id: string): string {
     return `matrix:${namespace}:${id}`;
   }
@@ -74,7 +88,10 @@ export class MatrixRouter {
     routes: ProviderRoute[],
     nowMs: number,
   ): Promise<LoadDownStateResult> {
-    if (!this.isRedisConfigured()) return { down: {}, degraded: false };
+    if (!this.isRedisConfigured()) {
+      this.reportUnconfigured();
+      return { down: {}, degraded: false };
+    }
     const providers = [...new Set(routes.map((r) => r.provider))];
     try {
       const [legacyRaw, ...providerRaws] = await Promise.all([
@@ -123,7 +140,10 @@ export class MatrixRouter {
    * position (no lost update). The first call maps to index 0. A Redis failure is non-fatal and falls back to index 0.
    */
   private static async nextIndex(namespace: string, id: string): Promise<NextIndexResult> {
-    if (!this.isRedisConfigured()) return { index: 0, degraded: false };
+    if (!this.isRedisConfigured()) {
+      this.reportUnconfigured();
+      return { index: 0, degraded: false };
+    }
     try {
       const value = await expanRedis.incr(this.counterKey(namespace, id));
       return { index: value - 1, degraded: false };
@@ -174,7 +194,10 @@ export class MatrixRouter {
   }
 
   public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<DegradedResult> {
-    if (!this.isRedisConfigured()) return { degraded: false };
+    if (!this.isRedisConfigured()) {
+      this.reportUnconfigured();
+      return { degraded: false };
+    }
     const now = new Date();
     const safeDurationMs = Number.isFinite(durationMs) ? durationMs : DEFAULT_DOWN_MS;
     // ExpanRedisClient.set supports EX (integer seconds), not PX; keep exact ms expiry inside JSON.

@@ -9,8 +9,9 @@ export const ESIGN_CONFIG = {
   // Budget for the terminal-reject audit insert on the e-sign webhook (was payments.http_timeout_ms; same value, now B2B-owned).
   terminal_reject_audit_timeout_ms: 5000,
   // Firma HTTP deadlines (ms). The create-and-send deadline bounds the one call that is not idempotent. An expired deadline is a
-  // transport outage (503). Firma may still have created and sent the envelope, so a fallback provider must not be tried after
-  // a create-and-send timeout until Firma's idempotency is confirmed (KYC action). Phase one has no fallback (fallbacks: []).
+  // transport outage (503), and the router then tries the next route. Firma may already have created and sent the envelope, so a
+  // fallback must not be configured (ESIGN_FALLBACKS) until Firma's idempotency is confirmed. That is a deploy-time rule, not a
+  // code guard (KYC action). Phase one has no fallback (fallbacks: []).
   create_envelope_timeout_ms: 30_000,
   api_read_timeout_ms: 30_000,
   storage_fetch_timeout_ms: 15_000,
