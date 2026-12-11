@@ -18,14 +18,15 @@ const CANDIDATE_DIRS = [
 type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; data: Record<string, unknown> };
 
 // A settings file may be delivered whole as an environment variable, EXPAN_SETTINGS_<NAME> (for example EXPAN_SETTINGS_GLOBAL for
-// global.json). Deployed environments use this, so the settings are never in git. Parser error text is never reported, because it can
-// echo part of the settings into Sentry.
+// global.json). A deployment can supply a settings file this way without committing it to git. Parser error text is never
+// reported, because it can echo part of the settings into Sentry.
 function readRegistryEnv(name: string): RegistryRead | undefined {
   const envName = `EXPAN_SETTINGS_${name.replace(/\.json$/, "").toUpperCase()}`;
   const raw = process.env[envName];
   if (raw === undefined) return undefined;
   if (raw.trim() === "") {
-    registryFault(`${envName} is set but blank — ignored; the disk file or inline defaults apply`, "warning", "env_blank");
+    // A blank source the operator set is dropped, so it is an error in production (missingSettingsLevel), not a quiet warning.
+    registryFault(`${envName} is set but blank — ignored; the disk file or inline defaults apply`, missingSettingsLevel(), "env_blank");
     return undefined;
   }
   registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
@@ -1550,7 +1551,7 @@ function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
     // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is also
-    // reported as an error by readRegistryFile before this point. Env overrides (ADMIN_USER_IDS) must still apply.
+    // reported as an error by readRegistryResult before this point. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
@@ -2903,8 +2904,8 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. This is a KYC-wave
-// item (CLI Sentry initialisation), tracked in the internal handover, not in this repository.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Initialising Sentry
+// in the CLI scripts is an open item for the KYC wave.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",

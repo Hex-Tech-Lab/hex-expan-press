@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import path from "node:path";
 
 // Every registry fault must reach the fault reporter. The reporter is mocked, so these tests assert the call; console and Sentry output are not exercised.
 vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
-const fsState = vi.hoisted(() => ({ files: {} as Record<string, string> }));
+// exact: full paths, for a test that gives two candidate directories different contents.
+const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, exact: {} as Record<string, string> }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -13,11 +15,13 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     // providers.json is always test-controlled: a file on the real disk (in the main checkout) must never leak in.
     existsSync: (p: string) => {
+      if (p in fsState.exact) return true;
       if (find(p) !== undefined) return true;
       if (p.endsWith("/providers.json") || p.endsWith("/global.json")) return false;
       return actual.existsSync(p);
     },
     readFileSync: (p: string, enc: BufferEncoding) => {
+      if (p in fsState.exact) return fsState.exact[p];
       const k = find(p);
       return k !== undefined ? fsState.files[k] : actual.readFileSync(p, enc);
     },
@@ -28,6 +32,7 @@ import { allProvidersOff, parsePaymentProviders, DEFAULT_PAYMENT_PROVIDERS } fro
 
 beforeEach(() => {
   fsState.files = {};
+  fsState.exact = {};
   vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -525,5 +530,61 @@ describe("disk settings files: a parse failure never echoes file content", () =>
       expect((err as Error).message).not.toContain("secret_marker_value");
     }
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+});
+
+// The on/off state is asserted, not only the report. A test that checks only the fault report would still pass if a
+// failing source left the provider switched on.
+describe("fail-closed outcomes: the provider on/off state, not only the report", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("an invalid EXPAN_SETTINGS_PROVIDERS switches every provider OFF, even with a valid disk copy", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", '{"payments":');
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+
+  it("a valid JSON EXPAN_SETTINGS_PROVIDERS that is not an object switches every provider OFF", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "[]");
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+
+  it("EXPAN_SETTINGS_PROVIDERS wins over a disk copy", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", JSON.stringify({ payments: { creem: { enabled: false, route: "creem", signature_header: "x-env-sig" } } }));
+    fsState.files = { "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", signature_header: "x-disk-sig" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-env-sig");
+  });
+
+  it.each(["null", "[]", "5"])("a providers.json that parses to %s (not an object) switches every provider OFF", async (value) => {
+    fsState.files = { "providers.json": value };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+  });
+
+  it("a corrupt primary copy is not replaced by a valid secondary copy, and the secondary alone enables whop", async () => {
+    const repo = process.cwd();
+    const primary = path.join("/nonexistent-primary", "data", "settings", "providers.json");
+    const secondary = path.join(repo, "data", "settings", "providers.json");
+    fsState.exact[secondary] = JSON.stringify({ payments: { whop: { enabled: true, route: "whop" } } });
+    fsState.exact[primary] = "[]";
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue("/nonexistent-primary");
+    try {
+      const corrupt = await import("../src/settings_registry");
+      expect(corrupt.isEnabledPaymentProvider("whop")).toBe(false);
+      // Control: with the primary absent, the same secondary copy is read and whop is on. The OFF above is therefore
+      // caused by the corrupt primary, not by the secondary.
+      delete fsState.exact[primary];
+      vi.resetModules();
+      const control = await import("../src/settings_registry");
+      expect(control.isEnabledPaymentProvider("whop")).toBe(true);
+    } finally {
+      cwd.mockRestore();
+    }
   });
 });
