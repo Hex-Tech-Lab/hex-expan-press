@@ -367,6 +367,73 @@ describe("buyer consent receipt: write failure", () => {
   });
 });
 
+describe("buyer consent receipt: store faults on a non-Whop rail are refused and reported", () => {
+  it("refuses a non-Whop sale whose store returns no notice receipt: 503 consent_receipt_unavailable, no redirect, reported as consent_receipt_notice_missing", async () => {
+    testRouting.provider = "paddle";
+    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+      failure: null,
+      stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
+    });
+
+    const res = await GET(getRequest("&buyer_consent=true"));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_receipt_unavailable" });
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_db_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+    expect(events).not.toContain("redirect");
+    expect(faults.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: { path: "consent_receipt_notice_missing" } }),
+    );
+  });
+
+  it("refuses a store that returns zero rows for a sent batch: 503 consent_receipt_unavailable, no redirect, reported as consent_receipt_write_failed", async () => {
+    testRouting.provider = "paddle";
+    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+      failure: null,
+      stored: () => [],
+    });
+
+    const res = await GET(getRequest("&buyer_consent=true"));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_receipt_unavailable" });
+    expect(res.headers.get("location")).toBeNull();
+    expect(events).not.toContain("redirect");
+    expect(faults.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("stored 0 of 1 rows") }),
+      expect.objectContaining({ tags: { path: "consent_receipt_write_failed" } }),
+    );
+  });
+
+  it("reports an insert that throws (rather than returning an error) and refuses with 503, with no redirect", async () => {
+    testRouting.provider = "paddle";
+    const base = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    adminModule.mockAdminClient = {
+      from: (table: string) =>
+        table === "buyer_consent_receipts"
+          ? {
+              insert: () => {
+                throw new Error("connection reset (test)");
+              },
+            }
+          : base.from(table),
+    };
+
+    const res = await GET(getRequest("&buyer_consent=true"));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_receipt_unavailable" });
+    expect(res.headers.get("location")).toBeNull();
+    expect(events).not.toContain("redirect");
+    expect(faults.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("insert threw") }),
+      expect.objectContaining({ tags: { path: "consent_receipt_write_failed" } }),
+    );
+  });
+});
+
 describe("buyer consent receipt: a HEAD probe is not a buyer action", () => {
   it("answers HEAD like GET (302) but writes no receipt, even when the notice is in the query", async () => {
     testRouting.provider = "paddle";

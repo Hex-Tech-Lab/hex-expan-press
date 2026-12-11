@@ -48,6 +48,16 @@ describe("ConsentReceiptRowsSchema", () => {
     expect(ConsentReceiptRowsSchema.safeParse(badKind).success).toBe(false);
   });
 
+  it("refuses a blank or whitespace-only sale intent, product or provider, as the table's btrim check does", () => {
+    for (const field of ["sale_intent_id", "product_id", "provider"] as const) {
+      for (const blank of ["", "   ", "\t"]) {
+        const rows = validRows();
+        rows[0][field] = blank;
+        expect(ConsentReceiptRowsSchema.safeParse(rows).success, `${field} ${JSON.stringify(blank)}`).toBe(false);
+      }
+    }
+  });
+
   it("refuses a non-integer, zero or negative moment of consent", () => {
     const fractional = validRows();
     fractional[0].recorded_at_ms = 1.5;
@@ -121,6 +131,30 @@ describe("persistBuyerConsentReceipts validation", () => {
     });
 
     await expect(persistBuyerConsentReceipts(supabase, rows)).rejects.toThrow("stored 1 of 2 rows");
+  });
+
+  it("throws ConsentReceiptWriteError when the insert stores zero rows", async () => {
+    const { supabase, insert } = fakeSupabase({ data: [], error: null });
+
+    await expect(persistBuyerConsentReceipts(supabase, validRows().slice(0, 1))).rejects.toThrow("stored 0 of 1 rows");
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps a throw from the insert call itself in ConsentReceiptWriteError, keeping the cause", async () => {
+    const cause = new Error("connection reset (test)");
+    const supabase = {
+      from: () => ({
+        insert: () => {
+          throw cause;
+        },
+      }),
+    } as never;
+
+    const err = await persistBuyerConsentReceipts(supabase, validRows().slice(0, 1)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConsentReceiptWriteError);
+    expect(err).not.toBeInstanceOf(ConsentReceiptValidationError);
+    expect((err as Error).message).toBe("buyer consent receipt insert threw");
+    expect((err as Error).cause).toBe(cause);
   });
 
   it("inserts valid rows and returns the stored notice receipt", async () => {

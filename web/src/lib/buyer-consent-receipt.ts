@@ -37,9 +37,10 @@ export interface ConsentReceiptRow {
 export const ConsentReceiptRowsSchema = z
   .array(
     z.object({
-      sale_intent_id: z.string().min(1),
-      product_id: z.string().min(1),
-      provider: z.string().min(1),
+      // Non-blank after trimming, matching the table's btrim check on provider (min(1) let a whitespace-only value through).
+      sale_intent_id: z.string().regex(/\S/),
+      product_id: z.string().regex(/\S/),
+      provider: z.string().regex(/\S/),
       consent_kind: z.enum([NOTICE_CONSENT_KIND, MARKETING_CONSENT_KIND] as const),
       granted: z.literal(true),
       // Matches the table checks: consent_text_version is non-blank, purposes is non-empty, recorded_at_ms is positive.
