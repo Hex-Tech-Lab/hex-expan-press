@@ -654,7 +654,7 @@ describe("review gaps: outcome of a missing switch, a secret-shaped key, and a b
 
   it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and the disk copy applies (whop stays ON from the routing config)", async () => {
     vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "   ");
-    // paddle's signature header is set only by the disk copy, so the assertion shows the disk copy applied.
+    // The disk value replaces the catalogue value (paddle-signature), so the assertion shows the disk copy applied.
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", signature_header: "x-disk-sig" } } }) };
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
@@ -706,6 +706,50 @@ describe("review gaps: a base URL must be HTTPS, and a file-supplied provider na
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("SECRET_Marker");
+  });
+});
+
+describe("review gaps: the routing config wins over a disagreeing file, and an invalid global env source falls back and reports", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("providers.json enabled:false for whop (routing ON) keeps whop ON: the routing config wins, and the disagreement is reported", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: false, route: "whop" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_disagrees", provider: "whop" }) }),
+    );
+  });
+
+  it("an invalid EXPAN_SETTINGS_GLOBAL falls back to the inline global defaults and is reported as env_invalid_json", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", '{"paths":');
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.GLOBAL.paths.cache_dir).toBe("data/cache");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "env_invalid_json" }) }),
+    );
+  });
+});
+
+describe("review gaps: a file-only, secret-shaped provider key with enabled true never reaches a report", () => {
+  it("the name is reported by length only on the descriptor-missing path, and the provider stays OFF", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { "SECRET_Marker-Key!": { enabled: true, route: "x" } } }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("SECRET_Marker-Key!")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("SECRET_Marker");
   });

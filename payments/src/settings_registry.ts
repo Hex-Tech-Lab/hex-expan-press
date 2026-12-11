@@ -89,7 +89,7 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 
 function faultFallback(file: string, why: string): void {
   // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
-  // by section. A key the file omits takes its inline default with no report: an open item, not yet fixed.
+  // by section. A key the file omits takes its inline default with no report.
   registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
 }
 
@@ -2833,7 +2833,7 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
     if (name === "__proto__") {
-      registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", name);
+      registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", providerLabel(name));
       continue;
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -2905,7 +2905,7 @@ function overlayDescriptor(
     }
     // A non-null catalogue value fixes the kind (string, number, boolean, array, object). A catalogue-null field accepts only a
     // string. Objects merge key by key, and a key the catalogue does not define is rejected.
-    // A base URL is a URL: a non-HTTPS or malformed value is rejected, so a Whop key is never sent to an unverified endpoint.
+    // A base URL is a URL: a non-HTTPS or malformed value is rejected, so a cleartext base URL is rejected.
     if ((at === "base_urls" || at.startsWith("base_urls.")) && !isHttpsUrl(v)) {
       rejected.push(at);
       continue;
@@ -2922,7 +2922,6 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see fault_reporter.ts).
-// That gap is an open item, not yet fixed.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2961,7 +2960,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       ) as unknown as PaymentProviderSetting;
     } else if (fileEntry) {
       // Without a catalogue descriptor no field can be checked, so the entry is not applied at all (fail closed).
-      registryFault(`providers.json '${name}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", name);
+      registryFault(`providers.json '${providerLabel(name)}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", providerLabel(name));
       delete out[name];
       base = undefined;
     } else {
@@ -2973,34 +2972,34 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     if (base) {
       const pc = base.product_id_column;
       if (typeof pc === "string" && !SAFE_COLUMN_RE.test(pc)) {
-        registryFault(`providers.json '${name}.product_id_column' is not a safe column name (length ${pc.length}) — catalogue value kept`, "error", "product_id_column_invalid", name);
+        registryFault(`providers.json '${providerLabel(name)}.product_id_column' is not a safe column name (length ${pc.length}) — catalogue value kept`, "error", "product_id_column_invalid", providerLabel(name));
         base = { ...base, product_id_column: catalogueEntry?.product_id_column ?? null };
       }
       const extra = base.extra_product_id_columns ?? [];
       const badExtra = extra.filter((c) => !(typeof c === "string" && SAFE_COLUMN_RE.test(c)));
       if (badExtra.length > 0) {
-        registryFault(`providers.json '${name}.extra_product_id_columns' has ${badExtra.length} unsafe name(s) (dropped; values not reported)`, "error", "extra_column_invalid", name);
+        registryFault(`providers.json '${providerLabel(name)}.extra_product_id_columns' has ${badExtra.length} unsafe name(s) (dropped; values not reported)`, "error", "extra_column_invalid", providerLabel(name));
         base = { ...base, extra_product_id_columns: extra.filter((c) => typeof c === "string" && SAFE_COLUMN_RE.test(c)) };
       }
       if (typeof base.display_name === "string" && base.display_name.trim() === "") {
-        registryFault(`providers.json '${name}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", name);
+        registryFault(`providers.json '${providerLabel(name)}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", providerLabel(name));
         base = { ...base, display_name: catalogueEntry?.display_name };
       }
     }
     if (inherited.length > 0) {
-      registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
+      registryFault(`providers.json '${providerLabel(name)}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", providerLabel(name));
     }
     if (rejected.length > 0) {
       registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
     }
     if (!sw) {
-      registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);
+      registryFault(`provider '${providerLabel(name)}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", providerLabel(name));
       if (base) out[name] = { ...base, enabled: false };
       else delete out[name];
       continue;
     }
     if (!base) {
-      registryFault(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", name);
+      registryFault(`provider '${providerLabel(name)}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", providerLabel(name));
       delete out[name];
       continue;
     }
