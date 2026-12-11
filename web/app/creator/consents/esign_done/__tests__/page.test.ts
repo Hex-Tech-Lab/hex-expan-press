@@ -85,7 +85,7 @@ describe("EsignDonePage", () => {
       error: null,
     });
     const html = renderToStaticMarkup(await EsignDonePage());
-    expect(html).toContain("Revenue-split agreement signed");
+    expect(html).toContain("Agreement signed");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 

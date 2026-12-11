@@ -192,7 +192,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, supportEm
               ) : (
                 <>
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
-                    Sign the revenue split agreement electronically with our e-signature provider, Firma.{" "}
+                    Sign the {ESIGN_CONFIG.agreement_title} electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
                   </p>
                   <form action={startPublisherAgreementAction} className="mt-4">

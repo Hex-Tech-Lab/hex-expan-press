@@ -12,7 +12,6 @@ const appEnv: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_URL: MOCK_URL,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "e2e-publishable",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-publishable",
-  NEXT_PUBLIC_SITE_ORIGIN: APP_URL,
   SENTRY_DSN: "",
   NEXT_PUBLIC_SENTRY_DSN: "",
   SENTRY_ORG: "",

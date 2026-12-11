@@ -8,8 +8,9 @@
  */
 export type EsignAttemptStatus = "pending" | "created" | "not_created" | "unresolved" | "reset";
 
-/** Statuses that block a new create for the same product (single active attempt, H2). A reset attempt no longer blocks. */
-export const ACTIVE_ATTEMPT_STATUSES: readonly EsignAttemptStatus[] = ["created", "unresolved"];
+/** Statuses that block a new create for the same product (single active attempt, H2). A reset attempt no longer blocks.
+ *  'pending' blocks too: a row left pending by a crash may already have an envelope at Firma, so only the manual reset clears it. */
+export const ACTIVE_ATTEMPT_STATUSES: readonly EsignAttemptStatus[] = ["pending", "created", "unresolved"];
 
 export interface EsignCreateAttemptStore {
   /** Records a new attempt as 'pending'. Must succeed before the provider is called. Throws on failure. */
