@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import { Agent as UndiciAgent } from "undici";
 import { FirmaAdapter, assertDialIsSafe, pinnedDispatcherFactory, pinnedDownloadFetch, pinnedLookupFor, type PinnedDispatcherFactory, type Pin } from "../firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
+import { ESIGN_CONFIG } from "../../../config/esign";
 
 const SECRET = "test-webhook-secret";
 
@@ -958,6 +959,7 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     process.env.FIRMA_API_KEY = "test_key";
     const fetchMock = vi.fn((_input: unknown, _init?: RequestInit) => Promise.reject(new TypeError("fetch failed")));
     vi.stubGlobal("fetch", fetchMock);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
     vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
     const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
@@ -965,6 +967,9 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+    // The deadline is the settings value, not a literal: a mutant that drops or changes it fails here.
+    expect(timeoutSpy).toHaveBeenCalledWith(ESIGN_CONFIG.create_envelope_timeout_ms);
+    timeoutSpy.mockRestore();
     delete process.env.FIRMA_API_KEY;
   });
 

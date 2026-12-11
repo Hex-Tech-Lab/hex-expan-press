@@ -348,3 +348,23 @@ describe("MatrixRouter cascade tier (weight-0 failover)", () => {
     );
   });
 });
+
+// The breaker with no Redis: it keeps no state, so it can never trip. That is reported as an error once per process (Sentry).
+vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
+
+describe("MatrixRouter without Redis reports the breaker as off", () => {
+  it("reports breaker_disabled_no_redis once, and the no-op still answers degraded false", async () => {
+    fake.configured = false;
+    vi.resetModules();
+    const { MatrixRouter: Fresh } = await import("../matrix_router.ts");
+    const { reportPaymentFault: report } = await import("../../../../payments/src/fault_reporter.ts");
+    vi.mocked(report).mockClear();
+
+    expect(await Fresh.markProviderDown(NS, CTX, "paddle")).toEqual({ degraded: false });
+    await Fresh.markProviderDown(NS, CTX, "polar");
+    const breakerReports = vi.mocked(report).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "breaker_disabled_no_redis");
+    expect(breakerReports).toHaveLength(1);
+    expect(breakerReports[0]?.[1]).toEqual(expect.objectContaining({ level: "error" }));
+    fake.configured = true;
+  });
+});
