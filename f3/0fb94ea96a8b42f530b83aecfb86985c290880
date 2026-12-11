@@ -1,0 +1,23 @@
+docs/testing/pairwise/unpriced_checkout.model.txt
+  s_0c865bbd36aa90::t_470c4bba59945a 9-10,14,20,28
+docs/testing/pairwise/unpriced_checkout.rows.tsv
+  s_0c865bbd36aa90::t_fc94981eb7b3c4 3,6-12
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_5b188ed8771686 32,70-73,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f30fb94ea96a8b42f530b83aecfb86985c290880",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
