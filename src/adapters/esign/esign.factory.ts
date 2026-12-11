@@ -112,8 +112,8 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
   const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
   if (unknown.length > 0) {
-    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built. That happens per envelope
-    // (create_esign_envelope.ts), not at startup, so the failure surfaces during a send. No startup check exists yet.
+    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built: per envelope
+    // (create_esign_envelope.ts) and per webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.
     const error = new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
     reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "provider_not_registered" } });
     throw error;

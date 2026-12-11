@@ -284,6 +284,21 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it("a missing providers.json still applies the routing switch: a rail switched off in the routing config stays off", async () => {
+    // The catalogue has whop ON. Only the routing switch turns it OFF, so a fallback that skips applyLaunchSwitches would fail here.
+    vi.doMock("../config/routing.ts", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../config/routing.ts")>();
+      return { ...actual, PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, whop: { enabled: false } } };
+    });
+    try {
+      fsState.files = {};
+      const m = await import("../src/settings_registry");
+      expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    } finally {
+      vi.doUnmock("../config/routing.ts");
+    }
+  });
+
   it("a switch with no descriptor is OFF and reported as descriptor_missing", async () => {
     // A switch that has no catalogue entry and no providers.json entry: the only way to reach descriptor_missing.
     vi.doMock("../config/routing.ts", async (importOriginal) => {
