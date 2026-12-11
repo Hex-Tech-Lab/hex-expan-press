@@ -1,0 +1,39 @@
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_aac135ba5ec202 24-33
+  s_0c865bbd36aa90::t_63864b0fb62339 7
+  s_0c865bbd36aa90::t_06c3b463bdf612 54-55
+  s_0c865bbd36aa90::t_71ba7af1fdc8e9 38,41,48,56
+src/config/esign.ts
+  s_0c865bbd36aa90::t_6d64cc6bf2481a 11-16
+src/adapters/esign/firma.adapter.ts
+  s_0c865bbd36aa90::t_0017dae4f683a9 401
+  s_0c865bbd36aa90::t_dda5101fdadb5b 10
+  s_0c865bbd36aa90::t_8dbe7c60a734bb 564-565
+  s_0c865bbd36aa90::t_fe93e6384f8bb2 166
+  s_0c865bbd36aa90::t_def253c2738647 553-558
+  s_0c865bbd36aa90::t_7d8b386c962309 314
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_2ec4d0fabdc3be 15-18
+  s_0c865bbd36aa90::t_c625f1d4e494bb 4-5
+  s_0c865bbd36aa90::t_a72a86c68f5d69 34,38,43-56,61
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_0c865bbd36aa90::t_6f8738ee032e9d 941,944-946,951
+  s_0c865bbd36aa90::t_9374f6d7beda02 940,943,947-950,952-953
+  s_0c865bbd36aa90::t_667d1622071e79 942
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8835a6dc65be367c868ac976fad058272d3c0714",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
