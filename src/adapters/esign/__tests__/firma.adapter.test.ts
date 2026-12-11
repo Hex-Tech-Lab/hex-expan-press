@@ -15,6 +15,32 @@ import { Agent as UndiciAgent } from "undici";
 import { FirmaAdapter, assertDialIsSafe, pinnedDispatcherFactory, pinnedDownloadFetch, pinnedLookupFor, type PinnedDispatcherFactory, type Pin } from "../firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
 import { ESIGN_CONFIG } from "../../../config/esign";
+import { EsignCreateOutcomeUnknownError, EsignCreateRetryableError } from "../../../domain/esign/esign_attempt.port.ts";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
+
+// Test world only: the attempt store is an in-memory fake (the real one needs the Supabase service role). Its calls are asserted.
+const store = vi.hoisted(() => ({
+  begin: vi.fn<(attempt: { attemptId: string; creatorId: string; createdAt: string }) => Promise<void>>(),
+  markCreated: vi.fn<(attemptId: string, providerRequestId: string) => Promise<void>>(),
+  markNotCreated: vi.fn<(attemptId: string, reason: string) => Promise<void>>(),
+  markUnresolved: vi.fn<(attemptId: string, reason: string) => Promise<void>>(),
+}));
+vi.mock("../esign_attempt_store.ts", () => ({
+  SupabaseEsignCreateAttemptStore: class {
+    begin = store.begin;
+    markCreated = store.markCreated;
+    markNotCreated = store.markNotCreated;
+    markUnresolved = store.markUnresolved;
+  },
+}));
+vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
+
+function resetStore(): void {
+  for (const method of [store.begin, store.markCreated, store.markNotCreated, store.markUnresolved]) {
+    method.mockReset();
+    method.mockResolvedValue(undefined);
+  }
+}
 
 const SECRET = "test-webhook-secret";
 
@@ -789,206 +815,410 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
   });
 });
 
-// The Firma create-and-send call is the provider's own request. Its transport failure carries status 503 (an outage for the
-// router). A failure in the agreement PDF fetch from storage is not the provider and carries no status.
-describe("FirmaAdapter.createEnvelope: which failures are provider outages", () => {
-  const command = {
-    agreementPath: "agreements/ann.pdf",
-    signers: [{ name: "Ann Lee", email: "ann@example.com" }],
-    metadata: {},
-    redirectUrl: "https://example.com/done",
-    webhookUrl: "https://example.com/webhook",
-  };
+// createEnvelope (T7): the create is at-most-once. Every attempt is recorded before the call. An ambiguous outcome is reconciled by
+// the attempt marker, never by a second create. Test world only: the attempt store is an in-memory fake, and the fault reporter is a mock.
+const MARKER_PREFIX = "Creator Revenue-Split Agreement ";
+const CREATOR_ID = "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const command = {
+  agreementPath: "agreements/ann.pdf",
+  signers: [{ name: "Ann Lee", email: "ann@example.com" }],
+  metadata: { userId: CREATOR_ID },
+  redirectUrl: "https://example.com/done",
+  webhookUrl: "https://example.com/webhook",
+};
 
+type Stored = { id: string; name: string; recipientId: string };
+type CallLog = { mock: { calls: unknown[][] } };
+
+function adapterWithPdf(): FirmaAdapter {
+  const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+  vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1, 2, 3]));
+  return adapter;
+}
+
+/** The attempt marker the adapter put in the request name. */
+function markerOf(init: RequestInit | undefined): string {
+  const name = (JSON.parse(String(init?.body)) as { name: string }).name;
+  return name.slice(MARKER_PREFIX.length);
+}
+
+/** The attempt id the adapter recorded for the (first) call in this test. */
+function attemptOf(): string {
+  const [attempt] = store.begin.mock.calls[0] ?? [];
+  if (!attempt) throw new Error("no attempt was recorded");
+  return attempt.attemptId;
+}
+
+function createUrls(fetchMock: CallLog): string[] {
+  return fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => new URL(url).pathname.endsWith("/signing-requests/create-and-send"));
+}
+
+function lookupUrls(fetchMock: CallLog): string[] {
+  return fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => new URL(url).pathname.endsWith("/signing-requests"));
+}
+
+/** Routes the global fetch the way Firma behaves. POST create-and-send runs `create`. GET /signing-requests answers from `stored`
+ *  with a partial, case-insensitive name match, or with `listStatus` when the lookup itself is down. */
+function routeFirma(create: (init: RequestInit) => Promise<Response>, stored: Stored[] = [], listStatus = 200) {
+  return vi.fn(async (input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/signing-requests/create-and-send")) return create(init ?? {});
+    if (url.pathname.endsWith("/signing-requests")) {
+      if (listStatus !== 200) return new Response("lookup down", { status: listStatus });
+      const name = (url.searchParams.get("name") ?? "").toLowerCase();
+      const results = stored
+        .filter((s) => s.name.toLowerCase().includes(name))
+        .map((s) => ({ id: s.id, name: s.name, status: "sent", recipients: [{ id: s.recipientId }] }));
+      return Response.json({ results, pagination: { current_page: 1, page_size: 50, total_count: results.length, total_pages: 1 } });
+    }
+    throw new Error(`unexpected request ${url.pathname}`);
+  });
+}
+
+const abortError = () => Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+const dnsFailure = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.firma.dev"), { code: "ENOTFOUND" }) });
+const refusedFailure = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+
+/** A create that reaches Firma (the request now exists there) and then fails on the way back to the adapter. */
+function createThenLoseResponse(stored: Stored[], id: string, recipientId: string) {
+  return async (init: RequestInit): Promise<Response> => {
+    stored.push({ id, name: `${MARKER_PREFIX}${markerOf(init)}`, recipientId });
+    throw abortError();
+  };
+}
+
+describe("FirmaAdapter.createEnvelope: configuration and storage faults are not create outcomes", () => {
+  beforeEach(resetStore);
   afterEach(() => {
     vi.unstubAllGlobals();
     delete process.env.FIRMA_API_KEY;
-  });
-
-  it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
-    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain("Firma create-and-send unreachable");
-    expect(err.status).toBe(503);
-  });
-
-  it("reports a timed-out Firma call (AbortError or TimeoutError) as status 503", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    for (const name of ["AbortError", "TimeoutError"]) {
-      const abort = new Error("the request timed out");
-      abort.name = name;
-      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(abort)));
-      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-      expect(err.status).toBe(503);
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("rethrows a non-network error from the Firma call unchanged, with no status (a disallowed protocol is a configuration fault)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    process.env.FIRMA_API_BASE = "http://insecure.example.com/api";
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-      expect(err.message).toContain("Disallowed protocol");
-      expect(err.status).toBeUndefined();
-      expect(fetchMock).not.toHaveBeenCalled();
-    } finally {
-      delete process.env.FIRMA_API_BASE;
-    }
-  });
-
-  it("a malformed base URL is a configuration fault that throws before any request, with no status", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    process.env.FIRMA_API_BASE = "not a url";
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-      expect(err).toBeInstanceOf(TypeError);
-      expect(err.status).toBeUndefined();
-      expect(fetchMock).not.toHaveBeenCalled();
-    } finally {
-      delete process.env.FIRMA_API_BASE;
-    }
-  });
-
-  it("does not give a storage failure a status: the router must not mark Firma down for it", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockRejectedValue(new TypeError("storage fetch failed"));
-    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toBe("storage fetch failed");
-    expect(err.status).toBeUndefined();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-// The status a provider HTTP failure carries decides the outage, and the configuration and storage paths must never carry one.
-describe("FirmaAdapter.createEnvelope: status decides the outage, configuration and storage never do", () => {
-  const command = {
-    agreementPath: "agreements/ann.pdf",
-    signers: [{ name: "Ann Lee", email: "ann@example.com" }],
-    metadata: {},
-    redirectUrl: "https://example.com/done",
-    webhookUrl: "https://example.com/webhook",
-  };
-  const pdfBytes = new Uint8Array([1, 2, 3]);
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    delete process.env.FIRMA_API_KEY;
+    delete process.env.FIRMA_API_BASE;
     delete process.env.SUPABASE_URL;
     delete process.env.SUPABASE_SECRET_KEY;
   });
 
-  function adapterWithPdf() {
-    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(pdfBytes);
-    return adapter;
-  }
-
-  it.each([503, 401])("carries the HTTP status %i from create-and-send on the error (the router reads it)", async (status) => {
+  it("a non-HTTPS base is a configuration fault: no attempt is recorded and no request is sent", async () => {
     process.env.FIRMA_API_KEY = "test_key";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("provider says no", { status })));
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain(`Firma create-and-send failed (${status})`);
-    expect(err.status).toBe(status);
-  });
-
-  it("keeps status 503 when reading the error body fails (the body is detail only)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    const broken = { ok: false, status: 503, text: () => Promise.reject(new Error("body stream reset")) };
-    vi.stubGlobal("fetch", vi.fn(async () => broken));
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain("Firma create-and-send failed (503)");
-    expect(err.status).toBe(503);
-  });
-
-  it("gives a missing FIRMA_API_KEY no status and sends no request (a configuration fault, not an outage)", async () => {
-    vi.stubEnv("FIRMA_API_KEY", "");
+    process.env.FIRMA_API_BASE = "http://insecure.example.com/api";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toBe("FIRMA_API_KEY is not configured");
-    expect(err.status).toBeUndefined();
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toContain("Disallowed protocol");
+    expect(store.begin).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("gives a FIRMA_API_KEY with a control character no status and sends no request (invalid headers are a configuration fault)", async () => {
-    vi.stubEnv("FIRMA_API_KEY", "key\r\nX-Injected: 1");
+  it("a malformed base URL is a configuration fault: a TypeError before any attempt or request", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_BASE = "not a url";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
-    expect(err.message).not.toContain("X-Injected");
-    expect(err.status).toBeUndefined();
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect(store.begin).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends the create-and-send with a deadline signal from ESIGN_CONFIG, and a transport failure on it is a 503 outage", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    const fetchMock = vi.fn((_input: unknown, _init?: RequestInit) => Promise.reject(new TypeError("fetch failed")));
-    vi.stubGlobal("fetch", fetchMock);
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
-    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.status).toBe(503);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    // The deadline is the settings value, not a literal: a mutant that drops or changes it fails here.
-    expect(timeoutSpy).toHaveBeenCalledWith(ESIGN_CONFIG.create_envelope_timeout_ms);
-    timeoutSpy.mockRestore();
-    delete process.env.FIRMA_API_KEY;
-  });
-
-  it("gives a FIRMA_API_KEY with a non-ASCII character (a pasted curly quote) no status and sends no request", async () => {
-    vi.stubEnv("FIRMA_API_KEY", "key\u201d");
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
-    expect(err.status).toBeUndefined();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("does not wrap an undici UND_ERR_INVALID_ARG TypeError as an outage (a request the client refused to build)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
-    const invalidArg = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("invalid header"), { code: "UND_ERR_INVALID_ARG" }) });
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(invalidArg)));
-    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err).toBe(invalidArg);
-    expect(err.status).toBeUndefined();
-  });
-
-  it("gives a storage HTTP failure while fetching the agreement PDF no status (storage is not the provider)", async () => {
+  it("a storage HTTP failure while fetching the agreement PDF is not the provider: no attempt, no create", async () => {
     process.env.FIRMA_API_KEY = "test_key";
     process.env.SUPABASE_URL = "https://project.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "storage_secret";
     const fetchMock = vi.fn(async (input: unknown) => {
-      const url = String(input);
-      if (url.includes("create-and-send")) throw new Error("create-and-send must not be reached");
+      if (String(input).includes("create-and-send")) throw new Error("create-and-send must not be reached");
       return new Response("storage down", { status: 500 });
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error;
     expect(err.message).toContain("Agreement PDF fetch failed (500)");
-    expect(err.status).toBeUndefined();
+    expect(store.begin).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("create-and-send"))).toBe(false);
+  });
+
+  it("a missing FIRMA_API_KEY is a configuration fault: no attempt, no request", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toBe("FIRMA_API_KEY is not configured");
+    expect(store.begin).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a FIRMA_API_KEY with a control character is a configuration fault: the value is never echoed", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key\r\nX-Injected: 1");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(err.message).not.toContain("X-Injected");
+    expect(store.begin).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a FIRMA_API_KEY with a non-ASCII character (a pasted curly quote) is a configuration fault", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key”");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(store.begin).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a missing creator id is a configuration fault: the attempt row needs it, so nothing is recorded or sent", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope({ ...command, metadata: {} }).catch((e: unknown) => e) as Error;
+    expect(err.message).toContain("metadata.userId is required");
+    expect(store.begin).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation by attempt marker (T7)", () => {
+  beforeEach(() => {
+    process.env.FIRMA_API_KEY = "test_key";
+    resetStore();
+    vi.mocked(reportPaymentFault).mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    delete process.env.FIRMA_API_KEY;
+  });
+
+  it("success: the attempt is recorded before the call, the id is stored, and the signing link is returned", async () => {
+    const fetchMock = routeFirma(async () => Response.json({ id: "sr_ok", status: "sent", recipients: [{ id: "rcp_ok" }] }, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result).toEqual({ envelopeId: "sr_ok", signUrl: "https://app.firma.dev/signing/rcp_ok" });
+    const [attempt] = store.begin.mock.calls[0] ?? [];
+    expect(attempt?.creatorId).toBe(CREATOR_ID);
+    expect(attempt?.attemptId).toMatch(UUID_RE);
+    expect(attempt?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(store.begin.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { name: string };
+    expect(sent.name).toBe(`${MARKER_PREFIX}${attempt?.attemptId}`);
+    expect(sent.name.length).toBeLessThanOrEqual(255);
+    expect(store.markCreated).toHaveBeenCalledWith(attempt?.attemptId, "sr_ok");
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+    expect(createUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it("each call gets its own attempt marker", async () => {
+    vi.stubGlobal("fetch", routeFirma(async () => Response.json({ id: "sr_x", status: "sent", recipients: [{ id: "rcp_x" }] }, { status: 201 })));
+    const adapter = adapterWithPdf();
+    await adapter.createEnvelope(command);
+    await adapter.createEnvelope(command);
+    const [first, second] = store.begin.mock.calls.map((call) => call[0].attemptId);
+    expect(first).not.toBe(second);
+  });
+
+  it.each([
+    { code: "ENOTFOUND", make: dnsFailure },
+    { code: "ECONNREFUSED", make: refusedFailure },
+  ])("$code before the send is a definite pre-send failure: not created, retryable, no lookup", async ({ code, make }) => {
+    const fetchMock = routeFirma(async () => { throw make(); });
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect((err as EsignCreateRetryableError).retryable).toBe(true);
+    expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), expect.stringContaining(code));
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(lookupUrls(fetchMock)).toHaveLength(0);
+  });
+
+  it("an ambiguous timeout where the marker lookup finds the request: created from the lookup, and no second create", async () => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(createThenLoseResponse(stored, "sr_kept", "rcp_kept"), stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result).toEqual({ envelopeId: "sr_kept", signUrl: "https://app.firma.dev/signing/rcp_kept" });
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(lookupUrls(fetchMock)[0]).toContain(`name=${attemptOf()}`);
+    expect(store.markCreated).toHaveBeenCalledWith(attemptOf(), "sr_kept");
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "reconciled_created" }) }),
+    );
+  });
+
+  it("an ambiguous timeout where the marker lookup finds nothing: not created, retryable, one create only", async () => {
+    const fetchMock = routeFirma(async () => { throw abortError(); }, []);
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), expect.stringContaining("no request carries the marker"));
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(lookupUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it.each([400, 401, 402, 404, 413, 422])("%i from create-and-send is a definite rejection: not created, retryable, never reconciled", async (status) => {
+    const fetchMock = routeFirma(async () => new Response("rejected by Firma", { status }));
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect((err as Error).message).toContain(`(${status})`);
+    // The status stays on the error: the dashboard action reads it to show the credits message (402 Payment Required).
+    expect((err as { status?: number }).status).toBe(status);
+    expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), expect.stringContaining(`(${status})`));
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(lookupUrls(fetchMock)).toHaveLength(0);
+  });
+
+  it.each([408, 429, 500, 503])("%i from create-and-send may have created the request: reconciled, and the lookup finds it", async (status) => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(async (init) => {
+      stored.push({ id: "sr_r", name: `${MARKER_PREFIX}${markerOf(init)}`, recipientId: "rcp_r" });
+      return new Response("busy", { status });
+    }, stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result.envelopeId).toBe("sr_r");
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(store.markCreated).toHaveBeenCalledWith(attemptOf(), "sr_r");
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+  });
+
+  it.each([500, 503])("%i from create-and-send with no request in the lookup: not created, retryable", async (status) => {
+    const fetchMock = routeFirma(async () => new Response("server error", { status }), []);
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), expect.stringContaining(`(${status})`));
+    expect(createUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it("a 409 that names the kept request: created from the lookup, with the kept id matching it", async () => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(async (init) => {
+      stored.push({ id: "sr_kept409", name: `${MARKER_PREFIX}${markerOf(init)}`, recipientId: "rcp_409" });
+      return Response.json({ code: "ALREADY_SENT", signing_request_id: "sr_kept409" }, { status: 409 });
+    }, stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result.envelopeId).toBe("sr_kept409");
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(store.markCreated).toHaveBeenCalledWith(attemptOf(), "sr_kept409");
+  });
+
+  it("a 409 that names a kept request the lookup does not show: unresolved, never retried", async () => {
+    const fetchMock = routeFirma(async () => Response.json({ code: "SEND_EFFECTS_EXIST", signing_request_id: "sr_ghost" }, { status: 409 }), []);
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateOutcomeUnknownError);
+    expect((err as EsignCreateOutcomeUnknownError).retryable).toBe(false);
+    expect(store.markUnresolved).toHaveBeenCalledWith(attemptOf(), expect.stringContaining("does not match"));
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "reconcile_kept_mismatch" }) }),
+    );
+  });
+
+  it("an ambiguous timeout where the lookup itself fails: unresolved, and no second create", async () => {
+    const fetchMock = routeFirma(async () => { throw new TypeError("fetch failed"); }, [], 500);
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateOutcomeUnknownError);
+    expect(store.markUnresolved).toHaveBeenCalledWith(attemptOf(), expect.stringContaining("lookup by marker failed"));
+    expect(store.markNotCreated).not.toHaveBeenCalled();
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "reconcile_lookup_failed" }) }),
+    );
+  });
+
+  it("two requests carrying one marker: unresolved and reported, because a second legal request exists", async () => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(async (init) => {
+      const name = `${MARKER_PREFIX}${markerOf(init)}`;
+      stored.push({ id: "sr_dup_1", name, recipientId: "rcp_1" }, { id: "sr_dup_2", name, recipientId: "rcp_2" });
+      throw abortError();
+    }, stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateOutcomeUnknownError);
+    expect(store.markUnresolved).toHaveBeenCalledWith(attemptOf(), expect.stringContaining("2 requests carry this marker"));
+    expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "reconcile_duplicate_marker" }) }),
+    );
+  });
+
+  it("a 2xx response with no id is reconciled by the lookup, not created again", async () => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(async (init) => {
+      stored.push({ id: "sr_noid", name: `${MARKER_PREFIX}${markerOf(init)}`, recipientId: "rcp_noid" });
+      return Response.json({ status: "sent" }, { status: 201 });
+    }, stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result.envelopeId).toBe("sr_noid");
+    expect(createUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it("a 2xx response whose body cannot be read is reconciled by the lookup", async () => {
+    const stored: Stored[] = [];
+    const fetchMock = routeFirma(async (init) => {
+      stored.push({ id: "sr_unread", name: `${MARKER_PREFIX}${markerOf(init)}`, recipientId: "rcp_unread" });
+      return new Response("not json", { status: 201 });
+    }, stored);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result.envelopeId).toBe("sr_unread");
+    expect(createUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it("an attempt that cannot be recorded sends nothing and is retryable", async () => {
+    store.begin.mockRejectedValueOnce(new Error("insert refused"));
+    const fetchMock = routeFirma(async () => Response.json({ id: "sr_never", recipients: [{ id: "rcp" }] }, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EsignCreateRetryableError);
+    expect(createUrls(fetchMock)).toHaveLength(0);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "attempt_begin_failed" }) }),
+    );
+  });
+
+  it("a failed store write after a successful create still returns the link, and the failure is reported", async () => {
+    store.markCreated.mockRejectedValueOnce(new Error("update refused"));
+    vi.stubGlobal("fetch", routeFirma(async () => Response.json({ id: "sr_stored", recipients: [{ id: "rcp_stored" }] }, { status: 201 })));
+    const result = await adapterWithPdf().createEnvelope(command);
+    expect(result).toEqual({ envelopeId: "sr_stored", signUrl: "https://app.firma.dev/signing/rcp_stored" });
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "created_store_failed" }) }),
+    );
+  });
+
+  it("an undici UND_ERR_INVALID_ARG refusal is rethrown as is and recorded as not created", async () => {
+    const invalidArg = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("invalid header"), { code: "UND_ERR_INVALID_ARG" }) });
+    const fetchMock = routeFirma(async () => { throw invalidArg; });
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e);
+    expect(err).toBe(invalidArg);
+    expect(store.markNotCreated).toHaveBeenCalledWith(attemptOf(), "UND_ERR_INVALID_ARG");
+    expect(createUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it("the create-and-send carries the deadline from ESIGN_CONFIG", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = routeFirma(async () => { throw new TypeError("fetch failed"); }, [], 500);
+    vi.stubGlobal("fetch", fetchMock);
+    await adapterWithPdf().createEnvelope(command).catch(() => undefined);
+    const createCall = fetchMock.mock.calls.find((call) => String(call[0]).endsWith("/signing-requests/create-and-send"));
+    expect((createCall?.[1] as RequestInit | undefined)?.signal).toBeInstanceOf(AbortSignal);
+    expect(timeoutSpy).toHaveBeenCalledWith(ESIGN_CONFIG.create_envelope_timeout_ms);
+    timeoutSpy.mockRestore();
   });
 });

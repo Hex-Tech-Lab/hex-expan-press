@@ -9,6 +9,45 @@ function truncate(text: string, max: number): string {
 
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { EsignCreateAttemptStore, EsignCreateOutcomeUnknownError, EsignCreateRetryableError } from "../../domain/esign/esign_attempt.port.ts";
+import { SupabaseEsignCreateAttemptStore } from "./esign_attempt_store.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+
+/** Transport error codes that mean the request never reached Firma: a DNS failure, or a connection refused before any byte was sent.
+ *  The create did not happen, so a retry is safe. Every other transport failure (a timeout, a reset after send) is ambiguous. */
+const DEFINITE_PRE_SEND_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"]);
+
+/** A non-2xx status that proves the create was rejected before a request was made: a 4xx other than 408, 409 and 429.
+ *  408 (timeout), 409 (conflict, which can carry the id of a kept request), 429 (rate limit) and every 5xx may have created
+ *  the request, so they are reconciled. */
+function isDefiniteRejection(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429;
+}
+
+/** The error code of a fetch failure: undici puts it on `cause`, Node on the error itself. */
+function transportCode(err: unknown): string | undefined {
+  const nested = (err as { cause?: { code?: unknown } } | null | undefined)?.cause?.code;
+  const own = (err as { code?: unknown } | null | undefined)?.code;
+  const code = nested ?? own;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** A short, non-secret description of an error for a reason string: its name and transport code, never its payload. */
+function describeError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const code = transportCode(err);
+  return code ? `${err.name} (${code})` : err.name;
+}
+
+/** The request id a 409 body carries when Firma kept the request ("signing_request_id", present only when kept). */
+function keptRequestIdFrom(detail: string): string | undefined {
+  try {
+    const id = (JSON.parse(detail) as { signing_request_id?: unknown } | null)?.signing_request_id;
+    return typeof id === "string" && id.length > 0 ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Host-resolution seam (sprint-12 closure, Cubic P2): injectable so hermetic
  *  tests never touch the platform resolver; production defaults to DNS. */
@@ -118,6 +157,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     private readonly resolveHost: HostResolver = dnsResolveHost,
     private readonly downloadFetch: DownloadFetch = pinnedDownloadFetch,
     private readonly createPinnedDispatcher: PinnedDispatcherFactory = pinnedDispatcherFactory,
+    private readonly attempts: EsignCreateAttemptStore = new SupabaseEsignCreateAttemptStore(),
   ) {}
 
   private base(): string {
@@ -525,8 +565,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       { anchor_string: "{{CREATOR_SIGN}}", type: "signature", recipient_id: "temp_1" }
     ];
 
+    // The attempt id is the reconciliation marker: unique per call, placed in the request name, searched with GET /signing-requests?name=.
+    const attemptId = crypto.randomUUID();
     const body: Record<string, unknown> = {
-      name: `Creator Revenue-Split Agreement — ${command.metadata.creatorName ?? command.metadata.productId ?? ""}`.trim(),
+      name: `Creator Revenue-Split Agreement ${attemptId}`,
       document: Buffer.from(pdf).toString("base64"),
       expiration_hours: 168,
       recipients,
@@ -542,53 +584,146 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (command.webhookUrl) body.webhook_url = command.webhookUrl;
     if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
-    // A malformed base URL is a configuration fault. It throws here, before the outage wrap below, so it never reads as an outage.
-    // The endpoint, credentials and body are built here, outside the outage wrap: a missing or malformed FIRMA_API_KEY or base
-    // URL is a configuration fault and must not be classified as a provider outage.
-    const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`).toString();
+    // Configuration faults throw here, before any attempt is recorded: a malformed base URL, a missing or malformed key, a
+    // missing creator id. Nothing is sent, so none of them is a create outcome.
+    const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`);
+    if (endpoint.protocol !== "https:") throw new Error(`createEnvelope: Disallowed protocol ${endpoint.protocol} (https required)`);
     const headers = this.authHeaders();
+    const creatorId = command.metadata?.userId;
+    if (!creatorId) throw new Error("Firma createEnvelope: metadata.userId is required to record the create attempt (configuration fault)");
     const payload = JSON.stringify(body);
+
+    // At-most-once: the attempt is recorded before the call. If it cannot be recorded, nothing is sent and a retry is safe.
+    try {
+      await this.attempts.begin({ attemptId, creatorId, createdAt: new Date().toISOString() });
+    } catch (cause) {
+      reportPaymentFault(cause, { area: "esign.create", tags: { path: "attempt_begin_failed", provider: "firma" }, extra: { attemptId } });
+      throw new EsignCreateRetryableError(`Firma create not started: attempt ${attemptId} could not be recorded (${describeError(cause)})`, attemptId, { cause });
+    }
+
     let res: Response;
     try {
-      res = await this.fetchWithRelease(endpoint, {
+      res = await this.fetchWithRelease(endpoint.toString(), {
         method: "POST",
         headers,
         body: payload,
         signal: AbortSignal.timeout(ESIGN_CONFIG.create_envelope_timeout_ms),
       });
     } catch (cause) {
-      // The Firma call itself failed in transport: fetch rejected with a network-level TypeError (or an abort or timeout name).
-      // That is a provider outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
-      const name = (cause as { name?: unknown } | null)?.name;
-      // Some refused requests (for example a DEL character in a header) come back as a TypeError whose cause is UND_ERR_INVALID_ARG.
-      // That is a configuration fault, not a network outage, so it is not wrapped. authHeaders() rejects every character outside
-      // printable ASCII before the call, so a NUL or a curly quote never reaches fetch.
-      const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
-      if (undiciCode === "UND_ERR_INVALID_ARG") throw cause;
-      if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
-        throw Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
+      // undici refused to build the request (for example a DEL character in a header). Nothing left the process.
+      if (transportCode(cause) === "UND_ERR_INVALID_ARG") {
+        await this.record("attempt_refused_store_failed", attemptId, () => this.attempts.markNotCreated(attemptId, "UND_ERR_INVALID_ARG"));
+        throw cause;
       }
-      throw cause;
+      if (DEFINITE_PRE_SEND_CODES.has(transportCode(cause) ?? "")) {
+        return this.notCreated(attemptId, `transport failure before send: ${describeError(cause)}`, { cause });
+      }
+      // Any other transport failure (a timeout, a reset after send, an unknown error) may have created the request.
+      return this.reconcile(attemptId, `transport failure, outcome unknown: ${describeError(cause)}`);
     }
 
     if (!res.ok) {
-      // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
+      // The body is detail only. A body that cannot be read keeps the status, which decides the outcome.
       const detail = await res.text().catch(() => "[body unreadable]");
-      const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
-      (err as unknown as { status: number }).status = res.status;
-      throw err;
+      const reason = `Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`;
+      if (isDefiniteRejection(res.status)) return this.notCreated(attemptId, reason, { status: res.status });
+      return this.reconcile(attemptId, reason, res.status === 409 ? keptRequestIdFrom(detail) : undefined);
     }
 
-    const data = await res.json();
-    const recipientId = data?.recipients?.[0]?.id;
-    if (!data?.id || !recipientId) {
-      throw new Error(`Firma response missing id/recipients: ${truncate(JSON.stringify(data), 300)}`);
+    let parsed: unknown;
+    try {
+      parsed = await res.json();
+    } catch (cause) {
+      // The request was accepted (2xx) but its body cannot be read: created or not is unknown, so it is reconciled.
+      return this.reconcile(attemptId, `Firma create-and-send returned an unreadable body: ${describeError(cause)}`);
+    }
+    const data = parsed as { id?: unknown; recipients?: Array<{ id?: unknown }> } | null;
+    const requestId = typeof data?.id === "string" ? data.id : "";
+    const recipient = data?.recipients?.[0]?.id;
+    const recipientId = typeof recipient === "string" ? recipient : "";
+    if (!requestId || !recipientId) {
+      return this.reconcile(attemptId, `Firma create-and-send returned no id or recipient: ${truncate(JSON.stringify(data), 300)}`);
     }
 
-    return {
-      envelopeId: data.id,
-      signUrl: `https://app.firma.dev/signing/${recipientId}`
-    };
+    // The request exists at Firma. A failed store write is reported loudly, but the creator still gets the signing link.
+    await this.record("created_store_failed", attemptId, () => this.attempts.markCreated(attemptId, requestId));
+    return { envelopeId: requestId, signUrl: `https://app.firma.dev/signing/${recipientId}` };
+  }
+
+  /** The create is definitely not in Firma. The attempt is marked, and a retryable error is thrown so the caller may retry. */
+  private async notCreated(attemptId: string, reason: string, options?: { cause?: unknown; status?: number }): Promise<never> {
+    await this.record("not_created_store_failed", attemptId, () => this.attempts.markNotCreated(attemptId, reason));
+    const error = new EsignCreateRetryableError(`Firma did not create the signing request (attempt ${attemptId}): ${reason}`, attemptId, options);
+    reportPaymentFault(error, { area: "esign.create", tags: { path: "not_created", provider: "firma" }, extra: { attemptId } });
+    throw error;
+  }
+
+  /** The create may or may not exist at Firma. It is looked up by the attempt marker. It is never created again from here. */
+  private async reconcile(attemptId: string, reason: string, keptRequestId?: string): Promise<CreateEnvelopeResult> {
+    let found: Array<{ id: string; recipientId: string | undefined }>;
+    try {
+      found = await this.findByMarker(attemptId);
+    } catch (lookupErr) {
+      return this.unknownOutcome(attemptId, `${reason}; lookup by marker failed: ${describeError(lookupErr)}`, "reconcile_lookup_failed", lookupErr);
+    }
+    if (found.length > 1) {
+      // Two requests carry one marker: the adapter sent two creates for one attempt, which it never does. Fail loud; the caller must not act.
+      return this.unknownOutcome(attemptId, `${reason}; ${found.length} requests carry this marker`, "reconcile_duplicate_marker");
+    }
+    if (keptRequestId !== undefined && found[0]?.id !== keptRequestId) {
+      return this.unknownOutcome(attemptId, `${reason}; Firma named kept request does not match the marker lookup`, "reconcile_kept_mismatch");
+    }
+    if (found.length === 0) return this.notCreated(attemptId, `${reason}; no request carries the marker`);
+    const [match] = found;
+    if (!match.recipientId) {
+      return this.unknownOutcome(attemptId, `${reason}; the found request has no recipient to sign`, "reconcile_no_recipient");
+    }
+    await this.record("reconciled_store_failed", attemptId, () => this.attempts.markCreated(attemptId, match.id));
+    // A warning, not an error: the ambiguous create was recovered and no second create was made.
+    reportPaymentFault(new Error(`ambiguous create recovered by marker lookup (attempt ${attemptId}): ${reason}`), {
+      area: "esign.create",
+      level: "warning",
+      tags: { path: "reconciled_created", provider: "firma" },
+      extra: { attemptId },
+    });
+    return { envelopeId: match.id, signUrl: `https://app.firma.dev/signing/${match.recipientId}` };
+  }
+
+  /** The outcome cannot be confirmed. Marked unresolved, reported, and thrown as a non-retryable error. */
+  private async unknownOutcome(attemptId: string, reason: string, path: string, cause?: unknown): Promise<never> {
+    await this.record("unresolved_store_failed", attemptId, () => this.attempts.markUnresolved(attemptId, reason));
+    const error = new EsignCreateOutcomeUnknownError(`Firma create outcome unknown (attempt ${attemptId}): ${reason}`, attemptId, { cause });
+    reportPaymentFault(error, { area: "esign.create", tags: { path, provider: "firma" }, extra: { attemptId } });
+    throw error;
+  }
+
+  /** Looks up signing requests whose name carries the attempt marker (Firma: partial, case-insensitive name filter). */
+  private async findByMarker(attemptId: string): Promise<Array<{ id: string; recipientId: string | undefined }>> {
+    const url = new URL(`${this.base()}/signing-requests`);
+    url.searchParams.set("name", attemptId);
+    const res = await this.fetchWithRelease(url.toString(), {
+      headers: this.authHeaders(),
+      signal: AbortSignal.timeout(ESIGN_CONFIG.api_read_timeout_ms),
+    });
+    if (!res.ok) throw new Error(`Firma signing-request lookup failed (${res.status})`);
+    const page = (await res.json()) as { results?: unknown } | null;
+    if (!Array.isArray(page?.results)) throw new Error("Firma signing-request lookup returned no results array");
+    type ListItem = { id?: unknown; name?: unknown; recipients?: Array<{ id?: unknown }> };
+    return (page.results as ListItem[])
+      .filter((item) => typeof item.id === "string" && typeof item.name === "string" && item.name.includes(attemptId))
+      .map((item) => {
+        const recipient = item.recipients?.[0]?.id;
+        return { id: item.id as string, recipientId: typeof recipient === "string" ? recipient : undefined };
+      });
+  }
+
+  /** Runs one attempt-store write. A failed write is reported and does not change the outcome the caller is returning. */
+  private async record(path: string, attemptId: string, write: () => Promise<void>): Promise<void> {
+    try {
+      await write();
+    } catch (err) {
+      reportPaymentFault(err, { area: "esign.create", tags: { path, provider: "firma" }, extra: { attemptId } });
+    }
   }
 
   parseAndValidateWebhook(body: string, headers: Record<string, string | string[] | undefined>): WebhookValidationResult {

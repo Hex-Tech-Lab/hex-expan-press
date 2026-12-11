@@ -1,149 +1,67 @@
 import { EsignEvidencePort, EsignProviderPort, EsignWebhookPort, CreateEnvelopeCommand, CreateEnvelopeResult, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import { FirmaAdapter } from "./firma.adapter.ts";
-import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
-import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
+import { EsignSettings } from "../../domain/settings/settings.port.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
-// The listed statuses mean the provider cannot serve any envelope right now: credentials (401, 403), credits (402), request
-// timeout (408), rate limit (429). isProviderOutage also treats every 5xx as an outage. Other 4xx concern this request's content.
-const PROVIDER_WIDE_STATUSES = new Set([401, 402, 403, 408, 429]);
+/** Every e-sign provider this build can use, keyed by its settings name. Phase 1 registers Firma only. A provider added later
+ *  is registered here and nowhere else. */
+const REGISTERED_PROVIDERS = new Map<string, () => EsignAdapter>([["firma", () => new FirmaAdapter()]]);
 
-/** True when a failed send means the provider is down for every creator, so the route is marked down and the router moves on.
- *  Only the provider's own call decides this: the adapter sets `status` on its outage (an HTTP failure, or a transport failure
- *  of its own request, which the Firma adapter reports as 503). A failure with no status is not an outage, so an error from
- *  elsewhere in createEnvelope (for example the agreement PDF fetch from storage) never trips the breaker. */
-export function isProviderOutage(err: unknown): boolean {
-  const status = (err as { status?: unknown } | null | undefined)?.status;
-  return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
-}
+/**
+ * Single-provider e-sign adapter. It delegates to one provider, and keeps the evidence guard: evidence operations are only
+ * available after that provider has validated a webhook. The guard stops evidence being fetched for an event nobody verified.
+ */
+export class SingleProviderEsignAdapter implements EsignAdapter {
+  private validated = false;
 
-export class CompositeEsignAdapter implements EsignAdapter {
-  /** Adapter whose webhook validation last succeeded — evidence operations
-   * for the current delivery dispatch to that same provider. */
-  private validated: EsignAdapter | null = null;
+  constructor(private readonly provider: EsignAdapter) {}
 
-  constructor(
-    private strategy: ProviderStrategy,
-    private adapterMap: Map<string, EsignAdapter>
-  ) {}
-
-  private resolveAdapter(name: string): EsignAdapter {
-    const adapter = this.adapterMap.get(name.toLowerCase());
-    if (!adapter) throw new Error(`Provider ${name} is not registered in the factory.`);
-    return adapter;
-  }
-
-  private requireValidated(): EsignAdapter {
-    if (!this.validated) {
-      throw new Error("No e-sign provider validated this webhook — evidence operations are unavailable");
-    }
-    return this.validated;
-  }
-
-  async createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
-    // One decision point: MatrixRouter. Primary routes carry their weight. Fallbacks are weight-0 cascade routes, used only when
-    // every primary route is unavailable. Within this request, a provider that failed is excluded, so it is never retried. The
-    // router is still consulted on each attempt: if the breaker cannot be read on a later attempt, the cascade ends with an error
-    // (reported), it does not continue. Across requests, a failed send is marked down in the breaker. The loop is bounded by
-    // the route count, so it cannot spin.
-    const routes: ProviderRoute[] = [
-      ...this.strategy.distribution,
-      ...this.strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
-    ];
-    const failed = new Map<string, unknown>();
-    for (let attempt = 0; attempt < routes.length; attempt++) {
-      const live = routes.filter((route) => !failed.has(route.provider));
-      if (live.length === 0) break;
-      let providerName: string;
-      try {
-        providerName = await MatrixRouter.getNextProvider("esign", "global_esign", live);
-      } catch (routerError) {
-        // Every live route is marked down, or the breaker store cannot be read. Fail loud. Never fall back to a route the breaker took out.
-        throw this.allProvidersFailed(failed, routerError);
-      }
-      try {
-        return await this.resolveAdapter(providerName).createEnvelope(command);
-      } catch (caught) {
-        // Every failed send is reported (CLAUDE rule 11). Only a provider-wide outage marks the route down for every creator and
-        // moves to the next live route. A request-level failure (for example a 400 for this envelope) would fail on any route,
-        // so it is rethrown instead of tripping the shared breaker. A non-Error value is wrapped once, here.
-        const err = caught instanceof Error ? caught : new Error(String(caught));
-        reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
-        if (!isProviderOutage(err)) throw err;
-        failed.set(providerName, err);
-        // markProviderDown does not throw on a failed Redis write: it returns degraded and logs a warning only. A degraded
-        // result must be reported here, or the breaker silently fails open and the next request goes to the same provider.
-        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
-          reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
-          return null;
-        });
-        if (marked?.degraded) {
-          reportPaymentFault(new Error(`breaker state for '${providerName}' was not saved; the next request may route to it again`), {
-            area: "esign.router",
-            level: "error",
-            tags: { path: "breaker_mark_failed", provider: providerName },
-          });
-        }
-      }
-    }
-    throw this.allProvidersFailed(failed);
-  }
-
-  private allProvidersFailed(failed: Map<string, unknown>, routerError?: unknown): Error {
-    const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    const entries = [...failed.entries()];
-    const detail = entries.map(([provider, e]) => `${provider}: ${describe(e)}`).join("; ");
-    const router = routerError === undefined ? "" : `${detail ? "; " : ""}router: ${describe(routerError)}`;
-    const causes = [...entries.map(([, e]) => e), ...(routerError === undefined ? [] : [routerError])];
-    const error = new Error(`All configured esign providers failed (${detail}${router})`, {
-      cause: new AggregateError(causes, "All esign providers failed"),
-    });
-    // No e-sign route succeeded (every provider failed, or the router itself errored): the creator cannot sign, so this is reported before it is thrown.
-    // A router error is tagged apart from provider exhaustion, so a breaker outage is not read as every provider failing.
-    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: routerError === undefined ? "all_providers_failed" : "router_failed" } });
-    return error;
+  createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
+    return this.provider.createEnvelope(command);
   }
 
   parseAndValidateWebhook(body: string, headers: Record<string, string | string[] | undefined>): WebhookValidationResult {
-    // First failure result is returned AS-IS (not replaced by a generic blob):
-    // its httpStatus hint (401 unauthenticated vs 400 post-auth) must survive
-    // to the use case/route, or signature failures would be misclassified 400s.
-    let failure: WebhookValidationResult | undefined;
-    for (const adapter of this.adapterMap.values()) {
-      const result = adapter.parseAndValidateWebhook(body, headers);
-      if (result.isValid) {
-        this.validated = adapter;
-        return result;
-      }
-      failure ??= result;
-    }
-    return failure ?? { isValid: false, error: "No provider could validate this webhook signature." };
+    // The first failure result is returned as is, so its httpStatus hint (401 unauthenticated, 400 post-auth) reaches the route.
+    const result = this.provider.parseAndValidateWebhook(body, headers);
+    if (result.isValid) this.validated = true;
+    return result;
   }
 
   fetchCompletedDocument(envelopeId: string): Promise<Uint8Array> {
-    return this.requireValidated().fetchCompletedDocument(envelopeId);
+    this.requireValidated();
+    return this.provider.fetchCompletedDocument(envelopeId);
   }
 
   uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<void> {
-    return this.requireValidated().uploadConsentEvidence(objectPath, bytes);
+    this.requireValidated();
+    return this.provider.uploadConsentEvidence(objectPath, bytes);
+  }
+
+  private requireValidated(): void {
+    if (!this.validated) {
+      throw new Error("No e-sign provider validated this webhook — evidence operations are unavailable");
+    }
   }
 }
 
 export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
-  const availableAdapters = new Map<string, EsignAdapter>();
-  availableAdapters.set("firma", new FirmaAdapter());
-  // availableAdapters.set("docusign", new DocusignAdapter());
-  
-  const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
-  const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
-  if (unknown.length > 0) {
-    // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built: per envelope
-    // (create_esign_envelope.ts) and per webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.
-    const error = new Error(`E-sign provider(s) not registered: ${unknown.join(", ")}`);
+  // Single mode: the primary provider is the only route. The fallbacks setting is not read here.
+  const names = [...new Set(settings.strategy.distribution.map((route) => route.provider.toLowerCase()))];
+  if (names.length !== 1) {
+    const error = new Error(`E-sign single-provider mode needs exactly one primary provider; ${names.length} configured`);
+    reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "provider_not_single" } });
+    throw error;
+  }
+  const [name] = names;
+  const make = REGISTERED_PROVIDERS.get(name);
+  if (!make) {
+    // A typo in ESIGN_PRIMARY_PROVIDER is caught when the adapter is built: per envelope (create_esign_envelope.ts) and per
+    // webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.
+    const error = new Error(`E-sign provider(s) not registered: ${name}`);
     reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: "provider_not_registered" } });
     throw error;
   }
-  return new CompositeEsignAdapter(settings.strategy, availableAdapters);
+  return new SingleProviderEsignAdapter(make());
 }
