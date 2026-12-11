@@ -1903,7 +1903,9 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "overlay_config_unusable",
     );
     expect(unusable).toHaveLength(1);
-    expect(String((unusable[0]![0] as Error).message)).toContain("paddle overlay not used");
+    const [firstFault] = unusable;
+    expect(firstFault).toBeDefined();
+    expect((firstFault?.[0] as Error | undefined)?.message).toContain("paddle overlay not used");
   });
 
   it("answers a JSON POST for a consented Whop rail with a redirect body and reports consent_not_carried (no overlay on Whop)", async () => {
