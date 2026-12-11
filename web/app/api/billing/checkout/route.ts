@@ -17,6 +17,7 @@ import {
   buildCheckoutRedirectUrl,
   buyerCountryError,
   checkoutUrlProblem,
+  consentCarriedByRail,
   creatorHandleOf,
   isHouseProduct,
   jsonError,
@@ -399,6 +400,15 @@ async function handleCheckout(
   }
 
   const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  if (buyer.value.consent && !consentCarriedByRail(selectedRail.provider)) {
+    // The buyer gave consent, but this rail's checkout link cannot carry it, so the sale records NULL (not captured).
+    // Reported as an error, not silently: the consent is known to be lost on this checkout.
+    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (its checkout link has no consent metadata); the sale records buyer_email_consent as NULL`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "consent_not_carried" },
+    });
+  }
   if (redirectStatus === 303 && wantsCheckoutOverlayJson(request)) {
     const overlayPayload = resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
     const body = overlayPayload

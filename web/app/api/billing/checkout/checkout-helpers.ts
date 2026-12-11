@@ -99,6 +99,16 @@ function providerCapabilities(provider: string): PaymentProviderSetting | undefi
   return paymentProviderSetting(provider) ?? defaults[provider];
 }
 
+/**
+ * True when a consent given at checkout reaches the sale for this provider: either its checkout link carries the flag
+ * (`metadata[<buyer_consent_metadata_key>]`), or it is the Paddle overlay, which sends it as custom_data (see
+ * resolvePaddleOverlay, which gates on the same provider). A rail that is neither cannot carry it; the caller reports that loss.
+ */
+export function consentCarriedByRail(provider: string): boolean {
+  if (provider === "paddle") return true;
+  return providerCapabilities(provider)?.supports_consent_metadata === true;
+}
+
 function withReference(checkoutUrl: string, provider: string, ref: string): string {
   const caps = providerCapabilities(provider);
   if (caps?.supports_reference_id === true) {
