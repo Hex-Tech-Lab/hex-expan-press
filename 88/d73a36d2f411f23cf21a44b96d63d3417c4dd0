@@ -1,0 +1,25 @@
+web/app/creator/consents/esign_done/page.tsx
+  s_0c865bbd36aa90::t_33efce1c444d51 88
+web/app/creator/consents/esign_done/__tests__/page.test.ts
+  s_0c865bbd36aa90::t_106b94469dce67 88
+src/domain/esign/esign_attempt.port.ts
+  s_0c865bbd36aa90::t_33bf6ffd830fb0 11-13
+web/app/creator/consents/consent-cards.tsx
+  s_0c865bbd36aa90::t_c52e03590dec78 195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88d73a36d2f411f23cf21a44b96d63d3417c4dd0",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
