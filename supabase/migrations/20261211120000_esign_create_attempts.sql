@@ -26,7 +26,8 @@ create table if not exists public.esign_create_attempts (
     check (status <> 'created' or provider_request_id is not null)
 );
 
--- The sweeper for rows left 'pending' (a process stopped between begin and the outcome) reads by status and age.
+-- A sweeper for rows left 'pending' (a process stopped between begin and the outcome) is a planned item (ADR 0074 housekeeping, post-KYC).
+-- It is not built in this migration or yet in the code. The index below is for that sweeper, which reads by status and age.
 create index if not exists esign_create_attempts_status_created_idx
   on public.esign_create_attempts (status, created_at);
 
