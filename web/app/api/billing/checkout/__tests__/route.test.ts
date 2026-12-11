@@ -1896,7 +1896,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     testRouting.provider = "paddle";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: undefined },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
     );
@@ -1918,7 +1918,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     testRouting.provider = "paddle";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: null, creators: { handle: "duane" } }, error: undefined },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: null, creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
     );
@@ -1940,7 +1940,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     testRouting.provider = "paddle";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: undefined },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
     );
