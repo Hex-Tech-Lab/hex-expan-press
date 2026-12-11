@@ -1,0 +1,19 @@
+supabase/migrations/20261211120000_esign_create_attempts.sql
+  s_0c865bbd36aa90::t_291b53dc7970be 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f0be240c03ebb32d5bae6ac193f97739c473f7e",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
