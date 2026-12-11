@@ -1,8 +1,9 @@
 // settings_registry.ts — loader for the data/settings/*.json settings registry
 // (audit: data/intel/settings_registry_audit_2026-09-14.md; standing rule: nothing
 // hard-coded, settings files only). Every accessor mirrors the committed registry file
-// as an inline default, so the payments layer still runs standalone (repo-root cwd or
-// missing/unreadable registry) with identical behavior.
+// as an inline default, so the payments layer still runs standalone (repo-root cwd or a
+// missing registry). A missing providers.json falls back to the catalogue with the routing
+// config's switches; an unusable one turns every provider OFF (fail closed).
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2782,7 +2783,8 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
 }
 
 /** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF and reported at error
- *  level, and a non-object entry is dropped. A provider absent from the file is not registered, so it is off too. */
+ *  level, and a non-object entry is dropped. This function adds no provider the file lacks: applyLaunchSwitches takes an
+ *  absent catalogue provider from the catalogue, with its on or off state from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
