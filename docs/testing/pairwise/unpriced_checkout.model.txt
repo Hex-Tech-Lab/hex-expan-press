@@ -6,16 +6,18 @@
 #   price        : products.price_usd (set = a numeric price; null = no price, the product is not for sale)
 #   rail         : active product_rails rows and the router. present = a routable paddle rail and the router answers;
 #                  absent = no active rail; router_error = a routable rail and MatrixRouter throws an unknown (non-breaker)
-#                  error; breaker = a routable rail and MatrixRouterUnavailableError (every rail marked down)
+#                  error; breaker = a routable rail and MatrixRouterUnavailableError with cause all_rails_down (every rail marked down);
+#                  redis_outage = a routable rail and MatrixRouterUnavailableError with cause redis_unreachable (the breaker store is down)
 #   checkout_mode: products.checkout_mode (live = sold; gated = not launched, refused by the mode gate before the price gate)
 
 price: set, null
-rail: present, absent, router_error, breaker
+rail: present, absent, router_error, breaker, redis_outage
 checkout_mode: live, gated
 
 # router_error and breaker need a routable rail, and only a live product reaches the router.
 IF [rail] = "router_error" THEN [checkout_mode] = "live";
 IF [rail] = "breaker" THEN [checkout_mode] = "live";
+IF [rail] = "redis_outage" THEN [checkout_mode] = "live";
 
 # Expected outcome (oracle in unpriced_checkout.pairwise.test.ts, written from the specification):
 #   gated                          -> 403 (mode gate runs before the price gate)
@@ -23,4 +25,5 @@ IF [rail] = "breaker" THEN [checkout_mode] = "live";
 #   live, price set, rail absent   -> 503 no_active_rail + Retry-After
 #   live, price set, router_error  -> 500 router_unexpected_error, no Retry-After (unknown error: logged with stack, never a default-rail fallback)
 #   live, price set, breaker       -> 503 rails_unavailable + Retry-After (the known breaker outage)
+#   live, price set, redis_outage  -> 503 router_unavailable + Retry-After (F5: a store outage is not "no rail is accepting orders")
 #   live, price set, rail present  -> 302 redirect to the rail

@@ -29,7 +29,7 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/unpriced_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/unpriced_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 8;
+const EXPECTED_ROW_COUNT = 11;
 const ROWS_TSV = readFileSync(ROWS_PATH, "utf8");
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -67,6 +67,10 @@ function expectedOutcome(row: Row): Expected {
   if (row.rail === "breaker") {
     return { status: 503, code: "rails_unavailable", retryAfter: "router_error", location: false, tables: reads, routerCalled: true };
   }
+  // F5: a breaker store outage (cause redis_unreachable) is an infrastructure refusal: the generic copy, never the no-rail code.
+  if (row.rail === "redis_outage") {
+    return { status: 503, code: "router_unavailable", retryAfter: "router_error", location: false, tables: reads, routerCalled: true };
+  }
   return { status: 302, location: true, tables: reads, routerCalled: true };
 }
 
@@ -103,6 +107,7 @@ function clientFor(row: Row) {
   const rails = row.rail === "absent" ? [] : [{ provider: "whop", weight: 100, checkout_url: RAIL_URL, active: true }];
   if (row.rail === "router_error") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new Error("router down"));
   if (row.rail === "breaker") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
+  if (row.rail === "redis_outage") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "redis_unreachable"));
   return {
     from: (table: string) => {
       touched.push(table);
