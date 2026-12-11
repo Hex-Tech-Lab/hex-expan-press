@@ -1,0 +1,39 @@
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_de24e9b1cb7451 76-77
+src/infrastructure/matrix_router/matrix_router.ts
+  s_0c865bbd36aa90::t_573b0f456f6cbf 163
+  s_0c865bbd36aa90::t_f0482ead78c16f 110
+  s_0c865bbd36aa90::t_bd06d3816e429f 48-49,61-82
+  s_0c865bbd36aa90::t_1dd50112d8aea5 152-156
+  s_0c865bbd36aa90::t_a8e818bf991544 164-165,167,169-170,172,174,176-181,183
+  s_0c865bbd36aa90::t_c0a644ea970adf 5
+  s_0c865bbd36aa90::t_e48fea111ba99a 247-251
+  s_0c865bbd36aa90::t_65b3832a6b6e74 219-220,223-226,229
+  s_0c865bbd36aa90::t_2a092e1fcb522f 83
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_0c865bbd36aa90::t_74efa49e227546 33-37
+  s_0c865bbd36aa90::t_9e3d8ea1350849 163,165
+  s_0c865bbd36aa90::t_91efd3a54b9354 177
+  s_0c865bbd36aa90::t_f75924b37847e7 357-382,385-435
+  s_0c865bbd36aa90::t_50b0d52162511e 168-174,176,178
+  s_0c865bbd36aa90::t_3e06258475a7bd 383-384
+  s_0c865bbd36aa90::t_4b86d05b0f0475 175
+  s_0c865bbd36aa90::t_5dd05091e3ef7d 6
+  s_0c865bbd36aa90::t_1dd34d351c2feb 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac404f25b445aeeceb93e28f4b4fd12021b1ee9f",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
