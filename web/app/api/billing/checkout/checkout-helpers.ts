@@ -236,8 +236,9 @@ export function resolvePaddleOverlay(
 ): PaddleOverlayPayload | null {
   if (rail.provider !== "paddle") return null;
   const priceId = typeof product.paddle_price_id === "string" ? product.paddle_price_id.trim() : "";
-  // A null here sends the buyer to the plain redirect. Each null on a Paddle rail is a configuration fault, so it is reported
-  // with its reason: the buyer is not refused, but the fallback is never silent.
+  // A null here sends the buyer to the plain redirect. Each null on a Paddle rail is reported with its reason, because it is a
+  // configuration fault (token, environment) or a product data gap (no price id, no creator handle). The buyer is not refused,
+  // but the fallback is never silent.
   if (!priceId || !creatorHandle) {
     reportPaymentFault(new Error(`paddle overlay not used: ${!priceId ? "paddle_price_id is missing on the product" : "creator handle is missing"}`), {
       area: "billing.checkout",

@@ -537,11 +537,22 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (command.webhookUrl) body.webhook_url = command.webhookUrl;
     if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
-    const res = await this.fetchWithRelease(`${this.base()}/signing-requests/create-and-send`, {
-      method: "POST",
-      headers: this.authHeaders(),
-      body: JSON.stringify(body)
-    });
+    let res: Response;
+    try {
+      res = await this.fetchWithRelease(`${this.base()}/signing-requests/create-and-send`, {
+        method: "POST",
+        headers: this.authHeaders(),
+        body: JSON.stringify(body)
+      });
+    } catch (cause) {
+      // The Firma call itself failed in transport (fetch rejected, or the request aborted or timed out). That is a provider
+      // outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
+      const name = (cause as { name?: unknown } | null)?.name;
+      if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
+        throw Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
+      }
+      throw cause;
+    }
 
     if (!res.ok) {
       const detail = await res.text();

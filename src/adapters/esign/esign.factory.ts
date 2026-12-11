@@ -6,17 +6,17 @@ import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
-// HTTP statuses that mean the provider cannot serve any envelope right now: credentials (401, 403), credits (402), request
-// timeout (408), rate limit (429), and every 5xx. Other 4xx concern this request's content and are not outages.
+// The listed statuses mean the provider cannot serve any envelope right now: credentials (401, 403), credits (402), request
+// timeout (408), rate limit (429). isProviderOutage also treats every 5xx as an outage. Other 4xx concern this request's content.
 const PROVIDER_WIDE_STATUSES = new Set([401, 402, 403, 408, 429]);
 
 /** True when a failed send means the provider is down for every creator, so the route is marked down and the router moves on.
- *  The Firma adapter sets `status` on an HTTP failure. Without a status, a transport failure is a TypeError (fetch rejects) or
- *  an abort or timeout. */
+ *  Only the provider's own call decides this: the adapter sets `status` on its outage (an HTTP failure, or a transport failure
+ *  of its own request, which the Firma adapter reports as 503). A failure with no status is not an outage, so an error from
+ *  elsewhere in createEnvelope (for example the agreement PDF fetch from storage) never trips the breaker. */
 export function isProviderOutage(err: unknown): boolean {
   const status = (err as { status?: unknown } | null | undefined)?.status;
-  if (typeof status === "number") return status >= 500 || PROVIDER_WIDE_STATUSES.has(status);
-  return err instanceof TypeError || (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
+  return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
 }
 
 export class CompositeEsignAdapter implements EsignAdapter {
@@ -65,10 +65,11 @@ export class CompositeEsignAdapter implements EsignAdapter {
       }
       try {
         return await this.resolveAdapter(providerName).createEnvelope(command);
-      } catch (err) {
+      } catch (caught) {
         // Every failed send is reported (CLAUDE rule 11). Only a provider-wide outage marks the route down for every creator and
         // moves to the next live route. A request-level failure (for example a 400 for this envelope) would fail on any route,
-        // so it is rethrown instead of tripping the shared breaker.
+        // so it is rethrown instead of tripping the shared breaker. A non-Error value is wrapped once, here.
+        const err = caught instanceof Error ? caught : new Error(String(caught));
         reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
         if (!isProviderOutage(err)) throw err;
         failed.set(providerName, err);

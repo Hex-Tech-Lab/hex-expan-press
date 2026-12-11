@@ -787,3 +787,42 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+// The Firma create-and-send call is the provider's own request. Its transport failure carries status 503 (an outage for the
+// router). A failure in the agreement PDF fetch from storage is not the provider and carries no status.
+describe("FirmaAdapter.createEnvelope: which failures are provider outages", () => {
+  const command = {
+    agreementPath: "agreements/ann.pdf",
+    signers: [{ name: "Ann Lee", email: "ann@example.com" }],
+    metadata: {},
+    redirectUrl: "https://example.com/done",
+    webhookUrl: "https://example.com/webhook",
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.FIRMA_API_KEY;
+  });
+
+  it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toContain("Firma create-and-send unreachable");
+    expect(err.status).toBe(503);
+  });
+
+  it("does not give a storage failure a status: the router must not mark Firma down for it", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockRejectedValue(new TypeError("storage fetch failed"));
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("storage fetch failed");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

@@ -1880,6 +1880,59 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(await invalidRes.json()).toMatchObject({ ok: false, code: "buyer_email_invalid" });
   });
 
+  // Each Paddle overlay fallback is reported with its reason, and the buyer still gets the plain redirect.
+  const faultPaths = () =>
+    nodeSentry.captureException.mock.calls
+      .map(([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path)
+      .filter((p): p is string => typeof p === "string" && p.startsWith("overlay_"));
+
+  it("reports overlay_environment_mismatch and answers the redirect when the Paddle environment does not match the product checkout_mode", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    // A sandbox Paddle environment (a non-production signal) on a live product: the overlay's environment does not match.
+    vi.stubEnv(o.environment_env, "sandbox");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NODE_ENV", "development");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: undefined },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_environment_mismatch"]);
+  });
+
+  it("reports overlay_product_unusable and answers the redirect when the Paddle product has no price id", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: null, creators: { handle: "duane" } }, error: undefined },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_product_unusable"]);
+  });
+
   it("answers a JSON POST for a Paddle rail with the plain redirect and reports overlay_config_unusable when the client token is unset", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "");

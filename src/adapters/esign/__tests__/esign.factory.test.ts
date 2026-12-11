@@ -64,13 +64,8 @@ describe("CompositeEsignAdapter", () => {
     it.each([400, 404, 409, 422])("treats HTTP %i as a request-level failure, not an outage", (status) => {
       expect(isProviderOutage(withStatus(status))).toBe(false);
     });
-    it("treats a transport failure (fetch rejects with a TypeError) as an outage", () => {
-      expect(isProviderOutage(new TypeError("fetch failed"))).toBe(true);
-    });
-    it("treats an abort or timeout as an outage", () => {
-      const abort = new Error("aborted");
-      abort.name = "AbortError";
-      expect(isProviderOutage(abort)).toBe(true);
+    it("treats a bare TypeError with no status as not an outage (it may come from storage, not the provider)", () => {
+      expect(isProviderOutage(new TypeError("fetch failed"))).toBe(false);
     });
     it("treats a plain error with no status as not an outage", () => {
       expect(isProviderOutage(new Error("Firma response missing id/recipients"))).toBe(false);
