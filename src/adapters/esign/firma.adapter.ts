@@ -39,6 +39,11 @@ function describeError(err: unknown): string {
   return code ? `${err.name} (${code})` : err.name;
 }
 
+/** A download-path fault, reported through the fault reporter (console line and Sentry event). The extra context never carries the signed URL. */
+function reportDownloadFault(err: unknown, path: string, extra?: Record<string, unknown>): void {
+  reportPaymentFault(err, { area: "esign.download", tags: { path, provider: "firma" }, extra });
+}
+
 /** The request id a 409 body carries when Firma kept the request ("signing_request_id", present only when kept). */
 function keptRequestIdFrom(detail: string): string | undefined {
   try {
@@ -306,16 +311,16 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     try {
       resolved = await this.resolveHost(host);
     } catch (err) {
-      console.error(`[firma-adapter] host resolution failed (fail-closed):`, err instanceof Error ? err.name : "unknown");
+      reportDownloadFault(err, "download_host_resolution_failed", { host });
       return null;
     }
     if (!resolved || resolved.length === 0) {
-      console.error("[firma-adapter] host resolved to zero addresses (fail-closed)");
+      reportDownloadFault(new Error("download host resolved to zero addresses (fail-closed)"), "download_host_no_addresses", { host });
       return null;
     }
     for (const { address } of resolved) {
       if (this.isForbiddenHost(address)) {
-        console.error(`[firma-adapter] host resolves into a forbidden range — rejected (SSRF)`);
+        reportDownloadFault(new Error("download host resolves into a forbidden range (SSRF guard)"), "download_host_forbidden_address", { host });
         return null;
       }
     }
@@ -356,7 +361,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       const res = await this.downloadFetch(url, { credentials: "omit", redirect: "manual", signal: AbortSignal.timeout(ESIGN_CONFIG.download_timeout_ms) }, dispatcher);
       if (!res.ok) {
         // Cancel the rejected body so the socket is released immediately —
-        // abandoned bodies retain sockets until GC (Cubic P2, PR #82).
+        // abandoned bodies retain sockets until GC (Cubic P2, PR #82). A cancel that fails is reported; the download is rejected either way.
         await res.body?.cancel?.().catch?.(() => {});
         return null;
       }
@@ -473,27 +478,25 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       try {
         const pin = await this.assertHostIsFetchable(candidates[i]);
         if (!pin) {
-          console.error(`[firma-adapter] download candidate ${i} host rejected (SSRF guard, DNS-level) for envelope ${envelopeId}`);
+          reportDownloadFault(new Error("download candidate rejected by the DNS-level SSRF guard"), "download_candidate_ssrf_rejected", { envelopeId, candidateIndex: i });
           continue;
         }
         bytes = await this.downloadCapped(candidates[i], pin);
       } catch (err) {
         // undici wraps transport failures (incl. a pinned-lookup SSRF
         // violation) in a generic TypeError with the real error on `cause` —
-        // log the cause so a pin violation is distinguishable from a timeout
-        // in the logs (Cubic P3 on PR #84).
+        // report the cause so a pin violation is distinguishable from a timeout
+        // in Sentry (Cubic P3 on PR #84).
         const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
-        console.error(`[firma-adapter] download candidate ${i} threw for envelope ${envelopeId}:`,
-          err instanceof Error ? err.name : "unknown",
-          cause ? `cause: ${truncate(cause, 200)}` : "");
+        reportDownloadFault(err, "download_candidate_threw", { envelopeId, candidateIndex: i, cause: cause ? truncate(cause, 200) : undefined });
         continue;
       }
       if (!bytes) {
-        console.error(`[firma-adapter] download candidate ${i} rejected (non-2xx, oversized, or unreadable) for envelope ${envelopeId}`);
+        reportDownloadFault(new Error("download candidate rejected (non-2xx, oversized, or unreadable)"), "download_candidate_rejected", { envelopeId, candidateIndex: i });
         continue;
       }
       if (Buffer.from(bytes.slice(0, 5)).toString("latin1") !== "%PDF-") {
-        console.error(`[firma-adapter] download candidate ${i} returned non-PDF bytes for envelope ${envelopeId}`);
+        reportDownloadFault(new Error("download candidate returned non-PDF bytes"), "download_candidate_not_pdf", { envelopeId, candidateIndex: i });
         continue;
       }
       return bytes;

@@ -1266,3 +1266,90 @@ describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation b
     timeoutSpy.mockRestore();
   });
 });
+
+describe("FirmaAdapter download rejections and cleanup failures are reported, never console-only (H3, H4)", () => {
+  const DOC_URL = "https://docs.firma.test/object/sign/consents/final.pdf?token=jwt";
+  const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 test document");
+
+  beforeEach(() => {
+    vi.mocked(reportPaymentFault).mockClear();
+    vi.stubEnv("FIRMA_API_KEY", "unit-firma-key");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** The resource GET returns a finished envelope whose final URL is DOC_URL. Any other request is answered by onDocument. */
+  function stubFirma(onDocument: () => Promise<Response>) {
+    const fetchMock = vi.fn((input: unknown) => {
+      if (String(input).includes("/signing-requests/")) {
+        return Promise.resolve(jsonResponse(200, {
+          id: "env_rep",
+          status: { sent: true, finished: true, cancelled: false, declined: false, expired: false },
+          final_document_download_url: DOC_URL,
+        }));
+      }
+      return onDocument();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  /** The `path` tag of every report the fault reporter received. */
+  function reportedPaths(): string[] {
+    return vi.mocked(reportPaymentFault).mock.calls.map(([, context]) => (context as { tags?: { path?: string } }).tags?.path ?? "");
+  }
+
+  const PUBLIC_HOST_ADDRESS = "93.184.216.34";
+  const NO_DOCUMENT = "did not yield PDF bytes within the 20 MiB cap";
+
+  it("H3: a host that fails to resolve is reported (download_host_resolution_failed) and the download fails closed", async () => {
+    stubFirma(() => Promise.resolve(bytesResponse(200, PDF_BYTES)));
+    const adapter = new FirmaAdapter(async () => { throw new Error("ENOTFOUND (simulated resolver outage)"); }, passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_host_resolution_failed");
+  });
+
+  it("H3: a host that resolves to zero addresses is reported (download_host_no_addresses)", async () => {
+    stubFirma(() => Promise.resolve(bytesResponse(200, PDF_BYTES)));
+    const adapter = new FirmaAdapter(async () => [], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_host_no_addresses");
+  });
+
+  it("H3: a host that resolves into a forbidden range is reported at the address and at the candidate (SSRF), and never fetched", async () => {
+    const fetchMock = stubFirma(() => Promise.resolve(bytesResponse(200, PDF_BYTES)));
+    const adapter = new FirmaAdapter(async () => [{ address: "169.254.169.254" }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toEqual(expect.arrayContaining(["download_host_forbidden_address", "download_candidate_ssrf_rejected"]));
+    expect(fetchMock).toHaveBeenCalledTimes(1); // resource GET only
+  });
+
+  it("H3: a candidate whose bytes are not a PDF is reported (download_candidate_not_pdf)", async () => {
+    stubFirma(() => Promise.resolve(bytesResponse(200, new TextEncoder().encode("<html>not a pdf</html>"))));
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_candidate_not_pdf");
+  });
+
+  it("H3: a candidate the host answers with a non-2xx status is reported (download_candidate_rejected)", async () => {
+    stubFirma(() => Promise.resolve(new Response("gone", { status: 404 })));
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_candidate_rejected");
+  });
+
+  it("H3: a candidate whose transfer throws is reported with its cause (download_candidate_threw)", async () => {
+    stubFirma(() => Promise.reject(new TypeError("fetch failed")));
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow(NO_DOCUMENT);
+    expect(reportedPaths()).toContain("download_candidate_threw");
+  });
+});
