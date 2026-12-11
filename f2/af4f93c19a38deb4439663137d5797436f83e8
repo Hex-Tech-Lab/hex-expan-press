@@ -1,0 +1,59 @@
+supabase/migrations/20261211120000_esign_create_attempts.sql
+  s_0c865bbd36aa90::t_bae34d5f8c08b1 1-37
+src/adapters/esign/esign_attempt_store.ts
+  s_0c865bbd36aa90::t_09c096b599e59c 1-56
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_c5e0f03db008fe 3,8-10,12-17,19,21-22,26-29,33-34,38-45,50-62,66
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_0431f7544d00e6 1-4,9,12-22,25-36,41-47,50-52,55-57,60-63,66-68,72,76-79,82,86-89,91-92,96-103,105-109
+src/adapters/esign/firma.adapter.ts
+  s_0c865bbd36aa90::t_e23a2b9d065c26 24
+  s_0c865bbd36aa90::t_b7a33544c35e96 160
+  s_0c865bbd36aa90::t_c96f78171f1516 568-569,571
+  s_0c865bbd36aa90::t_84cbdcaf34852c 633,635,640,642-643
+  s_0c865bbd36aa90::t_70bc199e1007c7 654,656
+  s_0c865bbd36aa90::t_6c21794cb9c9bb 629
+  s_0c865bbd36aa90::t_d4cf7a45358cd4 587-590,592-593,595-603,606,613-616,618,620-622,626,628,630,634,636-639,641,644-645,648-653,655,657-726
+  s_0c865bbd36aa90::t_6ce27205ce8051 619
+  s_0c865bbd36aa90::t_8a1f5062951769 12-23,25-50
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_0c865bbd36aa90::t_9967fbf8bb8d40 18-43,838,844,851,855,859,877,889
+  s_0c865bbd36aa90::t_2087aac283841c 1066-1067
+  s_0c865bbd36aa90::t_a507becafc95d4 835-837
+  s_0c865bbd36aa90::t_1bdc4e27ab1680 839-843
+  s_0c865bbd36aa90::t_dcb6162a4fd69d 845-850
+  s_0c865bbd36aa90::t_f429663e059926 852-854
+  s_0c865bbd36aa90::t_63d21617933966 856-858
+  s_0c865bbd36aa90::t_c868036f0574ee 860-862,874-876
+  s_0c865bbd36aa90::t_97ffb8e9c29453 878-880
+  s_0c865bbd36aa90::t_727368f262a3c9 1063-1065
+  s_0c865bbd36aa90::t_2005340ec81fca 1068-1070
+  s_3f49e7b06eeb49::t_6ddcd68a6103ce 818-834,863-873,881-887,891-892,896-898,901,903-909,912,914-920,923,925-940,943-946,949-950,953-957,960-970,974-976,981-986,989,993-1018,1020-1031,1034-1047,1050-1051,1053-1057,1060-1061,1071-1084,1087-1088,1090-1106,1109-1110,1112-1121,1124-1204,1206-1208,1210-1211,1214-1216,1218-1222
+src/domain/esign/esign_attempt.port.ts
+  s_0c865bbd36aa90::t_4d13f4f7fad612 1-25,28-31,33,35,37-53
+  s_0c865bbd36aa90::t_a1a599a1cd7b41 26-27,32,34,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f2af4f93c19a38deb4439663137d5797436f83e8",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_3f49e7b06eeb49": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7b5824ff0366c78d",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
