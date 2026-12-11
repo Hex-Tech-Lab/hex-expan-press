@@ -1550,8 +1550,8 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
-    // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is also
-    // reported as an error by readRegistryResult before this point. Env overrides (ADMIN_USER_IDS) must still apply.
+    // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is
+    // reported as an error by readRegistryResult first; this branch then reports the fallback, under the same path. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
@@ -2818,11 +2818,13 @@ export function allProvidersOff(): Record<string, PaymentProviderSetting> {
 }
 
 // Providers whose providers.json entry is malformed. They are forced OFF by applyLaunchSwitches, whatever the routing config says
-// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of each load.
+// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of loadPaymentProviders, not by
+// parsePaymentProviders, so direct calls to the exported parser accumulate into the same set.
 const malformedProviders = new Set<string>();
 
-/** Normalises a providers.json "payments" map. A non-object entry, or a non-boolean `enabled`, is reported and the provider is
- *  forced OFF (see malformedProviders). A provider absent from the file takes its switch from the routing config. */
+/** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
+ *  non-boolean `enabled` is reported, and the provider is forced OFF for a catalogue provider (see malformedProviders).
+ *  A provider absent from the file takes its switch from the routing config. */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2904,8 +2906,7 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only. Initialising Sentry
-// in the CLI scripts is an open item for the KYC wave.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see fault_reporter.ts).
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2945,6 +2946,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       delete out[name];
       base = undefined;
     } else {
+      // The file is present but leaves this provider out: its descriptor comes from the catalogue. Reported, not silent.
+      if (catalogueEntry) registryFault(`providers.json has no entry for '${name}' — the catalogue descriptor is used`, missingSettingsLevel(), "entry_absent", name);
       base = catalogueEntry ? { ...catalogueEntry } : undefined;
     }
     if (base) {

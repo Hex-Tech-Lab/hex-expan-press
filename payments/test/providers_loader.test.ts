@@ -588,3 +588,61 @@ describe("fail-closed outcomes: the provider on/off state, not only the report",
     }
   });
 });
+
+describe("a provider absent from a present providers.json is reported, not taken silently", () => {
+  it("whop missing from providers.json uses its catalogue descriptor and is reported as entry_absent", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "entry_absent", provider: "whop" }) }),
+    );
+  });
+});
+
+describe("review gaps: outcome of a missing switch, a secret-shaped key, and a blank env source", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock("../config/routing.ts");
+  });
+
+  it("a provider with a descriptor and enabled true in providers.json, but no routing switch, stays OFF", async () => {
+    vi.doMock("../config/routing.ts", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../config/routing.ts")>();
+      const sw = { ...actual.PAYMENT_PROVIDER_SWITCHES };
+      delete (sw as Record<string, unknown>).paddle;
+      return { ...actual, PAYMENT_PROVIDER_SWITCHES: sw };
+    });
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_missing", provider: "paddle" }) }),
+    );
+  });
+
+  it("a key that is not a safe identifier is reported without its name, so a secret written as a key never reaches the report", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", "SECRET_Marker-Key!": "x" } } }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("SECRET_Marker");
+  });
+
+  it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and the disk copy applies (whop stays ON from the routing config)", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "   ");
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+  });
+});
