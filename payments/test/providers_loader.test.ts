@@ -598,9 +598,22 @@ describe("a provider absent from a present providers.json is reported, not taken
     expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
     expect(m.isEnabledPaymentProvider("whop")).toBe(true);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ tags: expect.objectContaining({ path: "entry_absent", provider: "whop" }) }),
+      expect.objectContaining({ message: expect.stringContaining("whop") }),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "entry_absent" }) }),
     );
+  });
+
+  it("a malformed whop entry is reported as malformed, not also as absent", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: "off" } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    const calls = vi.mocked(fr.reportPaymentFault).mock.calls;
+    expect(calls.map(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path)).toContain("entry_not_object");
+    // The aggregated absent report may name other providers; it must not name whop, which is malformed, not absent.
+    const absent = calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "entry_absent");
+    for (const [err] of absent) expect((err as Error).message).not.toContain("whop");
   });
 });
 
@@ -641,8 +654,15 @@ describe("review gaps: outcome of a missing switch, a secret-shaped key, and a b
 
   it("a blank EXPAN_SETTINGS_PROVIDERS is ignored and the disk copy applies (whop stays ON from the routing config)", async () => {
     vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", "   ");
-    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop" } } }) };
+    // paddle's signature header is set only by the disk copy, so the assertion shows the disk copy applied.
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", signature_header: "x-disk-sig" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.PAYMENT_PROVIDERS.paddle.signature_header).toBe("x-disk-sig");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "env_blank" }) }),
+    );
   });
 });

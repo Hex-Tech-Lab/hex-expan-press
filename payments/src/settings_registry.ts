@@ -86,7 +86,8 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 }
 
 function faultFallback(file: string, why: string): void {
-  // Error level: a fallback means an operator value was missing or invalid, so it is alerted, not left as a quiet warning.
+  // Error level, for a section that is in use with its inline fallbacks. Values that are present but invalid are alerted per key.
+  // A key the file omits takes its inline default with no report: that is an open item (see ADR 0069, amendment 2026-12-11).
   registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
 }
 
@@ -1551,7 +1552,8 @@ function loadGlobal(): GlobalSettings {
   const raw = readRegistryFile("global.json");
   if (!raw) {
     // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is
-    // reported as an error by readRegistryResult first; this branch then reports the fallback, under the same path. Env overrides (ADMIN_USER_IDS) must still apply.
+    // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
+    // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
@@ -2907,6 +2909,7 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see fault_reporter.ts).
+// That gap is an open item in ADR 0069 (amendment 2026-12-11).
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2921,6 +2924,8 @@ function registryFault(message: string, level: "error" | "warning", path: string
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
+  // Catalogue providers the file leaves out. Reported once, after the loop, as a single fault.
+  const absent: string[] = [];
   // Every catalogue provider is visited too, so a provider present in no source is reported (switch_missing), never dropped.
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
     const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
@@ -2947,7 +2952,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       base = undefined;
     } else {
       // The file is present but leaves this provider out: its descriptor comes from the catalogue. Reported, not silent.
-      if (catalogueEntry) registryFault(`providers.json has no entry for '${name}' — the catalogue descriptor is used`, missingSettingsLevel(), "entry_absent", name);
+      // A malformed entry is reported as such (entry_not_object or enabled_not_boolean), not as absent.
+      if (catalogueEntry && !malformedProviders.has(name)) absent.push(name);
       base = catalogueEntry ? { ...catalogueEntry } : undefined;
     }
     if (base) {
@@ -2994,6 +3000,9 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     }
     // A malformed entry is OFF whatever the routing config says (fail closed).
     out[name] = { ...base, enabled: malformedProviders.has(name) ? false : sw.enabled };
+  }
+  if (absent.length > 0) {
+    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used`, missingSettingsLevel(), "entry_absent");
   }
   return out;
 }
