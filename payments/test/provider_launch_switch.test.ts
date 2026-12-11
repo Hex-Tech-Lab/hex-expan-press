@@ -4,7 +4,16 @@ import { describe, it, expect, vi } from "vitest";
 // (the production fallback) on every machine. Without this, a local providers.json could change the result.
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: () => false };
+  return {
+    ...actual,
+    // providers.json is absent in this test: a read reports ENOENT, which the loader treats as missing.
+    readFileSync: (p: string, enc: BufferEncoding) => {
+      if (p.endsWith("/providers.json")) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${p}'`), { code: "ENOENT" });
+      }
+      return actual.readFileSync(p, enc);
+    },
+  };
 });
 
 import { DEFAULT_PAYMENT_PROVIDERS, isEnabledPaymentProvider, isRegisteredPaymentProvider } from "../src/settings_registry";

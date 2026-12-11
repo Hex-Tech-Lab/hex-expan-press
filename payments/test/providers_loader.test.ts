@@ -6,7 +6,8 @@ vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
 // exact: full paths, for a test that gives two candidate directories different contents.
-const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, exact: {} as Record<string, string> }));
+// denied: names whose read fails with EACCES (an unreadable file that exists must fail closed, not read as missing).
+const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, exact: {} as Record<string, string>, denied: [] as string[] }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -21,18 +22,45 @@ vi.mock("node:fs", async (importOriginal) => {
       return actual.existsSync(p);
     },
     readFileSync: (p: string, enc: BufferEncoding) => {
+      if (fsState.denied.some((d) => p.endsWith(`/${d}`))) {
+        throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: "EACCES" });
+      }
       if (p in fsState.exact) return fsState.exact[p];
       const k = find(p);
-      return k !== undefined ? fsState.files[k] : actual.readFileSync(p, enc);
+      if (k !== undefined) return fsState.files[k];
+      if (p.endsWith("/providers.json") || p.endsWith("/global.json")) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${p}'`), { code: "ENOENT" });
+      }
+      return actual.readFileSync(p, enc);
     },
   };
 });
 
 import { allProvidersOff, parsePaymentProviders, DEFAULT_PAYMENT_PROVIDERS } from "../src/settings_registry";
 
+describe("providers.json: an unreadable file is not treated as missing", () => {
+  beforeEach(() => {
+    fsState.denied = [];
+  });
+
+  it("a providers.json that cannot be read (EACCES) switches every provider off, and the error names the cause", async () => {
+    fsState.denied = ["providers.json"];
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    // The loader runs when the registry module loads, so the reporter is cleared before that import.
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("EACCES") }),
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+});
+
 beforeEach(() => {
   fsState.files = {};
   fsState.exact = {};
+  fsState.denied = [];
   vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -281,6 +309,19 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+
+  it("a malformed whop entry stays OFF even though the routing config switches whop on (fail closed)", async () => {
+    // whop is ON in the routing config. A non-boolean enabled must not let the routing switch turn it on.
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: "yes", route: "whop" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "enabled_not_boolean", provider: "whop" }) }),
     );
   });
 
