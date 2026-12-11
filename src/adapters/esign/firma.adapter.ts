@@ -126,9 +126,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   private authHeaders(): Record<string, string> {
     const apiKey = process.env.FIRMA_API_KEY;
     if (!apiKey) throw new Error("FIRMA_API_KEY is not configured");
-    // A control character makes the request headers invalid. That is a configuration fault, detected here before any request.
+    // An HTTP header value must be printable ASCII. A control character, a space, or a non-ASCII character (a pasted curly
+    // quote, for example) makes the request headers invalid. That is a configuration fault, detected here before any request.
     // The value itself is never echoed.
-    if (/[\u0000-\u001f\u007f]/.test(apiKey)) throw new Error("FIRMA_API_KEY contains a control character (configuration fault)");
+    if (/[^\x21-\x7e]/.test(apiKey)) throw new Error("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
     return { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" };
   }
 
