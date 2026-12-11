@@ -1,0 +1,31 @@
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_0c865bbd36aa90::t_fc4646e4a91222 276
+  s_0c865bbd36aa90::t_74714561d947aa 293
+  s_0c865bbd36aa90::t_5e16457d781269 371,378
+  s_0c865bbd36aa90::t_c30f72eda0cb4a 317
+src/infrastructure/matrix_router/matrix_router.ts
+  s_0c865bbd36aa90::t_1bceba0f174b00 249
+  s_0c865bbd36aa90::t_f9b54a1b913749 27-29,244,262,271
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_178171df90925b 22-35
+  s_0c865bbd36aa90::t_a784fe94f61515 99
+  s_0c865bbd36aa90::t_f3ba7fae89f916 90-93,98
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_92c5fa30cd9293 186-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c17ebb80fb0d52c24db3745c1fe0aa9e11285c52",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
