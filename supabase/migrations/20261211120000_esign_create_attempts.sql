@@ -33,5 +33,7 @@ create index if not exists esign_create_attempts_status_created_idx
 -- Service role only. RLS is on with no client policy, and the restrictive deny matches the other B2B tables.
 alter table public.esign_create_attempts enable row level security;
 revoke all on public.esign_create_attempts from anon, authenticated;
+-- create policy has no if-not-exists form, so drop first to keep the migration re-runnable (repo convention).
+drop policy if exists deny_client_esign_create_attempts on public.esign_create_attempts;
 create policy deny_client_esign_create_attempts on public.esign_create_attempts
   as restrictive for all to anon, authenticated using (false) with check (false);
