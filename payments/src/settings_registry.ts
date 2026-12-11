@@ -216,6 +216,9 @@ export interface GlobalSettings {
     /** Retry-After seconds on a 503 checkout response (lookup_unavailable) when the product or rails database read fails
      *  (a transient Supabase or network error). Fail closed, no provider label, no order written. */
     checkout_db_retry_after_seconds: number;
+    /** Provider key whose checkout is refused with 409 whop_consent_not_persisted when no purchase-notice receipt is stored
+     *  (a sale of that provider cannot proceed without the consent on record). Must match a provider key in PAYMENT_PROVIDERS. */
+    consent_hard_refusal_provider: string;
     /** Maximum characters of the buyer-supplied rail label written to the rail_changed (409) log line. The label is JSON-encoded
      *  the label is JSON-encoded, U+2028 and U+2029 are escaped, and the encoded text (quotes included) is cut to this length, so the logged value is bounded. JSON encoding escapes
      *  CR, LF and control characters; the route also escapes U+2028 and U+2029 (JSON leaves them raw), so the logged line is one line and its length is bounded. */
@@ -627,6 +630,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     checkout_no_rail_retry_after_seconds: 30,
     checkout_router_error_retry_after_seconds: 30,
     checkout_db_retry_after_seconds: 30,
+    consent_hard_refusal_provider: "whop",
     rail_label_log_max_chars: 64,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
@@ -1111,7 +1115,13 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const webhookTolerance = num("webhook_tolerance_seconds");
   const webhookLockTtl = num("webhook_lock_ttl_seconds");
   const webhookLockFenceTtl = num("webhook_lock_fence_ttl_seconds");
-  const keyToken = (key: "webhook_lock_sale_prefix" | "webhook_lock_refund_prefix" | "webhook_lock_fence_suffix"): string => {
+  const keyToken = (
+    key:
+      | "webhook_lock_sale_prefix"
+      | "webhook_lock_refund_prefix"
+      | "webhook_lock_fence_suffix"
+      | "consent_hard_refusal_provider",
+  ): string => {
     if (!(key in p)) return defaults[key];
     const v = p[key];
     if (typeof v === "string" && v.length > 0 && !/\s/.test(v)) return v;
@@ -1121,6 +1131,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const webhookLockSalePrefix = keyToken("webhook_lock_sale_prefix");
   const webhookLockRefundPrefix = keyToken("webhook_lock_refund_prefix");
   const webhookLockFenceSuffix = keyToken("webhook_lock_fence_suffix");
+  const consentHardRefusalProvider = keyToken("consent_hard_refusal_provider");
   const httpTimeout = num("http_timeout_ms");
   const webhookTotalBudget = num("webhook_total_budget_ms");
   const whopQuoteMaxRetries = num("whop_quote_max_retries");
@@ -1217,6 +1228,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     checkout_router_error_retry_after_seconds: checkoutRouterErrorRetryAfterSeconds,
     checkout_db_retry_after_seconds: checkoutDbRetryAfterSeconds,
     rail_label_log_max_chars: railLabelLogMaxChars,
+    consent_hard_refusal_provider: consentHardRefusalProvider,
     paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",

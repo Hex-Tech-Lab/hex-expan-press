@@ -210,7 +210,7 @@ const WHOP_CONSENT_NOT_ON_RECORD =
  * through reportPaymentFault, which logs it and sends it to Sentry:
  * - Row fails validation (deterministic, the same on retry): 400 consent_receipt_invalid, no Retry-After.
  * - Write failure, or no stored notice receipt on a rail other than Whop: 503 consent_receipt_unavailable with Retry-After.
- * - No stored notice receipt on Whop: 409 whop_consent_not_persisted (the sale's consent is not on record).
+ * - No stored notice receipt on the registry's consent_hard_refusal_provider (Whop by default): 409 whop_consent_not_persisted.
  * The marketing receipt is written only when the buyer opted in. Its absence never refuses checkout.
  * A HEAD probe (persist = false) gets the same checks but writes nothing: a probe is not a buyer action.
  */
@@ -257,7 +257,7 @@ async function recordBuyerConsent(args: {
     if (validationFailed) {
       return jsonError(400, CONSENT_RECEIPT_INVALID, "consent_receipt_invalid");
     }
-    if (noticeMissing && args.provider === "whop") {
+    if (noticeMissing && args.provider === GLOBAL.payments.consent_hard_refusal_provider) {
       return jsonError(409, WHOP_CONSENT_NOT_ON_RECORD, "whop_consent_not_persisted");
     }
     return retryAfterUnavailable(CONSENT_RECEIPT_UNAVAILABLE, "consent_receipt_unavailable", GLOBAL.payments.checkout_db_retry_after_seconds);

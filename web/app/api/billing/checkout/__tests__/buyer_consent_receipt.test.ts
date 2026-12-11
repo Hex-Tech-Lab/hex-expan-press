@@ -289,6 +289,26 @@ describe("buyer consent receipt: Whop sale without persisted consent", () => {
     );
   });
 
+  it("takes the provider that is refused without a stored notice from the settings registry, not from a literal", async () => {
+    const saved = GLOBAL.payments.consent_hard_refusal_provider;
+    GLOBAL.payments.consent_hard_refusal_provider = "paddle";
+    try {
+      testRouting.provider = "paddle";
+      adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+        failure: null,
+        stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
+      });
+
+      const res = await GET(getRequest("&buyer_consent=true"));
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ ok: false, code: "whop_consent_not_persisted" });
+      expect(res.headers.get("location")).toBeNull();
+    } finally {
+      GLOBAL.payments.consent_hard_refusal_provider = saved;
+    }
+  });
+
   it("proceeds to the Whop redirect when the notice receipt is stored, before the redirect", async () => {
     testRouting.provider = "whop";
     adminModule.mockAdminClient = admin([{ provider: "whop", checkout_url: WHOP_URL }]);
