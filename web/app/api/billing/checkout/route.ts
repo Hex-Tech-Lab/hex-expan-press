@@ -370,14 +370,16 @@ async function handleCheckout(
     // Only the known router outage (every rail marked down by the breaker) is a 503. Anything else is a bug or an
     // unexpected failure: log it with its stack and answer 500. Never fall back to the highest-weight rail.
     if (err instanceof MatrixRouterUnavailableError) {
-      console.error(`[billing/checkout] every rail is marked down for '${product}' — answering 503`);
-      // Every rail is down on a revenue path: report it, so it pages through Sentry as well as the console.
-      Sentry.captureException(err, { tags: { surface: "checkout_route", reason: "rails_unavailable" } });
-      return retryAfterUnavailable(
-        "Checkout is temporarily unavailable. No payment rail is accepting orders.",
-        "rails_unavailable",
-        GLOBAL.payments.checkout_router_error_retry_after_seconds,
-      );
+      // F5: every MatrixRouterUnavailableError is a 503. Only cause all_rails_down gets the rails copy (no rail is accepting orders);
+      // any other cause is an infrastructure refusal and gets the generic retry copy. Each cause keeps its own Sentry reason.
+      const outcome =
+        err.cause === "all_rails_down"
+          ? { code: "rails_unavailable", copy: "Checkout is temporarily unavailable. No payment rail is accepting orders.", reason: "rails_unavailable" }
+          : { code: "router_unavailable", copy: "Checkout is temporarily unavailable. Please try again shortly.", reason: `router_${err.cause}` };
+      console.error(`[billing/checkout] router refused '${product}' (cause ${err.cause}) — answering 503`);
+      // A refused route on a revenue path is reported, so it pages through Sentry as well as the console.
+      Sentry.captureException(err, { tags: { surface: "checkout_route", reason: outcome.reason } });
+      return retryAfterUnavailable(outcome.copy, outcome.code, GLOBAL.payments.checkout_router_error_retry_after_seconds);
     }
     // A rejection can be any value (including null or undefined), so read .stack only from a real Error.
     const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);

@@ -269,7 +269,7 @@ describe("CompositeEsignAdapter", () => {
 
   it("fails closed on MatrixRouterUnavailableError and never calls a provider", async () => {
     vi.spyOn(MatrixRouter, "getNextProvider").mockRejectedValueOnce(
-      new MatrixRouterUnavailableError("esign", "global_esign")
+      new MatrixRouterUnavailableError("esign", "global_esign", "all_rails_down")
     );
     const primary = createMockAdapter("firma");
     const fallback = createMockAdapter("docusign");

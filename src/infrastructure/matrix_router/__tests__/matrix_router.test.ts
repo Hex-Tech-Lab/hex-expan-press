@@ -491,3 +491,74 @@ describe("MatrixRouter without Redis in production refuses to route", () => {
     expect(refusedReports()).toHaveLength(0);
   });
 });
+
+// F5: the error carries the cause of the refusal, so checkout can tell an outage of the store from a rail that is down.
+describe("MatrixRouterUnavailableError carries the cause of each refusal", () => {
+  const savedVercelEnv = process.env.VERCEL_ENV;
+  const savedNodeEnv = process.env.NODE_ENV;
+  const savedNoopMode = process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+
+  async function causeOf(attempt: Promise<unknown>): Promise<string> {
+    try {
+      await attempt;
+    } catch (err) {
+      expect(err).toBeInstanceOf(MatrixRouterUnavailableError);
+      return (err as MatrixRouterUnavailableError).cause;
+    }
+    throw new Error("expected MatrixRouterUnavailableError, but the attempt resolved");
+  }
+
+  beforeEach(() => {
+    fake.configured = true;
+    fake.store.clear();
+  });
+
+  afterEach(() => {
+    if (savedVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = savedVercelEnv;
+    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = savedNodeEnv;
+    if (savedNoopMode === undefined) delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    else process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = savedNoopMode;
+    fake.configured = true;
+  });
+
+  it("all_rails_down when every rail is marked down", async () => {
+    await MatrixRouter.markProviderDown(NS, CTX, "paddle");
+    await MatrixRouter.markProviderDown(NS, CTX, "polar");
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("all_rails_down");
+  });
+
+  it("redis_unreachable when the breaker state cannot be read", async () => {
+    fake.getFail = true;
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("redis_unreachable");
+  });
+
+  it("state_invalid when the stored breaker state is malformed", async () => {
+    fake.store.set(`matrix:${NS}:${CTX}`, "null");
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("state_invalid");
+  });
+
+  it("counter_unreadable when the round-robin counter cannot be incremented", async () => {
+    fake.incrFail = true;
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("counter_unreadable");
+  });
+
+  it("counter_invalid when the counter returns a value that is not a positive integer", async () => {
+    fake.incrInvalid = true;
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("counter_invalid");
+  });
+
+  it("redis_unconfigured in a deployed runtime with the explicit \"false\" mode and no Redis", async () => {
+    fake.configured = false;
+    process.env.VERCEL_ENV = "production";
+    process.env.NODE_ENV = "production";
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "false";
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("redis_unconfigured");
+  });
+
+  it("config_missing when the mode is not set, even with Redis configured", async () => {
+    delete process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop];
+    expect(await causeOf(MatrixRouter.getNextProvider(NS, CTX, routes3to1))).toBe("config_missing");
+  });
+});

@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { GET, HEAD, POST } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { portRails } from "../../../../../../scripts/lib/heritage-rails";
-import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { MATRIX_ROUTER_UNAVAILABLE_CAUSES, MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection } from "../../../../../../payments/src/settings_registry";
 import { testRouting } from "./support/test_routing";
 
@@ -1346,10 +1346,37 @@ describe("billing/checkout matrix router: every rail marked down (Argon F-16)", 
   });
 
   it("answers 503 rails_unavailable with Retry-After and never redirects to a rail the breaker has taken out", async () => {
-    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID));
+    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
     const res = await GET(request());
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "rails_unavailable" });
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_router_error_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  // F5: only all_rails_down may say that no rail is accepting orders. A Redis, counter, state or config refusal is an
+  // infrastructure outage, so its buyer copy is the generic retry message, and its code is not rails_unavailable.
+  it("all_rails_down answers the exact rails copy with code rails_unavailable", async () => {
+    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "Checkout is temporarily unavailable. No payment rail is accepting orders.",
+      code: "rails_unavailable",
+    });
+  });
+
+  // Every cause except all_rails_down is read from the enum, so a new cause is covered without editing this list.
+  it.each(MATRIX_ROUTER_UNAVAILABLE_CAUSES.filter((cause) => cause !== "all_rails_down"))("cause %s answers the generic retry copy, never the no-rail copy", async (cause) => {
+    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, cause));
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "Checkout is temporarily unavailable. Please try again shortly.",
+      code: "router_unavailable",
+    });
     expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_router_error_retry_after_seconds));
     expect(res.headers.get("location")).toBeNull();
   });
@@ -1420,7 +1447,7 @@ describe("billing/checkout HEAD handler", () => {
     expect(await badRailRes.text()).toBe("");
 
     adminModule.mockAdminClient = gateAdminClient();
-    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID));
+    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
     const downRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD" }));
     expect(downRes.status).toBe(503);
     expect(await downRes.text()).toBe("");

@@ -1,8 +1,11 @@
 import { expanRedis, isRedisRestConfigured } from "../redis/redis.client.ts";
 import { ProviderRoute } from "../../domain/settings/settings.port.ts";
-import { MatrixRouterUnavailableError } from "./matrix_router_errors.ts";
+import { MatrixRouterUnavailableError, type MatrixRouterUnavailableCause } from "./matrix_router_errors.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { matrixRouterMode } from "../../../payments/src/settings_registry.ts";
+
+/** The causes a failed breaker-state read can produce (a subset of MatrixRouterUnavailableCause). */
+type DegradedCause = Extract<MatrixRouterUnavailableCause, "redis_unreachable" | "state_invalid">;
 
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any
@@ -19,10 +22,9 @@ interface ProviderDownState {
   updated_at: string;
 }
 
-interface LoadDownStateResult {
-  down: Record<string, string>;
-  degraded: boolean;
-}
+type LoadDownStateResult =
+  | { down: Record<string, string>; degraded: false }
+  | { down: Record<string, string>; degraded: true; cause: DegradedCause };
 
 /** Outcome of markProviderDown. Only "marked" means the breaker holds the mark. "degraded": the Redis save failed. "breaker_off": the
  *  explicit non-deployed no-op ran and nothing was written. Callers must treat every status except "marked" as not marked. */
@@ -49,7 +51,7 @@ export class MatrixRouter {
   // deployed runtime with no Redis is refused below. Only the explicit non-deployed no-op ("true") gets past the refusal.
   private static modeOrRefuse(namespace: string, contextId: string): boolean {
     const mode = matrixRouterMode();
-    if (!mode.ok) throw new MatrixRouterUnavailableError(namespace, contextId);
+    if (!mode.ok) throw new MatrixRouterUnavailableError(namespace, contextId, "config_missing");
     return mode.unconfiguredNoop;
   }
 
@@ -74,7 +76,7 @@ export class MatrixRouter {
       level: "error",
       tags: { path: "refused_no_redis", operation },
     });
-    throw new MatrixRouterUnavailableError(namespace, contextId);
+    throw new MatrixRouterUnavailableError(namespace, contextId, "redis_unconfigured");
   }
 
   // Sentry gets the original error NAME for grouping, and a fixed message. The raw message is never used: Upstash error text
@@ -104,6 +106,17 @@ export class MatrixRouter {
     return ms;
   }
 
+  // A read that failed is reported (Sentry, error level, name only) and returns degraded with its cause. The caller refuses.
+  private static degradedRead(err: unknown, cause: DegradedCause): LoadDownStateResult {
+    console.warn(`[matrix_router] routing state read failed (degraded): ${this.errorName(err)}`);
+    reportPaymentFault(this.redactedError(err, "routing state read failed"), {
+      area: "matrix_router",
+      level: "error",
+      tags: { path: "state_read_failed" },
+    });
+    return { down: {}, degraded: true, cause };
+  }
+
   private static async loadDownState(
     namespace: string,
     id: string,
@@ -117,16 +130,21 @@ export class MatrixRouter {
       return { down: {}, degraded: false };
     }
     const providers = [...new Set(routes.map((r) => r.provider))];
+    let legacyRaw: string | null;
+    let providerRaws: (string | null)[];
     try {
-      const [legacyRaw, ...providerRaws] = await Promise.all([
+      [legacyRaw, ...providerRaws] = await Promise.all([
         expanRedis.get<string>(this.redisKey(namespace, id)),
         ...providers.map((provider) => expanRedis.get<string>(this.providerDownKey(namespace, id, provider))),
       ]);
-
+    } catch (err) {
+      return this.degradedRead(err, "redis_unreachable");
+    }
+    try {
       const down: Record<string, string> = {};
       if (legacyRaw) {
         // Valid JSON is not enough: a legacy breaker that is not an object, or whose `down` map holds a value that is not a
-        // parseable timestamp, is invalid state. It throws into the degraded handler below, so no rail is re-enabled silently.
+        // parseable timestamp, is invalid state. It is a degraded read, so no rail is re-enabled silently.
         const legacyState = JSON.parse(legacyRaw) as unknown;
         if (legacyState === null || typeof legacyState !== "object" || Array.isArray(legacyState)) {
           throw new SyntaxError("Invalid legacy breaker state");
@@ -154,13 +172,7 @@ export class MatrixRouter {
 
       return { down, degraded: false };
     } catch (err) {
-      console.warn(`[matrix_router] routing state read failed (degraded): ${this.errorName(err)}`);
-      reportPaymentFault(this.redactedError(err, "routing state read failed"), {
-        area: "matrix_router",
-        level: "error",
-        tags: { path: "state_read_failed" },
-      });
-      return { down: {}, degraded: true };
+      return this.degradedRead(err, "state_invalid");
     }
   }
 
@@ -186,7 +198,7 @@ export class MatrixRouter {
         level: "error",
         tags: { path: "counter_read_failed" },
       });
-      throw new MatrixRouterUnavailableError(namespace, id);
+      throw new MatrixRouterUnavailableError(namespace, id, "counter_unreadable");
     }
     // INCR returns a positive integer. Anything else would pick a rail by position, so it is refused, not used as an index.
     if (!Number.isSafeInteger(value) || value < 1) {
@@ -195,7 +207,7 @@ export class MatrixRouter {
         level: "error",
         tags: { path: "counter_invalid" },
       });
-      throw new MatrixRouterUnavailableError(namespace, id);
+      throw new MatrixRouterUnavailableError(namespace, id, "counter_invalid");
     }
     return value - 1;
   }
@@ -226,10 +238,10 @@ export class MatrixRouter {
     if (!routes || routes.length === 0) throw new Error("MatrixRouter: No routes provided.");
 
     const loaded = await this.loadDownState(namespace, contextId, routes, Date.now());
-    if (loaded.degraded) throw new MatrixRouterUnavailableError(namespace, contextId);
+    if (loaded.degraded) throw new MatrixRouterUnavailableError(namespace, contextId, loaded.cause);
 
     const live = this.liveRoutes(routes, loaded.down);
-    if (live.length === 0) throw new MatrixRouterUnavailableError(namespace, contextId);
+    if (live.length === 0) throw new MatrixRouterUnavailableError(namespace, contextId, "all_rails_down");
     // One live rail has nothing to rotate, so skip the counter round trip.
     if (live.length === 1) return live[0].provider;
 
@@ -238,8 +250,8 @@ export class MatrixRouter {
   }
 
   /**
-   * Marks a provider down for durationMs. A failed Redis save returns degraded. With no Redis it throws
-   * MatrixRouterUnavailableError (refused, reported) unless the explicit non-deployed no-op mode is set, which is a reported no-op.
+   * Marks a provider down for durationMs. A failed Redis save returns status "degraded". With no Redis it throws
+   * MatrixRouterUnavailableError (refused, reported) unless the explicit non-deployed no-op mode is set, which returns "breaker_off".
    */
   public static async markProviderDown(namespace: string, contextId: string, provider: string, durationMs: number = DEFAULT_DOWN_MS): Promise<MarkProviderDownResult> {
     const noopAllowed = this.modeOrRefuse(namespace, contextId);

@@ -102,7 +102,7 @@ function clientFor(row: Row) {
   };
   const rails = row.rail === "absent" ? [] : [{ provider: "whop", weight: 100, checkout_url: RAIL_URL, active: true }];
   if (row.rail === "router_error") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new Error("router down"));
-  if (row.rail === "breaker") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID));
+  if (row.rail === "breaker") vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
   return {
     from: (table: string) => {
       touched.push(table);

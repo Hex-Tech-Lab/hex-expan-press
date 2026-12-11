@@ -88,7 +88,7 @@ describe("billing/checkout Sentry tags and transient reads", () => {
   });
 
   it("rails_unavailable: a breaker outage answers 503 with registry Retry-After and is reported to Sentry with its tag", async () => {
-    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID));
+    vi.mocked(MatrixRouter.getNextProvider).mockRejectedValueOnce(new MatrixRouterUnavailableError("payments", PID, "all_rails_down"));
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "rails_unavailable" });
