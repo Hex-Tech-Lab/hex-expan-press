@@ -1,0 +1,24 @@
+src/adapters/esign/esign.factory.ts
+  s_0c865bbd36aa90::t_4583e829cbdbc7 115-116
+payments/src/settings_registry.ts
+  s_0c865bbd36aa90::t_ba2031ffe3c3a1 2786-2787
+  s_0c865bbd36aa90::t_f3e94d08d0e9cc 4-6
+payments/test/providers_loader.test.ts
+  s_0c865bbd36aa90::t_b0fd24382336af 161-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "648dd18ffd36f8af385ed80d265e63143356db89",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
