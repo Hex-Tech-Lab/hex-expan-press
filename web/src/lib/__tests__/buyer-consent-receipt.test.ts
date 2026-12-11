@@ -61,6 +61,18 @@ describe("ConsentReceiptRowsSchema", () => {
     expect(ConsentReceiptRowsSchema.safeParse(negative).success).toBe(false);
   });
 
+  it("reports a blank text version as a regex format failure with the message the refusal has always carried", () => {
+    for (const blank of ["", "   ", "\t\n"]) {
+      const row = validRows();
+      row[0].consent_text_version = blank;
+      const result = ConsentReceiptRowsSchema.safeParse(row);
+      expect(result.success).toBe(false);
+      const issue = result.error?.issues.find((i) => i.path.join(".") === "0.consent_text_version");
+      expect(issue?.code).toBe("invalid_format");
+      expect(issue?.message).toBe("Invalid input");
+    }
+  });
+
   it("refuses a blank text version and an empty purposes list, the evidence of what the buyer agreed to", () => {
     const blankText = validRows();
     blankText[0].consent_text_version = "   ";

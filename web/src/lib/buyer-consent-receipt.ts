@@ -43,7 +43,7 @@ export const ConsentReceiptRowsSchema = z
       consent_kind: z.enum([NOTICE_CONSENT_KIND, MARKETING_CONSENT_KIND] as const),
       granted: z.literal(true),
       // Matches the table checks: consent_text_version is non-blank, purposes is non-empty, recorded_at_ms is positive.
-      consent_text_version: z.string().refine((text) => text.trim().length > 0),
+      consent_text_version: z.string().regex(/\S/, { message: "Invalid input" }),
       purposes: z.array(z.string().min(1)).min(1),
       recorded_at_ms: z.number().int().positive(),
     }),
