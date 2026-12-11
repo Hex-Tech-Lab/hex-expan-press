@@ -171,6 +171,29 @@ describe("CompositeEsignAdapter", () => {
     }
   });
 
+  it("reports a breaker write that comes back degraded (markProviderDown does not throw on a failed Redis save)", async () => {
+    const primaryErr = Object.assign(new Error("Firma create-and-send failed (500)"), { status: 500 });
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(primaryErr) });
+    const fallback = createMockAdapter("docusign");
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", primary],
+      ["docusign", fallback],
+    ]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: ["docusign"],
+    };
+    vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValueOnce({ degraded: true });
+    vi.mocked(reportPaymentFault).mockClear();
+
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).resolves.toMatchObject({ envelopeId: "env_docusign" });
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("was not saved") }),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "breaker_mark_failed", provider: "firma" }) }),
+    );
+  });
+
   it("reports a failed breaker write and still falls back to the next provider", async () => {
     const primaryErr = new Error("Firma create-and-send failed (500)");
     (primaryErr as unknown as { status: number }).status = 500;

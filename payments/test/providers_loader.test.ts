@@ -14,6 +14,10 @@ vi.mock("node:fs", async (importOriginal) => {
     // lstat must agree with the reads: an absent providers.json or global.json does not exist, even if the real checkout has one.
     lstatSync: (...args: Parameters<typeof actual.lstatSync>) => {
       const [p, options] = args;
+      // A dangling link: the entry exists (lstat succeeds) but its target is gone, so the read reports ENOENT.
+      if (typeof p === "string" && Object.keys(fsState.denied).some((d) => p.endsWith(`/${d}`) && fsState.denied[d] === "ENOENT")) {
+        return {} as ReturnType<typeof actual.lstatSync>;
+      }
       const absent = typeof p === "string" && find(p) === undefined && (p.endsWith("/providers.json") || p.endsWith("/global.json"));
       if (absent) {
         if (typeof options === "object" && options !== null && (options as { throwIfNoEntry?: boolean }).throwIfNoEntry === false) return undefined;
@@ -56,6 +60,13 @@ describe("providers.json: an unreadable file is not treated as missing", () => {
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("unreadable/invalid JSON"), expect.stringContaining("EIO"));
+  });
+
+  it("a dangling providers.json (the entry exists, its target is gone) is unusable, not missing: every provider OFF", async () => {
+    fsState.denied = { "providers.json": "ENOENT" };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("unreadable/invalid JSON"), expect.stringContaining("ENOENT"));
   });
 
   it("a non-directory on the path (ENOTDIR) is a missing file: the routing switches apply and no unreadable fault is raised", async () => {

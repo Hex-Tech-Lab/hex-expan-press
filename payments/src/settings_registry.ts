@@ -2589,7 +2589,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    // Off until its own KYC clears (WAP first). Paddle gets its own per-provider route later; until then it takes no buyer.
+    // Off until its own KYC clears (WAP first). Its route is "paddle" and it takes no buyer while off.
     enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
@@ -2729,7 +2729,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   creem: {
     display_name: "Creem",
-    // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (Paddle-only launch).
+    // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (routing.ts sets it off).
     // The on/off switch is payments/config/routing.ts: applyLaunchSwitches overrides `enabled` here, so flip it there.
     enabled: false,
     route: "creem",

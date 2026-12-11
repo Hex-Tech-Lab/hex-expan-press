@@ -73,9 +73,19 @@ export class CompositeEsignAdapter implements EsignAdapter {
         reportPaymentFault(err, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: providerName } });
         if (!isProviderOutage(err)) throw err;
         failed.set(providerName, err);
-        await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
+        // markProviderDown does not throw on a failed Redis write: it returns degraded and logs a warning only. A degraded
+        // result must be reported here, or the breaker silently fails open and the next request goes to the same provider.
+        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
           reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
+          return null;
         });
+        if (marked?.degraded) {
+          reportPaymentFault(new Error(`breaker state for '${providerName}' was not saved; the next request may route to it again`), {
+            area: "esign.router",
+            level: "error",
+            tags: { path: "breaker_mark_failed", provider: providerName },
+          });
+        }
       }
     }
     throw this.allProvidersFailed(failed);
