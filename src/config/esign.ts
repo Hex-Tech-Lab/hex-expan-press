@@ -8,4 +8,10 @@ export const ESIGN_CONFIG = {
   revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
   // Budget for the terminal-reject audit insert on the e-sign webhook (was payments.http_timeout_ms; same value, now B2B-owned).
   terminal_reject_audit_timeout_ms: 5000,
+  // Firma HTTP deadlines (ms). The create-and-send deadline bounds the one call that is not idempotent: an expired deadline is a
+  // transport outage (503), so the router moves on, and a late response is never parsed into a second envelope.
+  create_envelope_timeout_ms: 30_000,
+  api_read_timeout_ms: 30_000,
+  storage_fetch_timeout_ms: 15_000,
+  download_timeout_ms: 30_000,
 } as const;
