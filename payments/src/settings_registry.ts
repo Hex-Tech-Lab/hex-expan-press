@@ -71,7 +71,9 @@ function readRegistryResult(name: string): RegistryRead {
       sawInvalid = true;
     } catch (err) {
       // Report the error name and the path only: a parser message can echo part of the file, and the file holds route tokens.
-      registryFault(`${p} unreadable/invalid JSON — skipped (${err instanceof Error ? err.name : "non-Error"})`, "error", "file_unreadable");
+      // The error code (EACCES, EISDIR, ...) names the real cause; a parse failure has no code, so its name is used.
+      const cause = err instanceof Error ? ((err as NodeJS.ErrnoException).code ?? err.name) : "non-Error";
+      registryFault(`${p} unreadable/invalid JSON — skipped (${cause})`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }
@@ -86,8 +88,8 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 }
 
 function faultFallback(file: string, why: string): void {
-  // Error level, for a section that is in use with its inline fallbacks. Values that are present but invalid are alerted per key.
-  // A key the file omits takes its inline default with no report: that is an open item (see ADR 0069, amendment 2026-12-11).
+  // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
+  // by section. A key the file omits takes its inline default with no report: an open item, not yet fixed.
   registryFault(`${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`, "error", "fallback_in_effect");
 }
 
@@ -2826,7 +2828,7 @@ const malformedProviders = new Set<string>();
 
 /** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
  *  non-boolean `enabled` is reported, and the provider is forced OFF for a catalogue provider (see malformedProviders).
- *  A provider absent from the file takes its switch from the routing config. */
+ */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
@@ -2836,13 +2838,13 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       malformedProviders.add(name);
-      registryFault(`providers.json '${name}' is not an object — '${name}' is OFF (fail closed)`, "error", "entry_not_object", name);
+      registryFault(`providers.json '${providerLabel(name)}' is not an object — it is OFF (fail closed)`, "error", "entry_not_object", providerLabel(name));
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
       malformedProviders.add(name);
-      registryFault(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`, "error", "enabled_not_boolean", name);
+      registryFault(`providers.json '${providerLabel(name)}.enabled' is missing or not a boolean — it is OFF (fail closed)`, "error", "enabled_not_boolean", providerLabel(name));
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2852,6 +2854,12 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
 }
 
 const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** A provider name taken from providers.json is file content. A name that is not a safe identifier is reported by length only,
+ *  so a secret written as a key never reaches a message or a Sentry tag. */
+function providerLabel(name: string): string {
+  return SAFE_COLUMN_RE.test(name) ? name : `(non-identifier provider name, length ${name.length})`;
+}
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 // Own-property lookup: a provider name such as "constructor" must not read Object.prototype.
 function ownOf<T>(obj: Record<string, T>, key: string): T | undefined {
@@ -2884,7 +2892,7 @@ function overlayDescriptor(
   for (const [key, v] of Object.entries(file)) {
     const at = path ? `${path}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(base, key)) {
-      // A key that is not a safe identifier is reported by length only: a key is file content, and a secret written as a key must not reach Sentry.
+      // A key that is not a safe identifier is reported by length only: a key is file content, so a secret written as a key is not echoed.
       const label = SAFE_COLUMN_RE.test(key) ? at : `${path ? `${path}.` : ""}(non-identifier key, length ${key.length})`;
       rejected.push(`${label} (not a field the catalogue defines)`);
       continue;
@@ -2897,6 +2905,11 @@ function overlayDescriptor(
     }
     // A non-null catalogue value fixes the kind (string, number, boolean, array, object). A catalogue-null field accepts only a
     // string. Objects merge key by key, and a key the catalogue does not define is rejected.
+    // A base URL is a URL: a non-HTTPS or malformed value is rejected, so a Whop key is never sent to an unverified endpoint.
+    if ((at === "base_urls" || at.startsWith("base_urls.")) && !isHttpsUrl(v)) {
+      rejected.push(at);
+      continue;
+    }
     const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
     if (!accepted) {
       rejected.push(at);
@@ -2909,7 +2922,7 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see fault_reporter.ts).
-// That gap is an open item in ADR 0069 (amendment 2026-12-11).
+// That gap is an open item, not yet fixed.
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
@@ -2926,7 +2939,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
   const out: Record<string, PaymentProviderSetting> = { ...map };
   // Catalogue providers the file leaves out. Reported once, after the loop, as a single fault.
   const absent: string[] = [];
-  // Every catalogue provider is visited too, so a provider present in no source is reported (switch_missing), never dropped.
+  // Every catalogue provider is visited too, so a provider present in no source is reported (switch_missing). A file-only entry
+  // with no descriptor is deleted (not applied) and reported (descriptor_missing).
   for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
     const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
     // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
@@ -2977,7 +2991,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       registryFault(`providers.json '${name}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", name);
     }
     if (rejected.length > 0) {
-      registryFault(`providers.json '${name}' has values rejected (wrong type, or not a catalogue field): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", name);
+      registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
     }
     if (!sw) {
       registryFault(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", name);

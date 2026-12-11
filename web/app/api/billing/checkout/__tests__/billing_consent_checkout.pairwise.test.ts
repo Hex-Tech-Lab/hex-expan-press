@@ -297,7 +297,7 @@ function checkoutRequest(row: PairwiseRow, productParam: string): NextRequest {
 
 function sendCheckout(row: PairwiseRow, productParam: string): Promise<Response> {
   // Test world only: whop, paddle and creem rows are the routed provider for their case. Polar, Fungies and LemonSqueezy are
-  // switched off, so their rail is not offered and checkout answers no_active_rail. See support/test_routing.ts.
+  // switched off, so their rail is not offered and checkout answers 503 (the oracle pins the status, not the code). See support/test_routing.ts.
   testRouting.provider = ROUTABLE_IN_TEST_WORLD.has(row.provider) ? row.provider : null;
   const req = checkoutRequest(row, productParam);
   return row.provider_path === "overlay" ? POST(req) : GET(req);

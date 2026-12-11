@@ -666,3 +666,47 @@ describe("review gaps: outcome of a missing switch, a secret-shaped key, and a b
     );
   });
 });
+
+describe("EXPAN_SETTINGS_GLOBAL: the whole global.json from the environment", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("EXPAN_SETTINGS_GLOBAL supplies global.json and wins over a disk copy", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ paths: { cache_dir: "env-cache-dir" } }));
+    fsState.files = { "global.json": JSON.stringify({ paths: { cache_dir: "disk-cache-dir" } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.GLOBAL.paths.cache_dir).toBe("env-cache-dir");
+  });
+});
+
+describe("review gaps: a base URL must be HTTPS, and a file-supplied provider name is not echoed", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("a non-HTTPS base URL from providers.json is rejected: the catalogue URL is kept and the rejection is reported", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { fungies: { enabled: false, route: "fungies", base_urls: { live: "http://evil.example/v1" } } } }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.fungies.base_urls?.live).toBe(DEFAULT_PAYMENT_PROVIDERS.fungies.base_urls?.live);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "catalogue_field_type_mismatch", provider: "fungies" }) }),
+    );
+  });
+
+  it("a secret-shaped top-level provider key is reported by length only and never appears in a report", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { "SECRET_Marker-Key!": "not-an-object" } }),
+    };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    expect(fr.reportPaymentFault).toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(fr.reportPaymentFault).mock.calls)).not.toContain("SECRET_Marker");
+  });
+});
