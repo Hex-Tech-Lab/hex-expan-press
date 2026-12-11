@@ -4,7 +4,7 @@
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
 // missing registry). A missing providers.json falls back to the catalogue with the routing
 // config's switches; an unusable one turns every provider OFF (fail closed).
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
@@ -52,33 +52,44 @@ function missingSettingsLevel(): "error" | "warning" {
 /** Reads a settings file across candidate directories. If any candidate exists but cannot be
  *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
  *  fall back to a secondary copy). */
+/** True when a directory entry exists at p, even if its target is gone (a dangling symlink). */
+function entryExists(candidatePath: string): boolean {
+  try {
+    lstatSync(candidatePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readRegistryResult(name: string): RegistryRead {
   const fromEnv = readRegistryEnv(name);
   if (fromEnv) return fromEnv;
   let sawInvalid = false;
   let firstOk: Record<string, unknown> | null = null;
   for (const dir of CANDIDATE_DIRS) {
-    const p = path.join(dir, name);
+    const candidatePath = path.join(dir, name);
     try {
       // One read, no existence probe: an existence check reports an unreadable file (EACCES, EIO) as missing, which would fail open.
-      const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
+      const parsed: unknown = JSON.parse(readFileSync(candidatePath, "utf8"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         if (!firstOk) {
           firstOk = parsed as Record<string, unknown>;
         }
         continue;
       }
-      registryFault(`${p} is not a JSON object — skipped`, "error", "file_not_object");
+      registryFault(`${candidatePath} is not a JSON object — skipped`, "error", "file_not_object");
       sawInvalid = true;
     } catch (err) {
       // A missing file (ENOENT) or a path through a non-directory (ENOTDIR) is not a fault: the next candidate is tried.
       // Any other read error means the file is there but unusable (EACCES, EIO, EISDIR), so it fails closed like a corrupt file.
       const code = typeof err === "object" && err !== null ? (err as NodeJS.ErrnoException).code : undefined;
-      if (code === "ENOENT" || code === "ENOTDIR") continue;
+      // A dangling symlink also reports ENOENT, and its entry exists: that is an unusable file, not a missing one.
+      if (code === "ENOTDIR" || (code === "ENOENT" && !entryExists(candidatePath))) continue;
       // Report the error name and the path only: a parser message can echo part of the file, and the file holds route tokens.
       // The error code (EACCES, EISDIR, ...) names the real cause; a parse failure has no code, so its name is used.
       const cause = err instanceof Error ? (code ?? err.name) : "non-Error";
-      registryFault(`${p} unreadable/invalid JSON — skipped (${cause})`, "error", "file_unreadable");
+      registryFault(`${candidatePath} unreadable/invalid JSON — skipped (${cause})`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }

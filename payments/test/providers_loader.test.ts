@@ -6,8 +6,8 @@ vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 // Test-controlled view of data/settings: a map from file name to raw text. Any other path reads the real disk.
 // exact: full paths, for a test that gives two candidate directories different contents.
-// denied: names whose read fails with EACCES (an unreadable file that exists must fail closed, not read as missing).
-const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, exact: {} as Record<string, string>, denied: [] as string[] }));
+// denied: file name -> the error code its read fails with (EACCES, EIO, ENOTDIR).
+const fsState = vi.hoisted(() => ({ files: {} as Record<string, string>, exact: {} as Record<string, string>, denied: {} as Record<string, string> }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -21,9 +21,19 @@ vi.mock("node:fs", async (importOriginal) => {
       if (p.endsWith("/providers.json") || p.endsWith("/global.json")) return false;
       return actual.existsSync(p);
     },
+    // lstat must agree with the reads: an absent providers.json or global.json does not exist, even if the real checkout has one.
+    lstatSync: (...args: Parameters<typeof actual.lstatSync>) => {
+      const [p] = args;
+      if (typeof p === "string" && find(p) === undefined && (p.endsWith("/providers.json") || p.endsWith("/global.json"))) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${p}'`), { code: "ENOENT" });
+      }
+      return actual.lstatSync(...args);
+    },
     readFileSync: (p: string, enc: BufferEncoding) => {
-      if (fsState.denied.some((d) => p.endsWith(`/${d}`))) {
-        throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: "EACCES" });
+      const failing = Object.keys(fsState.denied).find((d) => p.endsWith(`/${d}`));
+      if (failing !== undefined) {
+        const code = fsState.denied[failing] ?? "EIO";
+        throw Object.assign(new Error(`${code}: test error, open '${p}'`), { code });
       }
       if (p in fsState.exact) return fsState.exact[p];
       const k = find(p);
@@ -40,11 +50,11 @@ import { allProvidersOff, parsePaymentProviders, DEFAULT_PAYMENT_PROVIDERS } fro
 
 describe("providers.json: an unreadable file is not treated as missing", () => {
   beforeEach(() => {
-    fsState.denied = [];
+    fsState.denied = {};
   });
 
   it("a providers.json that cannot be read (EACCES) switches every provider off, and the error names the cause", async () => {
-    fsState.denied = ["providers.json"];
+    fsState.denied = { "providers.json": "EACCES" };
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     // The loader runs when the registry module loads, so the reporter is cleared before that import.
@@ -55,12 +65,36 @@ describe("providers.json: an unreadable file is not treated as missing", () => {
       expect.objectContaining({ level: "error" }),
     );
   });
+
+  it("an I/O error (EIO) on providers.json switches every provider off and is not read as missing", async () => {
+    fsState.denied = { "providers.json": "EIO" };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("EIO") }),
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+
+  it("a non-directory on the path (ENOTDIR) is a missing file: the routing switches apply and no unreadable fault is raised", async () => {
+    fsState.denied = { "providers.json": "ENOTDIR" };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("unreadable") }),
+      expect.anything(),
+    );
+  });
 });
 
 beforeEach(() => {
   fsState.files = {};
   fsState.exact = {};
-  fsState.denied = [];
+  fsState.denied = {};
   vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
