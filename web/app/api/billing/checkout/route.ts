@@ -15,6 +15,7 @@ import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import {
   buildBuyerConsentReceipts,
   ConsentReceiptNoticeMissingError,
+  ConsentReceiptValidationError,
   persistBuyerConsentReceipts,
 } from "../../../../src/lib/buyer-consent-receipt";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
@@ -197,6 +198,7 @@ async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedP
 
 const NOTICE_REQUIRED_MESSAGE = "Accept the purchase notice to continue. The download link for this purchase is sent to your email.";
 const CONSENT_RECEIPT_UNAVAILABLE = "Checkout is temporarily unavailable. Please try again shortly.";
+const CONSENT_RECEIPT_INVALID = "Checkout cannot record your consent for this request. Reload the page and try again.";
 
 const WHOP_CONSENT_NOT_ON_RECORD =
   "This purchase cannot continue because the buyer's consent is not on record. Reload the page and try again.";
@@ -206,6 +208,7 @@ const WHOP_CONSENT_NOT_ON_RECORD =
  * The caller has already refused a request without the accepted purchase notice (handleCheckout, before any lookup).
  * Returns a refusal, or null when the receipts are stored and checkout may continue. Nothing is swallowed; every fault goes
  * through reportPaymentFault, which logs it and sends it to Sentry:
+ * - Row fails validation (deterministic, the same on retry): 400 consent_receipt_invalid, no Retry-After.
  * - Write failure, or no stored notice receipt on a rail other than Whop: 503 consent_receipt_unavailable with Retry-After.
  * - No stored notice receipt on Whop: 409 whop_consent_not_persisted (the sale's consent is not on record).
  * The marketing receipt is written only when the buyer opted in. Its absence never refuses checkout.
@@ -237,12 +240,23 @@ async function recordBuyerConsent(args: {
     await persistBuyerConsentReceipts(args.supabase, rows);
     return null;
   } catch (err) {
+    const validationFailed = err instanceof ConsentReceiptValidationError;
     const noticeMissing = err instanceof ConsentReceiptNoticeMissingError;
     reportPaymentFault(err, {
       area: "billing.checkout",
       level: "error",
-      tags: { path: noticeMissing ? "consent_receipt_notice_missing" : "consent_receipt_write_failed" },
+      tags: {
+        path: validationFailed
+          ? "consent_receipt_invalid"
+          : noticeMissing
+            ? "consent_receipt_notice_missing"
+            : "consent_receipt_write_failed",
+      },
     });
+    // A row that fails validation fails the same way on every retry: refuse the request with 400, never a retryable 503.
+    if (validationFailed) {
+      return jsonError(400, CONSENT_RECEIPT_INVALID, "consent_receipt_invalid");
+    }
     if (noticeMissing && args.provider === "whop") {
       return jsonError(409, WHOP_CONSENT_NOT_ON_RECORD, "whop_consent_not_persisted");
     }

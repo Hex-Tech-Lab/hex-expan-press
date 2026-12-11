@@ -74,6 +74,18 @@ export class ConsentReceiptWriteError extends Error {
   }
 }
 
+/**
+ * Thrown when a row fails the schema check before any database call. Deterministic: the same input fails again, so it is a
+ * refusal of the request (400), never a retryable 503. Extends ConsentReceiptWriteError so callers that catch the write
+ * family still see it; the route tests this class first.
+ */
+export class ConsentReceiptValidationError extends ConsentReceiptWriteError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ConsentReceiptValidationError";
+  }
+}
+
 /** Thrown when the insert stored no purchase-notice receipt. Distinct from a write failure, because a Whop sale is refused on it. */
 export class ConsentReceiptNoticeMissingError extends Error {
   constructor(message: string) {
@@ -123,7 +135,7 @@ export async function persistBuyerConsentReceipts(
 ): Promise<PersistedConsentReceipt[]> {
   const checked = ConsentReceiptRowsSchema.safeParse(rows);
   if (!checked.success) {
-    throw new ConsentReceiptWriteError(`buyer consent receipt rows failed validation: ${checked.error.message}`, {
+    throw new ConsentReceiptValidationError(`buyer consent receipt rows failed validation: ${checked.error.message}`, {
       cause: checked.error,
     });
   }

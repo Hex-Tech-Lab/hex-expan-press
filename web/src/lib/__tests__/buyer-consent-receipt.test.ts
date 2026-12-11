@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildBuyerConsentReceipts,
   ConsentReceiptRowsSchema,
+  ConsentReceiptValidationError,
   ConsentReceiptWriteError,
   NOTICE_CONSENT_KIND,
   persistBuyerConsentReceipts,
@@ -91,6 +92,17 @@ describe("persistBuyerConsentReceipts validation", () => {
     (bad[0] as unknown as Record<string, unknown>).sale_intent_id = "";
 
     await expect(persistBuyerConsentReceipts(supabase, bad)).rejects.toBeInstanceOf(ConsentReceiptWriteError);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("throws ConsentReceiptValidationError, not a transient write error, for a deterministic validation failure", async () => {
+    const { supabase, from } = fakeSupabase({ data: [], error: null });
+    const bad = validRows();
+    bad[0].consent_text_version = "   ";
+
+    const err = await persistBuyerConsentReceipts(supabase, bad).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConsentReceiptValidationError);
+    expect(err).toBeInstanceOf(ConsentReceiptWriteError);
     expect(from).not.toHaveBeenCalled();
   });
 

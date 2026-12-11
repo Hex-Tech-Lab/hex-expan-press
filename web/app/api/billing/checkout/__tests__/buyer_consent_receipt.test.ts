@@ -301,6 +301,31 @@ describe("buyer consent receipt: Whop sale without persisted consent", () => {
   });
 });
 
+describe("buyer consent receipt: deterministic validation failure is not retryable", () => {
+  it("answers 400 consent_receipt_invalid with no Retry-After, writes nothing, no redirect, and reports the path", async () => {
+    testRouting.provider = "paddle";
+    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    const saved = GLOBAL.delivery.buyer_notice_text_version;
+    GLOBAL.delivery.buyer_notice_text_version = "   ";
+    try {
+      const res = await GET(getRequest("&buyer_consent=true"));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, code: "consent_receipt_invalid" });
+      expect(res.headers.get("retry-after")).toBeNull();
+      expect(res.headers.get("location")).toBeNull();
+      expect(inserted).toHaveLength(0);
+      expect(events).not.toContain("redirect");
+      expect(faults.reportPaymentFault).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tags: { path: "consent_receipt_invalid" } }),
+      );
+    } finally {
+      GLOBAL.delivery.buyer_notice_text_version = saved;
+    }
+  });
+});
+
 describe("buyer consent receipt: write failure", () => {
   it("refuses checkout with a retryable 503 consent_receipt_unavailable and reports it: no redirect is returned", async () => {
     testRouting.provider = "paddle";
