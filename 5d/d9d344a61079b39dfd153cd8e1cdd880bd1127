@@ -1,0 +1,40 @@
+src/infrastructure/matrix_router/matrix_router_errors.ts
+  s_0c865bbd36aa90::t_b73f10cbc20712 4-28,34-35,37-38,42
+  s_0c865bbd36aa90::t_fac657aa026b4d 2-3
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_0c865bbd36aa90::t_cc021a1f6d9930 1349,1357-1369,1379-1382,1450
+  s_0c865bbd36aa90::t_6f67d12d1bf529 7,1370-1378,1383
+web/app/api/billing/checkout/route.ts
+  s_0c865bbd36aa90::t_7c0832a3e1a7f4 379-380
+  s_0c865bbd36aa90::t_87dbe88685ad2f 373-378,381-382
+src/infrastructure/matrix_router/matrix_router.ts
+  s_0c865bbd36aa90::t_ff11f86db13ec4 25-26,54,79,109,111-119,133-134,136,140-143,147,175,201,210,241,244,253-254
+  s_0c865bbd36aa90::t_e92cef3c726d2d 3,7-8
+  s_0c865bbd36aa90::t_c5b30a16077635 27
+  s_0c865bbd36aa90::t_b3a0576734ba12 110
+  s_0c865bbd36aa90::t_96c54fe35498b5 9
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_0c865bbd36aa90::t_af4c3db9f44698 272
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_0c865bbd36aa90::t_7f4e759a80d2da 494-564
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_0c865bbd36aa90::t_8789fd92ebf0d1 91
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_0c865bbd36aa90::t_5d8013e7c1d289 105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5dd9d344a61079b39dfd153cd8e1cdd880bd1127",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
