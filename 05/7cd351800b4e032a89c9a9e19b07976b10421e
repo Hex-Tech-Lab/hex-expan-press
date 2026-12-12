@@ -1,0 +1,23 @@
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_2d5f513b84acf5 34,36-40,43-47
+payments/test/delivery_send_outlives_deadline.test.ts
+  s_be6de06bdbcac2::t_7ba056a9b8977e 128,130-131
+payments/test/providers_loader.test.ts
+  s_be6de06bdbcac2::t_ea291989983cbc 621
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "057cd351800b4e032a89c9a9e19b07976b10421e",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
