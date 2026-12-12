@@ -37,10 +37,6 @@ vi.mock("@sentry/node", async (importOriginal) => ({
   captureException: nodeSentry.captureException,
 }));
 
-// Test world only: payments/src/fault_reporter.ts reports through @sentry/node. This spy lets a case assert the fault tags it sends.
-const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock("@sentry/node", () => ({ captureException: nodeSentry.captureException }));
-
 // Test world only: a case can make the routing config invalid, so the route answers 503 routing_config_invalid.
 vi.mock("../../../../../../payments/src/checkout_routes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/checkout_routes")>();
