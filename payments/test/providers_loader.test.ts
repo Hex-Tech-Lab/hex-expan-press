@@ -302,7 +302,7 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
-  it("a file that disagrees with the routing config on enabled is reported to Sentry, and the config wins", async () => {
+  it("a file that disagrees with the routing config on enabled is reported to Sentry, and the provider stays OFF", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
     const m = await import("../src/settings_registry");
     const fr = await import("../src/fault_reporter");
@@ -847,17 +847,17 @@ describe("review gaps: a base URL must be HTTPS, and a file-supplied provider na
   });
 });
 
-describe("review gaps: the routing config wins over a disagreeing file, and an invalid global env source falls back and reports", () => {
+describe("review gaps: a disagreeing file keeps the provider OFF, and an invalid global env source falls back and reports", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("providers.json enabled:false for whop (routing ON) keeps whop ON: the routing config wins, and the disagreement is reported", async () => {
+  it("providers.json enabled:false for whop (routing ON) turns whop OFF: a provider is ON only when both say ON, and the disagreement is reported", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: false, route: "whop" } } }) };
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ path: "switch_disagrees", provider: "whop" }) }),
@@ -873,6 +873,94 @@ describe("review gaps: the routing config wins over a disagreeing file, and an i
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ path: "env_invalid_json" }) }),
+    );
+  });
+});
+
+describe("provider switch: a provider is ON only when providers.json and the routing config both say ON (fail closed)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock("../config/routing.ts");
+  });
+
+  // Loads the registry with the routing switch for whop forced to routingOn, and providers.json holding fileEntry (or nothing).
+  async function loadWhop(routingOn: boolean, fileEntry: Record<string, unknown> | undefined) {
+    vi.doMock("../config/routing.ts", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../config/routing.ts")>();
+      return { ...actual, PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, whop: { enabled: routingOn } } };
+    });
+    fsState.files = fileEntry === undefined ? { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle" } } }) } : { "providers.json": JSON.stringify({ payments: { whop: fileEntry } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    return { m, fr };
+  }
+
+  it("providers.json enabled:false keeps a provider OFF even when the routing config switches it on, and reports switch_disagrees", async () => {
+    const { m, fr } = await loadWhop(true, { enabled: false, route: "whop" });
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "switch_disagrees", provider: "whop" }) }),
+    );
+  });
+
+  it("providers.json enabled:true with the routing config switched off stays OFF (routing wins), and reports switch_disagrees", async () => {
+    const { m, fr } = await loadWhop(false, { enabled: true, route: "whop" });
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "switch_disagrees", provider: "whop" }) }),
+    );
+  });
+
+  it("providers.json enabled:true with the routing config switched on is ON, and no disagreement is reported", async () => {
+    const { m, fr } = await loadWhop(true, { enabled: true, route: "whop" });
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).not.toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_disagrees" }) }),
+    );
+  });
+
+  it("providers.json enabled:false with the routing config switched off is OFF, and no disagreement is reported", async () => {
+    const { m, fr } = await loadWhop(false, { enabled: false, route: "whop" });
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).not.toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "switch_disagrees" }) }),
+    );
+  });
+
+  it("a providers.json with no entry for the provider leaves the decision to the routing config (ON when routing is ON)", async () => {
+    const { m } = await loadWhop(true, undefined);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+  });
+
+  it("in production a missing providers.json switches every provider OFF, reported as an error", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    fsState.files = {};
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    for (const name of Object.keys(m.PAYMENT_PROVIDERS)) expect(m.isEnabledPaymentProvider(name)).toBe(false);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+
+  it("outside production a missing providers.json keeps the routing switch: whop ON, reported as a warning", async () => {
+    fsState.files = {};
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
     );
   });
 });
