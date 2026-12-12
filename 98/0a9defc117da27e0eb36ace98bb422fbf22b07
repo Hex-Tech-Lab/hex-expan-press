@@ -1,0 +1,24 @@
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_1922802155b83f 29-35
+  s_be6de06bdbcac2::t_0599406a1b1f42 120-132
+  s_be6de06bdbcac2::t_b92a3be1b2a6b0 133-134
+web/app/api/billing/webhook/[route]/route.ts
+  s_be6de06bdbcac2::t_2c80d517122faf 11-22
+  s_be6de06bdbcac2::t_366012c5452ce2 31,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "980a9defc117da27e0eb36ace98bb422fbf22b07",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
