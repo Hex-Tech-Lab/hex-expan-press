@@ -535,12 +535,10 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         headers: { "x-firma-signature": "0".repeat(64) },
       });
       const res = await POST(req as never);
-      // The 500 comes from the missing-secret branch, not from an unrelated exception.
-      const causes = errorSpy.mock.calls.flat().filter((a): a is Error => a instanceof Error);
-      expect(causes.some((e) => e.message.includes("FIRMA_WEBHOOK_SECRET not configured"))).toBe(true);
       expect(res.status).toBe(500);
       expect(inserts).toHaveLength(0); // a retryable fault is not a terminal reject
-      expect(errorSpy.mock.calls.some((c) => String(c[0]).includes("server fault (status 500)"))).toBe(true);
+      // The 500 comes from the missing-secret branch, and the fault reporter (area esign.webhook) writes that cause to the console with its tag.
+      expect(errorSpy.mock.calls.some((c) => String(c[0]).startsWith("[esign.webhook]") && String(c[0]).includes("FIRMA_WEBHOOK_SECRET not configured"))).toBe(true);
     } finally {
       errorSpy.mockRestore();
     }
@@ -685,5 +683,109 @@ describe("FirmaAdapter.fetchCompletedDocument — live-shape contract", () => {
     }));
     const { FirmaAdapter } = await import("../../../../src/adapters/esign/firma.adapter");
     await expect(new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload).fetchCompletedDocument("env_junk")).rejects.toThrow(/did not yield PDF bytes within the 20 MiB cap/);
+  });
+});
+
+// PR1 gate fixes C1, H1, H2 (silent-failure-hunter, 2026-12-12). An unrecorded terminal reject is answered 503 so Firma
+// redelivers (the route comment: a post-authentication 4xx is final, so the event must be durably recorded; billing answers
+// 503 for the same case). Every fault goes to the fault reporter, not the console alone.
+describe("esign webhook route — unrecorded reject and fault reporting (PR1 gate C1, H1, H2)", () => {
+  type InsertMode = "ok" | "error" | "stall";
+
+  function captureLines(): string[] {
+    const lines: string[] = [];
+    const sink = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+    vi.spyOn(console, "error").mockImplementation(sink);
+    vi.spyOn(console, "warn").mockImplementation(sink);
+    return lines;
+  }
+
+  async function postValidationReject(mode: InsertMode, opts: { supabaseUrl?: string; timeoutMs?: number } = {}): Promise<{ status: number; lines: string[]; inserts: number }> {
+    vi.resetModules();
+    const { WebhookValidationError: FreshValidationError } = await import("../../../../src/domain/webhook/webhook_errors");
+    const processMock = vi.fn(() => {
+      throw new FreshValidationError("Webhook validation failed: completed envelope env_c1 has a missing or invalid document_sha256");
+    });
+    vi.doMock("../../../../src/use_cases/process_esign_webhook", () => ({ processEsignWebhookUseCase: processMock }));
+    let inserts = 0;
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: () => ({
+          insert: () => {
+            inserts += 1;
+            const outcome: Promise<{ error: { message: string } | null }> =
+              mode === "ok" ? Promise.resolve({ error: null })
+              : mode === "error" ? Promise.resolve({ error: { message: "insert rejected by test" } })
+              : new Promise(() => {});
+            return Object.assign(outcome, { abortSignal: () => outcome });
+          },
+        }),
+      }),
+    }));
+    if (opts.timeoutMs !== undefined) {
+      // Test-only budget through the settings port, so a stalled audit resolves in milliseconds, not in the registry's 5000 ms.
+      const timeoutMs = opts.timeoutMs;
+      vi.doMock("../../../../src/adapters/settings/env_settings.adapter", () => ({
+        EnvSettingsAdapter: class {
+          async getPortalSettings() {
+            return { esign: { strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "x.pdf", terminalRejectAuditTimeoutMs: timeoutMs } };
+          }
+        },
+      }));
+    }
+    vi.stubEnv("SUPABASE_URL", opts.supabaseUrl ?? "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
+    const lines = captureLines();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_c1" } } });
+    const signature = crypto.createHmac("sha256", "route-secret").update(payload).digest("hex");
+    const req = new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: { "x-firma-signature": signature } });
+    const res = await POST(req as never);
+    expect(processMock).toHaveBeenCalledTimes(1);
+    return { status: res.status, lines, inserts };
+  }
+
+  afterEach(() => {
+    vi.doUnmock("../../../../src/adapters/settings/env_settings.adapter");
+    vi.restoreAllMocks();
+  });
+
+  it("C1: a missing SUPABASE_URL at audit time answers 503 (not 400) and the skipped quarantine is reported", async () => {
+    const { status, lines } = await postValidationReject("ok", { supabaseUrl: "" });
+    expect(status).toBe(503);
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("H1: an audit insert that returns an error answers 503 (not 400) and the insert failure is reported", async () => {
+    const { status, lines, inserts } = await postValidationReject("error");
+    expect(inserts).toBe(1);
+    expect(status).toBe(503);
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("H1: an audit that stalls past the registry budget answers 503 (not 400) and the timeout is reported", async () => {
+    const { status, lines } = await postValidationReject("stall", { timeoutMs: 20 });
+    expect(status).toBe(503);
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("H1: a recorded reject still answers 400 (the existing contract is unchanged)", async () => {
+    const { status } = await postValidationReject("ok");
+    expect(status).toBe(400);
+  });
+
+  it("H2: an unexpected server fault is reported through the fault reporter, not only the console", async () => {
+    vi.resetModules();
+    vi.doUnmock("../../../../src/use_cases/process_esign_webhook");
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    vi.stubEnv("FIRMA_WEBHOOK_SECRET", "");
+    const lines = captureLines();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_h2" } } });
+    const res = await POST(new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: {} }) as never);
+    expect(res.status).toBe(500);
+    expect(lines.some((l) => l.startsWith("[esign.webhook]"))).toBe(true);
   });
 });

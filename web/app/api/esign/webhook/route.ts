@@ -4,22 +4,31 @@ import { EnvSettingsAdapter } from "../../../../../src/adapters/settings/env_set
 import { SupabaseAdapter } from "../../../../../src/adapters/database/supabase.adapter";
 import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process_esign_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
-import { ESIGN_CONFIG } from "../../../../../src/config/esign";
+import type { SettingsRegistryPort } from "../../../../../src/domain/settings/settings.port";
 import { clientIp } from "../../../../src/lib/client-ip";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 
 export const runtime = "nodejs";
 
 // Same 1 MiB cap as the billing webhook (Wave 4 contract).
 const MAX_BODY_BYTES = 1_048_576;
 
-/** Best-effort terminal-reject quarantine insert (sha256 only — the raw body
- *  carries signer PII and audit_log must not hold it). Takes an AbortSignal so
- *  the caller can bound a stalled Supabase request. */
-async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signal: AbortSignal): Promise<void> {
+// Fault reporter area for every e-sign webhook fault (a label, not a tunable value).
+const AREA = "esign.webhook";
+
+/** Best-effort terminal-reject quarantine insert (sha256 only: the raw body carries signer PII and audit_log must not hold it).
+ *  Resolves true only when the row was written. Every failure is reported through the fault reporter. Never throws. */
+async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signal: AbortSignal): Promise<boolean> {
   try {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) return;
+    if (!url || !key) {
+      reportPaymentFault(new Error("terminal-reject quarantine skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset"), {
+        area: AREA,
+        tags: { path: "quarantine_env_unset" },
+      });
+      return false;
+    }
     const { createClient } = await import("@supabase/supabase-js");
     const supabase = createClient(url, key);
     const { error } = await supabase
@@ -33,9 +42,47 @@ async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signa
         },
       })
       .abortSignal(signal);
-    if (error) console.error("[esign-webhook] terminal-reject quarantine insert failed:", error.message);
+    if (error) {
+      reportPaymentFault(new Error(`terminal-reject quarantine insert failed: ${error.message}`), {
+        area: AREA,
+        tags: { path: "quarantine_insert_failed" },
+      });
+      return false;
+    }
+    return true;
   } catch (qErr) {
-    console.error("[esign-webhook] terminal-reject quarantine exception:", qErr);
+    reportPaymentFault(qErr, { area: AREA, tags: { path: "quarantine_exception" } });
+    return false;
+  }
+}
+
+/** Writes the terminal-reject quarantine within the e-sign budget `terminalRejectAuditTimeoutMs`, read through the settings port.
+ *  Resolves true only when the row was written. A stalled write, an unreadable or invalid budget, or a failed write resolves
+ *  false, and the caller answers 503 so Firma redelivers. Never throws. */
+async function recordTerminalReject(bodyBuffer: Buffer, err: unknown, settings: SettingsRegistryPort): Promise<boolean> {
+  let timeoutMs: number;
+  try {
+    timeoutMs = (await settings.getPortalSettings()).esign.terminalRejectAuditTimeoutMs;
+  } catch (settingsErr) {
+    reportPaymentFault(settingsErr, { area: AREA, tags: { path: "settings_read_failed" } });
+    return false;
+  }
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    reportPaymentFault(new Error(`terminalRejectAuditTimeoutMs is not a positive integer (${String(timeoutMs)})`), {
+      area: AREA,
+      tags: { path: "settings_invalid" },
+    });
+    return false;
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => { controller.abort(); resolve(false); }, timeoutMs);
+  });
+  try {
+    return await Promise.race([insertTerminalRejectAudit(bodyBuffer, err, controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -78,16 +125,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const ip = clientIp(request.headers);
   const userAgent = request.headers.get("user-agent") ?? "";
+  // The settings adapter only reads deploy config, so building it cannot fail. It sits outside the failure boundary so the
+  // catch below can read the terminal-reject budget.
+  const settingsRegistry = new EnvSettingsAdapter();
 
   try {
     // Constructed inside the failure boundary: a missing SUPABASE_* env must give a
     // controlled 500 (Firma retries), not an unhandled crash (HEX-EXPAN-PRESS-2).
-    const settingsRegistry = new EnvSettingsAdapter();
     const database = new SupabaseAdapter();
     await processEsignWebhookUseCase({ body, headers: Object.fromEntries(request.headers), ip, userAgent }, settingsRegistry, database);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("Error processing esign webhook:", err);
     const message = err instanceof Error ? err.message : String(err);
     // Typed classification first (sprint-10 F5): error prose is no longer
     // load-bearing. The substring check below is a deprecated fallback kept
@@ -100,33 +148,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } else {
       status = 500;
     }
+    // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A 4xx is a rejected
+    // delivery, reported as a warning.
+    reportPaymentFault(err, {
+      area: AREA,
+      level: status >= 500 ? "error" : "warning",
+      tags: { path: status >= 500 ? "server_fault" : "rejected_delivery", status: String(status) },
+    });
+    let responseStatus = status;
     // Terminal-reject quarantine: a post-authentication 4xx is final (Firma
     // stops retrying), so the rejected event must be durably recorded. A 401
     // is an UNVERIFIED sender — quarantining those would let unauthenticated
     // traffic force service-role audit_log inserts per request (external
-    // review PR #78). Bounded like the billing handler's 503 audit: a stalled
-    // Supabase must not delay the already-computed terminal response.
-    // A 5xx is a server fault (including a missing FIRMA_WEBHOOK_SECRET): it is
-    // retryable, so it is logged as a server fault and never written as a
-    // terminal reject. The same mapping as the billing webhook's 5xx path.
-    if (status >= 500) {
-      console.error(`[esign-webhook] server fault (status ${status}): retryable, not recorded as a terminal reject`);
-    }
+    // review PR #78). If the row is not written (missing env, failed insert,
+    // stalled write past the settings budget), the event exists only in this
+    // delivery, so the answer is 503 and Firma redelivers. This is the billing
+    // webhook's rule for an unrecorded terminal reject. A 5xx is a server fault
+    // (including a missing FIRMA_WEBHOOK_SECRET): it is retryable and is never
+    // written as a terminal reject.
     if (status >= 400 && status < 500 && status !== 401) {
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<void>((resolve) => {
-        timer = setTimeout(() => { controller.abort(); resolve(); }, ESIGN_CONFIG.terminal_reject_audit_timeout_ms);
-      });
-      try {
-        await Promise.race([insertTerminalRejectAudit(bodyBuffer, err, controller.signal), timeout]);
-      } finally {
-        clearTimeout(timer);
+      const recorded = await recordTerminalReject(bodyBuffer, err, settingsRegistry);
+      if (!recorded) {
+        responseStatus = 503;
+        reportPaymentFault(new Error("terminal reject not recorded: answering 503 so Firma redelivers"), {
+          area: AREA,
+          level: "error",
+          tags: { path: "terminal_reject_unrecorded", status: String(status) },
+        });
       }
     }
-    return NextResponse.json(
-      { ok: false, error: status === 500 ? "Internal Server Error" : "Bad Request" },
-      { status },
-    );
+    const error = responseStatus === 500 ? "Internal Server Error" : responseStatus === 503 ? "Service Unavailable" : "Bad Request";
+    return NextResponse.json({ ok: false, error }, { status: responseStatus });
   }
 }
