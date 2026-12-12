@@ -1,13 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { deliverSale, resetLastGenerationForTest, DeliveryPendingError, type DeliveryDb, type DeliveryDeps } from "../src/delivery";
 
 // A send cut at the request deadline keeps running: the provider may still accept the mail. The DeliveryPendingError that
 // answers the webhook must carry that send's settlement (backgroundWork), so the sale lock stays held until the send ends.
 // A fake in-memory store stands in for Supabase; each send is a deferred the test settles by hand.
+//
+// Time is fake (setTimeout and Date), so the deadline fires at an exact virtual millisecond and the test never depends on how
+// fast the machine runs. The budget race in src/delivery.ts (withDeadline) is a setTimeout, and budgetLeftMs reads Date.now().
 
 const LINK_KEY = Buffer.alloc(32, 7); // a fixed test key, never a real one
 const PRODUCT = { id: "11111111-1111-4111-8111-111111111111", title: "500K Playbook", releasePath: "p/file.pdf" };
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const EPOCH_MS = 1_800_000_000_000;
+/** Advances virtual time by ms, running every timer that falls due and the promise chains they release. */
+const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 function fakeDb() {
   const claims = new Map<string, { state: "claimed" | "sent"; claimedAt: string }>();
@@ -83,21 +88,30 @@ const input = (deadlineAt: number) => ({
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(EPOCH_MS);
   resetLastGenerationForTest(0);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("a send cut at the request deadline keeps the sale lock (F-01a)", () => {
   it("first send: the pending error carries the send's settlement, which resolves only when the send does", async () => {
     const f = fakeDb();
     const send = deferredSend();
-    const err = await deliverSale(input(Date.now() + 40), depsFor(f.db, send.sendEmail)).catch((e: unknown) => e);
+    const pending = deliverSale(input(Date.now() + 40), depsFor(f.db, send.sendEmail)).catch((e: unknown) => e);
+    // The request budget (40 ms of virtual time) runs out while the send is still in flight.
+    await advance(40);
+    const err = await pending;
 
     expect(err).toBeInstanceOf(DeliveryPendingError);
     const background = (err as DeliveryPendingError).backgroundWork;
     expect(background).toBeDefined();
     let settled = false;
     background!.then(() => (settled = true));
-    await sleep(15);
+    await advance(15);
     // The deadline has passed and the provider has not answered: the lock must still be held.
     expect(settled).toBe(false);
     expect(f.spies.releaseDeliverySend).not.toHaveBeenCalled();
@@ -111,11 +125,15 @@ describe("a send cut at the request deadline keeps the sale lock (F-01a)", () =>
     const f = fakeDb();
     // Attempt one is cut at the deadline with its send still in flight. Its claim keeps the stored message.
     const first = deferredSend();
-    await deliverSale(input(Date.now() + 40), depsFor(f.db, first.sendEmail)).catch(() => undefined);
+    const firstPending = deliverSale(input(Date.now() + 40), depsFor(f.db, first.sendEmail)).catch(() => undefined);
+    await advance(40);
+    await firstPending;
 
     // The provider's retry resends the stored message under the same key, and that send is cut at the deadline too.
     const retry = deferredSend();
-    const err = await deliverSale(input(Date.now() + 40), depsFor(f.db, retry.sendEmail)).catch((e: unknown) => e);
+    const retryPending = deliverSale(input(Date.now() + 40), depsFor(f.db, retry.sendEmail)).catch((e: unknown) => e);
+    await advance(40);
+    const err = await retryPending;
 
     expect(retry.handle.calls).toBe(1);
     expect(err).toBeInstanceOf(DeliveryPendingError);
@@ -123,7 +141,7 @@ describe("a send cut at the request deadline keeps the sale lock (F-01a)", () =>
     expect(background).toBeDefined();
     let settled = false;
     background!.then(() => (settled = true));
-    await sleep(15);
+    await advance(15);
     expect(settled).toBe(false);
 
     retry.handle.settle();
