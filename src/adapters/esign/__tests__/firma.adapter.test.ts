@@ -1185,6 +1185,10 @@ describe("FirmaAdapter.createEnvelope: at-most-once create with reconciliation b
     const result = await adapterWithPdf().createEnvelope(command);
     expect(result.envelopeId).toBe("sr_unread");
     expect(createUrls(fetchMock)).toHaveLength(1);
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "create_success_body_unreadable" }) }),
+    );
   });
 
   it("an attempt that cannot be recorded sends nothing and is retryable", async () => {

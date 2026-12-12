@@ -145,7 +145,7 @@ export function assertDialIsSafe(
     host = u.hostname;
     if (isForbiddenHost(host)) throw new Error(`forbidden download host`);
   } catch (err) {
-    throw new Error(`[firma-adapter] dial-layer validation failed: ${err instanceof Error ? err.message : "invalid URL"}`);
+    throw new Error(`[firma-adapter] dial-layer validation failed: ${err instanceof Error ? err.message : "invalid URL"}`, { cause: err });
   }
   if (pin.host !== host) throw new Error(`[firma-adapter] dial-layer validation failed: pin host does not match the URL host`);
   if (isForbiddenHost(pin.host)) throw new Error(`[firma-adapter] dial-layer validation failed: pin host is denylisted`);
@@ -684,7 +684,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     try {
       parsed = await res.json();
     } catch (cause) {
-      // The request was accepted (2xx) but its body cannot be read: created or not is unknown, so it is reconciled.
+      // The request was accepted (2xx) but its body cannot be read: created or not is unknown, so it is reconciled. The read failure is reported first.
+      reportPaymentFault(cause, { area: "esign.create", level: "warning", tags: { path: "create_success_body_unreadable", provider: "firma" }, extra: { attemptId } });
       return this.reconcile(attemptId, `Firma create-and-send returned an unreadable body: ${describeError(cause)}`);
     }
     const data = parsed as { id?: unknown; recipients?: Array<{ id?: unknown }> } | null;
