@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import type { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import {
   bookingAllowed,
   DEFAULT_PAYMENT_PROVIDERS,
@@ -14,6 +16,26 @@ import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-e
 import { isHouse } from "../../../../src/lib/house";
 import type { PaddleOverlayPayload } from "../../../../src/lib/paddle-overlay";
 import { buildPaddleOverlayPayload, paddleOverlayConfig, paddleOverlayUsable } from "../../../../src/lib/paddle-overlay-server";
+import {
+  buildBuyerConsentReceipts,
+  ConsentReceiptNoticeMissingError,
+  ConsentReceiptValidationError,
+  persistBuyerConsentReceipts,
+} from "../../../../src/lib/buyer-consent-receipt";
+
+export type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
+
+/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
+export function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
+  const res = jsonError(503, error, code);
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
+export const CONSENT_RECEIPT_UNAVAILABLE = "Checkout is temporarily unavailable. Please try again shortly.";
+export const CONSENT_RECEIPT_INVALID = "Checkout cannot record your consent for this request. Reload the page and try again.";
+export const CONSENT_NOT_ON_RECORD =
+  "This purchase cannot continue because the buyer's consent is not on record. Reload the page and try again.";
 
 export interface CheckoutRail {
   provider: string;
@@ -403,4 +425,65 @@ export async function parsePostBody(
 
 export function buildAttributionRef(getAttr: (param: "src" | "dub_id") => string | null): string {
   return attributionRef(getAttr);
+}
+
+/**
+ * Records the buyer's consents server-side BEFORE any provider redirect or overlay payload is returned (GDPR Article 7(1)).
+ * The caller has already refused a request without the accepted purchase notice (handleCheckout, before any lookup).
+ * Returns a refusal, or null when the receipts are stored and checkout may continue. Nothing is swallowed; every fault goes
+ * through reportPaymentFault, which logs it and sends it to Sentry:
+ * - Row fails validation (deterministic, the same on retry): 400 consent_receipt_invalid, no Retry-After.
+ * - Write failure: 503 consent_receipt_unavailable with Retry-After.
+ * - No stored notice receipt: 409 buyer_consent_not_on_record on every rail. A retry cannot create the receipt, so no Retry-After.
+ * The marketing receipt is written only when the buyer opted in. Its absence never refuses checkout.
+ * A HEAD probe (persist = false) gets the same checks but writes nothing: a probe is not a buyer action.
+ */
+export async function recordBuyerConsent(args: {
+  supabase: SupabaseAdmin;
+  product: string;
+  productId: string;
+  provider: string;
+  marketingOptIn: boolean;
+  persist: boolean;
+}): Promise<NextResponse | null> {
+  if (!args.persist) return null;
+  const rows = buildBuyerConsentReceipts({
+    saleIntentId: randomUUID(),
+    productId: args.productId,
+    provider: args.provider,
+    recordedAtMs: Date.now(),
+    notice: { textVersion: GLOBAL.delivery.buyer_notice_text_version, purpose: GLOBAL.delivery.buyer_notice_purpose },
+    marketing: {
+      textVersion: GLOBAL.delivery.buyer_marketing_text_version,
+      purpose: GLOBAL.delivery.buyer_marketing_purpose,
+      optedIn: args.marketingOptIn,
+    },
+  });
+
+  try {
+    await persistBuyerConsentReceipts(args.supabase, rows);
+    return null;
+  } catch (err) {
+    const validationFailed = err instanceof ConsentReceiptValidationError;
+    const noticeMissing = err instanceof ConsentReceiptNoticeMissingError;
+    reportPaymentFault(err, {
+      area: "billing.checkout",
+      level: "error",
+      tags: {
+        path: validationFailed
+          ? "consent_receipt_invalid"
+          : noticeMissing
+            ? "consent_receipt_notice_missing"
+            : "consent_receipt_write_failed",
+      },
+    });
+    // A row that fails validation fails the same way on every retry: refuse the request with 400, never a retryable 503.
+    if (validationFailed) {
+      return jsonError(400, CONSENT_RECEIPT_INVALID, "consent_receipt_invalid");
+    }
+    if (noticeMissing) {
+      return jsonError(409, CONSENT_NOT_ON_RECORD, "buyer_consent_not_on_record");
+    }
+    return retryAfterUnavailable(CONSENT_RECEIPT_UNAVAILABLE, "consent_receipt_unavailable", GLOBAL.payments.checkout_db_retry_after_seconds);
+  }
 }
