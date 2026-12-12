@@ -2989,5 +2989,12 @@
     "why": "Zod already enforces .min()/.max() bounds. Manual if-check after schema parse is redundant and can drift.",
     "fix": "Remove manual range validation after schema.safeParse() — Zod handles it. Keep only post-parse semantic checks.",
     "reason": "Real duplication, accepted for this PR: a post-parse money bound repeats the Zod bound as defence in depth. Removal with a test is a KYC-wave item (08 Dec 2026 plan)."
+  },
+  {
+    "file": "web/app/api/billing/webhook/[route]/route.ts",
+    "severity": "low",
+    "title": "Data Quality: String truncation without ellipsis indicator",
+    "why": "Accepted 12 Dec 2026: the truncated value is a Sentry tag identifier (64 chars, restricted charset), not display text; an ellipsis would break the tag charset.",
+    "fix": "None: intentional."
   }
 ]
