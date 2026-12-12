@@ -1,0 +1,19 @@
+docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md
+  s_0c865bbd36aa90::t_28f5a086025134 177-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6898cb6f758e4b5a5f34fb5391616e4bb86f4852",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
