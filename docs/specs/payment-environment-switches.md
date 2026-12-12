@@ -6,7 +6,7 @@
 
 Three different things decide whether a payment may book, and they are not in one place:
 
-1. **Provider enabled:** `providers.json` `enabled` AND the routing switch in `payments/config/routing.ts` must both be on (`payments/src/settings_registry.ts`). A `false` in either keeps the provider off (amended 2026-12-12). This one is explicit.
+1. **Provider enabled:** `providers.json` `enabled` AND the routing switch in `payments/config/routing.ts` must both be on (`payments/src/settings_registry.ts`). A `false` in either keeps the provider off, and so does an absent `providers.json` entry (amended 2026-12-12). This one is explicit.
 2. **Sandbox allowed:** inferred from the runtime. `isNonProductionRuntime()` returns true for `VERCEL_ENV=preview`, so a preview can book sandbox sales. A preview's database settings are not checked. This is the gap that let the side agent's concern stand: nothing proves a preview writes to a test database.
 3. **Live allowed:** a code guard in `whop.adapter.ts` (`provider_mode live refused until launch`). It is not a setting, so it cannot be changed or audited without a code change.
 
