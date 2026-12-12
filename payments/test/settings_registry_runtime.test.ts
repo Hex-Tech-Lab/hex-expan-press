@@ -128,6 +128,20 @@ describe("settings registry: payments section", () => {
     });
   });
 
+  describe("unknown_route_sentry_max_tags (registry key, PR1 convergence item 3)", () => {
+    it("defaults to 256 in DEFAULT_GLOBAL and accepts the min (1) and max (4096)", () => {
+      expect(DEFAULT_GLOBAL.payments.unknown_route_sentry_max_tags).toBe(256);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 1 }).unknown_route_sentry_max_tags).toBe(1);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 4096 }).unknown_route_sentry_max_tags).toBe(4096);
+    });
+    it.each([0, 4097, -1, 2.5, "256", null])("rejects out-of-range or invalid %j and falls back to 256, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: bad }).unknown_route_sentry_max_tags).toBe(256);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
   describe("allowed_currencies validation", () => {
     it.each([
       [["usd"]],

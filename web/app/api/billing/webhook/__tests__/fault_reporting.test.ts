@@ -38,6 +38,7 @@ import { createWebhookHandler } from "../handler";
 import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
+import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
 
 function captureLines(): string[] {
   const lines: string[] = [];
@@ -146,6 +147,51 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     } finally {
       payments.route_tag_max_chars = saved;
     }
+  });
+
+  describe("SF-1: one Sentry event per distinct unknown route per process, a console line on every request", () => {
+    beforeEach(() => {
+      resetUnknownRouteReportsForTest();
+      nodeSentry.captureException.mockClear();
+    });
+
+    const postUnknown = (route: string) =>
+      routePost(new NextRequest(`https://expanpress.com/api/billing/webhook/${route}`, { method: "POST", body: "{}" }), {
+        params: Promise.resolve({ route }),
+      });
+
+    it("the same unknown route is sent to Sentry once, and writes a console line on all three requests", async () => {
+      const lines = captureLines();
+      for (let i = 0; i < 3; i++) {
+        expect((await postUnknown("dedupe-probe")).status).toBe(404);
+      }
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+      expect(lines.filter((l) => l.startsWith("[webhook.route]"))).toHaveLength(3);
+    });
+
+    it("a different unknown route is sent to Sentry once more", async () => {
+      captureLines();
+      await postUnknown("dedupe-a");
+      await postUnknown("dedupe-b");
+      await postUnknown("dedupe-a");
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(2);
+    });
+
+    it("the bound is the registry key unknown_route_sentry_max_tags: past the cap the oldest tag is evicted and reported again", async () => {
+      captureLines();
+      const payments = GLOBAL.payments as { unknown_route_sentry_max_tags?: number };
+      const saved = payments.unknown_route_sentry_max_tags;
+      payments.unknown_route_sentry_max_tags = 2;
+      try {
+        await postUnknown("cap-a");
+        await postUnknown("cap-b");
+        await postUnknown("cap-c");
+        await postUnknown("cap-a");
+        expect(nodeSentry.captureException).toHaveBeenCalledTimes(4);
+      } finally {
+        payments.unknown_route_sentry_max_tags = saved;
+      }
+    });
   });
 
   it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {

@@ -3,6 +3,7 @@ import { createWebhookHandler } from "../handler";
 import { webhookEndpoint } from "../verifiers";
 import { reportPaymentFault } from "../../../../../../payments/src/fault_reporter";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
+import { claimUnknownRouteReport } from "../unknown_route_dedupe";
 
 export const runtime = "nodejs";
 
@@ -26,12 +27,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { route } = await params;
   const endpoint = webhookEndpoint(route);
   if (!endpoint) {
-    // Reported before the 404, so a misdirected or probing delivery is visible in Sentry, not only absent from the audit trail.
-    reportPaymentFault(new Error(UNKNOWN_ROUTE_MESSAGE), {
-      area: ROUTE_AREA,
-      level: "warning",
-      tags: { path: "unknown_route", route: routeTag(route) },
-    });
+    // Every unknown-route request is answered 404 Not Found. Sentry gets one event per distinct sanitised route tag per process
+    // (unknown_route_dedupe.ts), so a probe that repeats a route cannot flood the quota. The console line is written on every request.
+    const tag = routeTag(route);
+    if (claimUnknownRouteReport(tag, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+      reportPaymentFault(new Error(UNKNOWN_ROUTE_MESSAGE), {
+        area: ROUTE_AREA,
+        level: "warning",
+        tags: { path: "unknown_route", route: tag },
+      });
+    } else {
+      // The tag is already in Sentry for this process. The console line names no route, so the segment stays out of the log.
+      console.warn(`[${ROUTE_AREA}] unknown route answered 404 Not Found (already reported to Sentry in this process)`);
+    }
     return NextResponse.json({ ok: false, error: "Not Found" }, { status: 404 });
   }
   const handler = createWebhookHandler(
