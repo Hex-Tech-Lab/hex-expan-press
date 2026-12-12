@@ -1,0 +1,25 @@
+docs/adr/0062-payment-rail-launch-switch.md
+  s_be6de06bdbcac2::t_cae7b8b19334d7 15
+docs/specs/payment-environment-switches.md
+  s_be6de06bdbcac2::t_a78cb630269296 9
+docs/specs/payment-routing-phase1.html
+  s_be6de06bdbcac2::t_e9dd2b68af1444 111
+docs/specs/payment-routing-phase1.md
+  s_be6de06bdbcac2::t_9f969f6948cb35 124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5077bb5a0414a52d36bdc8f1cdaa7b13f0cd5f23",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
