@@ -3,7 +3,8 @@
 // hard-coded, settings files only). Every accessor mirrors the committed registry file
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
 // missing registry). A missing providers.json falls back to the catalogue with the routing
-// config's switches; an unusable one turns every provider OFF (fail closed).
+// config's switches outside production, and turns every provider OFF in production (fail closed).
+// An unusable providers.json turns every provider OFF. The on/off rule is in applyLaunchSwitches.
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,9 +45,14 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   }
 }
 
+/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides how a missing or blank settings source is reported. */
+function isProductionRuntime(): boolean {
+  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+}
+
 // In production a missing settings source is an error: the system must not run on inline defaults without a report.
 function missingSettingsLevel(): "error" | "warning" {
-  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production" ? "error" : "warning";
+  return isProductionRuntime() ? "error" : "warning";
 }
 
 /** Reads a settings file across candidate directories. If any candidate exists but cannot be
@@ -2946,9 +2952,10 @@ function registryFault(message: string, level: "error" | "warning", path: string
   });
 }
 
-// The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch for a well-formed
-// entry. A providers.json value that disagrees is reported, and the routing config wins. A malformed entry is OFF whatever the
-// routing config says (see malformedProviders). A provider with no switch is OFF, and reported.
+// A provider is ON only when BOTH providers.json and the tracked routing config (payments/config/routing.ts) say ON (fail closed).
+// A providers.json enabled:false keeps a routing-on provider OFF, and a routing-off provider stays OFF whatever the file says. A
+// disagreement is reported (switch_disagrees) and the result is OFF. A malformed entry is OFF (see malformedProviders). A provider
+// with no providers.json entry has no opinion from the file, so the routing config decides. A provider with no switch is OFF, and reported.
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
@@ -3019,19 +3026,21 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       delete out[name];
       continue;
     }
-    if (map[name] && map[name].enabled !== sw.enabled) {
+    if (fileEntry && fileEntry.enabled !== sw.enabled) {
       registryFault(
-        `providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config sets it${malformedProviders.has(name) ? ", but the malformed entry forces it OFF" : ""}`,
+        `providers.json '${name}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF${malformedProviders.has(name) ? " (the malformed entry forces it OFF)" : ""}`,
         "error",
         "switch_disagrees",
         name,
       );
     }
-    // A malformed entry is OFF whatever the routing config says (fail closed).
-    out[name] = { ...base, enabled: malformedProviders.has(name) ? false : sw.enabled };
+    // ON only when the file entry (when there is one) and the routing config both say ON. A malformed entry is OFF whatever the
+    // routing config says (fail closed).
+    const fileSaysOn = fileEntry ? fileEntry.enabled === true : true;
+    out[name] = { ...base, enabled: !malformedProviders.has(name) && fileSaysOn && sw.enabled };
   }
   if (absent.length > 0) {
-    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used`, missingSettingsLevel(), "entry_absent");
+    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used and the routing config decides their on/off state`, missingSettingsLevel(), "entry_absent");
   }
   return out;
 }
@@ -3040,8 +3049,13 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    // A missing providers.json is a warning outside production and an error in production (missingSettingsLevel).
-    registryFault("providers.json is missing: the catalogue and the routing config are the source", missingSettingsLevel(), "file_missing");
+    // Production never runs on the inline catalogue without its file: every provider is OFF and the fault is an error (fail closed).
+    // Outside production the catalogue and the routing config are the source, reported as a warning.
+    if (isProductionRuntime()) {
+      registryFault("providers.json is missing in production — ALL providers OFF (fail closed)", "error", "file_missing");
+      return allProvidersOff();
+    }
+    registryFault("providers.json is missing outside production: the catalogue and the routing config are the source", "warning", "file_missing");
     return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
   }
   if (read.kind === "invalid") {
