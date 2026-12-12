@@ -102,10 +102,11 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
     expect(payments.reportPaymentFault).toBe(shared.reportPaymentFault);
   });
 
-  it("no e-sign (B2B) file imports the payments fault reporter", async () => {
+  it("no e-sign (B2B) file imports anything under payments/, however the specifier is written", async () => {
     const { readFileSync, readdirSync, statSync } = await import("node:fs");
-    const { join, relative } = await import("node:path");
+    const { dirname, join, relative, resolve, sep } = await import("node:path");
     const root = new URL("../../", import.meta.url).pathname;
+    const paymentsDir = resolve(root, "payments");
     const walk = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const full = join(dir, name);
@@ -116,7 +117,30 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
       ...walk(join(root, "web/app/api/esign")),
       ...walk(join(root, "src/use_cases")).filter((f) => /esign/i.test(f)),
     ].filter((f) => /\.(ts|tsx)$/.test(f));
-    const offenders = esignFiles.filter((f) => /payments\/src\/fault_reporter/.test(readFileSync(f, "utf8")));
-    expect(offenders.map((f) => relative(root, f))).toEqual([]);
+    // Every module specifier: static import and export-from, side-effect import, dynamic import(), and require().
+    const specifierPattern = /\bfrom\s*["'`]([^"'`]+)["'`]|\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)|\bimport\s+["'`]([^"'`]+)["'`]|\brequire\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
+    // Resolve a specifier to a path: relative to the file, the web/ alias (@/* in web/tsconfig.json), or the repo root for any other bare name.
+    const resolveSpecifier = (file: string, spec: string): string => {
+      if (spec.startsWith(".")) return resolve(dirname(file), spec);
+      if (spec.startsWith("@/")) return resolve(root, "web", spec.slice(2));
+      return resolve(root, spec);
+    };
+    const underPayments = (target: string): boolean => target === paymentsDir || target.startsWith(paymentsDir + sep);
+    const offenders: string[] = [];
+    for (const file of esignFiles) {
+      for (const match of readFileSync(file, "utf8").matchAll(specifierPattern)) {
+        const spec = match[1] ?? match[2] ?? match[3] ?? match[4];
+        if (underPayments(resolveSpecifier(file, spec))) offenders.push(`${relative(root, file)} -> ${spec}`);
+      }
+    }
+    // Known, pre-existing B2B/B2C violations (e-sign reaching into payments/). They are scheduled for the KYC wave and are not fixed here.
+    // The list is a ratchet: a new offender fails the test, and so does a stale entry once its import is removed.
+    const KNOWN_PRE_EXISTING_OFFENDERS = [
+      "src/use_cases/__tests__/process_esign_webhook.gate.test.ts -> ../../../payments/src/settings_registry.ts",
+      "src/use_cases/create_esign_envelope.ts -> ../../payments/src/supabase_admin.ts",
+      "src/use_cases/create_esign_envelope.ts -> ../../payments/src/settings_registry.ts",
+      "src/use_cases/process_esign_webhook.ts -> ../../payments/src/settings_registry.ts",
+    ];
+    expect([...offenders].sort()).toEqual([...KNOWN_PRE_EXISTING_OFFENDERS].sort());
   });
 });
