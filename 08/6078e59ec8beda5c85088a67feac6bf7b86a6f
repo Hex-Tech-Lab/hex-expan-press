@@ -1,0 +1,32 @@
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_b941c341dab273 3052-3055
+  s_be6de06bdbcac2::t_98a27b998337ea 5,2780,2839,2851-2852,2970,3031,3034
+docs/handover/PR2_DEPLOY_PRECONDITIONS.md
+  s_be6de06bdbcac2::t_a30eba2bed1ca3 19
+  s_be6de06bdbcac2::t_19ea1adc5c5ab4 20
+  s_4c691613e982e8::t_5fb934dd6fc392 11,13,26,28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "086078e59ec8beda5c85088a67feac6bf7b86a6f",
+  "prompts": {},
+  "sessions": {
+    "s_4c691613e982e8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a054e788d92209072",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
