@@ -1,0 +1,22 @@
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_52ad92db4b832a 2959
+  s_be6de06bdbcac2::t_7c01fe685620dd 3044
+  s_be6de06bdbcac2::t_46a5360474fc29 48-49
+  s_be6de06bdbcac2::t_dba1046f6ddccb 3038-3040
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3af8d7276c93a198bd5a5293bdfb7b3cf00af02",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
