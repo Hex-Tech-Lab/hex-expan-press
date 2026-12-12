@@ -1453,7 +1453,7 @@ describe("billing/checkout HEAD handler", () => {
     expect(await downRes.text()).toBe("");
   });
 
-  it.skip("forwards buyer params on HEAD for Polar and Creem rails with empty body (F-11)", async () => {
+  it("forwards buyer params on HEAD for Polar and Creem rails with empty body (F-11)", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1611,7 +1611,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     expect(res.headers.get("retry-after")).toBeNull();
   });
 
-  it.skip("appends reference_id when a Polar rail is enabled in settings and selected", async () => {
+  it("appends reference_id when a Polar rail is enabled in settings and selected", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1652,7 +1652,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(await res.json()).toEqual({ ok: false, error: "Invalid buyer consent", code: "buyer_consent_invalid" });
   });
 
-  it.skip("prefills customer_email on a Polar checkout link", async () => {
+  it("prefills customer_email on a Polar checkout link", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1681,7 +1681,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it.skip("records consent as checkout metadata on a Creem link and sends no email there", async () => {
+  it("records consent as checkout metadata on a Creem link and sends no email there", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -1697,7 +1697,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(parsed.searchParams.get("reference_id")).toBeNull();
   });
 
-  it.skip("prefills user_email on the Paddle hosted checkout link and adds no other buyer parameter", async () => {
+  it("prefills user_email on the Paddle hosted checkout link and adds no other buyer parameter", async () => {
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
@@ -1712,7 +1712,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
   });
 
-  it.skip("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
+  it("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
@@ -1760,7 +1760,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     });
   }
 
-  it.skip("returns 303 See Other with Cache-Control: no-store on valid form POST", async () => {
+  it("returns 303 See Other with Cache-Control: no-store on valid form POST", async () => {
     const res = await POST(postForm({
       product: PID,
       buyer_email: "ann@example.com",
@@ -1775,7 +1775,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(location.searchParams.get("user_email")).toBe("ann@example.com");
   });
 
-  it.skip("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
+  it("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -1798,7 +1798,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(loc.searchParams.get("success_url")).toBe(`${GLOBAL.delivery.download_origin}/books/duane/thanks`);
   });
 
-  it.skip("supports JSON POST bodies and returns 303", async () => {
+  it("supports JSON POST bodies and returns 303", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1897,7 +1897,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     });
   });
 
-  it.skip("returns 200 redirect JSON when Accept: application/json is sent for a non-Paddle rail (other providers keep redirect)", async () => {
+  it("returns 200 redirect JSON when Accept: application/json is sent for a non-Paddle rail (other providers keep redirect)", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -2020,7 +2020,7 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     }
   });
 
-  it.skip("reads supports_reference_id and theme_param capabilities from PAYMENT_PROVIDERS (B-05 + checkout branding)", async () => {
+  it("reads supports_reference_id and theme_param capabilities from PAYMENT_PROVIDERS (B-05 + checkout branding)", async () => {
     const { PAYMENT_PROVIDERS } = await import("../../../../../../payments/src/settings_registry");
     const origCreemRef = PAYMENT_PROVIDERS.creem.supports_reference_id;
     const origPolarTheme = PAYMENT_PROVIDERS.polar.theme_param;

@@ -577,7 +577,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it.skip("creem rail on a live product redirects with the buyer's consent carried as creem metadata", async () => {
+  it("creem rail on a live product redirects with the buyer's consent carried as creem metadata", async () => {
     const row: PairwiseRow = {
       rowNum: 106,
       creator_kind: "creator",
@@ -602,7 +602,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it.skip("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
+  it("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",
