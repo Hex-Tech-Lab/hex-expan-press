@@ -1,0 +1,24 @@
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_0c865bbd36aa90::t_3e701eba6f8a33 1331-1338
+src/adapters/esign/firma.adapter.ts
+  s_0c865bbd36aa90::t_9b9117fc00737c 540
+  s_0c865bbd36aa90::t_43acb1cf980651 47-54
+  s_0c865bbd36aa90::t_951d910fd43a24 677
+  s_0c865bbd36aa90::t_b2e41dda7af558 464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0b644896dac64b60f0795a1a6c7cc7c8b333a247",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
