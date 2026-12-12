@@ -2,8 +2,7 @@
 // (audit: data/intel/settings_registry_audit_2026-09-14.md; standing rule: nothing
 // hard-coded, settings files only). Every accessor mirrors the committed registry file
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
-// missing registry). A missing providers.json falls back to the catalogue with the routing
-// config's switches outside production, and turns every provider OFF in production (fail closed).
+// missing registry). A missing providers.json turns every provider OFF in every environment (fail closed).
 // An unusable providers.json turns every provider OFF. The on/off rule is in applyLaunchSwitches.
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -2778,7 +2777,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   creem: {
     display_name: "Creem",
     // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (routing.ts sets it off).
-    // The on/off switch is payments/config/routing.ts: applyLaunchSwitches overrides `enabled` here, so flip it there.
+    // ON only when this entry says enabled true in providers.json AND payments/config/routing.ts switches it on. Change both.
     enabled: false,
     route: "creem",
     signature_header: "creem-signature",
@@ -2837,7 +2836,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
 } satisfies Record<string, PaymentProviderSetting>;
 
-/** Every provider in the inline defaults, switched off. Used when providers.json exists but cannot be used. */
+/** Every provider in the inline defaults, switched off. Used when providers.json is missing or cannot be used. */
 export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
@@ -2849,8 +2848,8 @@ const malformedProviders = new Set<string>();
 
 /** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
  *  non-boolean `enabled` is reported, and the entry is forced OFF (see malformedProviders); applyLaunchSwitches then decides
- *  the catalogue result. This function adds no provider the file lacks: applyLaunchSwitches takes an absent catalogue
- *  provider from the catalogue, with its on or off state from the routing config.
+ *  the catalogue result. This function adds no provider the file lacks: applyLaunchSwitches forces an absent catalogue
+ *  provider OFF (entry_absent).
  */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
@@ -2968,7 +2967,7 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
     // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
     // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and
-    // reported. The on/off switch stays the routing config's.
+    // reported. The on/off value is ON only when the providers.json enabled flag and the routing switch are both true (see the rule above).
     const fileEntry = ownOf(map, name);
     const catalogueEntry = ownOf(catalogue, name);
     const inherited: string[] = [];
@@ -3029,10 +3028,10 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     }
     if (fileEntry && fileEntry.enabled !== sw.enabled) {
       registryFault(
-        `providers.json '${name}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF${malformedProviders.has(name) ? " (the malformed entry forces it OFF)" : ""}`,
+        `providers.json '${providerLabel(name)}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF${malformedProviders.has(name) ? " (the malformed entry forces it OFF)" : ""}`,
         "error",
         "switch_disagrees",
-        name,
+        providerLabel(name),
       );
     }
     // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
@@ -3050,14 +3049,10 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    // Production never runs on the inline catalogue without its file: every provider is OFF and the fault is an error (fail closed).
-    // Outside production the catalogue and the routing config are the source, reported as a warning.
-    if (isProductionRuntime()) {
-      registryFault("providers.json is missing in production — ALL providers OFF (fail closed)", "error", "file_missing");
-      return allProvidersOff();
-    }
-    registryFault("providers.json is missing outside production: the catalogue and the routing config are the source", "warning", "file_missing");
-    return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
+    // A missing providers.json turns every provider OFF in every environment (fail closed). The catalogue is not a stand-in for the
+    // file: no provider is ON without an entry that says ON. The fault is an error in production and a warning elsewhere.
+    registryFault("providers.json is missing: ALL providers OFF (fail closed)", missingSettingsLevel(), "file_missing");
+    return allProvidersOff();
   }
   if (read.kind === "invalid") {
     registryFault("providers.json exists but cannot be used — ALL providers OFF (fail closed)", "error", "file_invalid");
