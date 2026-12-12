@@ -231,14 +231,23 @@ async function handleCheckout(
           tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
         });
       } else {
-        console.error(`[billing/checkout] product '${product}' is not launched (checkout_mode=${mode ?? "null"})`);
+        // A gated product refused as not launched is a refused buyer too: reported at warning level, so the 403 is never silent.
+        reportPaymentFault(new Error(`checkout refused: product '${product}' is not launched (checkout_mode=${mode ?? "null"})`), {
+          area: "billing.checkout",
+          level: "warning",
+          tags: { path: "not_launched", checkout_mode: String(mode ?? "null") },
+        });
       }
       return jsonError(403, "Checkout forbidden: product is not launched");
     }
 
     // Fail closed on a null price before any consent or rail work: an unpriced product is not for sale (409 Conflict).
     if (productPriceUsd(resolvedProduct.price_usd) === null) {
-      console.error(`[billing/checkout] product '${product}' has no usable price (null, blank or non-numeric) — refusing checkout`);
+      reportPaymentFault(new Error(`checkout refused: product '${product}' has no usable price (null, blank or non-numeric)`), {
+        area: "billing.checkout",
+        level: "warning",
+        tags: { path: "product_unpriced" },
+      });
       return jsonError(409, "Product has no price and is not available for purchase", "product_unpriced");
     }
 

@@ -19,6 +19,13 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
+// The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused buyer.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
+
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
@@ -103,6 +110,17 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
     expect(res.headers.get("location")).toBeNull();
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
     expect(touched).toEqual(["products"]);
+  });
+
+  it("reports the refused unpriced product to Sentry at warning level, with the billing.checkout area and the product_unpriced path", async () => {
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: null }, livePaddleRail);
+    const res = await GET(request());
+    expect(res.status).toBe(409);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "product_unpriced" } });
   });
 
   it("a set price still reaches the rail (control: the 409 is the price gate, not a blanket refusal)", async () => {
