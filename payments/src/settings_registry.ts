@@ -189,12 +189,13 @@ export interface GlobalSettings {
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
-    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false; no default is
-     *  chosen in code. An unset value is read as refusal (fails closed). Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED
+    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. The inline fallback
+     *  in DEFAULT_GLOBAL is OFF (false), so the switch fails closed. A missing global.json is written to the console only
+     *  (warnFallback), not to Sentry, and a key omitted from global.json is read as OFF with no report. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED
      *  overrides it when set. Booking also needs the I1 identity check. */
     sandbox_checkout_enabled: boolean;
-    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision), and no
-     *  default is chosen in code. An unset value is read as refusal (fails closed). Env PAYMENTS_LIVE_BOOKING_ENABLED
+    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). The inline
+     *  fallback in DEFAULT_GLOBAL is OFF (false), so the switch fails closed, with the same console-only reporting as S2. Env PAYMENTS_LIVE_BOOKING_ENABLED
      *  overrides it when set. Live booking does not depend on S2 or the I1 identity check. */
     live_booking_enabled: boolean;
     /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
@@ -2394,9 +2395,10 @@ export function isMoneyPath(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed, no default chosen in code. Nothing
-// is inferred from VERCEL_ENV, NODE_ENV or the host name. Per environment: an env var wins when set (Vercel sets env per
-// environment); otherwise the global.json value. An unset value is read as refusal. A booking is refused unless bookingAllowed() says so.
+// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. The inline fallback in DEFAULT_GLOBAL is
+// OFF, so a switch that is unset everywhere reads as refusal. Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per
+// environment: an env var wins when set (Vercel sets env per environment); otherwise the global.json value, and the OFF fallback when
+// global.json has no value. A booking is refused unless bookingAllowed() says so.
 // ---------------------------------------------------------------------------
 export const BOOKING_ENV_VARS = {
   sandboxCheckoutEnabled: "PAYMENTS_SANDBOX_CHECKOUT_ENABLED",
