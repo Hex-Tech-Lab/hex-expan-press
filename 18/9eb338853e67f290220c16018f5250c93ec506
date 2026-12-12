@@ -1,0 +1,29 @@
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_b6fc145ea16bf3 3044-3045
+payments/test/book_preview_settings.test.ts
+  s_be6de06bdbcac2::t_4f410b96403951 513-514,516-521
+payments/test/providers_fixture.test.ts
+  s_be6de06bdbcac2::t_5ec52dd33f734d 14-17
+tests/setup/providers.setup.ts
+  s_be6de06bdbcac2::t_0b3c4d9a4d55ac 1-4
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_be6de06bdbcac2::t_fe6c12f4f10ee9 3,373-376,381-382
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_be6de06bdbcac2::t_ce1c2eca3b8ebd 26,66,160-161,165-166,230,358-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "189eb338853e67f290220c16018f5250c93ec506",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
