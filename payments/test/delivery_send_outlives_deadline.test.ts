@@ -125,9 +125,10 @@ describe("a send cut at the request deadline keeps the sale lock (F-01a)", () =>
     const f = fakeDb();
     // Attempt one is cut at the deadline with its send still in flight. Its claim keeps the stored message.
     const first = deferredSend();
-    const firstPending = deliverSale(input(Date.now() + 40), depsFor(f.db, first.sendEmail)).catch(() => undefined);
+    const firstPending = deliverSale(input(Date.now() + 40), depsFor(f.db, first.sendEmail)).catch((e: unknown) => e);
     await advance(40);
-    await firstPending;
+    const firstOutcome = await firstPending;
+    expect(firstOutcome).toBeInstanceOf(DeliveryPendingError);
 
     // The provider's retry resends the stored message under the same key, and that send is cut at the deadline too.
     const retry = deferredSend();

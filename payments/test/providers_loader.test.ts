@@ -115,7 +115,6 @@ beforeEach(() => {
   fsState.exact = {};
   fsState.denied = {};
   vi.resetModules();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -619,7 +618,7 @@ describe("settings delivered as environment variables", () => {
     const fr = await import("../src/fault_reporter");
     const calls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "env_invalid_json");
     expect(calls.length).toBeGreaterThan(0);
-    for (const [err] of calls) expect((err as Error).message).toBe("EXPAN_SETTINGS_PROVIDERS is not valid JSON — not applied");
+    for (const [err] of calls) expect((err as Error).message).toBe("EXPAN_SETTINGS_PROVIDERS is not valid JSON (SyntaxError) — not applied");
     for (const [err] of calls) expect((err as Error).message).not.toContain("secret_marker_value");
   });
 

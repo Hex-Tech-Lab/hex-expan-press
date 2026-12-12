@@ -31,17 +31,20 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
     return undefined;
   }
   registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return { kind: "ok", data: parsed as Record<string, unknown> };
-    }
-    registryFault(`${envName} is not a JSON object — not applied`, "error", "env_not_object");
-    return { kind: "invalid" };
-  } catch {
-    registryFault(`${envName} is not valid JSON — not applied`, "error", "env_invalid_json");
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    // The error's name is reported (for example SyntaxError); its message is not, because it can echo part of the settings.
+    const errName = err instanceof Error ? err.name : "unknown error";
+    registryFault(`${envName} is not valid JSON (${errName}) — not applied`, "error", "env_invalid_json");
     return { kind: "invalid" };
   }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    return { kind: "ok", data: parsed as Record<string, unknown> };
+  }
+  registryFault(`${envName} is not a JSON object — not applied`, "error", "env_not_object");
+  return { kind: "invalid" };
 }
 
 /** Production is VERCEL_ENV=production or NODE_ENV=production. It decides only whether a missing or blank settings source is reported as an
