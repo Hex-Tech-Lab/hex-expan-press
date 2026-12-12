@@ -44,3 +44,11 @@ IF [checkout_mode] <> "sandbox" THEN [sandbox_identity] = "unset";
 IF [provider] <> "paddle" THEN [provider_path] = "redirect";
 # States that never reach a rail: the rail's provider, path and host class cannot change the outcome, so they are pinned.
 IF [product_state] IN {"no_rails", "release_hash_mismatch", "bare_slug_ambiguous", "bare_slug_single"} THEN [rail_mode] = "live" AND [provider] = "paddle" AND [provider_path] = "redirect";
+# Rev 6 (whop-redirect-302, 2026-12-12): whop rows reach the redirect branch (302) and no earlier gate, so the Whop redirect Location
+#   and the consent_not_carried report (buyer_consent=checked on a rail whose checkout link does not carry consent) are pairwise-covered.
+#   Earlier Whop rows all answered 403 or 500 before the redirect and covered no redirect behaviour. The gating rows stay covered by the other providers.
+#   Whop sandbox rows need the sandbox switch on, the I1 identity match, and a non-production deployment (sandbox_open); live rows use the live host.
+IF [provider] = "whop" THEN [provider_path] = "redirect" AND [buyer_country] <> "non_us" AND [buyer_email] <> "invalid" AND [product_state] = "active_rail" AND [checkout_mode] <> "gated";
+IF [provider] = "whop" AND [creator_kind] = "creator" THEN [decision] IN {"given", "resolved_by_set"};
+IF [provider] = "whop" AND [checkout_mode] = "sandbox" THEN [sandbox_flag] = "true" AND [sandbox_identity] = "matches" AND [vercel_env] IN {"preview", "development", "unset_node_test"} AND [rail_mode] = "sandbox";
+IF [provider] = "whop" AND [checkout_mode] = "live" THEN [rail_mode] = "live";

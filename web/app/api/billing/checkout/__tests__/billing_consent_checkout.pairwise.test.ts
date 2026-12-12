@@ -36,6 +36,14 @@ const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
 }));
 
+// Spy on the fault reporter so the consent_not_carried report (route: buyer consent given on a rail whose link cannot carry it) is observable.
+const faultReporter = vi.hoisted(() => ({ reportPaymentFault: vi.fn() }));
+
+vi.mock("../../../../../../payments/src/fault_reporter", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/fault_reporter")>();
+  return { ...actual, reportPaymentFault: faultReporter.reportPaymentFault };
+});
+
 // Test world only: the routed provider (testRouting.provider) is the single primary in the routing config and is enabled in the
 // registry; production config is unchanged. See support/test_routing.ts.
 vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
@@ -78,6 +86,7 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 }));
 
 import { testRouting } from "./support/test_routing";
+import { consentCarriedByRail } from "../checkout-helpers";
 
 // The providers the test world can route (docs/testing/pairwise/billing_consent_checkout.model.txt, provider factor).
 const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
@@ -85,7 +94,7 @@ const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 51;
+const EXPECTED_ROW_COUNT = 50;
 /** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
 const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
@@ -346,12 +355,28 @@ function assertRedirect(location: string | null, row: PairwiseRow, railUrl: stri
     const email = BUYER_EMAIL[row.buyer_email];
     if (email !== undefined) expected.searchParams.set("user_email", email);
     expect(location).toBe(expected.toString());
-  } else {
+  } else if (row.provider === "creem") {
     expect(target.searchParams.get("metadata[product_id]")).toBe(PID);
     expect(target.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(
       row.buyer_consent === "checked" ? "true" : "false",
     );
+  } else {
+    // Whop's checkout link carries no capability parameter (no buyer email, no consent, no product metadata, no reference), so the
+    // Location is the rail URL exactly. A consent ticked here is not carried; expectConsentReport pins its report.
+    expect(location).toBe(railUrl);
   }
+}
+
+/**
+ * Pins the consent_not_carried report: the route reports when a 302 redirect gives a consent the rail's link cannot carry
+ * (overlay answers 200 and carries it in custom_data; a rail with consent metadata carries it on the link). Applies to every row.
+ */
+function expectConsentReport(row: PairwiseRow, status: number): void {
+  const reported = faultReporter.reportPaymentFault.mock.calls.some(
+    ([, context]) => (context as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+  );
+  const shouldReport = status === 302 && row.buyer_consent === "checked" && !consentCarriedByRail(row.provider);
+  expect(reported).toBe(shouldReport);
 }
 
 describe("billing / consent / checkout: PICT pairwise artifact integrity", () => {
@@ -366,6 +391,7 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
   beforeEach(() => {
     adminModule.mockAdminClient = null;
     registryOverride.sandboxCheckoutEnabled = undefined;
+    faultReporter.reportPaymentFault.mockClear();
   });
 
   afterEach(() => {
@@ -410,6 +436,7 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
       } else {
         expect(res.headers.get("location")).toBeNull();
       }
+      expectConsentReport(row, want.status);
 
       // Portal parity check (F-15): portalConsentState must agree with the consent gate for this row's consent_kind.
       // A house title has no creator portal and no creator consents, so the parity applies to creator rows only.
@@ -601,7 +628,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
+  it("paddle rail redirect path carries user_email and no consent parameter; the webhook built from the Location stores NULL", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",
@@ -624,9 +651,20 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     const res = await sendCheckout(row, PID);
     expect(res.status).toBe(302);
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
-    expect(new URL(res.headers.get("location")!).searchParams.get("user_email")).toBe("buyer@example.com");
-    expect(new URL(res.headers.get("location")!).searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
-    const wh = await verifyPaddleWebhookConsent({}, "production", "buyer@example.com");
+    const location = new URL(res.headers.get("location")!);
+    expect(location.searchParams.get("user_email")).toBe("buyer@example.com");
+    expect(location.searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
+    // The buyer ticked consent, and the redirect cannot carry it: the route reports consent_not_carried.
+    expectConsentReport(row, 302);
+    // The webhook is built from what the Location carries (its metadata[<key>] parameters become custom_data), not from an empty
+    // object, so the NULL claim is tied to the redirect this test just read. The mapping is the test's assumption: Paddle documents
+    // user_email as the only buyer field on its link.
+    const customData = Object.fromEntries(
+      [...location.searchParams]
+        .filter(([key]) => key.startsWith("metadata["))
+        .map(([key, value]) => [key.slice("metadata[".length, -1), value]),
+    );
+    const wh = await verifyPaddleWebhookConsent(customData, "production", "buyer@example.com");
     expect(wh.buyerEmailConsent).toBeUndefined();
   });
 
