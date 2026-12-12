@@ -19,6 +19,13 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
+// The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused buyer.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
+
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
@@ -96,6 +103,17 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "rail_changed" });
     expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("reports the rail_changed refusal to Sentry at warning level, with the billing.checkout area and the rail_changed path", async () => {
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
+    const res = await GET(checkoutRequest("creem"));
+    expect(res.status).toBe(409);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "rail_changed" } });
   });
 
   it("logs a buyer-supplied rail label JSON-encoded and capped: no raw CR/LF, no forged line, bounded length", async () => {

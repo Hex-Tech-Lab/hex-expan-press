@@ -18,6 +18,13 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
+// The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused house buyer.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
+
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
@@ -144,6 +151,17 @@ describe("house title: checkout skips creator consents and keeps the pinned rele
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: "Checkout forbidden: release hash mismatch" });
     expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("reports a refused house release hash to Sentry at warning level, with the house_release_hash_mismatch path", async () => {
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = buildClient({ isHouse: true, pin: { data: { sha256: OTHER_SHA }, error: null } });
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "house_release_hash_mismatch" } });
   });
 
   it("a house product with no pin row is refused, never routed on the release alone", async () => {

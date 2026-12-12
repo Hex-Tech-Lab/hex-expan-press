@@ -1119,6 +1119,45 @@ describe("billing/checkout release hash gate (Sprint 17)", () => {
   });
 });
 
+describe("billing/checkout creator-consent refusals are reported to Sentry at warning level", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const reportedCalls = () =>
+    nodeSentry.captureException.mock.calls as Array<[Error, { level: string; tags: Record<string, string> }]>;
+
+  it("reports a 403 for missing active creator consents at warning level, with the consents_not_active path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = gateAdminClient(undefined, {
+      data: [{ id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: PID, supersedes: null }],
+      error: null,
+    });
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = reportedCalls()[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "consents_not_active" } });
+  });
+
+  it("reports a 403 for a creator release hash mismatch at warning level, with the release_hash_mismatch path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = gateAdminClient(undefined, {
+      data: givenConsents().map((c) => (c.kind === "C2_release_approval" ? { ...c, document_sha256: "b".repeat(64) } : c)),
+      error: null,
+    });
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = reportedCalls()[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "release_hash_mismatch" } });
+  });
+});
+
 describe("billing/checkout consent read is narrowed to the gate kinds", () => {
   it("filters the consents read and its count to C1, C2 and C3 only", async () => {
     inCalls.length = 0;

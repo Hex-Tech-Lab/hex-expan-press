@@ -150,6 +150,12 @@ async function checkCreatorConsents(
 
   if (!hasC1 || !hasC2 || !hasC3) {
     console.error(`[billing/checkout] missing active consents for '${product}': C1=${hasC1}, C2=${hasC2}, C3=${hasC3}`);
+    // A refused buyer on a creator product: reported at warning level, so the 403 is never silent.
+    reportPaymentFault(new Error(`checkout refused: product '${product}' is missing an active creator consent (C1=${hasC1}, C2=${hasC2}, C3=${hasC3})`), {
+      area: "billing.checkout",
+      level: "warning",
+      tags: { path: "consents_not_active" },
+    });
     return jsonError(403, "Checkout forbidden: required creator consents are not active");
   }
 
@@ -158,6 +164,11 @@ async function checkCreatorConsents(
   const approvedSha = normalizeSha256(c2Head?.document_sha256);
   if (!releaseSha || !approvedSha || approvedSha !== releaseSha) {
     console.error(`[billing/checkout] release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} approved=${approvedSha ?? "invalid"}`);
+    reportPaymentFault(new Error(`checkout refused: product '${product}' release hash does not match the active C2 approval`), {
+      area: "billing.checkout",
+      level: "warning",
+      tags: { path: "release_hash_mismatch" },
+    });
     return jsonError(403, "Checkout forbidden: release hash mismatch");
   }
   return null;
@@ -183,6 +194,11 @@ async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedP
   const pinnedSha = normalizeSha256((pinRow as { sha256?: unknown } | null)?.sha256);
   if (!releaseSha || !pinnedSha || pinnedSha !== releaseSha) {
     console.error(`[billing/checkout] house release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} pinned=${pinnedSha ?? "none"}`);
+    reportPaymentFault(new Error(`checkout refused: house product '${product}' release hash does not match its pinned digest`), {
+      area: "billing.checkout",
+      level: "warning",
+      tags: { path: "house_release_hash_mismatch" },
+    });
     return jsonError(403, "Checkout forbidden: release hash mismatch");
   }
   return null;
@@ -301,8 +317,9 @@ async function handleCheckout(
 
     if (dbRails.length === 0) {
       console.error(`[billing/checkout] product '${product}' has ${activeRailCount} active enabled rail(s) and none usable — refusing checkout`);
-      // Every refused buyer is reported (CLAUDE rule 11: nothing fails silently). Each cause has its own tag so it can be filtered
-      // or alerted on separately. A 503 with no report is not allowed.
+      // Refusals by the consent, launch, price and rail gates are reported (CLAUDE rule 11: nothing fails silently). A geo block
+      // (403 country_not_supported), an unknown product (404 product_not_found) and a malformed request (400) are answered without
+      // a Sentry event. Each cause has its own tag so it can be filtered or alerted on separately. A 503 with no report is not allowed.
       if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
         // Every provider switched off is a total outage.
         Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
@@ -404,6 +421,12 @@ async function handleCheckout(
       .replace(/[\u2028\u2029]/g, (char) => (char === "\u2028" ? "\\u2028" : "\\u2029"))
       .slice(0, GLOBAL.payments.rail_label_log_max_chars);
     console.error(`[billing/checkout] rail changed for '${product}': page showed ${shownRail}, router selected '${selectedRail.provider}' — answering 409 rail_changed`);
+    // The Sentry message carries no buyer-supplied text: the page's rail label stays in the console line only.
+    reportPaymentFault(new Error(`checkout refused: product '${product}' rail changed since the page rendered (router selected '${selectedRail.provider}')`), {
+      area: "billing.checkout",
+      level: "warning",
+      tags: { path: "rail_changed" },
+    });
     return jsonError(409, "The payment provider for this product has changed. Reload the page and try again.", "rail_changed");
   }
 
