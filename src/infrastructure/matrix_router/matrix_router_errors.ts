@@ -1,7 +1,8 @@
 /**
  * Why the router refused to route. Checkout maps all_rails_down to the rails copy and every other cause to the generic retry copy (F5):
  * a Redis or counter outage must never read as "no payment rail is accepting orders". Each cause also gets its own Sentry reason.
- *   redis_unconfigured  Redis is not configured in a deployed runtime, and the no-op mode is not allowed there.
+ *   redis_unconfigured  Redis is not configured and the no-op mode is off (MATRIX_ROUTER_UNCONFIGURED_NOOP is not "true" for this runtime).
+ *                       This applies in every runtime, deployed or not, so a non-deployed runtime with "false" also refuses.
  *   redis_unreachable   the breaker state could not be read from Redis (the read request failed).
  *   state_invalid       the breaker state read from Redis is malformed. Each malformed shape has its own Sentry reason (the path tag in
  *                       matrix_router.ts: state_read_failed for legacy JSON that does not parse, state_invalid_* for every other shape).
