@@ -92,3 +92,31 @@ describe("reportPaymentFault", () => {
     expect(captureException).toHaveBeenLastCalledWith(sent, { level: "error", tags: { area: "fault_reporter" } });
   });
 });
+
+// The reporter implementation lives in the neutral shared module, so the B2B e-sign side can use it without importing payments/.
+// payments/src/fault_reporter.ts is a thin re-export: B2C callers keep their import path and get the same function object.
+describe("fault reporter location (shared module, B2B boundary)", () => {
+  it("payments/src/fault_reporter re-exports the shared implementation unchanged", async () => {
+    const shared = await import("../../src/infrastructure/fault_reporter.ts");
+    const payments = await import("../src/fault_reporter.ts");
+    expect(payments.reportPaymentFault).toBe(shared.reportPaymentFault);
+  });
+
+  it("no e-sign (B2B) file imports the payments fault reporter", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join, relative } = await import("node:path");
+    const root = new URL("../../", import.meta.url).pathname;
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = join(dir, name);
+        return statSync(full).isDirectory() ? walk(full) : [full];
+      });
+    const esignFiles = [
+      ...walk(join(root, "src/adapters/esign")),
+      ...walk(join(root, "web/app/api/esign")),
+      ...walk(join(root, "src/use_cases")).filter((f) => /esign/i.test(f)),
+    ].filter((f) => /\.(ts|tsx)$/.test(f));
+    const offenders = esignFiles.filter((f) => /payments\/src\/fault_reporter/.test(readFileSync(f, "utf8")));
+    expect(offenders.map((f) => relative(root, f))).toEqual([]);
+  });
+});

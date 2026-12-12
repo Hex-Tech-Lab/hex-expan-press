@@ -2,7 +2,7 @@ import { EsignEvidencePort, EsignProviderPort, EsignWebhookPort, CreateEnvelopeC
 import { FirmaAdapter } from "./firma.adapter.ts";
 import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
-import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 

@@ -6,7 +6,7 @@ import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import type { SettingsRegistryPort } from "../../../../../src/domain/settings/settings.port";
 import { clientIp } from "../../../../src/lib/client-ip";
-import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { reportPaymentFault } from "../../../../../src/infrastructure/fault_reporter";
 
 export const runtime = "nodejs";
 

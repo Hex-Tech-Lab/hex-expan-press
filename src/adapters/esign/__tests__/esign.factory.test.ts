@@ -5,10 +5,10 @@ import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts"
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../../infrastructure/matrix_router/matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../../../infrastructure/matrix_router/matrix_router_errors.ts";
-import { reportPaymentFault } from "../../../../payments/src/fault_reporter.ts";
+import { reportPaymentFault } from "../../../infrastructure/fault_reporter.ts";
 
 // Test world only: the e-sign router reports through the shared fault reporter. The tests assert the report tags.
-vi.mock("../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
+vi.mock("../../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
 function createMockAdapter(name: string, overrides: Partial<EsignAdapter> = {}): EsignAdapter {
   return {

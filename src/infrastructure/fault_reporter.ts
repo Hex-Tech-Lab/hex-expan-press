@@ -1,0 +1,56 @@
+/**
+ * fault_reporter.ts: the shared reporter that writes a fault to the console and sends it to Sentry.
+ *
+ * Every call to reportPaymentFault writes a console line and runs Sentry.captureException with the area as a tag, so the
+ * reported call sites do not fail silently. This module lives in src/infrastructure so both sides can use it: the B2C payments
+ * code reaches it through payments/src/fault_reporter.ts (a re-export), and the B2B e-sign code imports it directly, so the
+ * B2B side never imports payments/ for fault reporting (ADR 0072, B2B/B2C separation).
+ *
+ * Sentry reaches a client only when the host runtime initialises the SDK (web/sentry.server.config.ts). Without init the
+ * call is a no-op and the console line is the only trace. This function never throws.
+ *
+ * Coverage, stated precisely: a call site that calls reportPaymentFault is reported to Sentry. Four degraded-routing warnings in
+ * src/infrastructure/matrix_router/matrix_router.ts (the routing state read, the counter increment, the first-rail fallback and
+ * the state save) write to the console only and do not call this function. That is a known KYC-wave item.
+ */
+import * as Sentry from "@sentry/node";
+
+export interface PaymentFaultContext {
+  area: string;
+  level?: "error" | "warning";
+  tags?: Record<string, string>;
+  extra?: Record<string, unknown>;
+}
+
+export function reportPaymentFault(err: unknown, context: PaymentFaultContext): void {
+  const level = context.level ?? "error";
+  try {
+    const name = err instanceof Error ? err.name : "non-Error";
+    const message = err instanceof Error ? err.message : String(err);
+    const line = `[${context.area}] ${name}: ${message}`;
+    if (level === "warning") {
+      console.warn(line);
+    } else {
+      console.error(line);
+    }
+    Sentry.captureException(err, {
+      level,
+      tags: { area: context.area, ...context.tags },
+      extra: context.extra,
+    });
+  } catch (reportErr) {
+    // The reporter must not throw. Its own failure is logged by name and sent to Sentry, so it is never silent.
+    const reporterFailure = reportErr instanceof Error ? reportErr.name : "unknown error";
+    const asError = reportErr instanceof Error ? reportErr : new Error(String(reportErr));
+    console.error("[fault_reporter] failed to report a payment fault", reporterFailure);
+    try {
+      Sentry.captureException(asError, {
+        level: "error",
+        tags: { area: "fault_reporter" },
+      });
+    } catch {
+      // Sentry failed too. The console line above is the last trace, so this path still does not throw.
+      console.error("[fault_reporter] Sentry also failed to capture the reporter failure", reporterFailure);
+    }
+  }
+}

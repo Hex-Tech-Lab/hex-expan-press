@@ -30,6 +30,12 @@ const registryOverride = vi.hoisted(() => ({
 // Test world only: the route reports to Sentry through captureException. This spy lets the tests assert the report tags.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
+// The fault reporter (payments/src/fault_reporter, now src/infrastructure/fault_reporter) sends to @sentry/node.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
 
 // Test world only: payments/src/fault_reporter.ts reports through @sentry/node. This spy lets a case assert the fault tags it sends.
 const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -1141,6 +1147,18 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     const res = await GET(request());
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: expect.stringContaining("not launched") });
+  });
+
+  it("reports the refused not-launched product to Sentry at warning level, with the billing.checkout area and the not_launched path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("gated");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "not_launched", checkout_mode: "gated" } });
   });
 
   it("settings registry defaults sandbox_checkout_enabled to false and fails closed on invalid values", () => {

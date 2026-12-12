@@ -1,7 +1,7 @@
 import { expanRedis, isRedisRestConfigured } from "../redis/redis.client.ts";
 import { ProviderRoute } from "../../domain/settings/settings.port.ts";
 import { MatrixRouterUnavailableError } from "./matrix_router_errors.ts";
-import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { reportPaymentFault } from "../fault_reporter.ts";
 
 /**
  * Legacy single-key circuit-breaker shape (`matrix:${namespace}:${id}`), still read during rollout so any

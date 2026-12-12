@@ -26,6 +26,13 @@ vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () =>
   },
 }));
 
+// The fault reporter sends to @sentry/node. This spy lets the tests assert the Sentry event itself, not only the console line.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
+
 import { auditBounded, insertTerminalRejectAudit } from "../handler";
 import { createWebhookHandler } from "../handler";
 import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
@@ -108,6 +115,21 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     const res = await routePost(req, { params: Promise.resolve({ route: "no-such-route" }) });
     expect(res.status).toBe(404);
     expect(lines.some((l) => l.startsWith("[webhook.route]"))).toBe(true);
+  });
+
+  it("M1: an attacker-controlled route segment never reaches the Sentry message; it is a sanitised, truncated tag", async () => {
+    nodeSentry.captureException.mockClear();
+    const hostile = `${"x".repeat(300)}\n[injected] <script>`;
+    const req = new NextRequest("https://expanpress.com/api/billing/webhook/probe", { method: "POST", body: "{}" });
+    const res = await routePost(req, { params: Promise.resolve({ route: hostile }) });
+    expect(res.status).toBe(404);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toBe("webhook route names no endpoint with a reviewed verifier; answered 404 Not Found");
+    expect(options.level).toBe("warning");
+    expect(options.tags).toMatchObject({ area: "webhook.route", path: "unknown_route" });
+    expect(options.tags.route).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(options.tags.route).toHaveLength(64);
   });
 
   it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {
