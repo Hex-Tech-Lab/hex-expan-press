@@ -2478,16 +2478,17 @@ export type MatrixRouterModeResult =
   | { ok: true; unconfiguredNoop: boolean }
   | { ok: false; reason: "missing" | "invalid" | "noop_in_deployed_environment" };
 
-/** Only two runtimes are non-deployed: local `vercel dev` (VERCEL_ENV=development) and tests (NODE_ENV=test). Every other runtime is
- *  deployed, including Preview, Production, AWS Lambda, and any runtime whose environment is unset (fail closed). A deployment marker
- *  wins over NODE_ENV=test, so a Vercel or Lambda runtime is never treated as a test runtime. */
+/** Non-deployed runtimes are local development (NODE_ENV=development, including `next dev`, or `vercel dev` with
+ *  VERCEL_ENV=development) and tests (NODE_ENV=test). Deployed runtimes are Vercel Preview and Production (VERCEL_ENV), AWS Lambda,
+ *  and NODE_ENV=production. A deployment marker always wins. Any runtime whose environment is unset or unrecognised is deployed
+ *  (fail closed). Decided 12 Dec 2026 (ADR 0076, D-2). */
 export function isDeployedRuntime(): boolean {
   const vercelEnv = process.env.VERCEL_ENV;
   if (process.env.AWS_LAMBDA_FUNCTION_NAME) return true;
+  if (vercelEnv === "preview" || vercelEnv === "production") return true;
   if (process.env.NODE_ENV === "production") return true;
-  if (vercelEnv !== undefined && vercelEnv !== "" && vercelEnv !== "development") return true;
-  if (vercelEnv === "development" || process.env.NODE_ENV === "test") return false;
-  return true;
+  if (vercelEnv === "development") return false;
+  return !(process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test");
 }
 
 /** Resolves the matrix router mode for this runtime. Exact "true" or "false" only. "true" is refused on any deployed runtime

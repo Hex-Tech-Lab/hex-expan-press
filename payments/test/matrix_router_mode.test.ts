@@ -97,7 +97,9 @@ describe("isDeployedRuntime: only vercel dev and tests are non-deployed; everyth
     ["NODE_ENV production", { NODE_ENV: "production" }, true],
     ["AWS Lambda even with NODE_ENV test", { AWS_LAMBDA_FUNCTION_NAME: "checkout", NODE_ENV: "test" }, true],
     ["NODE_ENV unset (fail closed)", {}, true],
-    ["NODE_ENV development without Vercel (fail closed)", { NODE_ENV: "development" }, true],
+    ["NODE_ENV development without Vercel is local development", { NODE_ENV: "development" }, false],
+    ["Vercel preview is deployed even with NODE_ENV development", { VERCEL_ENV: "preview", NODE_ENV: "development" }, true],
+    ["Vercel production is deployed", { VERCEL_ENV: "production", NODE_ENV: "test" }, true],
   ])("%s is deployed: %s", (_label, env, deployed) => {
     delete process.env.VERCEL_ENV;
     delete process.env.AWS_LAMBDA_FUNCTION_NAME;
@@ -106,10 +108,17 @@ describe("isDeployedRuntime: only vercel dev and tests are non-deployed; everyth
     expect(isDeployedRuntime()).toBe(deployed);
   });
 
-  it("a deployed runtime refuses the no-op \"true\" even when the environment is otherwise unmarked", () => {
+  it("a deployed runtime (Vercel preview) refuses the no-op \"true\" even under NODE_ENV development", () => {
+    process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
+    process.env.VERCEL_ENV = "preview";
+    process.env.NODE_ENV = "development";
+    expect(matrixRouterMode()).toEqual({ ok: false, reason: "noop_in_deployed_environment" });
+  });
+
+  it("local development (NODE_ENV development, no Vercel) may run the no-op \"true\"", () => {
     process.env[MATRIX_ROUTER_ENV_VARS.unconfiguredNoop] = "true";
     delete process.env.VERCEL_ENV;
     process.env.NODE_ENV = "development";
-    expect(matrixRouterMode()).toEqual({ ok: false, reason: "noop_in_deployed_environment" });
+    expect(matrixRouterMode().ok).toBe(true);
   });
 });
