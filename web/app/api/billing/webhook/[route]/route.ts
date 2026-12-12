@@ -8,6 +8,18 @@ export const runtime = "nodejs";
 // Fault reporter area for a delivery to a route that names no endpoint (a label, not a tunable value).
 const ROUTE_AREA = "webhook.route";
 
+// The unknown-route message is a constant. Sentry groups events by message, and the route segment is attacker-controlled, so the
+// segment travels only as a sanitised, truncated tag (routeTag below), never inside the message or the console line.
+const UNKNOWN_ROUTE_MESSAGE = "webhook route names no endpoint with a reviewed verifier; answered 404 Not Found";
+
+// Longest route tag kept. A protocol limit on tag values, not a tunable setting; a longer segment is cut here.
+const ROUTE_TAG_MAX = 64;
+
+/** The route segment as a Sentry tag: every character outside [A-Za-z0-9_-] becomes "_", and the value is truncated. */
+function routeTag(route: string): string {
+  return route.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, ROUTE_TAG_MAX);
+}
+
 // One endpoint per provider (ADR 0069). The URL names the provider's registry route, and that provider's own secret must
 // verify the delivery. Only that provider's verifier is offered the request, so a delivery signed by one provider cannot
 // reach another provider's verifier. An unknown route is answered 404 Not Found, before any body is read or audited.
@@ -16,10 +28,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const endpoint = webhookEndpoint(route);
   if (!endpoint) {
     // Reported before the 404, so a misdirected or probing delivery is visible in Sentry, not only absent from the audit trail.
-    reportPaymentFault(new Error(`webhook route '${route}' names no endpoint with a reviewed verifier; answered 404 Not Found`), {
+    reportPaymentFault(new Error(UNKNOWN_ROUTE_MESSAGE), {
       area: ROUTE_AREA,
       level: "warning",
-      tags: { path: "unknown_route" },
+      tags: { path: "unknown_route", route: routeTag(route) },
     });
     return NextResponse.json({ ok: false, error: "Not Found" }, { status: 404 });
   }
