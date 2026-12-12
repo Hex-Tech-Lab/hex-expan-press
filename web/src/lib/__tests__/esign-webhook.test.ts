@@ -697,7 +697,7 @@ describe("FirmaAdapter.fetchCompletedDocument — live-shape contract", () => {
 // redelivers (the route comment: a post-authentication 4xx is final, so the event must be durably recorded; billing answers
 // 503 for the same case). Every fault goes to the fault reporter, not the console alone.
 describe("esign webhook route — unrecorded reject and fault reporting (PR1 gate C1, H1, H2)", () => {
-  type InsertMode = "ok" | "error" | "stall";
+  type InsertMode = "ok" | "error" | "stall" | "throw";
 
   function captureLines(): string[] {
     const lines: string[] = [];
@@ -729,6 +729,7 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
         from: () => ({
           insert: () => {
             inserts += 1;
+            if (mode === "throw") throw new Error("audit client threw synchronously");
             const outcome: Promise<{ error: { message: string } | null }> =
               mode === "ok" ? Promise.resolve({ error: null })
               : mode === "error" ? Promise.resolve({ error: { message: "insert rejected by test" } })
@@ -808,6 +809,20 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
   });
 
+  it("an invalid terminal-reject budget of -1 answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: -1 });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
+  it("an invalid terminal-reject budget of Infinity answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: Number.POSITIVE_INFINITY });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
   it("a settings read that throws answers 503 without attempting the audit write, and is reported to Sentry (settings_read_failed)", async () => {
     const { status, inserts } = await postValidationReject("ok", { settingsThrows: true });
     expect(status).toBe(503);
@@ -818,6 +833,28 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
   it("H1: a recorded reject still answers 400 (the existing contract is unchanged)", async () => {
     const { status } = await postValidationReject("ok");
     expect(status).toBe(400);
+  });
+
+  it("a rejected delivery (400) is reported to Sentry at warning level, with the rejected_delivery path and the status tag", async () => {
+    const { status } = await postValidationReject("ok");
+    expect(status).toBe(400);
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    const [reported, options] = rejected[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "esign.webhook", path: "rejected_delivery", status: "400" } });
+  });
+
+  it("a quarantine write that throws is reported to Sentry at error level, with the quarantine_exception path, and answers 503 (not 400)", async () => {
+    const { status, inserts } = await postValidationReject("throw");
+    expect(inserts).toBe(1);
+    expect(status).toBe(503);
+    const thrown = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "quarantine_exception");
+    expect(thrown).toHaveLength(1);
+    const [reported, options] = thrown[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toBe("audit client threw synchronously");
+    expect(options).toMatchObject({ level: "error", tags: { area: "esign.webhook", path: "quarantine_exception" } });
   });
 
   it("H2: an unexpected server fault is reported through the fault reporter, not only the console", async () => {
