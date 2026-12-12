@@ -1,0 +1,41 @@
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_be6de06bdbcac2::t_7f41a764147337 709-711,719-721
+src/adapters/payments/whop.adapter.ts
+  s_be6de06bdbcac2::t_711016d1ec1529 547-553
+src/adapters/settings/__tests__/env_settings.adapter.test.ts
+  s_be6de06bdbcac2::t_9117ac3a6b0840 30-37
+src/adapters/settings/env_settings.adapter.ts
+  s_be6de06bdbcac2::t_c90a31e0ce1bd5 19-20
+src/config/esign.ts
+  s_be6de06bdbcac2::t_1985f744822b5d 9-11
+src/domain/settings/settings.port.ts
+  s_be6de06bdbcac2::t_dcc9d4b89770f2 15-16
+web/app/api/billing/webhook/[route]/route.ts
+  s_be6de06bdbcac2::t_177d42e0a13aa4 4,8-10,18-23
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_55ceeefe02799d 1-131
+web/app/api/billing/webhook/handler.ts
+  s_be6de06bdbcac2::t_fce995159170a2 10-14,27-31,37-39,41,67-70,207-212,235,246-250,327-330,345,350
+web/app/api/billing/webhook/verifiers.ts
+  s_be6de06bdbcac2::t_c057268be4fdf7 16-19,42-51,64-72
+web/app/api/esign/webhook/route.ts
+  s_be6de06bdbcac2::t_93582368c03ec0 7,9,16-21,25-31,45-52,54-85,128-130,151-158,163-168,170-177,180-181
+web/src/lib/__tests__/esign-webhook.test.ts
+  s_be6de06bdbcac2::t_8f72c9d9e2f949 540-541,688-791
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f43a5c7426d74ae1663140043ae098110dbbe73",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
