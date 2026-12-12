@@ -1,0 +1,31 @@
+docs/specs/payment-routing-phase1.html
+  s_be6de06bdbcac2::t_25437a2e1e9d60 111
+docs/specs/payment-routing-phase1.md
+  s_be6de06bdbcac2::t_9aee10f4c7d9b6 124
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_c67813d5ff12fa 30,47-48,2913,2948
+payments/test/providers_fixture.test.ts
+  s_be6de06bdbcac2::t_10900eada5e742 2,9
+payments/test/providers_loader.test.ts
+  s_be6de06bdbcac2::t_ae0270ba1f19f6 207,210-211
+tests/setup/providers.setup.ts
+  s_be6de06bdbcac2::t_3899c4fc71afbf 3
+vitest.config.ts
+  s_be6de06bdbcac2::t_ac9e81945735fa 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "79de817e1d6c0a3d8ef5fc784af93e099e769370",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
