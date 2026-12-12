@@ -696,13 +696,13 @@ describe("fail-closed outcomes: the provider on/off state, not only the report",
 });
 
 describe("a provider absent from a present providers.json is reported, not taken silently", () => {
-  it("whop missing from providers.json uses its catalogue descriptor and is reported as entry_absent", async () => {
+  it("whop missing from providers.json uses its catalogue descriptor, stays OFF (the file does not say ON), and is reported as entry_absent", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle" } } }) };
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
     expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("whop") }),
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "entry_absent" }) }),
@@ -905,7 +905,7 @@ describe("provider switch: a provider is ON only when providers.json and the rou
     );
   });
 
-  it("providers.json enabled:true with the routing config switched off stays OFF (routing wins), and reports switch_disagrees", async () => {
+  it("providers.json enabled:true with the routing config switched off stays OFF (both must say ON), and reports switch_disagrees", async () => {
     const { m, fr } = await loadWhop(false, { enabled: true, route: "whop" });
     expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
@@ -932,9 +932,20 @@ describe("provider switch: a provider is ON only when providers.json and the rou
     );
   });
 
-  it("a providers.json with no entry for the provider leaves the decision to the routing config (ON when routing is ON)", async () => {
-    const { m } = await loadWhop(true, undefined);
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+  it("a providers.json with no entry for a routing-on provider keeps it OFF: the file must also say ON (fail closed)", async () => {
+    const { m, fr } = await loadWhop(true, undefined);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "entry_absent" }) }),
+    );
+  });
+
+  it("in production a providers.json that omits a routing-on provider keeps it OFF", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle" } } }) };
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
   });
 
   it("in production a missing providers.json switches every provider OFF, reported as an error", async () => {
