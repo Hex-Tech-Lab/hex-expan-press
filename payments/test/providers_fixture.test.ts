@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import { PAYMENT_PROVIDERS, isEnabledPaymentProvider } from "../src/settings_registry";
 
 // The committed providers fixture is what every test run reads for providers (tests/setup/providers.setup.ts). These checks keep it
 // in step with the routing config, so the suites never depend on the gitignored data/settings/providers.json.
-const FIXTURE = path.join(process.cwd(), "tests", "fixtures", "providers.fixture.json");
+const FIXTURE = fileURLToPath(new URL("../../tests/fixtures/providers.fixture.json", import.meta.url));
 
 describe("committed providers fixture (test settings source)", () => {
   const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as { payments: Record<string, { enabled: unknown }> };

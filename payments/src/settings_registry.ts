@@ -27,7 +27,7 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   if (raw === undefined) return undefined;
   if (raw.trim() === "") {
     // A blank source the operator set is dropped, so it is an error in production (missingSettingsLevel), not a quiet warning.
-    registryFault(`${envName} is set but blank — ignored; the disk file or inline defaults apply`, missingSettingsLevel(), "env_blank");
+    registryFault(`${envName} is set but blank — ignored; the disk file applies, and with no disk file every provider is OFF`, missingSettingsLevel(), "env_blank");
     return undefined;
   }
   registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
@@ -44,8 +44,8 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   }
 }
 
-/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides whether a missing or blank settings source is reported as an
- *  error or a warning, and whether a missing providers.json turns every provider OFF (see loadPaymentProviders). */
+/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides only whether a missing or blank settings source is reported as an
+ *  error or a warning. A missing providers.json turns every provider OFF in every environment (see loadPaymentProviders). */
 function isProductionRuntime(): boolean {
   return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
 }
@@ -2910,7 +2910,7 @@ function overlayDescriptor(
     const at = path ? `${path}.${key}` : key;
     const v = file[key];
     // A catalogue null inherited by a missing file key is not a lost setting (the catalogue has no value there), so it is not
-    // reported. Without this, every boot with no providers.json (the catalogue loaded as its own map) would warn on each null field.
+    // reported. Without this, every providers.json entry that omits a catalogue-null field would warn on that field.
     if ((v === undefined || v === null) && base[key] !== null && base[key] !== undefined) inherited.push(at);
   }
   for (const [key, v] of Object.entries(file)) {
@@ -2945,7 +2945,7 @@ function overlayDescriptor(
 }
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
-// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see fault_reporter.ts).
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",

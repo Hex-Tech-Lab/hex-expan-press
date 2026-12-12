@@ -23,10 +23,6 @@ vi.mock("node:fs", async (importOriginal) => {
       if (typeof p === "string" && Object.keys(fsState.denied).some((d) => p.endsWith(`/${d}`) && fsState.denied[d] === "ENOENT")) {
         return {} as ReturnType<typeof actual.lstatSync>;
       }
-      // A dangling link: the entry exists (lstat succeeds) but its target is gone, so the read reports ENOENT.
-      if (typeof p === "string" && Object.keys(fsState.denied).some((d) => p.endsWith(`/${d}`) && fsState.denied[d] === "ENOENT")) {
-        return {} as ReturnType<typeof actual.lstatSync>;
-      }
       const absent = typeof p === "string" && find(p) === undefined && (p.endsWith("/providers.json") || p.endsWith("/global.json"));
       if (absent) {
         if (typeof options === "object" && options !== null && (options as { throwIfNoEntry?: boolean }).throwIfNoEntry === false) return undefined;
@@ -208,11 +204,11 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
   });
 
-  it("a provider absent from the file takes its switch from the routing config, so it is registered and off here", async () => {
+  it("a routing-ON provider absent from the file is OFF with entry_absent: the file must say ON (whop is routing-on here)", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
     const m = await import("../src/settings_registry");
-    expect(m.isRegisteredPaymentProvider("fungies")).toBe(true);
-    expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
+    expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
   });
 
   it("a partial file keeps the catalogue capability it omits, and an explicit null does not replace it", async () => {
