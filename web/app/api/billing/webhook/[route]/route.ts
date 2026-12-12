@@ -12,7 +12,7 @@ const ROUTE_AREA = "webhook.route";
 // segment travels only as a sanitised, truncated tag (routeTag below), never inside the message or the console line.
 const UNKNOWN_ROUTE_MESSAGE = "webhook route names no endpoint with a reviewed verifier; answered 404 Not Found";
 
-// Longest route tag kept. A protocol limit on tag values, not a tunable setting; a longer segment is cut here.
+// Longest route tag kept. 64 is a project choice that keeps the tag short; no external limit is cited for it. A longer segment is cut here.
 const ROUTE_TAG_MAX = 64;
 
 /** The route segment as a Sentry tag: every character outside [A-Za-z0-9_-] becomes "_", and the value is truncated. */
