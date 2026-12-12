@@ -20,7 +20,8 @@ export default defineConfig({
     // This is the suite-wide hook timeout. Test files must not set their own hook timeouts, because a per-hook value overrides it.
     hookTimeout: 120_000,
     // Raises testTimeout for scripts/qa-intel and scripts/contract-auditor files only (see the file).
-    setupFiles: ["scripts/qa-intel/vitest.setup.ts"],
+    // tests/setup/providers.setup.ts points the providers settings at the committed fixture, so no suite reads data/settings.
+    setupFiles: ["scripts/qa-intel/vitest.setup.ts", "tests/setup/providers.setup.ts"],
     coverage: {
       // The V8 uncovered-file pass parses every file under the include glob;
       // calibration/fetch-smellycode.sh is a shell script and aborts the report.

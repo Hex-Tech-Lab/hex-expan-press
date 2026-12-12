@@ -94,12 +94,12 @@ describe("providers.json: an unreadable file is not treated as missing", () => {
     );
   });
 
-  it("a non-directory on the path (ENOTDIR) is a missing file: the routing switches apply and no unreadable fault is raised", async () => {
+  it("a non-directory on the path (ENOTDIR) is a missing file: every provider is OFF and no unreadable fault is raised", async () => {
     fsState.denied = { "providers.json": "ENOTDIR" };
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).not.toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("unreadable") }),
       expect.anything(),
@@ -107,12 +107,22 @@ describe("providers.json: an unreadable file is not treated as missing", () => {
   });
 });
 
+// The setup file points EXPAN_SETTINGS_PROVIDERS at the committed fixture. These tests control the providers source themselves (the
+// fs mock above), so the variable is cleared before each test and restored after it.
+const SETUP_PROVIDERS_ENV = process.env.EXPAN_SETTINGS_PROVIDERS;
+
 beforeEach(() => {
+  delete process.env.EXPAN_SETTINGS_PROVIDERS;
   fsState.files = {};
   fsState.exact = {};
   fsState.denied = {};
   vi.resetModules();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  if (SETUP_PROVIDERS_ENV === undefined) delete process.env.EXPAN_SETTINGS_PROVIDERS;
+  else process.env.EXPAN_SETTINGS_PROVIDERS = SETUP_PROVIDERS_ENV;
 });
 
 describe("providers.json: pure normalisation", () => {
@@ -152,9 +162,9 @@ describe("providers.json: pure normalisation", () => {
 });
 
 describe("providers.json: loader precedence through the real module", () => {
-  it("no file: the inline defaults apply (Whop on, Paddle, Fungies and Polar off)", async () => {
+  it("no file: every provider is OFF, including Whop (the catalogue is not the file)", async () => {
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
     expect(m.isEnabledPaymentProvider("fungies")).toBe(false);
     expect(m.isEnabledPaymentProvider("polar")).toBe(false);

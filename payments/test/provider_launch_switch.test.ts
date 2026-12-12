@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
-// Force the loader to ignore any local data/settings/*.json, so the switch is read from the inline defaults
-// (the production fallback) on every machine. Without this, a local providers.json could change the result.
+// The providers source is the committed fixture (tests/setup/providers.setup.ts sets EXPAN_SETTINGS_PROVIDERS, which the loader
+// reads before any disk file). The fs mock below is a guard: a disk providers.json would be ENOENT, so no local file can change the result.
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -40,7 +40,7 @@ const EXPECTED_ENABLED: Record<ProviderName, boolean> = {
   whop: true,
 };
 
-describe("provider launch switch (inline defaults, local file ignored)", () => {
+describe("provider launch switch (committed providers fixture, local file ignored)", () => {
   it("ProviderName and EXPECTED_ENABLED cover the exact keys of DEFAULT_PAYMENT_PROVIDERS", () => {
     expect(Object.keys(EXPECTED_ENABLED).sort()).toEqual(Object.keys(DEFAULT_PAYMENT_PROVIDERS).sort());
   });
