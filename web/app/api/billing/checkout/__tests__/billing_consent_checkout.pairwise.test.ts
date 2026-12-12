@@ -441,7 +441,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     registryOverride.sandboxCheckoutEnabled = undefined;
   });
 
-  it("resolved_by_set + paddle + redirect + live + production + active live rail succeeds with 302", async () => {
+  it("resolved_by_set + creem + redirect + live + production + active live rail succeeds with 302 (Creem's link carries consent)", async () => {
     // Paddle's hosted redirect cannot carry the consent (ADR 0073 D7), so this live-rail success case routes Creem, whose link can.
     const row: PairwiseRow = {
       rowNum: 101,
@@ -489,7 +489,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("resolved_by_set + paddle + redirect + sandbox + sandbox_flag=true + development + sandbox rail succeeds with 302", async () => {
+  it("resolved_by_set + creem + redirect + sandbox + sandbox_flag=true + development + sandbox rail succeeds with 302 (Creem's link carries consent)", async () => {
     // Paddle's hosted redirect cannot carry the consent (ADR 0073 D7), so this sandbox-rail success case routes Creem, whose link can.
     const row: PairwiseRow = {
       rowNum: 102,
@@ -610,7 +610,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
+  it("paddle rail redirect with a checked notice is refused 409 consent_not_carried before any receipt; its link carries user_email and no consent parameter", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",

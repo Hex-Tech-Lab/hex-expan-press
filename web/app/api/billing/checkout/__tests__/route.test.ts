@@ -1953,7 +1953,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       .map(([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path)
       .filter((p): p is string => typeof p === "string" && p.startsWith("overlay_"));
 
-  it("reports overlay_environment_mismatch and answers the redirect when the Paddle environment does not match the product checkout_mode", async () => {
+  it("reports overlay_environment_mismatch and refuses the consented sale with 409 consent_not_carried when the Paddle environment does not match the product checkout_mode", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     // A sandbox Paddle environment (a non-production signal) on a live product: the overlay's environment does not match.
@@ -1978,7 +1978,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(faultPaths()).toEqual(["overlay_environment_mismatch"]);
   });
 
-  it("reports overlay_product_unusable and answers the redirect when the Paddle product has no price id", async () => {
+  it("reports overlay_product_unusable and refuses the consented sale with 409 consent_not_carried when the Paddle product has no price id", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     vi.stubEnv(o.environment_env, "production");
@@ -2000,7 +2000,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(faultPaths()).toEqual(["overlay_product_unusable"]);
   });
 
-  it("answers a JSON POST for a Paddle rail with the plain redirect and reports overlay_config_unusable when the client token is unset", async () => {
+  it("refuses a consented JSON POST for a Paddle rail with 409 consent_not_carried and reports overlay_config_unusable when the client token is unset", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "");
     vi.stubEnv(o.environment_env, "production");
@@ -2028,7 +2028,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect((firstFault?.[0] as Error | undefined)?.message).toContain("paddle overlay not used");
   });
 
-  it("reports consent_not_carried as well when a consented Paddle JSON POST falls back to the redirect, so the lost consent is not silent", async () => {
+  it("reports consent_not_carried as well when a consented Paddle JSON POST has no overlay and is refused, so the lost consent is not silent", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "");
     vi.stubEnv(o.environment_env, "production");
@@ -2054,7 +2054,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(consentReports).toHaveLength(1);
   });
 
-  it("reports overlay_product_unusable when the creator has no handle, and answers the redirect", async () => {
+  it("reports overlay_product_unusable when the creator has no handle, and refuses the consented sale with 409 consent_not_carried", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     vi.stubEnv(o.environment_env, "production");

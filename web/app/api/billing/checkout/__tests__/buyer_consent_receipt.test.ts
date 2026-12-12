@@ -379,7 +379,7 @@ describe("buyer consent receipt: write failure", () => {
 });
 
 describe("buyer consent receipt: store faults on a non-Whop rail are refused and reported", () => {
-  it("refuses a non-Whop sale whose store returns no notice receipt: 503 consent_receipt_unavailable, no redirect, reported as consent_receipt_notice_missing", async () => {
+  it("refuses a non-Whop sale whose store returns no notice receipt: 409 buyer_consent_not_on_record with no Retry-After, no redirect, reported as consent_receipt_notice_missing", async () => {
     testRouting.provider = "creem";
     adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
       failure: null,
