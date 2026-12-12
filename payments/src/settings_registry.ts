@@ -3013,9 +3013,6 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
         base = { ...base, display_name: catalogueEntry?.display_name };
       }
     }
-    if (inherited.length > 0) {
-      registryFault(`providers.json '${providerLabel(name)}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", providerLabel(name));
-    }
     if (rejected.length > 0) {
       registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
     }
@@ -3041,7 +3038,13 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
     // OFF (fail closed). A malformed entry is OFF whatever the routing config says.
     const fileSaysOn = fileEntry !== undefined && fileEntry.enabled === true;
-    out[name] = { ...base, enabled: !malformedProviders.has(name) && fileSaysOn && sw.enabled };
+    const on = !malformedProviders.has(name) && fileSaysOn && sw.enabled;
+    out[name] = { ...base, enabled: on };
+    // Reported only for an ON provider: an inherited catalogue field matters where a rail takes money. Reporting every OFF provider's
+    // omitted fields on every cold start was noise, and it buried the reports that need action.
+    if (on && inherited.length > 0) {
+      registryFault(`providers.json '${providerLabel(name)}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", providerLabel(name));
+    }
   }
   if (absent.length > 0) {
     registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used, and they are OFF (no file entry)`, missingSettingsLevel(), "entry_absent");

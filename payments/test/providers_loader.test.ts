@@ -231,17 +231,30 @@ describe("providers.json: loader precedence through the real module", () => {
     expect(m.PAYMENT_PROVIDERS.creem.signature_header).toBe("x-custom-sig");
   });
 
-  it("an omitted or nulled catalogue field is reported to Sentry as a warning", async () => {
+  it("an omitted or nulled catalogue field of an ON provider is reported to Sentry as a warning", async () => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop", display_name: null } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.whop.display_name).toBe(DEFAULT_PAYMENT_PROVIDERS.whop.display_name);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "catalogue_field_inherited", provider: "whop" }) }),
+    );
+  });
+
+  it("an omitted catalogue field of a provider that is OFF is not reported on every boot (cold-start noise)", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { creem: { enabled: false, route: "creem", order_ref_param: null } } }),
     };
     const m = await import("../src/settings_registry");
     const fr = await import("../src/fault_reporter");
     expect(m.PAYMENT_PROVIDERS.creem.order_ref_param).toBe(DEFAULT_PAYMENT_PROVIDERS.creem.order_ref_param);
-    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "catalogue_field_inherited", provider: "creem" }) }),
+    const inheritedCalls = vi.mocked(fr.reportPaymentFault).mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path === "catalogue_field_inherited",
     );
+    expect(inheritedCalls).toHaveLength(0);
   });
 
   it("with no providers.json, the catalogue's own null fields are not reported as inherited on every boot", async () => {
