@@ -182,6 +182,9 @@ export interface GlobalSettings {
      *  the label is JSON-encoded, U+2028 and U+2029 are escaped, and the encoded text (quotes included) is cut to this length, so the logged value is bounded. JSON encoding escapes
      *  CR, LF and control characters; the route also escapes U+2028 and U+2029 (JSON leaves them raw), so the logged line is one line and its length is bounded. */
     rail_label_log_max_chars: number;
+    /** Longest route segment kept as the Sentry tag for an unknown webhook route (web/app/api/billing/webhook/[route]). A longer
+     *  segment is cut to this length. The route segment is attacker-controlled, so the cut keeps the tag bounded. */
+    route_tag_max_chars: number;
     paddle: { api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
     /** Creem TEST mode is accepted only when this is true, creem_test_database_ref is non-empty,
      *  AND new URL(SUPABASE_URL).hostname equals `${creem_test_database_ref}.supabase.co`.
@@ -585,6 +588,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     checkout_router_error_retry_after_seconds: 30,
     checkout_db_retry_after_seconds: 30,
     rail_label_log_max_chars: 64,
+    route_tag_max_chars: 64,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
     sandbox_checkout_enabled: false,
@@ -965,6 +969,7 @@ export const PAYMENTS_LIMITS = {
   checkout_router_error_retry_after_seconds: { min: 1, max: 600 },
   checkout_db_retry_after_seconds: { min: 1, max: 600 },
   rail_label_log_max_chars: { min: 8, max: 512 },
+  route_tag_max_chars: { min: 8, max: 512 },
 } as const;
 
 function intInRange(value: unknown, min: number, max: number): value is number {
@@ -1086,6 +1091,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const checkoutRouterErrorRetryAfterSeconds = num("checkout_router_error_retry_after_seconds");
   const checkoutDbRetryAfterSeconds = num("checkout_db_retry_after_seconds");
   const railLabelLogMaxChars = num("rail_label_log_max_chars");
+  const routeTagMaxChars = num("route_tag_max_chars");
   const paddleUrl = (v: unknown, expected: string, label: string, validateAndNormalize: (x: unknown) => string | null): string => {
     const normalized = v === undefined ? null : validateAndNormalize(v);
     if (normalized !== null) return normalized;
@@ -1169,7 +1175,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     checkout_router_error_retry_after_seconds: checkoutRouterErrorRetryAfterSeconds,
     checkout_db_retry_after_seconds: checkoutDbRetryAfterSeconds,
     rail_label_log_max_chars: railLabelLogMaxChars,
-    paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
+    route_tag_max_chars: routeTagMaxChars,
+    paddle:{ api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,

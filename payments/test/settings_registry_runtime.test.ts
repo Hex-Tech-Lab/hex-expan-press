@@ -112,6 +112,22 @@ describe("settings registry: payments section", () => {
     });
   });
 
+  describe("route_tag_max_chars (registry key, PR1 convergence item 2)", () => {
+    it("defaults to 64 in DEFAULT_GLOBAL, the same value the route used before it moved to the registry", () => {
+      expect(DEFAULT_GLOBAL.payments.route_tag_max_chars).toBe(64);
+    });
+    it("accepts in-range values at the min (8) and max (512)", () => {
+      expect(loadPaymentsSection({ route_tag_max_chars: 8 }).route_tag_max_chars).toBe(8);
+      expect(loadPaymentsSection({ route_tag_max_chars: 512 }).route_tag_max_chars).toBe(512);
+    });
+    it.each([7, 513, 0, -1, 1.5, "64", null])("rejects out-of-range or invalid %j and falls back to 64, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ route_tag_max_chars: bad }).route_tag_max_chars).toBe(64);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
   describe("allowed_currencies validation", () => {
     it.each([
       [["usd"]],

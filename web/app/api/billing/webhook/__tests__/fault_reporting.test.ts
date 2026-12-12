@@ -36,7 +36,7 @@ vi.mock("@sentry/node", async (importOriginal) => ({
 import { auditBounded, insertTerminalRejectAudit } from "../handler";
 import { createWebhookHandler } from "../handler";
 import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
-import { PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
+import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
 
 function captureLines(): string[] {
@@ -130,6 +130,22 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     expect(options.tags).toMatchObject({ area: "webhook.route", path: "unknown_route" });
     expect(options.tags.route).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(options.tags.route).toHaveLength(64);
+  });
+
+  it("the route tag is cut to the registry key route_tag_max_chars (PR1 convergence item 2), not a code constant", async () => {
+    const payments = GLOBAL.payments as { route_tag_max_chars?: number };
+    const saved = payments.route_tag_max_chars;
+    payments.route_tag_max_chars = 20;
+    try {
+      nodeSentry.captureException.mockClear();
+      const req = new NextRequest("https://expanpress.com/api/billing/webhook/probe", { method: "POST", body: "{}" });
+      await routePost(req, { params: Promise.resolve({ route: "r".repeat(100) }) });
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+      const [, options] = nodeSentry.captureException.mock.calls[0] as [Error, { tags: Record<string, string> }];
+      expect(options.tags.route).toBe("r".repeat(20));
+    } finally {
+      payments.route_tag_max_chars = saved;
+    }
   });
 
   it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {
