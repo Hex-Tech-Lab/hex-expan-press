@@ -1,0 +1,131 @@
+// PR1 gate fixes H4 (audit and config failures reach the fault reporter, not the console alone), H3 (a generic webhook
+// failure is reported), M1 (an unknown or unfactored route is reported before its 404). Every fault line is written by
+// reportPaymentFault, so the console line starts with its area tag: "[webhook.*]".
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { NextRequest } from "next/server";
+
+const supabaseState = vi.hoisted(() => ({ insertError: null as null | { message: string } }));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: () => ({
+      insert: () => {
+        const result = Promise.resolve({ error: supabaseState.insertError });
+        return Object.assign(result, { abortSignal: () => result });
+      },
+    }),
+  }),
+}));
+
+// H3: force a generic (non-validation) failure out of the use case, so the handler's generic branch runs.
+const useCaseState = vi.hoisted(() => ({ error: null as null | Error }));
+vi.mock("../../../../../../src/use_cases/billing/process_billing_webhook", () => ({
+  processBillingWebhookUseCase: async () => {
+    if (useCaseState.error) throw useCaseState.error;
+    return undefined;
+  },
+}));
+
+import { auditBounded, insertTerminalRejectAudit } from "../handler";
+import { createWebhookHandler } from "../handler";
+import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
+import { PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
+import { POST as routePost } from "../[route]/route";
+
+function captureLines(): string[] {
+  const lines: string[] = [];
+  const sink = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+  vi.spyOn(console, "error").mockImplementation(sink);
+  vi.spyOn(console, "warn").mockImplementation(sink);
+  return lines;
+}
+
+describe("billing webhook audit failures reach the fault reporter (PR1 gate H4)", () => {
+  beforeEach(() => {
+    supabaseState.insertError = null;
+    useCaseState.error = null;
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("H4: a 503 audit with SUPABASE env unset is reported (area webhook.audit), not only logged", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    const lines = captureLines();
+    await auditBounded({ reason: "unit" });
+    expect(lines.some((l) => l.startsWith("[webhook.audit]"))).toBe(true);
+  });
+
+  it("H4: a 503 audit whose insert returns an error is reported (area webhook.audit)", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    supabaseState.insertError = { message: "insert rejected by test" };
+    const lines = captureLines();
+    await auditBounded({ reason: "unit" });
+    expect(lines.some((l) => l.startsWith("[webhook.audit]"))).toBe(true);
+  });
+
+  it("H4: a terminal-reject audit with SUPABASE env unset is reported (area webhook.audit)", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    const lines = captureLines();
+    await insertTerminalRejectAudit({}, Buffer.from("{}"), "unit", new AbortController().signal);
+    expect(lines.some((l) => l.startsWith("[webhook.audit]"))).toBe(true);
+  });
+
+  it("H4: a terminal-reject audit whose insert returns an error is reported (area webhook.audit)", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    supabaseState.insertError = { message: "insert rejected by test" };
+    const lines = captureLines();
+    await insertTerminalRejectAudit({}, Buffer.from("{}"), "unit", new AbortController().signal);
+    expect(lines.some((l) => l.startsWith("[webhook.audit]"))).toBe(true);
+  });
+
+  it("H3: a generic server failure in the webhook is reported (area webhook.generic), not only logged", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    useCaseState.error = new Error("generic webhook failure (unit)");
+    const lines = captureLines();
+    const handler = createWebhookHandler(() => [], () => [], "paddle");
+    const req = new NextRequest("https://expanpress.com/api/billing/webhook/paddle", { method: "POST", body: "{}", headers: {} });
+    const res = await handler(req);
+    expect(res.status).toBe(500);
+    expect(lines.some((l) => l.startsWith("[webhook.generic]"))).toBe(true);
+  });
+});
+
+describe("unknown or unfactored webhook routes are reported before the 404 (PR1 gate M1)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("M1: an unknown route answers 404 Not Found and is reported (area webhook.route)", async () => {
+    const lines = captureLines();
+    const req = new NextRequest("https://expanpress.com/api/billing/webhook/no-such-route", { method: "POST", body: "{}" });
+    const res = await routePost(req, { params: Promise.resolve({ route: "no-such-route" }) });
+    expect(res.status).toBe(404);
+    expect(lines.some((l) => l.startsWith("[webhook.route]"))).toBe(true);
+  });
+
+  it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {
+    const lines = captureLines();
+    const verifiers = buildWebhookVerifiers({ ghostrail: { route: "ghost-route" } } as unknown as typeof PAYMENT_PROVIDERS);
+    expect(verifiers).toHaveLength(0);
+    expect(lines.some((l) => l.startsWith("[webhook.verifier]"))).toBe(true);
+  });
+
+  it("M1: a route whose provider has no reviewed verifier is reported by webhookEndpoint (area webhook.verifier)", () => {
+    const lines = captureLines();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, unknown>;
+    registry.ghostrail = { route: "ghost-route-unit" };
+    try {
+      expect(webhookEndpoint("ghost-route-unit")).toBeUndefined();
+    } finally {
+      delete registry.ghostrail;
+    }
+    expect(lines.some((l) => l.startsWith("[webhook.verifier]"))).toBe(true);
+  });
+});

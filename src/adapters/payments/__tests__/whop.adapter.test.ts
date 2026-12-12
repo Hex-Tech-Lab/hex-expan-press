@@ -706,8 +706,9 @@ describe("WhopAdapter", () => {
     expect(totRes).toMatchObject({ isValid: false, httpStatus: 400 });
   });
 
-  it("returns eventType ignored with a log line for non-sale event types", async () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+  // PR1 gate M2: a signed non-sale event keeps its 200 "ignored" answer, but it is reported through the fault reporter so it is visible.
+  it("returns eventType ignored for non-sale event types, and reports the ignored event through the fault reporter", async () => {
+    reportFaultMock.mockClear();
     const { raw, headers } = signed({ type: "payment.pending", data: { id: "pay_pending_1" } });
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res.isValid).toBe(true);
@@ -715,7 +716,9 @@ describe("WhopAdapter", () => {
     const ev = res.event as IgnoredEvent;
     expect(ev.eventType).toBe("ignored");
     expect(ev.providerName).toBe("whop");
-    expect(infoSpy).toHaveBeenCalled();
+    const reported = reportFaultMock.mock.calls.find(([, ctx]) => ctx?.area === "whop.adapter");
+    expect(reported).toBeDefined();
+    expect(reported?.[1]).toMatchObject({ level: "warning", tags: { path: "non_sale_ignored" } });
   });
 
   it("canHandleWebhook requires webhook-signature header and a sale or refund event type", () => {

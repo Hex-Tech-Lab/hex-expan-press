@@ -6,7 +6,9 @@ export const ESIGN_CONFIG = {
   primary: "firma",
   fallbacks: [] as string[],
   revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
-  // Budget for the terminal-reject audit insert on the e-sign webhook (was payments.http_timeout_ms; same value, now B2B-owned).
+  // Budget (ms) for the terminal-reject audit insert on the e-sign webhook. The value is explicit here and reaches the route only
+  // through the settings port (EnvSettingsAdapter -> EsignSettings.terminalRejectAuditTimeoutMs). Was payments.http_timeout_ms;
+  // same value, now B2B-owned.
   terminal_reject_audit_timeout_ms: 5000,
   // Firma HTTP deadlines (ms). The create-and-send deadline bounds the one call that is not idempotent. An expired deadline is a
   // transport outage (503), and the router then tries the next route. Firma may already have created and sent the envelope, so a

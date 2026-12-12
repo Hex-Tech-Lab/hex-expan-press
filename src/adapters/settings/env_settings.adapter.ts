@@ -16,6 +16,8 @@ export class EnvSettingsAdapter implements SettingsRegistryPort {
         },
         revenueSplitDocumentPath:
           process.env.ESIGN_REVENUE_SPLIT_DOCUMENT_PATH || ESIGN_CONFIG.revenueSplitDocumentPath,
+        // Explicit value from the e-sign settings, no fallback here: a missing value is a type error, not a silent default.
+        terminalRejectAuditTimeoutMs: ESIGN_CONFIG.terminal_reject_audit_timeout_ms,
       },
     };
   }

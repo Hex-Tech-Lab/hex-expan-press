@@ -27,6 +27,14 @@ describe("EnvSettingsAdapter (B2B e-sign)", () => {
     expect(settings.esign.strategy.fallbacks).toEqual(["firma"]);
   });
 
+  // PR1 gate M5: the terminal-reject audit budget is read through the settings port, with an explicit value (no default in the route).
+  it("exposes the terminal-reject audit budget as an explicit positive integer from the e-sign settings", async () => {
+    const settings = await new EnvSettingsAdapter().getPortalSettings();
+    expect(settings.esign.terminalRejectAuditTimeoutMs).toBe(ESIGN_CONFIG.terminal_reject_audit_timeout_ms);
+    expect(Number.isInteger(settings.esign.terminalRejectAuditTimeoutMs)).toBe(true);
+    expect(settings.esign.terminalRejectAuditTimeoutMs).toBeGreaterThan(0);
+  });
+
   it("returns no payment (B2C) settings at all", async () => {
     const settings = await new EnvSettingsAdapter().getPortalSettings();
     expect(Object.keys(settings)).toEqual(["esign"]);

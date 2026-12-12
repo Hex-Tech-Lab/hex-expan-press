@@ -7,6 +7,11 @@ import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 
+// Fault reporter areas for the webhook handler (labels, not tunable values).
+const WEBHOOK_AUDIT_AREA = "webhook.audit";
+const WEBHOOK_GENERIC_AREA = "webhook.generic";
+const WEBHOOK_SWITCHED_OFF_AREA = "webhook.switched_off";
+
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
  * An insert failure must NEVER change the response — the 503 already tells the
@@ -19,16 +24,21 @@ async function record503Audit(details: { provider?: string; sale_id?: string; re
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) {
-      // Unconfigured Supabase: nothing durable to write. Logged so the missing row is visible to operators.
-      console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=WEBHOOK_503_RETRYING reason=${details.reason})`);
+      // Unconfigured Supabase: nothing durable to write. Reported so the missing row is visible to operators.
+      reportPaymentFault(new Error(`503 audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=WEBHOOK_503_RETRYING reason=${details.reason})`), {
+        area: WEBHOOK_AUDIT_AREA,
+        tags: { path: "503_audit_env_unset" },
+      });
       return;
     }
     const { createClient } = await import("@supabase/supabase-js");
     const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
-    if (error) console.error("[billing-webhook] 503 audit insert failed:", error.message);
+    if (error) {
+      reportPaymentFault(new Error(`503 audit insert failed: ${error.message}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_insert_failed" } });
+    }
   } catch (err) {
-    console.error("[billing-webhook] 503 audit insert exception:", err);
+    reportPaymentFault(err, { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_exception" } });
   }
 }
 
@@ -54,7 +64,10 @@ export async function auditBounded(
 async function audit503(details: { provider?: string; sale_id?: string; reason: string }, deadlineAt: number): Promise<void> {
   const left = budgetLeftMs(deadlineAt);
   if (left <= 0) {
-    console.error(`[billing-webhook] 503 audit skipped: webhook budget spent (event=WEBHOOK_503_RETRYING reason=${details.reason})`);
+    reportPaymentFault(new Error(`503 audit skipped: webhook budget spent (event=WEBHOOK_503_RETRYING reason=${details.reason})`), {
+      area: WEBHOOK_AUDIT_AREA,
+      tags: { path: "503_audit_budget_spent" },
+    });
     return;
   }
   await auditBounded(details, record503Audit, Math.min(GLOBAL.payments.http_timeout_ms, left));
@@ -156,7 +169,6 @@ async function handleWebhook(
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
       if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer);
     }
-    console.error("Billing webhook error:", err);
     // Ledger schema violations are permanent for the payload (e.g. sub-cent amounts):
     // a 500 would make Paddle/Polar retry forever. Terminal 400 halts the retry loop;
     // the raw event is quarantined durably (sha256 + provider + sale id — the raw body
@@ -192,6 +204,12 @@ async function handleWebhook(
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
       return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt);
     }
+    // Every fault that is not quarantined is reported here, never only logged (terminalAck reports the quarantined rejects itself).
+    reportPaymentFault(err, {
+      area: WEBHOOK_GENERIC_AREA,
+      level: status >= 500 ? "error" : "warning",
+      tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
+    });
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
 }
@@ -214,7 +232,7 @@ async function refuseSwitchedOffDelivery(
   const outcome = await rail.parseAndValidateWebhook(headers, body).then(
     (r) => ({ ok: true as const, r }),
     (err: unknown) => {
-      console.error(`[billing-webhook] switched-off verifier ${rail.providerName} threw:`, err);
+      reportPaymentFault(err, { area: WEBHOOK_SWITCHED_OFF_AREA, level: "error", tags: { path: "verifier_threw", provider: rail.providerName } });
       return { ok: false as const };
     },
   );
@@ -225,7 +243,11 @@ async function refuseSwitchedOffDelivery(
   let refusalStatus: 400 | 422 = 400;
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
-      console.error(`[billing-webhook] switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}) — retrying, nothing recorded`);
+      reportPaymentFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}); retrying, nothing recorded`), {
+        area: WEBHOOK_SWITCHED_OFF_AREA,
+        level: "error",
+        tags: { path: "verifier_server_fault", provider: rail.providerName },
+      });
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
@@ -302,7 +324,10 @@ async function writeTerminalAudit(
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) {
-      console.error(`[billing-webhook] audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=${event} reason=${reason})`);
+      reportPaymentFault(new Error(`audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=${event} reason=${reason})`), {
+        area: WEBHOOK_AUDIT_AREA,
+        tags: { path: "terminal_audit_env_unset", event },
+      });
       return false;
     }
     const { createClient } = await import("@supabase/supabase-js");
@@ -317,12 +342,12 @@ async function writeTerminalAudit(
       ? await supabase.from("audit_log").upsert({ ...row, idempotency_key: idempotencyKey }, { onConflict: "idempotency_key", ignoreDuplicates: true }).abortSignal(signal)
       : await supabase.from("audit_log").insert(row).abortSignal(signal);
     if (error) {
-      console.error(`[billing-webhook] ${event} audit insert failed:`, error.message);
+      reportPaymentFault(new Error(`${event} audit insert failed: ${error.message}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "terminal_audit_insert_failed", event } });
       return false;
     }
     return true;
   } catch (err) {
-    console.error(`[billing-webhook] ${event} audit exception:`, err);
+    reportPaymentFault(err, { area: WEBHOOK_AUDIT_AREA, tags: { path: "terminal_audit_exception", event } });
     return false;
   }
 }
