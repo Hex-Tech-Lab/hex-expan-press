@@ -45,7 +45,8 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   }
 }
 
-/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides how a missing or blank settings source is reported. */
+/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides whether a missing or blank settings source is reported as an
+ *  error or a warning, and whether a missing providers.json turns every provider OFF (see loadPaymentProviders). */
 function isProductionRuntime(): boolean {
   return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
 }
@@ -2955,7 +2956,7 @@ function registryFault(message: string, level: "error" | "warning", path: string
 // A provider is ON only when BOTH providers.json and the tracked routing config (payments/config/routing.ts) say ON (fail closed).
 // A providers.json enabled:false keeps a routing-on provider OFF, and a routing-off provider stays OFF whatever the file says. A
 // disagreement is reported (switch_disagrees) and the result is OFF. A malformed entry is OFF (see malformedProviders). A provider
-// with no providers.json entry has no opinion from the file, so the routing config decides. A provider with no switch is OFF, and reported.
+// with no providers.json entry is OFF, because the file does not say ON (reported as entry_absent). A provider with no switch is OFF, and reported.
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
@@ -3034,13 +3035,13 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
         name,
       );
     }
-    // ON only when the file entry (when there is one) and the routing config both say ON. A malformed entry is OFF whatever the
-    // routing config says (fail closed).
-    const fileSaysOn = fileEntry ? fileEntry.enabled === true : true;
+    // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
+    // OFF (fail closed). A malformed entry is OFF whatever the routing config says.
+    const fileSaysOn = fileEntry !== undefined && fileEntry.enabled === true;
     out[name] = { ...base, enabled: !malformedProviders.has(name) && fileSaysOn && sw.enabled };
   }
   if (absent.length > 0) {
-    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used and the routing config decides their on/off state`, missingSettingsLevel(), "entry_absent");
+    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used, and they are OFF (no file entry)`, missingSettingsLevel(), "entry_absent");
   }
   return out;
 }
