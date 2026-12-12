@@ -1328,6 +1328,14 @@ describe("FirmaAdapter download rejections and cleanup failures are reported, ne
     expect(fetchMock).toHaveBeenCalledTimes(1); // resource GET only
   });
 
+  it("H4: an unreadable Firma resource body is reported (resource_body_unreadable) and the download still fails closed", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("<html>not json</html>", { status: 200 }))));
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow();
+    expect(reportedPaths()).toContain("resource_body_unreadable");
+  });
+
   it("H3: a host that fails to resolve is reported (download_host_resolution_failed) and the download fails closed", async () => {
     stubFirma(() => Promise.resolve(bytesResponse(200, PDF_BYTES)));
     const adapter = new FirmaAdapter(async () => { throw new Error("ENOTFOUND (simulated resolver outage)"); }, passthroughDownload);

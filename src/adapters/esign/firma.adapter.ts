@@ -44,6 +44,14 @@ function reportDownloadFault(err: unknown, path: string, extra?: Record<string, 
   reportPaymentFault(err, { area: "esign.download", tags: { path, provider: "firma" }, extra });
 }
 
+/** A response body that cannot be read is reported (never silent) and replaced by the fallback. The status check at the call site still decides the outcome. */
+function bodyReadFallback<T>(path: string, fallback: T): (err: unknown) => T {
+  return (err: unknown) => {
+    reportPaymentFault(err, { area: "esign.firma_body", level: "warning", tags: { path, provider: "firma" } });
+    return fallback;
+  };
+}
+
 /** The request id a 409 body carries when Firma kept the request ("signing_request_id", present only when kept). */
 function keptRequestIdFrom(detail: string): string | undefined {
   try {
@@ -453,7 +461,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       signal: AbortSignal.timeout(ESIGN_CONFIG.api_read_timeout_ms),
     });
     if (!resourceRes.ok) throw new Error(`Firma completed-document resource fetch failed (${resourceRes.status}) for envelope ${envelopeId}`);
-    const resource = await resourceRes.json().catch(() => null);
+    const resource = await resourceRes.json().catch(bodyReadFallback<unknown>("resource_body_unreadable", null));
     // Terminal state-finality guard FIRST — a non-finished envelope must never
     // reach the download step at all (no URL fallback for drafts).
     this.assertDocumentFinality(envelopeId, resource);
@@ -529,7 +537,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       body: Buffer.from(bytes)
     });
     if (!put.ok) {
-      const detail = await put.text().catch(() => "");
+      const detail = await put.text().catch(bodyReadFallback("consent_upload_body_unreadable", ""));
       if (put.status === 400 && detail.includes("Bucket not found")) {
         throw new Error(`Consent evidence upload failed: Storage bucket "consents" does not exist — provision it in the Supabase project (F1 evidence gate cannot record without it)`);
       }
@@ -666,7 +674,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     if (!res.ok) {
       // The body is detail only. A body that cannot be read keeps the status, which decides the outcome.
-      const detail = await res.text().catch(() => "[body unreadable]");
+      const detail = await res.text().catch(bodyReadFallback("create_error_body_unreadable", "[body unreadable]"));
       const reason = `Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`;
       if (isDefiniteRejection(res.status)) return this.notCreated(attemptId, reason, { status: res.status });
       return this.reconcile(attemptId, reason, res.status === 409 ? keptRequestIdFrom(detail) : undefined);
