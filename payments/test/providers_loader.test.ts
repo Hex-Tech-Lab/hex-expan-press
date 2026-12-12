@@ -349,12 +349,13 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
-  it("a missing providers.json falls back to the inline catalogue and is reported as file_missing", async () => {
+  it("a missing providers.json turns every provider OFF (the catalogue is not a stand-in for the file) and is reported as file_missing", async () => {
     fsState.files = {};
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
     expect(m.isEnabledPaymentProvider("paddle")).toBe(false);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(m.isRegisteredPaymentProvider("paddle")).toBe(true);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
@@ -375,11 +376,11 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
-  it("a missing providers.json still applies the routing switch: a rail switched off in the routing config stays off", async () => {
-    // The catalogue has whop ON. Only the routing switch turns it OFF, so a fallback that skips applyLaunchSwitches would fail here.
+  it("a missing providers.json keeps a routing-on provider OFF: the routing switch cannot switch on what the file does not say", async () => {
+    // The routing config has whop ON. With no providers.json there is no entry that says ON, so whop stays OFF.
     vi.doMock("../config/routing.ts", async (importOriginal) => {
       const actual = await importOriginal<typeof import("../config/routing.ts")>();
-      return { ...actual, PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, whop: { enabled: false } } };
+      return { ...actual, PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, whop: { enabled: true } } };
     });
     try {
       fsState.files = {};
@@ -963,12 +964,12 @@ describe("provider switch: a provider is ON only when providers.json and the rou
     );
   });
 
-  it("outside production a missing providers.json keeps the routing switch: whop ON, reported as a warning", async () => {
+  it("outside production a missing providers.json turns whop OFF, reported as a warning", async () => {
     fsState.files = {};
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
@@ -1008,12 +1009,12 @@ describe("deploy precondition: what Whop resolves to for each providers.json sta
     );
   });
 
-  it("providers.json missing, outside production (catalogue path): Whop is ON from the catalogue and routing config", async () => {
+  it("providers.json missing, outside production: Whop is OFF in every environment (no catalogue stand-in)", async () => {
     fsState.files = {};
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     const m = await import("../src/settings_registry");
-    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
     expect(fr.reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
