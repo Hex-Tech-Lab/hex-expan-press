@@ -103,12 +103,14 @@ describe("providers.json: an unreadable file is not treated as missing", () => {
   });
 });
 
-// The setup file points EXPAN_SETTINGS_PROVIDERS at the committed fixture. These tests control the providers source themselves (the
-// fs mock above), so the variable is cleared before each test and restored after it.
+// The setup file points EXPAN_SETTINGS_PROVIDERS and EXPAN_SETTINGS_GLOBAL at the committed fixtures. These tests control both sources
+// themselves (the fs mock above), so the variables are cleared before each test and restored after it.
 const SETUP_PROVIDERS_ENV = process.env.EXPAN_SETTINGS_PROVIDERS;
+const SETUP_GLOBAL_ENV = process.env.EXPAN_SETTINGS_GLOBAL;
 
 beforeEach(() => {
   delete process.env.EXPAN_SETTINGS_PROVIDERS;
+  delete process.env.EXPAN_SETTINGS_GLOBAL;
   fsState.files = {};
   fsState.exact = {};
   fsState.denied = {};
@@ -119,6 +121,8 @@ beforeEach(() => {
 afterEach(() => {
   if (SETUP_PROVIDERS_ENV === undefined) delete process.env.EXPAN_SETTINGS_PROVIDERS;
   else process.env.EXPAN_SETTINGS_PROVIDERS = SETUP_PROVIDERS_ENV;
+  if (SETUP_GLOBAL_ENV === undefined) delete process.env.EXPAN_SETTINGS_GLOBAL;
+  else process.env.EXPAN_SETTINGS_GLOBAL = SETUP_GLOBAL_ENV;
 });
 
 describe("providers.json: pure normalisation", () => {

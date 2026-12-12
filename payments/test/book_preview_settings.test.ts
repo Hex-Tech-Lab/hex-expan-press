@@ -525,6 +525,10 @@ describe("loadBookIdentity optional media fields", () => {
       "utf8",
     );
     const origCwd = process.cwd();
+    // This test reads the disk candidate directories on purpose. The setup pins global.json through EXPAN_SETTINGS_GLOBAL, which the
+    // registry reads first, so that variable is cleared here and restored afterwards.
+    const savedGlobalEnv = process.env.EXPAN_SETTINGS_GLOBAL;
+    delete process.env.EXPAN_SETTINGS_GLOBAL;
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     process.chdir(rootDir);
     try {
@@ -534,6 +538,8 @@ describe("loadBookIdentity optional media fields", () => {
       expect(freshMod.GLOBAL.voice_narration.voice_tempos).toEqual({ "walter-test-voice": 1.18 });
     } finally {
       process.chdir(origCwd);
+      if (savedGlobalEnv === undefined) delete process.env.EXPAN_SETTINGS_GLOBAL;
+      else process.env.EXPAN_SETTINGS_GLOBAL = savedGlobalEnv;
       vi.resetModules();
       errSpy.mockRestore();
     }

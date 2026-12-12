@@ -1,9 +1,10 @@
-// Shared vitest setup for the root config, which covers the root and web suites. The providers settings come from the committed
-// fixture in tests/fixtures, never from the gitignored data/settings/providers.json. The registry reads EXPAN_SETTINGS_PROVIDERS
-// before any disk file, so setting it here keeps the providers settings hermetic in every suite, and a CI run with no providers.json behaves the same.
+// Shared vitest setup for the root config, which covers the root and web suites. The providers and global settings come from the
+// committed fixtures in tests/fixtures, never from the gitignored data/settings/*.json. The registry reads EXPAN_SETTINGS_<NAME> before
+// any disk file, so setting them here keeps both sources hermetic in every suite. A CI run with no settings files behaves the same.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "providers.fixture.json");
-process.env.EXPAN_SETTINGS_PROVIDERS = readFileSync(fixture, "utf8");
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures");
+process.env.EXPAN_SETTINGS_PROVIDERS = readFileSync(path.join(fixtures, "providers.fixture.json"), "utf8");
+process.env.EXPAN_SETTINGS_GLOBAL = readFileSync(path.join(fixtures, "global.fixture.json"), "utf8");
