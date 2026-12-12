@@ -13,6 +13,10 @@ import {
   isEnabledPaymentProvider,
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+
+// Fault reporter area for a registered provider that has no reviewed verifier (a label, not a tunable value).
+const VERIFIER_AREA = "webhook.verifier";
 
 const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
   polar: () => new PolarAdapter(),
@@ -35,7 +39,16 @@ export function buildWebhookVerifiers(
   const out: PaymentProviderPort[] = [];
   for (const name of Object.keys(providers)) {
     const factory = VERIFIER_FACTORIES[name];
-    if (factory) out.push(factory());
+    if (factory) {
+      out.push(factory());
+    } else {
+      // A registered provider with no verifier cannot verify a delivery, so it is skipped. The skip is reported, never silent.
+      reportPaymentFault(new Error(`provider '${name}' is registered but has no reviewed webhook verifier; it is not offered deliveries`), {
+        area: VERIFIER_AREA,
+        level: "warning",
+        tags: { path: "registered_without_verifier", provider: name },
+      });
+    }
   }
   return out;
 }
@@ -48,7 +61,15 @@ export function webhookEndpoint(route: string): { adapter: PaymentProviderPort; 
   for (const [name, setting] of Object.entries(PAYMENT_PROVIDERS)) {
     if (setting.route !== route) continue;
     const factory = VERIFIER_FACTORIES[name];
-    if (!factory) return undefined;
+    if (!factory) {
+      // The route names a provider with no reviewed verifier: the endpoint answers 404, and the reason is reported.
+      reportPaymentFault(new Error(`route '${route}' names provider '${name}', which has no reviewed webhook verifier`), {
+        area: VERIFIER_AREA,
+        level: "warning",
+        tags: { path: "route_without_verifier", provider: name },
+      });
+      return undefined;
+    }
     return { adapter: factory(), enabled: isEnabledPaymentProvider(name) };
   }
   return undefined;
