@@ -976,6 +976,64 @@ describe("provider switch: a provider is ON only when providers.json and the rou
   });
 });
 
+describe("deploy precondition: what Whop resolves to for each providers.json state", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock("../config/routing.ts");
+  });
+
+  // The shape of the local data/settings/providers.json "payments" section (names and enabled flags only): no whop entry.
+  const LOCAL_SHAPE_NO_WHOP = {
+    payments: {
+      polar: { enabled: false, route: "polar" },
+      lemonsqueezy: { enabled: false, route: "lemonsqueezy" },
+      payhip: { enabled: false, route: "payhip" },
+      paddle: { enabled: true, route: "paddle" },
+      fastspring: { enabled: false, route: "fastspring" },
+      fungies: { enabled: false, route: "fungies" },
+      creem: { enabled: false, route: "creem" },
+    },
+  };
+
+  it("local file shape with no whop entry, outside production: Whop is OFF and reported as entry_absent", async () => {
+    fsState.files = { "providers.json": JSON.stringify(LOCAL_SHAPE_NO_WHOP) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isRegisteredPaymentProvider("whop")).toBe(true);
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "entry_absent" }) }),
+    );
+  });
+
+  it("providers.json missing, outside production (catalogue path): Whop is ON from the catalogue and routing config", async () => {
+    fsState.files = {};
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(true);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+
+  it("providers.json missing in production: Whop is OFF with an error fault", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    fsState.files = {};
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "file_missing" }) }),
+    );
+  });
+});
+
 describe("review gaps: a file-only, secret-shaped provider key with enabled true never reaches a report", () => {
   it("the name is reported by length only on the descriptor-missing path, and the provider stays OFF", async () => {
     fsState.files = {
