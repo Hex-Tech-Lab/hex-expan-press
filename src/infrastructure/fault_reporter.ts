@@ -9,9 +9,9 @@
  * Sentry reaches a client only when the host runtime initialises the SDK (web/sentry.server.config.ts). Without init the
  * call is a no-op and the console line is the only trace. This function never throws.
  *
- * Coverage, stated precisely: a call site that calls reportPaymentFault is reported to Sentry. Four degraded-routing warnings in
+ * Coverage, stated precisely: a call site that calls reportPaymentFault is reported to Sentry. Four degraded-routing console lines in
  * src/infrastructure/matrix_router/matrix_router.ts (the routing state read, the counter increment, the first-rail fallback and
- * the state save) write to the console only and do not call this function. That is a known KYC-wave item.
+ * the state save) write to the console only and do not call this function. That is plan item W1-13.
  */
 import * as Sentry from "@sentry/node";
 
