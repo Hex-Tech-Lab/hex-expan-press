@@ -1,0 +1,21 @@
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_be6de06bdbcac2::t_ebfe39179353e1 709-711,719-721
+src/adapters/payments/whop.adapter.ts
+  s_be6de06bdbcac2::t_4859605089b575 547-553
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f1693d378615af6d532456ea990b61d586c4d28e",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
