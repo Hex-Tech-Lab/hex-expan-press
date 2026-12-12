@@ -101,8 +101,9 @@ export class PolarAdapter implements PaymentProviderPort {
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body?: string): boolean {
     const standardWebhook = Boolean(headers["webhook-signature"] && headers["webhook-id"] && headers["webhook-timestamp"]);
     if (!standardWebhook) return false;
-    // Whop signs with the same Standard Webhooks headers, so the headers alone cannot say who sent a delivery.
-    // Claim only the event types Polar sends; anything else (a Whop payment.succeeded) is left for its own adapter.
+    // Under ADR 0069 the endpoint's route picks this provider, and its own secret verifies the delivery. This claim is a shape
+    // check on that adapter only and no longer chooses a provider: the Standard Webhooks headers do not identify the sender
+    // (Whop uses the same headers), so the claim is limited to the event types Polar sends.
     if (body === undefined) return true;
     return POLAR_EVENT_TYPES.has(eventTypeOf(body));
   }
