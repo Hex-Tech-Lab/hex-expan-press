@@ -544,7 +544,13 @@ export class WhopAdapter implements PaymentProviderPort {
         return { isValid: false, error, httpStatus: 500 };
       }
       if (minimal.success && minimal.data.type !== saleEvent) {
-        console.info(`[whop.adapter] ignoring non-sale event type=${minimal.data.type}`);
+        // A verified, non-sale event is answered 200 "ignored" (not a fault), but it is reported so it is visible. The reporter
+        // offers warning or error levels only, so this is a warning.
+        reportPaymentFault(new Error(`ignoring non-sale event type=${minimal.data.type}`), {
+          area: "whop.adapter",
+          level: "warning",
+          tags: { path: "non_sale_ignored" },
+        });
         return {
           isValid: true,
           event: {
