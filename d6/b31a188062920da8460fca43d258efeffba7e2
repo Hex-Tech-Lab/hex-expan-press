@@ -1,0 +1,30 @@
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_95d26d07d2a2d3 39
+  s_be6de06bdbcac2::t_17331dad684ce4 135-150
+web/app/api/billing/webhook/[route]/route.ts
+  s_be6de06bdbcac2::t_a3af141741e7c7 5,16-17,19
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_e4ea97a258d3b1 972
+  s_be6de06bdbcac2::t_3f5087ffb5bb9e 185-187
+  s_be6de06bdbcac2::t_d53f8100b471dd 591
+  s_be6de06bdbcac2::t_7180ae1db34bdc 1094
+  s_be6de06bdbcac2::t_b4b3e64975a465 1178-1179
+payments/test/settings_registry_runtime.test.ts
+  s_be6de06bdbcac2::t_d9a3a1acccbbf6 115-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6b31a188062920da8460fca43d258efeffba7e2",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
