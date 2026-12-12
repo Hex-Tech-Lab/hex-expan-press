@@ -1,0 +1,22 @@
+web/src/lib/__tests__/esign-webhook.test.ts
+  s_be6de06bdbcac2::t_3cbf6d706d8f15 838-859
+  s_be6de06bdbcac2::t_60ef5679ea2b93 732
+  s_be6de06bdbcac2::t_d766568e024109 700
+  s_be6de06bdbcac2::t_b4c9a65a046f69 812-825
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "787a944a3e7ae3db8178f7f7f8eaba6b888251de",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
