@@ -2,9 +2,10 @@
 // For each rail count in {0, 1, 2} the same product_rails rows feed the REAL route GET and the REAL storefront
 // fetchCheckoutProduct, then the page's decision (checkoutRailView, the one buyer rule) is compared with the route's outcome.
 // Model: docs/testing/pairwise/checkout_rails_resolver.model.txt (rails axis). Oracle written from the specification.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
+import { testRouting } from "./support/test_routing";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -31,6 +32,13 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
+// Test world only: Creem is the routed provider of these cases (support/test_routing.ts), since production routes the phase 1 primary only.
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  const { testRoutingConfig } = await import("./support/test_routing");
+  return testRoutingConfig(actual);
+});
+
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
@@ -40,12 +48,13 @@ const CREEM_URL = "https://buy.creem.io/live-rail-2";
 type RailCount = "zero" | "one" | "two";
 const RAIL_COUNTS: RailCount[] = ["zero", "one", "two"];
 
-/** The same product_rails rows the database would hold for each count. Two rails: paddle (weight 100) then creem (50). */
+/** The same product_rails rows the database would hold for each count. A consented checkout needs a rail whose link carries the
+ *  consent (ADR 0073 D7), and Creem's does, so the one-rail case is Creem and the two-rail case adds Whop beside it (not picked). */
 function railRows(count: RailCount) {
   if (count === "zero") return [];
-  const paddle = { provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true };
-  if (count === "one") return [paddle];
-  return [paddle, { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true }];
+  const creem = { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true };
+  if (count === "one") return [creem];
+  return [{ provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true }, creem];
 }
 
 function givenConsents() {
@@ -91,8 +100,13 @@ function clientFor(count: RailCount) {
 }
 
 beforeEach(() => {
+  testRouting.provider = "creem";
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
+});
+
+afterEach(() => {
+  testRouting.provider = null;
 });
 
 launchedLiveSwitch();
@@ -118,15 +132,17 @@ describe("checkout page and route agree on rails (PICT rails axis: zero, one, tw
       expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));
     } else if (count === "one") {
       // Buy form, merchant of record named, and the route redirects to that one rail.
-      expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: "whop" });
+      expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: "creem" });
       expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe(PADDLE_URL);
+      const location = new URL(res.headers.get("location")!);
+      expect(location.origin + location.pathname).toBe(CREEM_URL);
     } else {
       // Buy form (POST fallback), no merchant of record, and the route still redirects to one of the usable rails.
       expect(page).toEqual({ purchasable: true, merchantOfRecordProvider: null });
       expect(res.status).toBe(302);
-      // MatrixRouter is mocked to pick whop, so the redirect must be exactly the whop rail (not creem).
-      expect(res.headers.get("location")).toBe(PADDLE_URL);
+      // MatrixRouter is mocked to pick creem, so the redirect must be exactly the creem rail (not whop, whose link cannot carry consent).
+      const location = new URL(res.headers.get("location")!);
+      expect(location.origin + location.pathname).toBe(CREEM_URL);
     }
   });
 });

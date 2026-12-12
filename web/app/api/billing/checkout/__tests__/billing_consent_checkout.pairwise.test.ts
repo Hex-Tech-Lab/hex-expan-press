@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
+import { buildCheckoutRedirectUrl } from "../checkout-helpers";
 import { portalConsentState, type PortalConsentRow } from "../../../../../src/lib/consent-chain";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { PaddleAdapter } from "../../../../../../src/adapters/payments/paddle.adapter";
@@ -441,11 +442,12 @@ describe("billing / consent / checkout: explicit valid paths", () => {
   });
 
   it("resolved_by_set + paddle + redirect + live + production + active live rail succeeds with 302", async () => {
+    // Paddle's hosted redirect cannot carry the consent (ADR 0073 D7), so this live-rail success case routes Creem, whose link can.
     const row: PairwiseRow = {
       rowNum: 101,
       consent_kind: "C2_release_approval",
       decision: "resolved_by_set",
-      provider: "paddle",
+      provider: "creem",
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
@@ -460,7 +462,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     adminModule.mockAdminClient = buildAdminMock(row);
     const res = await sendCheckout(row, PID);
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(LIVE_RAIL_URL);
+    assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
   it("live product with the live switch S3 off is refused at checkout with 403 (no buyer charged into a refused flow)", async () => {
@@ -488,11 +490,12 @@ describe("billing / consent / checkout: explicit valid paths", () => {
   });
 
   it("resolved_by_set + paddle + redirect + sandbox + sandbox_flag=true + development + sandbox rail succeeds with 302", async () => {
+    // Paddle's hosted redirect cannot carry the consent (ADR 0073 D7), so this sandbox-rail success case routes Creem, whose link can.
     const row: PairwiseRow = {
       rowNum: 102,
       consent_kind: "C3_revenue_split",
       decision: "resolved_by_set",
-      provider: "paddle",
+      provider: "creem",
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "true",
@@ -507,7 +510,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     adminModule.mockAdminClient = buildAdminMock(row);
     const res = await sendCheckout(row, PID);
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(SANDBOX_RAIL_URL);
+    assertRedirect(res.headers.get("location"), row, SANDBOX_RAIL_URL);
   });
 
   it("given + paddle + redirect + sandbox + sandbox_flag=false + development + sandbox rail refuses with 403", async () => {
@@ -629,10 +632,19 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     applyRuntimeEnv(row);
     adminModule.mockAdminClient = buildAdminMock(row);
     const res = await sendCheckout(row, PID);
-    expect(res.status).toBe(302);
-    assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
-    expect(new URL(res.headers.get("location")!).searchParams.get("user_email")).toBe("buyer@example.com");
-    expect(new URL(res.headers.get("location")!).searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
+    // Paddle's hosted redirect cannot carry the checked consent (ADR 0073 D7): the route refuses it before any receipt, so no sale is
+    // made and the webhook never sees a NULL consent. The link the builder makes for this rail carries user_email and no consent.
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+    expect(res.headers.get("location")).toBeNull();
+    const link = new URL(
+      buildCheckoutRedirectUrl({ provider: "paddle", checkout_url: LIVE_RAIL_URL } as never, { id: PID } as never, undefined, "", {
+        email: "buyer@example.com",
+        consent: true,
+      }),
+    );
+    expect(link.searchParams.get("user_email")).toBe("buyer@example.com");
+    expect(link.searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
     const wh = await verifyPaddleWebhookConsent({}, "production", "buyer@example.com");
     expect(wh.buyerEmailConsent).toBeUndefined();
   });

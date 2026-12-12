@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
+import { testRouting } from "./support/test_routing";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
 import { parsePostBody } from "../checkout-helpers";
@@ -23,6 +24,23 @@ vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }))
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
+
+// Test world only: the control cases route Creem, whose link carries the buyer consent (ADR 0073 D7). Production routes the phase 1
+// primary only, so the case switches Creem on here (support/test_routing.ts), as the other checkout suites do.
+vi.mock("../../webhook/verifiers", () => ({ verifiedProviderNames: () => new Set(["whop", "paddle", "creem"]) }));
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  const { testRoutingConfig } = await import("./support/test_routing");
+  return testRoutingConfig(actual);
+});
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { testRouting } = await import("./support/test_routing");
+  return {
+    ...actual,
+    isEnabledPaymentProvider: (name: string) => testRouting.provider === name || actual.isEnabledPaymentProvider(name),
+  };
+});
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
@@ -74,6 +92,7 @@ function checkoutRequest(rail?: string): NextRequest {
 
 beforeEach(() => {
   adminModule.mockAdminClient = null;
+  testRouting.provider = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
@@ -360,25 +379,35 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(await res.json()).toMatchObject({ ok: false, code: "rail_changed" });
   });
 
+  // The control cases route Creem: a consented checkout on Whop or Paddle's hosted link is refused (ADR 0073 D7), so the
+  // control of "the labelled rail is the one charged" needs a rail whose link carries consent.
   it("POST control: the labelled rail is the one the router picks: redirect to that rail", async () => {
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await POST(checkoutPost("whop"));
+    const res = await POST(checkoutPost("creem"));
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toContain("buy.paddle.com");
+    expect(res.headers.get("location")).toContain("buy.creem.io");
   });
 
   it("control: page labelled whop and router picks whop: redirect to the whop rail", async () => {
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await GET(checkoutRequest("whop"));
+    const res = await GET(checkoutRequest("creem"));
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(PADDLE_URL);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe(CREEM_URL);
   });
 
   it("control: no label sent (multi-rail page shows no merchant of record): unchanged behaviour, router's pick is used", async () => {
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
     const res = await GET(checkoutRequest());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(PADDLE_URL);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe(CREEM_URL);
   });
 });
 

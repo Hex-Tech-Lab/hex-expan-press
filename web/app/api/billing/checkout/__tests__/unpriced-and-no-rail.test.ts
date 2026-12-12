@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
+import { testRouting } from "./support/test_routing";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -19,6 +20,23 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
+
+// Test world only: the control case routes Creem, whose link carries the buyer consent (ADR 0073 D7). Production routes the phase 1
+// primary only, so the case switches Creem on here (support/test_routing.ts).
+vi.mock("../../webhook/verifiers", () => ({ verifiedProviderNames: () => new Set(["whop", "paddle", "creem"]) }));
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  const { testRoutingConfig } = await import("./support/test_routing");
+  return testRoutingConfig(actual);
+});
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { testRouting } = await import("./support/test_routing");
+  return {
+    ...actual,
+    isEnabledPaymentProvider: (name: string) => testRouting.provider === name || actual.isEnabledPaymentProvider(name),
+  };
+});
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
@@ -81,6 +99,7 @@ function request(): NextRequest {
 
 beforeEach(() => {
   adminModule.mockAdminClient = null;
+  testRouting.provider = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
@@ -108,10 +127,17 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
   });
 
   it("a set price still reaches the rail (control: the 409 is the price gate, not a blanket refusal)", async () => {
-    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" }, livePaddleRail);
+    // A consented checkout needs a rail whose link carries consent (ADR 0073 D7), so the control routes Creem.
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
+    adminModule.mockAdminClient = adminClient(
+      { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" },
+      [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/live-rail", active: true }],
+    );
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe("https://creem.io/payment/live-rail");
   });
 });
 

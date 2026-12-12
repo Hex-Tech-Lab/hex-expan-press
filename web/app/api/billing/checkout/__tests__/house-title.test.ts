@@ -3,9 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consentReceiptsTableMock } from "./support/consent_receipts";
 import { launchedLiveSwitch } from "./support/live_switch";
+import { testRouting } from "./support/test_routing";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { isHouseProduct, type ProductRow } from "../checkout-helpers";
+import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
@@ -16,15 +18,32 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("creem") },
 }));
+
+// Test world only: the house rail routes Creem, whose link carries the buyer consent (ADR 0073 D7). A Whop or Paddle redirect would be
+// refused 409 consent_not_carried before the house gate is the concern of these cases. Production routes the phase 1 primary only.
+vi.mock("../../webhook/verifiers", () => ({ verifiedProviderNames: () => new Set(["whop", "paddle", "creem"]) }));
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  const { testRoutingConfig } = await import("./support/test_routing");
+  return testRoutingConfig(actual);
+});
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { testRouting } = await import("./support/test_routing");
+  return {
+    ...actual,
+    isEnabledPaymentProvider: (name: string) => testRouting.provider === name || actual.isEnabledPaymentProvider(name),
+  };
+});
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
 const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}&buyer_consent=true`;
-const HOUSE_RAIL = "https://buy.paddle.com/house-live";
+const HOUSE_RAIL = "https://creem.io/payment/house-live";
 const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 
 interface Scenario {
@@ -92,7 +111,7 @@ function buildClient(s: Scenario) {
           select: () => ({
             eq: () => ({
               order: async () => ({
-                data: [{ provider: "whop", weight: 100, checkout_url: HOUSE_RAIL, active: true }],
+                data: [{ provider: "creem", weight: 100, checkout_url: HOUSE_RAIL, active: true }],
                 error: null,
               }),
             }),
@@ -112,9 +131,11 @@ beforeEach(() => {
   touched = [];
   adminModule.mockAdminClient = null;
   vi.stubEnv("VERCEL_ENV", "production");
+  testRouting.provider = "creem";
 });
 
 afterEach(() => {
+  testRouting.provider = null;
   vi.unstubAllEnvs();
 });
 
@@ -125,7 +146,9 @@ describe("house title: checkout skips creator consents and keeps the pinned rele
     adminModule.mockAdminClient = buildClient({ isHouse: true, consents: [] });
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(HOUSE_RAIL);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe(HOUSE_RAIL);
+    expect(location.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("true");
     expect(touched).toContain("house_release_pins");
     expect(touched).not.toContain("consents");
   });

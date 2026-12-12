@@ -6,6 +6,9 @@
 #   C1-C3 (decision and consent_kind have no effect on it) and must still match its pinned release hash (house_release_pins).
 # Rev 6 (buyer-consent-receipt, 2026-12-11): buyer_consent is the REQUIRED purchase notice; unchecked is refused 400 buyer_notice_required before any
 #   redirect or overlay. Adds buyer_marketing (the optional marketing opt-in, default unchecked): a checked box writes a marketing receipt; it never changes the outcome.
+# Rev 7 (consent-requirement, ADR 0073 D7, 2026-12-12): a checked purchase notice on a rail whose link cannot carry it is refused 409 consent_not_carried,
+#   before any receipt is written. Whop's link and Paddle's hosted redirect cannot carry it; the Paddle overlay and Creem's link can. Previously these
+#   rows answered 302 and the sale recorded NULL.
 # Run: /usr/local/bin/pict docs/testing/pairwise/billing_consent_checkout.model.txt > docs/testing/pairwise/billing_consent_checkout.rows.tsv
 #
 # Parameters:
@@ -21,7 +24,7 @@
 #   product_state : product lookup, C2 release hash, and rail presence (active_rail = one active rail row)
 #   rail_mode     : host class of the active rail's checkout_url (live host, or sandbox host)
 #   buyer_email   : buyer_email parameter (absent; valid; invalid shape; typo_suggested = valid shape with a likely domain typo)
-#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on the checkout request. Persisted by the webhook for the Paddle overlay (custom_data) and for Creem (checkout metadata). Not carried by the Paddle redirect link or by Whop: the checkout route reports a consent_not_carried error when checked on those paths, and the sale records NULL. The overlay path is Paddle-only, see the constraint on provider_path)
+#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on the checkout request. Persisted by the webhook for the Paddle overlay (custom_data) and for Creem (checkout metadata). Not carried by the Paddle redirect link or by Whop: a checked purchase notice on those paths is refused 409 consent_not_carried before any receipt (ADR 0073 D7). The overlay path is Paddle-only, see the constraint on provider_path)
 #   buyer_marketing: buyer_marketing_optin, the optional marketing opt-in (checked = "true", unchecked = "false"; default unchecked). Its receipt is written only when checked, and the outcome never depends on it.
 #   buyer_country : x-vercel-ip-country header (us = US; us_territory = PR, VI, GU, AS, MP; non_us = outside the allow list)
 #   creator_kind  : owner of the product (creator = external creator, C1-C3 gate applies; house = creators.is_house, consent gate skipped)

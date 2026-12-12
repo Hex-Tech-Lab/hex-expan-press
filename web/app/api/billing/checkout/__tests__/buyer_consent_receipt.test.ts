@@ -28,7 +28,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 // Both rails the cases use are verified in the test world.
-vi.mock("../../webhook/verifiers", () => ({ verifiedProviderNames: () => new Set(["whop", "paddle"]) }));
+vi.mock("../../webhook/verifiers", () => ({ verifiedProviderNames: () => new Set(["whop", "paddle", "creem"]) }));
 
 vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
@@ -55,8 +55,9 @@ const CONSENTS = [
   { id: "c2", kind: "C2_release_approval", decision: "given", product_id: PID, supersedes: null, document_sha256: RELEASE_SHA },
   { id: "c3", kind: "C3_revenue_split", decision: "given", product_id: PID, supersedes: null },
 ];
-const WHOP_URL = "https://whop.com/checkout/prod_live";
-const PADDLE_URL = "https://buy.paddle.com/live-rail";
+// Consent is a requirement (ADR 0073 D7): a consented checkout whose link cannot carry consent is refused before any receipt is written.
+// Paddle's hosted link and Whop's link cannot carry it, so these cases route Creem, whose link carries the consent metadata.
+const CREEM_URL = "https://creem.io/payment/live-rail";
 const CHECKOUT = "http://localhost:3000/api/billing/checkout";
 
 type ReceiptFailure = { message: string } | null;
@@ -71,13 +72,17 @@ interface ReceiptsBehaviour {
 let events: string[] = [];
 let inserted: Array<Array<Record<string, unknown>>> = [];
 
-function admin(rails: Array<{ provider: string; checkout_url: string }>, receipts: ReceiptsBehaviour = { failure: null }) {
+function admin(
+  rails: Array<{ provider: string; checkout_url: string }>,
+  receipts: ReceiptsBehaviour = { failure: null },
+  product: Record<string, unknown> = PRODUCT,
+) {
   return {
     from: (table: string) => {
       if (table === "products") {
         return {
           select: () => ({
-            eq: () => ({ maybeSingle: async () => ({ data: PRODUCT, error: null }) }),
+            eq: () => ({ maybeSingle: async () => ({ data: product, error: null }) }),
           }),
         };
       }
@@ -153,8 +158,8 @@ afterEach(() => {
 
 describe("buyer consent receipt: written before the redirect", () => {
   it("writes the purchase-notice receipt before the redirect is returned, with its text version, purpose, sale intent and UTC milliseconds", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest("&buyer_consent=true"));
 
@@ -164,7 +169,7 @@ describe("buyer consent receipt: written before the redirect", () => {
     const [notice] = inserted[0];
     expect(notice).toMatchObject({
       product_id: PID,
-      provider: "paddle",
+      provider: "creem",
       consent_kind: "buyer_notice_acceptance",
       granted: true,
       consent_text_version: GLOBAL.delivery.buyer_notice_text_version,
@@ -177,8 +182,17 @@ describe("buyer consent receipt: written before the redirect", () => {
   });
 
   it("writes the receipt before the overlay payload is returned on a POST that asks for JSON", async () => {
+    // The Paddle overlay carries consent as custom_data, so it is the Paddle path that delivers consent (ADR 0073 D7). It needs a
+    // configured client token and environment, and a product with a Paddle price id and a creator handle.
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_receipt");
+    vi.stubEnv(o.environment_env, "production");
     testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    adminModule.mockAdminClient = admin(
+      [{ provider: "paddle", checkout_url: "https://buy.paddle.com/live-rail" }],
+      undefined,
+      { ...PRODUCT, paddle_price_id: "pri_live_99", store_product_id: "store_book_1", creators: { handle: "duane" } },
+    );
     const req = new NextRequest(CHECKOUT, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
@@ -195,8 +209,8 @@ describe("buyer consent receipt: written before the redirect", () => {
 
 describe("buyer consent receipt: required purchase notice", () => {
   it("refuses checkout with 400 buyer_notice_required when the notice is not accepted: nothing written, no redirect", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest(""));
 
@@ -208,8 +222,8 @@ describe("buyer consent receipt: required purchase notice", () => {
   });
 
   it("refuses a JSON checkout whose purchase notice is unticked (buyer_consent false) with the notice message: nothing written, no redirect", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
     const req = new NextRequest(CHECKOUT, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
@@ -232,8 +246,8 @@ describe("buyer consent receipt: required purchase notice", () => {
 
 describe("buyer consent receipt: optional marketing opt-in", () => {
   it("an unchecked marketing box writes no marketing row, and checkout still proceeds", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest("&buyer_consent=true&buyer_marketing_optin=false"));
 
@@ -243,8 +257,8 @@ describe("buyer consent receipt: optional marketing opt-in", () => {
   });
 
   it("a checked marketing box writes a second receipt with the exact registry purpose, and the download is not conditioned on it", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest("&buyer_consent=true&buyer_marketing_optin=true"));
 
@@ -258,8 +272,8 @@ describe("buyer consent receipt: optional marketing opt-in", () => {
   });
 
   it("refuses a malformed marketing value with 400 buyer_marketing_invalid, never read as a yes", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest("&buyer_consent=true&buyer_marketing_optin=yes"));
 
@@ -270,9 +284,9 @@ describe("buyer consent receipt: optional marketing opt-in", () => {
 });
 
 describe("buyer consent receipt: Whop sale without persisted consent", () => {
-  it("is blocked with 409 whop_consent_not_persisted when the store returns no notice receipt, with no redirect, and is reported", async () => {
-    testRouting.provider = "whop";
-    adminModule.mockAdminClient = admin([{ provider: "whop", checkout_url: WHOP_URL }], {
+  it("is blocked with 409 buyer_consent_not_on_record when the store returns no notice receipt, with no redirect, and is reported", async () => {
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
       failure: null,
       stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
     });
@@ -280,7 +294,7 @@ describe("buyer consent receipt: Whop sale without persisted consent", () => {
     const res = await GET(getRequest("&buyer_consent=true"));
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ ok: false, code: "whop_consent_not_persisted" });
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_consent_not_on_record" });
     expect(res.headers.get("location")).toBeNull();
     expect(events).not.toContain("redirect");
     expect(faults.reportPaymentFault).toHaveBeenCalledWith(
@@ -290,41 +304,38 @@ describe("buyer consent receipt: Whop sale without persisted consent", () => {
   });
 
   it("takes the provider that is refused without a stored notice from the settings registry, not from a literal", async () => {
-    const saved = GLOBAL.payments.consent_hard_refusal_provider;
-    GLOBAL.payments.consent_hard_refusal_provider = "paddle";
-    try {
-      testRouting.provider = "paddle";
-      adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
-        failure: null,
-        stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
-      });
+    // The provider-specific refusal is gone (ADR 0073 D7): the registry key is removed, and a missing notice receipt is refused on every rail.
+    expect("consent_hard_refusal_provider" in GLOBAL.payments).toBe(false);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
+      failure: null,
+      stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
+    });
 
-      const res = await GET(getRequest("&buyer_consent=true"));
+    const res = await GET(getRequest("&buyer_consent=true"));
 
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({ ok: false, code: "whop_consent_not_persisted" });
-      expect(res.headers.get("location")).toBeNull();
-    } finally {
-      GLOBAL.payments.consent_hard_refusal_provider = saved;
-    }
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_consent_not_on_record" });
+    expect(res.headers.get("location")).toBeNull();
   });
 
+  // Whop's link cannot carry consent, so the case that proceeds past a stored notice routes Creem, whose link can.
   it("proceeds to the Whop redirect when the notice receipt is stored, before the redirect", async () => {
-    testRouting.provider = "whop";
-    adminModule.mockAdminClient = admin([{ provider: "whop", checkout_url: WHOP_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await GET(getRequest("&buyer_consent=true"));
 
     expect(res.status).toBe(302);
     expect(events).toEqual(["insert:1", "redirect"]);
-    expect(new URL(res.headers.get("location")!).origin + new URL(res.headers.get("location")!).pathname).toBe(WHOP_URL);
+    expect(new URL(res.headers.get("location")!).origin + new URL(res.headers.get("location")!).pathname).toBe(CREEM_URL);
   });
 });
 
 describe("buyer consent receipt: deterministic validation failure is not retryable", () => {
   it("answers 400 consent_receipt_invalid with no Retry-After, writes nothing, no redirect, and reports the path", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
     const saved = GLOBAL.delivery.buyer_notice_text_version;
     GLOBAL.delivery.buyer_notice_text_version = "   ";
     try {
@@ -348,8 +359,8 @@ describe("buyer consent receipt: deterministic validation failure is not retryab
 
 describe("buyer consent receipt: write failure", () => {
   it("refuses checkout with a retryable 503 consent_receipt_unavailable and reports it: no redirect is returned", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
       failure: { message: "insert failed (test)" },
     });
 
@@ -369,17 +380,18 @@ describe("buyer consent receipt: write failure", () => {
 
 describe("buyer consent receipt: store faults on a non-Whop rail are refused and reported", () => {
   it("refuses a non-Whop sale whose store returns no notice receipt: 503 consent_receipt_unavailable, no redirect, reported as consent_receipt_notice_missing", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
       failure: null,
       stored: () => [{ id: "rcpt-only-marketing", consent_kind: "marketing_optin" }],
     });
 
     const res = await GET(getRequest("&buyer_consent=true"));
 
-    expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ ok: false, code: "consent_receipt_unavailable" });
-    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_db_retry_after_seconds));
+    // A missing notice receipt is refused 409 on every rail (ADR 0073 D7). A retry cannot create the receipt, so there is no Retry-After.
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, code: "buyer_consent_not_on_record" });
+    expect(res.headers.get("retry-after")).toBeNull();
     expect(res.headers.get("location")).toBeNull();
     expect(events).not.toContain("redirect");
     expect(faults.reportPaymentFault).toHaveBeenCalledWith(
@@ -389,8 +401,8 @@ describe("buyer consent receipt: store faults on a non-Whop rail are refused and
   });
 
   it("refuses a store that returns zero rows for a sent batch: 503 consent_receipt_unavailable, no redirect, reported as consent_receipt_write_failed", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }], {
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }], {
       failure: null,
       stored: () => [],
     });
@@ -408,8 +420,8 @@ describe("buyer consent receipt: store faults on a non-Whop rail are refused and
   });
 
   it("reports an insert that throws (rather than returning an error) and refuses with 503, with no redirect", async () => {
-    testRouting.provider = "paddle";
-    const base = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    const base = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
     adminModule.mockAdminClient = {
       from: (table: string) =>
         table === "buyer_consent_receipts"
@@ -436,8 +448,8 @@ describe("buyer consent receipt: store faults on a non-Whop rail are refused and
 
 describe("buyer consent receipt: a HEAD probe is not a buyer action", () => {
   it("answers HEAD like GET (302) but writes no receipt, even when the notice is in the query", async () => {
-    testRouting.provider = "paddle";
-    adminModule.mockAdminClient = admin([{ provider: "paddle", checkout_url: PADDLE_URL }]);
+    testRouting.provider = "creem";
+    adminModule.mockAdminClient = admin([{ provider: "creem", checkout_url: CREEM_URL }]);
 
     const res = await HEAD(new NextRequest(`${CHECKOUT}?product=${PID}&buyer_consent=true`, { method: "HEAD" }));
 

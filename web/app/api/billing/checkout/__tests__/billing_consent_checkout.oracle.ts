@@ -131,7 +131,13 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
   if (railSandbox !== (row.checkout_mode === "sandbox")) return { status: 500 };
   if (railSandbox && !sandboxOpen(row)) return { status: 500 };
 
-  // 9. Routed: Paddle overlay returns 200 JSON payload; redirect path returns 302 to the matching rail URL.
+  // 9. Consent is a requirement (ADR 0073 D7). A checked purchase notice needs a link that carries it: the Paddle overlay (custom_data)
+  //    and Creem's link (metadata) do. Whop's link and Paddle's hosted redirect do not, so they are refused 409 before any receipt.
+  //    Unchecked was refused at step 2b, so the consent here is always checked.
+  const consentCarried = row.provider === "creem" || (row.provider === "paddle" && row.provider_path === "overlay");
+  if (!consentCarried) return { status: 409, code: "consent_not_carried" };
+
+  // 10. Routed: Paddle overlay returns 200 JSON payload; redirect path returns 302 to the matching rail URL.
   if (row.provider_path === "overlay") return { status: 200, kind: "paddle_overlay" };
   return { status: 302, kind: "redirect", railUrl: railSandbox ? SANDBOX_RAIL_URL : LIVE_RAIL_URL };
 }

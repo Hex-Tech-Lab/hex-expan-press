@@ -7,6 +7,7 @@ import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructu
 import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection } from "../../../../../../payments/src/settings_registry";
 import { testRouting } from "./support/test_routing";
 import { consentReceiptsTableMock, storedReceipts } from "./support/consent_receipts";
+import { buildCheckoutRedirectUrl } from "../checkout-helpers";
 
 // The router pick the mocked MatrixRouter gives: the first route checkout offered for the case (mirrors the real router's single-route pick).
 const pickFirstRoute = async (_scope: string, _productId: string, rails: Array<{ provider: string }>) => rails[0]?.provider;
@@ -101,6 +102,33 @@ const CHECKOUT_URL_NO_NOTICE = "http://localhost:3000/api/billing/checkout?produ
 // The default checkout URL: the buyer accepted the purchase notice (required). The marketing opt-in stays unchecked.
 const CHECKOUT_URL = `${CHECKOUT_URL_NO_NOTICE}&buyer_consent=true`;
 
+// Consent is a requirement (ADR 0073, D7). A consented redirect needs a rail whose link carries the consent: Paddle's hosted link and
+// Whop's link do not, so they answer 409 consent_not_carried. Creem's link carries it as metadata. The cases here whose concern is not
+// consent therefore route a Creem rail. A Creem redirect keeps the configured checkout_url and adds metadata to its query, so these
+// cases compare the origin and path with the configured URL and assert that the consent metadata is on the link.
+const CREEM_RAIL_URL = "https://creem.io/payment/live-rail";
+function creemRedirectBase(location: string | null): string {
+  const url = new URL(location as string);
+  expect(url.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe("true");
+  return `${url.origin}${url.pathname}`;
+}
+// A consented checkout on a rail whose link cannot carry consent (Paddle hosted, Whop, Polar) is refused before any redirect (ADR 0073 D7).
+async function expectConsentNotCarried(res: Response): Promise<void> {
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+  expect(res.headers.get("location")).toBeNull();
+}
+// The link the route builds for a rail, through the same builder the route calls. Used where the route refuses the consented checkout,
+// so the link concern of the case (attribution, email, theme) stays asserted.
+function builtLink(provider: string, checkoutUrl: string, attribution: string): URL {
+  return new URL(
+    buildCheckoutRedirectUrl({ provider, checkout_url: checkoutUrl } as never, { id: PID } as never, undefined, attribution, {
+      email: "ann@example.com",
+      consent: true,
+    }),
+  );
+}
+
 // Consent-gate mock plumbing: the product lookup chains .select().eq() and then either .eq().maybeSingle()
 // (id, or handle form) or .limit(2) (bare-slug ambiguity check). consents use .select().eq() (creator_id scoping).
 // Sprint 15: rails come from the product_rails table —
@@ -183,7 +211,7 @@ function railsTableMock(rails: DbResult) {
 function gateAdminClient(
   products: DbResult = { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null },
   consents: DbResult = { data: givenConsents(), error: null },
-  rails: DbResult = { data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null },
+  rails: DbResult = { data: [{ provider: "creem", weight: 100, checkout_url: CREEM_RAIL_URL, active: true }], error: null },
 ) {
   return {
     from: (table: string) => {
@@ -209,7 +237,7 @@ function gateAdminClient(
 // The rail is labelled by its checkout host only for Paddle. Every other URL here tests the URL guard (sandbox, scheme, host),
 // which applies to any provider, so those rails are labelled whop here. Polar and Creem cases set their own rows and routing.
 function setLiveRail(checkoutUrl: string): void {
-  const provider = /paddle\./.test(checkoutUrl) ? "paddle" : "whop";
+  const provider = /paddle\./.test(checkoutUrl) ? "paddle" : "creem";
   adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
     data: [{ provider, weight: 100, checkout_url: checkoutUrl, active: true }],
     error: null,
@@ -230,7 +258,8 @@ beforeEach(() => {
   storedReceipts.length = 0;
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
-  registryOverride.creemEnabled = false;
+  // Test world: Creem is the consent-carrying rail the cases route (ADR 0073 D7). Its launch switch is off in production (routing.ts).
+  registryOverride.creemEnabled = true;
   // I1 (docs/specs/payment-environment-switches.md): sandbox checkout needs the registered sandbox ref to match SUPABASE_URL.
   // This fixture is the matching database; a test that needs a mismatch overrides SUPABASE_URL itself.
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitchk");
@@ -265,10 +294,10 @@ describe("billing/checkout DB rail in production, fail-closed without rails", ()
 
   it("redirects to the live rail's checkout_url in production when configured", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    setLiveRail("https://buy.paddle.com/live-test-link");
+    setLiveRail("https://creem.io/payment/live-test-link");
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-test-link");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/payment/live-test-link");
   });
 
   it("does not serve a fallback link outside production (no rails -> 503)", async () => {
@@ -339,10 +368,10 @@ describe("billing/checkout unified checkout_url policy", () => {
 
   it("production DB rail redirects to its configured checkout_url (no env override)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    setLiveRail("https://buy.paddle.com/live-override");
+    setLiveRail("https://creem.io/payment/live-override");
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-override");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/payment/live-override");
   });
 
   it("production DB rails serving a sandbox checkout_url returns 500", async () => {
@@ -418,11 +447,11 @@ describe("billing/checkout wave85 sandbox + raw-URL fail-closed", () => {
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
       undefined,
-      { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
+      { data: [{ provider: "creem", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
     );
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain("sandbox-api.polar.sh");
+    expect(creemRedirectBase(res.headers.get("location"))).toContain("sandbox-api.polar.sh");
   });
 
   it("production rejects checkout URL override whose hostname carries a sandbox label", async () => {
@@ -438,7 +467,7 @@ describe("billing/checkout wave85 sandbox + raw-URL fail-closed", () => {
     setLiveRail("https://sandboxpay.example.com/x");
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://sandboxpay.example.com/x");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://sandboxpay.example.com/x");
   });
 
   it("production DB rails with checkout_url omitted / null / 42, or a null / non-object rail, returns 500 each with no location", async () => {
@@ -560,12 +589,12 @@ describe("billing/checkout strict rail flags (item 5, 2026-10-15)", () => {
 
   it("active: \"true\" (string) enables the rail", async () => {
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
-      data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live", active: "true" }],
+      data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/live", active: "true" }],
       error: null,
     });
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/payment/live");
   });
 
   it("an active rail with a null provider fails closed 500 (no \"null\" provider string)", async () => {
@@ -822,7 +851,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
           return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null }, undefined, eqCalls);
         }
         if (table === "product_rails") {
-          return railsTableMock({ data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null });
+          return railsTableMock({ data: [{ provider: "creem", weight: 100, checkout_url: CREEM_RAIL_URL, active: true }], error: null });
         }
         return consentsTableMock({ data: givenConsents(), error: null });
       },
@@ -871,7 +900,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
           };
         }
         if (table === "product_rails") {
-          return railsTableMock({ data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null });
+          return railsTableMock({ data: [{ provider: "creem", weight: 100, checkout_url: CREEM_RAIL_URL, active: true }], error: null });
         }
         return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
       },
@@ -891,12 +920,12 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
   it("serves the DB rail when product_rails has active rows (no env needed)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
-      data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/from-db", active: true }],
+      data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/from-db", active: true }],
       error: null,
     });
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/from-db");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/payment/from-db");
   });
 
   it("returns 503 when rails are configured but ALL inactive — the database disable defeats env/legacy fallback", async () => {
@@ -973,14 +1002,14 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
       data: [
-        { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-from-db", active: true },
+        { provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/live-from-db", active: true },
         { provider: "whop", weight: 50, checkout_url: "https://sandbox-api.polar.sh/inactive", active: false },
       ],
       error: null,
     });
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-from-db");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/payment/live-from-db");
   });
 
   it("returns 503 with registry Retry-After when the product_rails query errors (transient database read, fail closed)", async () => {
@@ -1211,11 +1240,11 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
       undefined,
-      { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
+      { data: [{ provider: "creem", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
     );
     const urlRes = await GET(request());
     expect(urlRes.status).toBe(302);
-    expect(urlRes.headers.get("location")).toBe("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
+    expect(creemRedirectBase(urlRes.headers.get("location"))).toBe("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
   });
 
   it("rejects checkout_mode=sandbox and sandbox rail host in production even when setting is true", async () => {
@@ -1302,8 +1331,8 @@ describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
       error: null,
     });
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&src=ig`));
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://pay.paddle.io/checkout/x");
+    await expectConsentNotCarried(res);
+    expect(builtLink("paddle", "https://pay.paddle.io/checkout/x", "ig").searchParams.has("reference_id")).toBe(false);
   });
 });
 
@@ -1349,8 +1378,13 @@ describe("billing/checkout fail-closed without rails (PR 102)", () => {
     });
     vi.mocked(MatrixRouter.getNextProvider).mockImplementationOnce(pickFirstRoute);
     const res = await GET(request());
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-paddle");
+    // The consented checkout is refused on the Paddle hosted link (ADR 0073 D7). The refusal's fault names the routed provider,
+    // so it shows that Paddle was routed and Polar was not.
+    await expectConsentNotCarried(res);
+    const fault = nodeSentry.captureException.mock.calls.find(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+    );
+    expect(String((fault?.[0] as Error | undefined)?.message)).toContain("provider 'paddle'");
   });
 });
 
@@ -1392,7 +1426,7 @@ describe("billing/checkout HEAD handler", () => {
   beforeEach(() => {
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
-      data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }],
+      data: [{ provider: "creem", weight: 100, checkout_url: CREEM_RAIL_URL, active: true }],
       error: null,
     });
   });
@@ -1456,9 +1490,12 @@ describe("billing/checkout HEAD handler", () => {
       error: null,
     });
     const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
-    expect(polarHead.status).toBe(302);
-    expect(new URL(polarHead.headers.get("location")!).searchParams.get("customer_email")).toBe("ann@example.com");
+    // Polar's link cannot carry consent (ADR 0073 D7): the probe is refused with an empty body. The buyer email it would forward is
+    // asserted on the builder the route calls.
+    expect(polarHead.status).toBe(409);
+    expect(polarHead.headers.get("location")).toBeNull();
     expect(await polarHead.text()).toBe("");
+    expect(builtLink("polar", "https://buy.polar.sh/live-polar", "").searchParams.get("customer_email")).toBe("ann@example.com");
 
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
@@ -1616,10 +1653,9 @@ describe("billing/checkout additional defensive and lookup branches", () => {
       error: null,
     });
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&src=ig`));
-    expect(res.status).toBe(302);
-    const location = res.headers.get("location");
-    expect(location).toBeTruthy();
-    const parsed = new URL(location!);
+    // Polar's link cannot carry consent (ADR 0073 D7), so the consented checkout is refused. The link carries the reference_id.
+    await expectConsentNotCarried(res);
+    const parsed = builtLink("polar", "https://buy.polar.sh/live-polar", "ig");
     expect(parsed.origin + parsed.pathname).toBe("https://buy.polar.sh/live-polar");
     expect(parsed.searchParams.get("reference_id")).toBeTruthy();
   });
@@ -1649,7 +1685,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     });
     nodeSentry.captureException.mockClear();
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
-    expect(res.status).toBe(302);
+    await expectConsentNotCarried(res);
     expect(consentFaults()).toHaveLength(1);
     expect(nodeSentry.captureException).toHaveBeenCalledWith(
       expect.any(Error),
@@ -1680,7 +1716,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     });
     nodeSentry.captureException.mockClear();
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
-    expect(res.status).toBe(302);
+    await expectConsentNotCarried(res);
     expect(consentFaults()).toHaveLength(1);
   });
 
@@ -1720,8 +1756,9 @@ describe("billing/checkout buyer email and consent (product page email step)", (
       error: null,
     });
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
-    expect(res.status).toBe(302);
-    const parsed = new URL(res.headers.get("location")!);
+    // Polar's link cannot carry consent (ADR 0073 D7): refused. The email it would prefill is asserted on the builder.
+    await expectConsentNotCarried(res);
+    const parsed = builtLink("polar", "https://buy.polar.sh/live-polar", "");
     expect(parsed.origin + parsed.pathname).toBe("https://buy.polar.sh/live-polar");
     expect(parsed.searchParams.get("customer_email")).toBe("ann@example.com");
   });
@@ -1757,18 +1794,31 @@ describe("billing/checkout buyer email and consent (product page email step)", (
   });
 
   it("prefills user_email on the Paddle hosted checkout link and adds no other buyer parameter", async () => {
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }],
+      error: null,
+    });
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
-    expect(res.status).toBe(302);
-    const parsed = new URL(res.headers.get("location")!);
+    // Paddle's hosted link cannot carry consent (ADR 0073 D7): refused. The link the builder makes carries user_email only.
+    await expectConsentNotCarried(res);
+    const parsed = builtLink("paddle", "https://buy.paddle.com/live-rail", "");
     expect(parsed.origin + parsed.pathname).toBe("https://buy.paddle.com/live-rail");
     expect([...parsed.searchParams.keys()]).toEqual(["user_email"]);
     expect(parsed.searchParams.get("user_email")).toBe("ann@example.com");
   });
 
   it("leaves the Paddle redirect exactly as configured when the buyer gave no email", async () => {
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }],
+      error: null,
+    });
     const res = await GET(new NextRequest(`${CHECKOUT_URL_NO_NOTICE}&buyer_consent=true`));
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
+    // Paddle's hosted link cannot carry consent (ADR 0073 D7): refused. The builder, given no email, leaves the link exactly as configured.
+    await expectConsentNotCarried(res);
+    const link = buildCheckoutRedirectUrl({ provider: "paddle", checkout_url: "https://buy.paddle.com/live-rail" } as never, { id: PID } as never, undefined, "", {
+      consent: true,
+    });
+    expect(link).toBe("https://buy.paddle.com/live-rail");
   });
 
   it("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
@@ -1829,9 +1879,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     }));
     expect(res.status).toBe(303);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    const location = new URL(res.headers.get("location")!);
-    expect(location.origin + location.pathname).toBe("https://buy.paddle.com/live-rail");
-    expect(location.searchParams.get("user_email")).toBe("ann@example.com");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe(CREEM_RAIL_URL);
   });
 
   it("refuses a Creem POST that omits the purchase-notice acceptance: 400 buyer_notice_required, no metadata, no redirect", async () => {
@@ -1873,8 +1921,9 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
         src: "ig",
       }),
     }));
-    expect(res.status).toBe(303);
-    const loc = new URL(res.headers.get("location")!);
+    // Polar's link cannot carry consent (ADR 0073 D7): the JSON POST is parsed, then refused. The link it would send is asserted on the builder.
+    await expectConsentNotCarried(res);
+    const loc = builtLink("polar", "https://buy.polar.sh/live-polar", "ig");
     expect(loc.searchParams.get("customer_email")).toBe("ann@example.com");
     expect(loc.searchParams.get("reference_id")).toBe("ig");
   });
@@ -1924,8 +1973,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     expect(faultPaths()).toEqual(["overlay_environment_mismatch"]);
   });
 
@@ -1946,8 +1995,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     expect(faultPaths()).toEqual(["overlay_product_unusable"]);
   });
 
@@ -1968,8 +2017,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     const unusable = nodeSentry.captureException.mock.calls.filter(
       ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "overlay_config_unusable",
     );
@@ -1996,8 +2045,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     expect(faultPaths()).toEqual(["overlay_config_unusable"]);
     const consentReports = nodeSentry.captureException.mock.calls.filter(
       ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
@@ -2022,8 +2071,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     expect(faultPaths()).toEqual(["overlay_product_unusable"]);
   });
 
@@ -2040,8 +2089,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    // A consented Paddle sale with no overlay has no consent-carrying link (ADR 0073 D7): refused, not sent to the plain redirect.
+    await expectConsentNotCarried(res);
     const consentReports = nodeSentry.captureException.mock.calls.filter(
       ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
     );
@@ -2226,11 +2275,11 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
       undefined,
-      { data: [{ provider: "whop", weight: 100, checkout_url: "https://creem.io/test/payment/prod_123", active: true }], error: null },
+      { data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/test/payment/prod_123", active: true }], error: null },
     );
     const res = await GET(request());
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://creem.io/test/payment/prod_123");
+    expect(creemRedirectBase(res.headers.get("location"))).toBe("https://creem.io/test/payment/prod_123");
   });
 
   it("returns 409 product_unpriced for a sandbox product with a null price on VERCEL_ENV=preview when sandbox is enabled, with no location and no router call", async () => {
@@ -2296,8 +2345,9 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
         error: null,
       });
       const polarRes = await GET(new NextRequest(`${CHECKOUT_URL}&src=ig`));
-      expect(polarRes.status).toBe(302);
-      const polarLoc = new URL(polarRes.headers.get("location")!);
+      // Polar's link cannot carry consent (ADR 0073 D7): refused. The theme it would carry is asserted on the builder.
+      await expectConsentNotCarried(polarRes);
+      const polarLoc = builtLink("polar", "https://buy.polar.sh/live-polar", "ig");
       expect(polarLoc.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
     } finally {
       PAYMENT_PROVIDERS.creem.supports_reference_id = origCreemRef;
