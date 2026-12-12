@@ -1197,6 +1197,42 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "not_launched", checkout_mode: "gated" } });
   });
 
+  // Filtered by path tag, not by call count: a switch that is absent from the settings source also reports its missing key.
+  const bookingOffCalls = (path: string) =>
+    nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === path) as Array<
+      [Error, { level: string; tags: Record<string, string> }]
+    >;
+
+  it("reports a sandbox product refused by the S2 switch to Sentry at warning level, with the sandbox_booking_off path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    registryOverride.sandboxCheckoutEnabled = false;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("sandbox_booking_off");
+    expect(calls).toHaveLength(1);
+    const [reported, options] = calls[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toContain("booking switch is off");
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
+  });
+
+  it("reports a live product refused by the S3 switch to Sentry at warning level, with the live_booking_off path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("live");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("live_booking_off");
+    expect(calls).toHaveLength(1);
+    const [reported, options] = calls[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toContain("S3 for live");
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
+  });
+
   it("settings registry defaults sandbox_checkout_enabled to false and fails closed on invalid values", () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
