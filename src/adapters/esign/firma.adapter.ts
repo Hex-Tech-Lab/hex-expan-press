@@ -285,7 +285,9 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       if (u.protocol !== "https:") return null;
       if (this.isForbiddenHost(u.hostname)) return null;
       return raw;
-    } catch {
+    } catch (err) {
+      // An unparseable final URL is a provider fault. Reported, never console-only; the signed URL is not put in the context.
+      reportDownloadFault(err, "download_url_unparseable");
       return null;
     }
   }
@@ -303,7 +305,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     let host: string;
     try {
       host = new URL(url).hostname;
-    } catch {
+    } catch (err) {
+      reportDownloadFault(err, "download_url_unparseable");
       return null;
     }
     if (this.isForbiddenHost(host)) return null; // literal IP or named-host denylist — no DNS needed

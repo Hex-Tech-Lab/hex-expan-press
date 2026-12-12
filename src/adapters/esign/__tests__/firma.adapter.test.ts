@@ -1314,6 +1314,20 @@ describe("FirmaAdapter download rejections and cleanup failures are reported, ne
   const PUBLIC_HOST_ADDRESS = "93.184.216.34";
   const NO_DOCUMENT = "did not yield PDF bytes within the 20 MiB cap";
 
+  it("H3: an unparseable final download URL is reported (download_url_unparseable) and refused before any fetch", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(200, {
+      id: "env_rep",
+      status: { sent: true, finished: true, cancelled: false, declined: false, expired: false },
+      final_document_download_url: "https://exa mple.test/final.pdf", // starts with http (passes the presence check) but the host has a space: new URL() throws
+    })));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: PUBLIC_HOST_ADDRESS }], passthroughDownload);
+
+    await expect(adapter.fetchCompletedDocument("env_rep")).rejects.toThrow("failed the HTTPS/SSRF validation");
+    expect(reportedPaths()).toContain("download_url_unparseable");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // resource GET only
+  });
+
   it("H3: a host that fails to resolve is reported (download_host_resolution_failed) and the download fails closed", async () => {
     stubFirma(() => Promise.resolve(bytesResponse(200, PDF_BYTES)));
     const adapter = new FirmaAdapter(async () => { throw new Error("ENOTFOUND (simulated resolver outage)"); }, passthroughDownload);
