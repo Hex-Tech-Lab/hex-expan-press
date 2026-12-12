@@ -507,10 +507,15 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
       body: payload,
       headers: { "x-firma-signature": "0".repeat(64) }, // present but wrong → 401
     });
+    nodeSentry.captureException.mockClear();
     const res = await POST(req as never);
     expect(processEsignWebhookUseCaseMock).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(401);
     expect(inserts).toHaveLength(0); // unauthenticated senders must not force service-role audit writes
+    // A 401 is an unverified sender, not a terminal reject Firma has stopped retrying: it stays at warning level.
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0][1] as { level: string }).level).toBe("warning");
   });
 
   it("a missing FIRMA_WEBHOOK_SECRET is a server fault: 500 (retryable), logged as one, no terminal reject row", async () => {
@@ -835,14 +840,14 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     expect(status).toBe(400);
   });
 
-  it("a rejected delivery (400) is reported to Sentry at warning level, with the rejected_delivery path and the status tag", async () => {
+  it("a terminal 4xx reject (400, quarantined; Firma stops retrying) is reported to Sentry at error level, with the rejected_delivery path and the status tag", async () => {
     const { status } = await postValidationReject("ok");
     expect(status).toBe(400);
     const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
     expect(rejected).toHaveLength(1);
     const [reported, options] = rejected[0] as [Error, { level: string; tags: Record<string, string> }];
     expect(reported).toBeInstanceOf(Error);
-    expect(options).toMatchObject({ level: "warning", tags: { area: "esign.webhook", path: "rejected_delivery", status: "400" } });
+    expect(options).toMatchObject({ level: "error", tags: { area: "esign.webhook", path: "rejected_delivery", status: "400" } });
   });
 
   it("a quarantine write that throws is reported to Sentry at error level, with the quarantine_exception path, and answers 503 (not 400)", async () => {

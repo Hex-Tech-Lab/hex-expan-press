@@ -148,11 +148,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } else {
       status = 500;
     }
-    // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A 4xx is a rejected
-    // delivery, reported as a warning.
+    // A post-authentication 4xx is terminal: it is quarantined below and Firma stops retrying it, so it is an error, not a
+    // warning. A 401 is an unverified sender, is not quarantined, and stays a warning.
+    const terminal = status >= 400 && status < 500 && status !== 401;
+    // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A terminal 4xx is an
+    // error (see above). A 401 is a warning.
     reportPaymentFault(err, {
       area: AREA,
-      level: status >= 500 ? "error" : "warning",
+      level: status >= 500 || terminal ? "error" : "warning",
       tags: { path: status >= 500 ? "server_fault" : "rejected_delivery", status: String(status) },
     });
     let responseStatus = status;
@@ -166,7 +169,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // webhook's rule for an unrecorded terminal reject. A 5xx is a server fault
     // (including a missing FIRMA_WEBHOOK_SECRET): it is retryable and is never
     // written as a terminal reject.
-    if (status >= 400 && status < 500 && status !== 401) {
+    if (terminal) {
       const recorded = await recordTerminalReject(bodyBuffer, err, settingsRegistry);
       if (!recorded) {
         responseStatus = 503;
