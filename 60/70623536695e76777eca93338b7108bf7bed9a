@@ -1,0 +1,38 @@
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_be6de06bdbcac2::t_2925ad0d48b751 52-54
+payments/test/booking_switches.test.ts
+  s_be6de06bdbcac2::t_73c781f33b7152 7-10
+  s_be6de06bdbcac2::t_b04681ff1877e6 193,197-246
+  s_be6de06bdbcac2::t_6635c733c89978 247
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_be6de06bdbcac2::t_4e0f721019acab 72-74,77-78
+  s_be6de06bdbcac2::t_827b3d044a5449 1239,1242-1247
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_7eacdec53be2e9 2514,2517-2520
+  s_be6de06bdbcac2::t_8689d61ea5a304 2462,2464-2465,2467,2471-2479
+  s_be6de06bdbcac2::t_b15beaae6b53d6 1137
+  s_be6de06bdbcac2::t_9f2287d039f9d4 198-208
+  s_be6de06bdbcac2::t_dba93604022fdf 2413-2416
+  s_be6de06bdbcac2::t_d981ce027c9907 1128-1129
+  s_be6de06bdbcac2::t_3cb06eeed00de7 2430-2431,2434,2436-2443
+  s_be6de06bdbcac2::t_ccee77f63456b0 2480-2481
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_be6de06bdbcac2::t_3c9fa9b21481b0 1966
+  s_be6de06bdbcac2::t_6efc3eaf701fe8 1958
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6070623536695e76777eca93338b7108bf7bed9a",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
