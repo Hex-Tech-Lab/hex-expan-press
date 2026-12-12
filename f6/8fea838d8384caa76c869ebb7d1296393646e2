@@ -1,0 +1,20 @@
+payments/test/fault_reporter.test.ts
+  s_be6de06bdbcac2::t_28ff530e2b86ce 115-116,118-125
+  s_be6de06bdbcac2::t_020bae30232e55 150-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f68fea838d8384caa76c869ebb7d1296393646e2",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
