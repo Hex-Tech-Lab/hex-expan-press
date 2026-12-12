@@ -1,0 +1,33 @@
+src/infrastructure/matrix_router/matrix_router.ts
+  s_be6de06bdbcac2::t_a388cf6589f0eb 4
+src/infrastructure/fault_reporter.ts
+  s_be6de06bdbcac2::t_11021e778caca0 1-56
+src/adapters/esign/esign.factory.ts
+  s_be6de06bdbcac2::t_10a495be25be98 5
+web/app/api/esign/webhook/route.ts
+  s_be6de06bdbcac2::t_6c230aedce36ef 9
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_be6de06bdbcac2::t_e6e0dad25b94aa 353,360
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_be6de06bdbcac2::t_18b129f376f2a6 8,11
+payments/src/fault_reporter.ts
+  s_be6de06bdbcac2::t_242b1b35bdca31 2-3,5-6
+payments/test/fault_reporter.test.ts
+  s_be6de06bdbcac2::t_537bb9c77e06a4 95-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "76cf6def0a2bd3cb0bd9fd8cfb163daff20f8e94",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
