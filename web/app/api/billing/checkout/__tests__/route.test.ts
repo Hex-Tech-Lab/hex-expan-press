@@ -23,6 +23,7 @@ const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
   polarEnabled: false,
   creemEnabled: false,
+  whopOff: false,
   allProvidersOff: false,
   routingInvalid: false,
 }));
@@ -62,6 +63,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     ...actual,
     isEnabledPaymentProvider: (name: string) =>
       registryOverride.allProvidersOff ? false :
+      (name === "whop" && registryOverride.whopOff) ? false :
       testRouting.provider === name ||
       (name === "polar" && registryOverride.polarEnabled) ||
       (name === "creem" && registryOverride.creemEnabled) ||
@@ -155,11 +157,13 @@ function consentsTableMock(consents: DbResult) {
 }
 
 // A rail is routable in the test world when its provider is phase 1 (whop, paddle), or when the case switched Polar or Creem on
-// through its registry flag. A Polar or Creem rail with its flag off is not routed, as in production.
+// through its registry flag. A Polar or Creem rail with its flag off is not routed, as in production. A whop rail the case switched
+// OFF in the registry (whopOff) is not routed either.
 function routableLabel(provider: string): boolean {
   if (provider === "polar") return registryOverride.polarEnabled;
   if (provider === "creem") return registryOverride.creemEnabled;
-  return provider === "whop" || provider === "paddle";
+  if (provider === "whop") return !registryOverride.whopOff;
+  return provider === "paddle";
 }
 
 function railsTableMock(rails: DbResult) {
@@ -223,6 +227,7 @@ beforeEach(() => {
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
   registryOverride.creemEnabled = false;
+  registryOverride.whopOff = false;
   // I1 (docs/specs/payment-environment-switches.md): sandbox checkout needs the registered sandbox ref to match SUPABASE_URL.
   // This fixture is the matching database; a test that needs a mismatch overrides SUPABASE_URL itself.
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitchk");
@@ -350,6 +355,19 @@ describe("billing/checkout unified checkout_url policy", () => {
 
   // The launch switch decides which rails can take a buyer. A switched-off provider's active row is
   // dropped, so a product whose only active rail is switched off is refused with no redirect.
+  // whop is the phase-1 rail and is ON only when providers.json and routing.ts both say ON. The route must check the registry, not only the
+  // routing config: a whop rail the registry switches OFF is not offered, so the buyer gets no redirect.
+  it("an active whop rail is not offered when the registry switches whop OFF", async () => {
+    registryOverride.whopOff = true;
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://example.com/buy", active: true }],
+      error: null,
+    });
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("an active rail for a switched-off provider (lemonsqueezy) is not offered to the buyer", async () => {
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
       data: [{ provider: "lemonsqueezy", weight: 100, checkout_url: "https://example.com/buy", active: true }],

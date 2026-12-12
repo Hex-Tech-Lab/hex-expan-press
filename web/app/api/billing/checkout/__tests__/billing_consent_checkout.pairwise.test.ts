@@ -1,6 +1,6 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (51 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (50 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: whop, paddle and creem are routable here; creem through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
@@ -86,7 +86,6 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
 }));
 
 import { testRouting } from "./support/test_routing";
-import { consentCarriedByRail } from "../checkout-helpers";
 
 // The providers the test world can route (docs/testing/pairwise/billing_consent_checkout.model.txt, provider factor).
 const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
@@ -371,11 +370,16 @@ function assertRedirect(location: string | null, row: PairwiseRow, railUrl: stri
  * Pins the consent_not_carried report: the route reports when a 302 redirect gives a consent the rail's link cannot carry
  * (overlay answers 200 and carries it in custom_data; a rail with consent metadata carries it on the link). Applies to every row.
  */
+// Literal expectations, not consentCarriedByRail: a wrong helper must not move the expected value with the actual one. Each value is the
+// catalogue's supports_consent_metadata in payments/src/settings_registry.ts (whop has no such field, so it does not carry consent).
+const CONSENT_CARRIED_BY_RAIL: Record<string, boolean> = { whop: false, paddle: false, creem: true, polar: false, lemonsqueezy: false, fungies: false };
+
 function expectConsentReport(row: PairwiseRow, status: number): void {
   const reported = faultReporter.reportPaymentFault.mock.calls.some(
     ([, context]) => (context as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
   );
-  const shouldReport = status === 302 && row.buyer_consent === "checked" && !consentCarriedByRail(row.provider);
+  expect(row.provider in CONSENT_CARRIED_BY_RAIL, row.provider).toBe(true);
+  const shouldReport = status === 302 && row.buyer_consent === "checked" && CONSENT_CARRIED_BY_RAIL[row.provider] !== true;
   expect(reported).toBe(shouldReport);
 }
 

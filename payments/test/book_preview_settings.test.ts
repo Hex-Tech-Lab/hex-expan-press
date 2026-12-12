@@ -510,34 +510,22 @@ describe("loadBookIdentity optional media fields", () => {
   });
 
   it("initializes VOICE_NARRATION_LIMITS before module-level loadGlobal() when global.json sets voice_tempos (TDZ guard)", async () => {
-    const rootDir = mkdtempSync(join(tmpdir(), "settings-tdz-"));
-    tmpDirs.push(rootDir);
-    const settingsDir = join(rootDir, "data", "settings");
-    mkdirSync(settingsDir, { recursive: true });
-    writeFileSync(
-      join(settingsDir, "global.json"),
-      JSON.stringify({
-        voice_narration: {
-          tempo: 1.05,
-          voice_tempos: { "walter-test-voice": 1.18 },
-        },
-      }),
-      "utf8",
-    );
-    const origCwd = process.cwd();
-    // This test reads the disk candidate directories on purpose. The setup pins global.json through EXPAN_SETTINGS_GLOBAL, which the
-    // registry reads first, so that variable is cleared here and restored afterwards.
+    // The global settings come from EXPAN_SETTINGS_GLOBAL, the registry's first source. No disk directory is read, so a corrupt local
+    // data/settings/global.json cannot change this result. The TDZ point is the module-level load, which the env path also exercises.
     const savedGlobalEnv = process.env.EXPAN_SETTINGS_GLOBAL;
-    delete process.env.EXPAN_SETTINGS_GLOBAL;
+    process.env.EXPAN_SETTINGS_GLOBAL = JSON.stringify({
+      voice_narration: {
+        tempo: 1.05,
+        voice_tempos: { "walter-test-voice": 1.18 },
+      },
+    });
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    process.chdir(rootDir);
     try {
       vi.resetModules();
       const freshMod = await import("../src/settings_registry");
       expect(freshMod.GLOBAL.voice_narration.tempo).toBe(1.05);
       expect(freshMod.GLOBAL.voice_narration.voice_tempos).toEqual({ "walter-test-voice": 1.18 });
     } finally {
-      process.chdir(origCwd);
       if (savedGlobalEnv === undefined) delete process.env.EXPAN_SETTINGS_GLOBAL;
       else process.env.EXPAN_SETTINGS_GLOBAL = savedGlobalEnv;
       vi.resetModules();

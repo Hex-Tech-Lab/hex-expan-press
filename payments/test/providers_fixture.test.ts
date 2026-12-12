@@ -11,6 +11,10 @@ const FIXTURE = fileURLToPath(new URL("../../tests/fixtures/providers.fixture.js
 describe("committed providers fixture (test settings source)", () => {
   const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as { payments: Record<string, { enabled: unknown }> };
 
+  it("the setup points EXPAN_SETTINGS_PROVIDERS at the committed fixture, not at disk", () => {
+    expect(process.env.EXPAN_SETTINGS_PROVIDERS).toBe(readFileSync(FIXTURE, "utf8"));
+  });
+
   it("has an entry for every provider the routing config switches, and no other", () => {
     expect(Object.keys(fixture.payments).sort()).toEqual(Object.keys(PAYMENT_PROVIDER_SWITCHES).sort());
   });

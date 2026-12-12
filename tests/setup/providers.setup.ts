@@ -1,6 +1,7 @@
-// Shared vitest setup for the root config, which covers the root and web suites. The providers and global settings come from the
-// committed fixtures in tests/fixtures, never from the gitignored data/settings/*.json. The registry reads EXPAN_SETTINGS_<NAME> before
-// any disk file, so setting them here keeps both sources hermetic in every suite. A CI run with no settings files behaves the same.
+// Shared vitest setup for the root config, which covers the root and web suites. providers.json and global.json are pinned to committed
+// fixtures in tests/fixtures, so no suite reads either from the gitignored data/settings. The registry reads EXPAN_SETTINGS_<NAME> before
+// any disk file. global.fixture.json sets only the admin allowlist; the other global sections take the inline DEFAULT_GLOBAL values, which
+// are part of the code under test, so a change there does change test results.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

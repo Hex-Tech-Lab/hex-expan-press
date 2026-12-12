@@ -3041,7 +3041,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
     // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
     // OFF (fail closed). A malformed entry is OFF whatever the routing config says.
     const fileSaysOn = fileEntry !== undefined && fileEntry.enabled === true;
-    const on = !malformedProviders.has(name) && fileSaysOn && sw.enabled;
+    // The malformed check is defence in depth: parsePaymentProviders already makes a malformed entry's enabled flag false.
+    const on = !malformedProviders.has(name) && fileSaysOn && sw.enabled === true;
     out[name] = { ...base, enabled: on };
     // Reported only for an ON provider: an inherited catalogue field matters where a rail takes money. Reporting every OFF provider's
     // omitted fields on every cold start was noise, and it buried the reports that need action.
