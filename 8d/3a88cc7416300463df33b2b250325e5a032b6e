@@ -1,0 +1,27 @@
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_be6de06bdbcac2::t_21bed8e31bb773 22-28
+  s_be6de06bdbcac2::t_85b7e911a593ec 115-123
+  s_be6de06bdbcac2::t_addb17c688d01d 124-125
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_be6de06bdbcac2::t_00f559e8c34915 34-39
+  s_be6de06bdbcac2::t_9f02c174f4b880 1149-1158
+  s_be6de06bdbcac2::t_b2c0d06c8fb3e2 1159-1160
+web/app/api/billing/checkout/route.ts
+  s_be6de06bdbcac2::t_0d8502322c3c2f 234-239,246-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d3a88cc7416300463df33b2b250325e5a032b6e",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
