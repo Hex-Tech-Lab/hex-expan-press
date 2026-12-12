@@ -1955,7 +1955,7 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
   // The booking gate is shared by every provider (spec section 3): S3 for live, S2 with I1 for sandbox. A closed switch is a
   // plain error named BOOKING_SWITCH_OFF (a 500, so the provider retries), and nothing is written or delivered.
   it("a live sale is refused by the engine when S3 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
-    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
     const err = (await run({ ...SALE, saleId: "sale_s3_off", providerMode: "live" }).catch((e: unknown) => e)) as Error;
     expect(err.name).toBe("BOOKING_SWITCH_OFF");
     expect(booked()).toEqual([]);
@@ -1963,7 +1963,7 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
   });
 
   it("a sandbox sale is refused by the engine when S2 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
-    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "");
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
     const err = (await run({ ...SALE, saleId: "sale_s2_off", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
     expect(err.name).toBe("BOOKING_SWITCH_OFF");
     expect(booked()).toEqual([]);

@@ -195,15 +195,17 @@ export interface GlobalSettings {
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
-    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. The inline fallback
-     *  in DEFAULT_GLOBAL is OFF (false), so the switch fails closed. A missing global.json is written to the console only
-     *  (warnFallback), not to Sentry, and a key omitted from global.json is read as OFF with no report. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED
-     *  overrides it when set. Booking also needs the I1 identity check. */
-    sandbox_checkout_enabled: boolean;
-    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). The inline
-     *  fallback in DEFAULT_GLOBAL is OFF (false), so the switch fails closed, with the same console-only reporting as S2. Env PAYMENTS_LIVE_BOOKING_ENABLED
-     *  overrides it when set. Live booking does not depend on S2 or the I1 identity check. */
-    live_booking_enabled: boolean;
+    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. No value is set in
+     *  code: DEFAULT_GLOBAL omits this key. A key absent from the settings source (and not set in env) reads as OFF, refuses the
+     *  booking, and is reported to Sentry at error level, naming the key (bookingAllowed). An invalid value is warned to the console
+     *  (warnFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
+     *  needs the I1 identity check. */
+    sandbox_checkout_enabled?: boolean;
+    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). No value is set
+     *  in code: DEFAULT_GLOBAL omits this key. An absent key reads as OFF, refuses the booking, and is reported to Sentry at error
+     *  level, naming the key, as for S2. Env PAYMENTS_LIVE_BOOKING_ENABLED overrides it when set. Live booking does not depend on S2
+     *  or the I1 identity check. */
+    live_booking_enabled?: boolean;
     /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
      *  from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
     sandbox_database_ref: string;
@@ -595,8 +597,6 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     unknown_route_sentry_max_tags: 256,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
-    sandbox_checkout_enabled: false,
-    live_booking_enabled: false,
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     paddle: {
@@ -1125,7 +1125,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_currencies");
     }
   }
-  let sandboxCheckoutEnabled = defaults.sandbox_checkout_enabled;
+  // No default in code: undefined until the source sets a valid boolean. bookingAllowed reads undefined as OFF and reports it.
+  let sandboxCheckoutEnabled: boolean | undefined;
   if ("sandbox_checkout_enabled" in p) {
     if (typeof p.sandbox_checkout_enabled === "boolean") {
       sandboxCheckoutEnabled = p.sandbox_checkout_enabled;
@@ -1133,7 +1134,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("sandbox_checkout_enabled");
     }
   }
-  let liveBookingEnabled = defaults.live_booking_enabled;
+  let liveBookingEnabled: boolean | undefined;
   if ("live_booking_enabled" in p) {
     if (typeof p.live_booking_enabled === "boolean") {
       liveBookingEnabled = p.live_booking_enabled;
@@ -2409,10 +2410,10 @@ export function isMoneyPath(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. The inline fallback in DEFAULT_GLOBAL is
-// OFF, so a switch that is unset everywhere reads as refusal. Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per
-// environment: an env var wins when set (Vercel sets env per environment); otherwise the global.json value, and the OFF fallback when
-// global.json has no value. A booking is refused unless bookingAllowed() says so.
+// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. No value for either switch is set in
+// code (DEFAULT_GLOBAL omits both keys). Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per environment: an env var
+// wins when set (Vercel sets env per environment); otherwise the global.json value. A switch that is unset in env and absent from the
+// settings source reads as OFF, refuses the booking, and is reported to Sentry at error level, naming the key (bookingAllowed).
 // ---------------------------------------------------------------------------
 export const BOOKING_ENV_VARS = {
   sandboxCheckoutEnabled: "PAYMENTS_SANDBOX_CHECKOUT_ENABLED",
@@ -2426,11 +2427,20 @@ export interface BookingSwitches {
   sandboxCheckoutEnabled: boolean;
   liveBookingEnabled: boolean;
   sandboxDatabaseRef: string;
+  /** Registry keys (payments section names) that are absent from the settings source and unset in env. Their switch reads as OFF. */
+  absentKeys: Array<"sandbox_checkout_enabled" | "live_booking_enabled">;
 }
 
-function bookingBoolean(envName: string, fromRegistry: boolean | undefined): boolean {
+function bookingBoolean(envName: string, fromRegistry: boolean | undefined, registryKey: "sandbox_checkout_enabled" | "live_booking_enabled", absentKeys: BookingSwitches["absentKeys"]): boolean {
   const raw = process.env[envName];
-  if (raw === undefined || raw === "") return fromRegistry === true;
+  if (raw === undefined || raw === "") {
+    // No env value and no registry value: refuse. bookingAllowed reports the absent key when this mode consults it.
+    if (fromRegistry === undefined) {
+      absentKeys.push(registryKey);
+      return false;
+    }
+    return fromRegistry;
+  }
   // Exact match, as the spec says: " true", "TRUE" and "1" are configuration faults, not accepted values.
   if (raw === "true") return true;
   if (raw === "false") return false;
@@ -2449,11 +2459,24 @@ export function resolveBookingSwitches(
 ): BookingSwitches {
   const envRef = process.env[BOOKING_ENV_VARS.sandboxDatabaseRef];
   const registryRef = (payments.sandbox_database_ref ?? "").trim();
+  const absentKeys: BookingSwitches["absentKeys"] = [];
   return {
-    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled),
-    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled),
+    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled, "sandbox_checkout_enabled", absentKeys),
+    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled, "live_booking_enabled", absentKeys),
     sandboxDatabaseRef: envRef !== undefined && envRef !== "" ? envRef : registryRef,
+    absentKeys,
   };
+}
+
+/** Reports an absent switch key, naming it, when the mode being booked consults that switch. Error level: a missing key on a payment
+ *  switch is a configuration fault, and the booking is refused. */
+function reportAbsentBookingKey(switches: BookingSwitches, key: "sandbox_checkout_enabled" | "live_booking_enabled"): void {
+  if (!switches.absentKeys.includes(key)) return;
+  reportPaymentFault(new Error(`payments.${key} is absent from the settings source and its env var is unset; the booking switch is treated as off and the booking is refused`), {
+    area: "settings_registry.booking",
+    level: "error",
+    tags: { path: "booking_key_absent", key: `payments.${key}` },
+  });
 }
 
 /** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
@@ -2488,9 +2511,13 @@ export function isProductionDeployment(): boolean {
  *  and S2 is sandbox-only. */
 export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
   if (mode === "sandbox") {
+    reportAbsentBookingKey(switches, "sandbox_checkout_enabled");
     return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
   }
-  if (mode === "live") return switches.liveBookingEnabled;
+  if (mode === "live") {
+    reportAbsentBookingKey(switches, "live_booking_enabled");
+    return switches.liveBookingEnabled;
+  }
   return false;
 }
 

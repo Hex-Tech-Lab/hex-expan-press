@@ -69,10 +69,13 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       actual.isEnabledPaymentProvider(name),
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
-        if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {
+        if (prop === "payments") {
+          // Explicit fixture values (PR1 convergence item 1: no default in code). S2 is false unless a case sets it through
+          // registryOverride; S3 is false unless the registry sets it. A case that needs a switch on sets it through an env stub.
           return {
             ...target.payments,
-            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled,
+            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled ?? false,
+            live_booking_enabled: target.payments.live_booking_enabled ?? false,
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -1233,15 +1236,15 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
   });
 
-  it("settings registry defaults sandbox_checkout_enabled to false and fails closed on invalid values", () => {
+  it("settings registry has no default for sandbox_checkout_enabled (no value in code) and fails closed on invalid values", () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(DEFAULT_GLOBAL.payments.sandbox_checkout_enabled).toBe(false);
-      expect(GLOBAL.payments.sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection(undefined).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({}).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({ sandbox_checkout_enabled: "true" }).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({ sandbox_checkout_enabled: 1 }).sandbox_checkout_enabled).toBe(false);
+      // Absent means undefined, which the booking gate reads as OFF and reports (payments/test/booking_switches.test.ts).
+      expect(DEFAULT_GLOBAL.payments.sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection(undefined).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({}).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({ sandbox_checkout_enabled: "true" }).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({ sandbox_checkout_enabled: 1 }).sandbox_checkout_enabled).toBeUndefined();
       expect(warn).toHaveBeenCalled();
       expect(loadPaymentsSection({ sandbox_checkout_enabled: true }).sandbox_checkout_enabled).toBe(true);
     } finally {

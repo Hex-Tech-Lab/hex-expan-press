@@ -4,6 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bookingAllowed, resolveBookingSwitches, sandboxDatabaseMatches } from "../src/settings_registry";
 
+// The fault reporter sends to @sentry/node. The spy lets the absent-key cases assert the Sentry event itself.
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", () => ({ captureException: sentry.captureException }));
+
 const SANDBOX_REF = "sbxunittest";
 const OTHER_REF = "produnittest";
 const SUPABASE_FOR = (ref: string) => `https://${ref}.supabase.co`;
@@ -186,6 +190,58 @@ describe("per-environment env overrides (preview sets these, production does not
       sandboxCheckoutEnabled: true,
       liveBookingEnabled: false,
       sandboxDatabaseRef: SANDBOX_REF,
+      absentKeys: [],
     });
+  });
+});
+
+// PR1 convergence item 1: no value for the two switches lives in code. A key absent from the settings source (and not set in env)
+// reads as OFF, refuses the booking, and is reported to Sentry at error level, naming the key. Only the key the mode consults is reported.
+describe("absent booking key is refused and reported (no default in code)", () => {
+  const absent = (payments: Partial<Payments>): Payments => payments as unknown as Payments;
+
+  beforeEach(() => {
+    sentry.captureException.mockClear();
+  });
+
+  it("a registry with no switch keys resolves both switches OFF and lists both keys as absent", () => {
+    const switches = resolveBookingSwitches(absent({ sandbox_database_ref: SANDBOX_REF }));
+    expect(switches.sandboxCheckoutEnabled).toBe(false);
+    expect(switches.liveBookingEnabled).toBe(false);
+    expect(switches.absentKeys).toEqual(["sandbox_checkout_enabled", "live_booking_enabled"]);
+  });
+
+  it("a sandbox booking with S2 absent is refused and reported at error level, naming payments.sandbox_checkout_enabled", () => {
+    const switches = resolveBookingSwitches(absent({ live_booking_enabled: true, sandbox_database_ref: SANDBOX_REF }));
+    vi.stubEnv("SUPABASE_URL", SUPABASE_FOR(SANDBOX_REF));
+    expect(bookingAllowed("sandbox", switches)).toBe(false);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = sentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.sandbox_checkout_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { area: "settings_registry.booking", path: "booking_key_absent", key: "payments.sandbox_checkout_enabled" } });
+  });
+
+  it("a live booking with S3 absent is refused and reported at error level, naming payments.live_booking_enabled", () => {
+    const switches = resolveBookingSwitches(absent({ sandbox_checkout_enabled: true, sandbox_database_ref: SANDBOX_REF }));
+    expect(bookingAllowed("live", switches)).toBe(false);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = sentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.live_booking_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { path: "booking_key_absent", key: "payments.live_booking_enabled" } });
+  });
+
+  it("a sandbox booking does not report the unrelated S3 key, even when S3 is absent", () => {
+    const switches = resolveBookingSwitches(absent({ sandbox_checkout_enabled: false, sandbox_database_ref: SANDBOX_REF }));
+    expect(bookingAllowed("sandbox", switches)).toBe(false);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("an env value wins over an absent registry key, so nothing is reported", () => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
+    const switches = resolveBookingSwitches(absent({ sandbox_database_ref: SANDBOX_REF }));
+    expect(switches.liveBookingEnabled).toBe(true);
+    expect(switches.absentKeys).not.toContain("live_booking_enabled");
+    expect(bookingAllowed("live", switches)).toBe(true);
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 });
