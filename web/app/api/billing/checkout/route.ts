@@ -200,8 +200,11 @@ const NOTICE_REQUIRED_MESSAGE = "Accept the purchase notice to continue. The dow
 const CONSENT_RECEIPT_UNAVAILABLE = "Checkout is temporarily unavailable. Please try again shortly.";
 const CONSENT_RECEIPT_INVALID = "Checkout cannot record your consent for this request. Reload the page and try again.";
 
-const WHOP_CONSENT_NOT_ON_RECORD =
+const CONSENT_NOT_ON_RECORD =
   "This purchase cannot continue because the buyer's consent is not on record. Reload the page and try again.";
+
+const CONSENT_NOT_CARRIED =
+  "This payment option cannot record your consent for this purchase, so the purchase cannot continue. Choose another payment option.";
 
 /**
  * Records the buyer's consents server-side BEFORE any provider redirect or overlay payload is returned (GDPR Article 7(1)).
@@ -209,8 +212,8 @@ const WHOP_CONSENT_NOT_ON_RECORD =
  * Returns a refusal, or null when the receipts are stored and checkout may continue. Nothing is swallowed; every fault goes
  * through reportPaymentFault, which logs it and sends it to Sentry:
  * - Row fails validation (deterministic, the same on retry): 400 consent_receipt_invalid, no Retry-After.
- * - Write failure, or no stored notice receipt on a rail other than Whop: 503 consent_receipt_unavailable with Retry-After.
- * - No stored notice receipt on the registry's consent_hard_refusal_provider (Whop by default): 409 whop_consent_not_persisted.
+ * - Write failure: 503 consent_receipt_unavailable with Retry-After.
+ * - No stored notice receipt: 409 buyer_consent_not_on_record on every rail. A retry cannot create the receipt, so no Retry-After.
  * The marketing receipt is written only when the buyer opted in. Its absence never refuses checkout.
  * A HEAD probe (persist = false) gets the same checks but writes nothing: a probe is not a buyer action.
  */
@@ -257,8 +260,8 @@ async function recordBuyerConsent(args: {
     if (validationFailed) {
       return jsonError(400, CONSENT_RECEIPT_INVALID, "consent_receipt_invalid");
     }
-    if (noticeMissing && args.provider === GLOBAL.payments.consent_hard_refusal_provider) {
-      return jsonError(409, WHOP_CONSENT_NOT_ON_RECORD, "whop_consent_not_persisted");
+    if (noticeMissing) {
+      return jsonError(409, CONSENT_NOT_ON_RECORD, "buyer_consent_not_on_record");
     }
     return retryAfterUnavailable(CONSENT_RECEIPT_UNAVAILABLE, "consent_receipt_unavailable", GLOBAL.payments.checkout_db_retry_after_seconds);
   }
@@ -480,7 +483,24 @@ async function handleCheckout(
     return jsonError(409, "The payment provider for this product has changed. Reload the page and try again.", "rail_changed");
   }
 
-  // The consent receipt is stored BEFORE the redirect URL or overlay payload is built and returned (GDPR Article 7(1)).
+  const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  const overlayRequested = redirectStatus === 303 && wantsCheckoutOverlayJson(request);
+  const overlayPayload = overlayRequested
+    ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
+    : null;
+  // Consent is a requirement (ADR 0073, D7). The overlay sends consent as custom_data; a redirect link does so only when its
+  // provider's link has the metadata flag. Otherwise the consent cannot reach the sale, so the sale is refused, not recorded as NULL.
+  // This check runs before any receipt is written, so a refused sale leaves no consent row behind.
+  if (buyer.value.consent === true && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
+    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); refused, no sale recorded`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "consent_not_carried" },
+    });
+    return jsonError(409, CONSENT_NOT_CARRIED, "consent_not_carried");
+  }
+
+  // The consent receipt is stored BEFORE the redirect URL or overlay payload is returned (GDPR Article 7(1)).
   if (!adminClient) {
     console.error(`[billing/checkout] admin client missing after gate for '${product}' — refusing checkout`);
     Sentry.captureException(new Error("checkout: admin client missing before consent receipt"), { tags: { surface: "checkout_route", reason: "admin_client_missing_receipt" } });
@@ -495,21 +515,6 @@ async function handleCheckout(
     persist: persistReceipts,
   });
   if (consentRefusal) return consentRefusal;
-
-  const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
-  const overlayRequested = redirectStatus === 303 && wantsCheckoutOverlayJson(request);
-  const overlayPayload = overlayRequested
-    ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
-    : null;
-  // The overlay sends consent as custom_data; a redirect link does so only when its provider's link has the metadata flag.
-  // Otherwise a consent given here is lost before the sale, so the sale records NULL (not captured). Reported as an error.
-  if (buyer.value.consent && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
-    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); the sale records buyer_email_consent as NULL`), {
-      area: "billing.checkout",
-      level: "error",
-      tags: { path: "consent_not_carried" },
-    });
-  }
   if (overlayRequested) {
     const body = overlayPayload
       ? { ok: true, kind: "paddle_overlay" as const, payload: overlayPayload }
