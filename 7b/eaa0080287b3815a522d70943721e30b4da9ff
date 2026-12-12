@@ -1,0 +1,23 @@
+src/adapters/payments/polar.adapter.ts
+  s_be6de06bdbcac2::t_c1108350226c79 104-106
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_a60cb748f3e05e 2397-2399
+  s_be6de06bdbcac2::t_d31e740a0c6519 192-194
+  s_be6de06bdbcac2::t_8149c713012783 196-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7beaa0080287b3815a522d70943721e30b4da9ff",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
