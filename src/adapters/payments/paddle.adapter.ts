@@ -25,7 +25,7 @@
  */
 import { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { z } from "zod";
-import crypto from "crypto";
+import { Paddle } from "@paddle/paddle-node-sdk";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 
@@ -104,6 +104,35 @@ export function paddleServerEnvironment(
   return raw;
 }
 
+// Official SDK client (ADR-0086). The signature check never calls the Paddle API, and the client needs no key for it.
+// It is built with an empty key so the live API key is not held in this module.
+let paddleWebhookClient: Paddle | null = null;
+
+/**
+ * True when ANY h1 candidate verifies under the official SDK. Each candidate is
+ * checked on its own `ts=<ts>;h1=<candidate>` header because the SDK reads one
+ * h1 per header (secret rotation, ADR-0086).
+ */
+export function verifyPaddleSignature(
+  body: string,
+  secret: string,
+  ts: string,
+  h1Candidates: readonly string[]
+): boolean {
+  paddleWebhookClient ??= new Paddle("");
+  for (const h1 of h1Candidates) {
+    try {
+      // isSignatureValid checks only the signature. unmarshal would also map the
+      // payload into SDK entities, which would reject payloads this adapter maps
+      // itself (its own Zod schema is the SSOT for field shapes).
+      if (paddleWebhookClient.webhooks.isSignatureValid(body, secret, `ts=${ts};h1=${h1}`)) return true;
+    } catch {
+      // Malformed candidate for the SDK; try the next one.
+    }
+  }
+  return false;
+}
+
 export class PaddleAdapter implements PaymentProviderPort {
   readonly providerName = "paddle";
 
@@ -137,22 +166,16 @@ export class PaddleAdapter implements PaymentProviderPort {
     }
 
     // h1 candidates: capture up to the next ';' or end, then require exactly
-    // 64 hex chars (Buffer.from(hex) silently truncates junk). Paddle sends
-    // multiple h1 values during secret rotation (`ts=..;h1=a;h1=b`) — accept
-    // when ANY valid-format candidate matches, compared constant-time.
-    const expectedSig = crypto.createHmac("sha256", secret).update(`${ts}:${body}`, "utf8").digest("hex");
-    const sigBufExpected = Buffer.from(expectedSig, "hex");
-    let signatureValid = false;
-    for (const match of sigHeader.matchAll(/h1=([^;]+)/g)) {
-      const provided = match[1].trim();
-      if (!/^[0-9a-f]{64}$/i.test(provided)) continue;
-      const sigBufProvided = Buffer.from(provided, "hex");
-      if (crypto.timingSafeEqual(sigBufProvided, sigBufExpected)) {
-        signatureValid = true;
-        break;
-      }
-    }
-    if (!signatureValid) {
+    // 64 hex chars (format gate, no silent truncation). Paddle sends multiple
+    // h1 values during secret rotation (`ts=..;h1=a;h1=b`). The official SDK
+    // reads only ONE h1 per header, so each valid-format candidate is verified
+    // on its own header; ANY match passes. Verification is the SDK's
+    // (ADR-0086); this adapter only splits the header.
+    const candidates = [...sigHeader.matchAll(/h1=([^;]+)/g)]
+      .map((match) => match[1].trim())
+      .filter((h1) => /^[0-9a-f]{64}$/i.test(h1));
+    const verified = verifyPaddleSignature(body, secret, ts, candidates);
+    if (!verified) {
       return { isValid: false, error: "Invalid Paddle signature", httpStatus: 401 };
     }
 
@@ -339,8 +362,14 @@ export class PaddleAdapter implements PaymentProviderPort {
       return { isValid: true, event };
 
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : String(e);
-      return { isValid: false, error: `Schema validation failed: ${message}`, httpStatus: 400 };
+      // Schema and JSON failures are terminal (400). Anything else is an internal fault: log it and return a
+      // retryable 500, so a paid sale is not lost to a transient error (Paddle retries 5xx, stops on 4xx).
+      if (e instanceof z.ZodError || e instanceof SyntaxError) {
+        const message = e instanceof Error ? e.message : String(e);
+        return { isValid: false, error: `Schema validation failed: ${message}`, httpStatus: 400 };
+      }
+      console.error("[paddle-adapter] internal error after verification; refusing with a retryable 500", e);
+      return { isValid: false, error: "Internal Paddle adapter error", httpStatus: 500 };
     }
   }
 
