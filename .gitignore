@@ -95,3 +95,8 @@ docs/_archive/legacy_adrs/
 
 # code-review-graph machine-local DB (build-graph skill)
 .code-review-graph/
+
+# Private handover files live in hex-expan-private (symlink). Never commit.
+/docs/handover
+# Local agent scratch copies (may hold private handover files). Never commit.
+/scratchpad/
