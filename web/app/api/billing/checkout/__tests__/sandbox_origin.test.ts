@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD } from "../route";
-import { SANDBOX_CHECKOUT_HOST, sandboxOriginProblem } from "../sandbox-origin";
+import { checkoutUrlProblem } from "../checkout-helpers";
+import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem } from "../sandbox-origin";
 import { routeTestProvider } from "./support/test_routing";
 
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
@@ -82,8 +83,8 @@ function adminClient(checkoutMode: "live" | "sandbox", checkoutUrl: string) {
   };
 }
 
-function checkoutRequest(host: string): NextRequest {
-  return new NextRequest(`https://${host}/api/billing/checkout?product=${PID}`);
+function checkoutRequest(host: string, headers: Record<string, string> = {}): NextRequest {
+  return new NextRequest(`https://${host}/api/billing/checkout?product=${PID}`, { headers });
 }
 
 beforeEach(() => {
@@ -157,6 +158,29 @@ describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only
     expect(res.headers.get("location")).toBeNull();
   });
 
+  it("refuses a live product when the URL host disagrees but Host or x-forwarded-host names pay-test (fails closed)", async () => {
+    adminModule.mockAdminClient = adminClient("live", LIVE_URL);
+    const forged: Record<string, string>[] = [{ host: SANDBOX_CHECKOUT_HOST }, { "x-forwarded-host": `${SANDBOX_CHECKOUT_HOST.toUpperCase()}.:443` }];
+    for (const headers of forged) {
+      nodeSentry.captureException.mockClear();
+      touched = [];
+      const res = await GET(checkoutRequest("pay.expanpress.com", headers));
+      expectSandboxRefusal(res, "live_product_on_sandbox_origin");
+    }
+  });
+
+  it("refuses a sandbox-looking live store URL on pay-test: the rail must be on the provider's own sandbox host", async () => {
+    // checkoutUrlProblem reads words in the URL, so these live-store URLs pass it as sandbox. The pay-test gate refuses them.
+    for (const url of ["https://whop.com/test/checkout/plan_live", "https://sandbox-books.whop.com/checkout/plan_live", "https://test.whop.com.evil.example/checkout"]) {
+      expect(checkoutUrlProblem(url, "sandbox"), url).toBeNull();
+      nodeSentry.captureException.mockClear();
+      touched = [];
+      adminModule.mockAdminClient = adminClient("sandbox", url);
+      const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
+      expectSandboxRefusal(res, "live_checkout_url_on_sandbox_origin");
+    }
+  });
+
   it("serves a sandbox product on a sandbox-mode provider with a sandbox rail (302 to the sandbox checkout)", async () => {
     adminModule.mockAdminClient = adminClient("sandbox", SANDBOX_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
@@ -193,5 +217,28 @@ describe("sandboxOriginProblem", () => {
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox")).toBeNull();
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop")).toBe("live_provider_on_sandbox_origin");
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "no-such-provider")).toBe("live_provider_on_sandbox_origin");
+  });
+
+  it("checks the rail URL against the provider's own sandbox checkout hosts", () => {
+    providerMode.whop = "sandbox";
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://sandbox.whop.com/checkout/plan_x")).toBeNull();
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://SANDBOX.whop.com./checkout/plan_x")).toBeNull();
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://whop.com/checkout/plan_x")).toBe("live_checkout_url_on_sandbox_origin");
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "not a url")).toBe("live_checkout_url_on_sandbox_origin");
+    expect(sandboxOriginProblem("pay.expanpress.com", "live", "whop", "https://whop.com/checkout/plan_x")).toBeNull();
+  });
+});
+
+describe("checkoutRequestHost", () => {
+  const at = (host: string, headers: Record<string, string> = {}) => checkoutRequestHost(checkoutRequest(host, headers));
+  it("normalises case, port and trailing dot", () => {
+    expect(at("PAY-TEST.expanpress.com.")).toBe(SANDBOX_CHECKOUT_HOST);
+    expect(at("pay.expanpress.com")).toBe("pay.expanpress.com");
+  });
+  it("is pay-test when any of the URL, Host or x-forwarded-host names it, so a disagreement only makes the gate stricter", () => {
+    expect(at("pay.expanpress.com", { host: "pay-test.expanpress.com:443" })).toBe(SANDBOX_CHECKOUT_HOST);
+    expect(at("pay.expanpress.com", { "x-forwarded-host": "pay-test.expanpress.com, pay.expanpress.com" })).toBe(SANDBOX_CHECKOUT_HOST);
+    expect(at(SANDBOX_CHECKOUT_HOST, { host: "pay.expanpress.com", "x-forwarded-host": "pay.expanpress.com" })).toBe(SANDBOX_CHECKOUT_HOST);
+    expect(at("pay.expanpress.com", { host: "pay.expanpress.com", "x-forwarded-host": "evil-pay-test.expanpress.com" })).toBe("pay.expanpress.com");
   });
 });

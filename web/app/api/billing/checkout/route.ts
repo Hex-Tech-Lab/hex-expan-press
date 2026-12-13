@@ -408,7 +408,7 @@ async function handleCheckout(
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
   }
 
-  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider);
+  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider, selectedRail.checkout_url);
   if (railOrigin) return sandboxOriginRefusal(product, railOrigin, selectedRail.provider);
   const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
   if (liveProblem) {
