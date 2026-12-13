@@ -35,7 +35,7 @@ vi.mock("@sentry/node", async (importOriginal) => ({
 
 import { auditBounded, insertTerminalRejectAudit } from "../handler";
 import { createWebhookHandler } from "../handler";
-import { buildWebhookVerifiers, verifiedProviderNames, webhookEndpoint } from "../verifiers";
+import { buildWebhookVerifiers, isRegistryRouteFault, verifiedProviderNames, webhookEndpoint } from "../verifiers";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
 import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
@@ -271,5 +271,57 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
       delete registry.ghostrail;
     }
     expect(lines.some((l) => l.startsWith("[webhook.verifier]"))).toBe(true);
+  });
+
+  it("cubic P1 (PR 170): a route two providers claim serves neither, is reported once, and neither provider takes a buyer", () => {
+    nodeSentry.captureException.mockClear();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, { route: string }>;
+    const original = registry.paddle.route;
+    registry.paddle = { ...registry.paddle, route: registry.whop.route };
+    try {
+      expect(webhookEndpoint(registry.whop.route)).toBeUndefined();
+      expect(webhookEndpoint(registry.whop.route)).toBeUndefined();
+      expect(isRegistryRouteFault(registry.whop.route)).toBe(true);
+      const names = verifiedProviderNames();
+      expect(names.has("whop")).toBe(false);
+      expect(names.has("paddle")).toBe(false);
+      const ambiguous = nodeSentry.captureException.mock.calls.filter(([err]) => String((err as Error).message).includes("is claimed by providers"));
+      expect(ambiguous).toHaveLength(1);
+    } finally {
+      registry.paddle = { ...registry.paddle, route: original };
+    }
+    expect(webhookEndpoint("whop")?.adapter.providerName).toBe("whop");
+  });
+
+  it("cubic P1 (PR 170): a provider with a verifier but no usable route is not verified, and is reported once", () => {
+    nodeSentry.captureException.mockClear();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, { route: unknown }>;
+    const original = registry.payhip.route;
+    try {
+      for (const bad of [undefined, "", "pay hip", "a/b"]) {
+        registry.payhip = { ...registry.payhip, route: bad };
+        expect(verifiedProviderNames().has("payhip"), String(bad)).toBe(false);
+      }
+      const noRoute = nodeSentry.captureException.mock.calls.filter(([err]) => String((err as Error).message).includes("no usable webhook route"));
+      expect(noRoute).toHaveLength(1);
+    } finally {
+      registry.payhip = { ...registry.payhip, route: original };
+    }
+    expect(verifiedProviderNames().has("payhip")).toBe(true);
+  });
+
+  it("cubic P2 (PR 170): a route with no reviewed verifier is reported once per route, then console only", () => {
+    nodeSentry.captureException.mockClear();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, unknown>;
+    registry.ghostrail2 = { route: "ghost-route-twice" };
+    try {
+      expect(webhookEndpoint("ghost-route-twice")).toBeUndefined();
+      expect(webhookEndpoint("ghost-route-twice")).toBeUndefined();
+      expect(isRegistryRouteFault("ghost-route-twice")).toBe(true);
+    } finally {
+      delete registry.ghostrail2;
+    }
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    expect(isRegistryRouteFault("not-a-provider")).toBe(false);
   });
 });

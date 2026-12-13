@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CompositeEsignAdapter, createEsignAdapter, isProviderOutage, type EsignAdapter } from "../esign.factory.ts";
+import { CompositeEsignAdapter, createEsignAdapter, isProviderOutage, normalizedRoutes, type EsignAdapter } from "../esign.factory.ts";
 import type { EsignSettings } from "../../../domain/settings/settings.port.ts";
 import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts";
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
@@ -113,6 +113,35 @@ describe("CompositeEsignAdapter", () => {
     expect(result.envelopeId).toBe("env_docusign");
     expect(primary.createEnvelope).toHaveBeenCalledWith(dummyCommand);
     expect(fallback.createEnvelope).toHaveBeenCalledWith(dummyCommand);
+  });
+
+  it("normalises provider names: a fallback spelled 'Firma' behind a failed primary 'firma' is not tried again (cubic P1, PR 170)", async () => {
+    const outage = Object.assign(new Error("Firma primary down (503)"), { status: 503 });
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(outage) });
+    const adapterMap = new Map<string, EsignAdapter>([["firma", primary]]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: [" Firma ", "FIRMA"],
+    };
+
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).rejects.toThrow(/All configured esign providers failed/);
+    expect(primary.createEnvelope).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizedRoutes trims and lowercases names, drops blanks and repeats, and keeps the first (primary) weight", () => {
+    expect(
+      normalizedRoutes({ distribution: [{ provider: " Firma", weight: 100 }, { provider: "", weight: 5 }], fallbacks: ["firma", "DocuSign", "docusign "] }),
+    ).toEqual([
+      { provider: "firma", weight: 100 },
+      { provider: "docusign", weight: 0 },
+    ]);
+  });
+
+  it("createEsignAdapter accepts a configured name with stray spaces or capitals", () => {
+    expect(() =>
+      createEsignAdapter({ strategy: { distribution: [{ provider: " FIRMA ", weight: 100 }], fallbacks: [] } } as unknown as EsignSettings),
+    ).not.toThrow();
   });
 
   it("accumulates all errors in AggregateError cause when primary and fallbacks fail (Cubic P2)", async () => {

@@ -57,29 +57,92 @@ export function buildWebhookVerifiers(
   return out;
 }
 
+// A registry route is the provider's URL segment under /api/billing/webhook/. Only this token shape is a usable endpoint.
+const ROUTE_TOKEN = /^[A-Za-z0-9_-]+$/;
+// Registry faults found while looking up routes, reported once per fault key in this process. Keys come from the registry,
+// never from the request, so the set is bounded by the number of providers.
+const reportedRouteFaults = new Set<string>();
+
+function reportRouteFaultOnce(key: string, message: string, tags: Record<string, string>): void {
+  if (reportedRouteFaults.has(key)) {
+    console.warn(`[${VERIFIER_AREA}] ${message} (already reported to Sentry in this process)`);
+    return;
+  }
+  reportedRouteFaults.add(key);
+  reportPaymentFault(new Error(message), { area: VERIFIER_AREA, level: "error", tags });
+}
+
+/** The provider's route when it is a usable URL token, else undefined. */
+function usableRoute(setting: PaymentProviderSetting | undefined): string | undefined {
+  const route = (setting as { route?: unknown } | undefined)?.route;
+  return typeof route === "string" && ROUTE_TOKEN.test(route) ? route : undefined;
+}
+
+/** Registry providers that claim `route`, in registry order. */
+function routeOwners(route: string): string[] {
+  return Object.entries(PAYMENT_PROVIDERS)
+    .filter(([, setting]) => usableRoute(setting) === route)
+    .map(([name]) => name);
+}
+
+/** True when `route` names registry providers but cannot serve them: two providers claim it, or its one provider has no
+ *  reviewed verifier. webhookEndpoint reports these faults itself, so the route handler does not report them again. */
+export function isRegistryRouteFault(route: string): boolean {
+  const owners = routeOwners(route);
+  return owners.length > 1 || (owners.length === 1 && !VERIFIER_FACTORIES[owners[0]]);
+}
+
 /** The one verifier for a provider's own endpoint, found by its registry `route` token (ADR 0069). The URL names the
  *  provider, and that provider's secret must verify the delivery, so no other verifier is offered the request. `enabled`
  *  is the launch switch: a switched-off endpoint only records a verified delivery for manual review. Undefined for an
- *  unknown route, or a route with no reviewed verifier. */
+ *  unknown route, a route with no reviewed verifier, or a route two providers claim: an ambiguous route serves neither
+ *  provider (fail closed, reported once), because picking one by registry order would leave the other unreachable. */
 export function webhookEndpoint(route: string): { adapter: PaymentProviderPort; enabled: boolean } | undefined {
-  for (const [name, setting] of Object.entries(PAYMENT_PROVIDERS)) {
-    if (setting.route !== route) continue;
-    const factory = VERIFIER_FACTORIES[name];
-    if (!factory) {
-      // The route names a provider with no reviewed verifier: the endpoint answers 404, and the reason is reported.
-      reportPaymentFault(new Error(`route '${route}' names provider '${name}', which has no reviewed webhook verifier`), {
-        area: VERIFIER_AREA,
-        level: "warning",
-        tags: { path: "route_without_verifier", provider: name },
-      });
-      return undefined;
-    }
-    return { adapter: factory(), enabled: isEnabledPaymentProvider(name) };
+  const owners = routeOwners(route);
+  if (owners.length === 0) return undefined;
+  if (owners.length > 1) {
+    reportRouteFaultOnce(`ambiguous:${route}`, `route '${route}' is claimed by providers ${owners.join(", ")}; it serves none of them until the registry is fixed`, {
+      path: "ambiguous_route",
+      route,
+    });
+    return undefined;
   }
-  return undefined;
+  const name = owners[0];
+  const factory = VERIFIER_FACTORIES[name];
+  if (!factory) {
+    // The route names a provider with no reviewed verifier: the endpoint answers 404, and the reason is reported once.
+    reportRouteFaultOnce(`no_verifier:${route}`, `route '${route}' names provider '${name}', which has no reviewed webhook verifier`, {
+      path: "route_without_verifier",
+      provider: name,
+    });
+    return undefined;
+  }
+  return { adapter: factory(), enabled: isEnabledPaymentProvider(name) };
 }
 
-/** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer. */
+/** Names of providers whose deliveries can be verified: a reviewed verifier and a usable route that no other provider
+ *  claims. A rail for any other provider could take a buyer whose sale no webhook endpoint can record, so it must not take
+ *  one (fail closed). A provider with a verifier but no usable route is reported once. */
 export function verifiedProviderNames(): Set<string> {
-  return new Set(Object.keys(VERIFIER_FACTORIES).filter((k) => Object.prototype.hasOwnProperty.call(PAYMENT_PROVIDERS, k)));
+  const names = new Set<string>();
+  for (const [name, setting] of Object.entries(PAYMENT_PROVIDERS)) {
+    if (!Object.prototype.hasOwnProperty.call(VERIFIER_FACTORIES, name)) continue;
+    const route = usableRoute(setting);
+    if (route === undefined) {
+      reportRouteFaultOnce(`no_route:${name}`, `provider '${name}' has a verifier but no usable webhook route; it takes no buyer`, {
+        path: "provider_without_route",
+        provider: name,
+      });
+      continue;
+    }
+    if (routeOwners(route).length > 1) {
+      reportRouteFaultOnce(`ambiguous:${route}`, `route '${route}' is claimed by providers ${routeOwners(route).join(", ")}; it serves none of them until the registry is fixed`, {
+        path: "ambiguous_route",
+        route,
+      });
+      continue;
+    }
+    names.add(name);
+  }
+  return names;
 }

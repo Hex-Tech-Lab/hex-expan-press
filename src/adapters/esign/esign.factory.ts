@@ -19,6 +19,26 @@ export function isProviderOutage(err: unknown): boolean {
   return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
 }
 
+/** The strategy's routes with each provider name trimmed and lowercased, the form the adapter map and the breaker use. A name
+ *  that repeats after normalisation (for example a fallback "Firma" behind a primary "firma") is dropped, keeping the first,
+ *  so the primary's weight wins and a provider that already failed in this request is never tried again under another
+ *  spelling (cubic P1 on PR 170). Blank names are dropped; an unregistered name still fails when it is resolved. */
+export function normalizedRoutes(strategy: ProviderStrategy): ProviderRoute[] {
+  const seen = new Set<string>();
+  const routes: ProviderRoute[] = [];
+  const candidates: ProviderRoute[] = [
+    ...strategy.distribution,
+    ...strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
+  ];
+  for (const route of candidates) {
+    const provider = route.provider.trim().toLowerCase();
+    if (provider === "" || seen.has(provider)) continue;
+    seen.add(provider);
+    routes.push({ ...route, provider });
+  }
+  return routes;
+}
+
 export class CompositeEsignAdapter implements EsignAdapter {
   /** Adapter whose webhook validation last succeeded — evidence operations
    * for the current delivery dispatch to that same provider. */
@@ -48,10 +68,7 @@ export class CompositeEsignAdapter implements EsignAdapter {
     // router is still consulted on each attempt: if the breaker cannot be read on a later attempt, the cascade ends with an error
     // (reported), it does not continue. Across requests, a failed send is marked down in the breaker. The loop is bounded by
     // the route count, so it cannot spin.
-    const routes: ProviderRoute[] = [
-      ...this.strategy.distribution,
-      ...this.strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
-    ];
+    const routes = normalizedRoutes(this.strategy);
     const failed = new Map<string, unknown>();
     for (let attempt = 0; attempt < routes.length; attempt++) {
       const live = routes.filter((route) => !failed.has(route.provider));
@@ -139,7 +156,7 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   // availableAdapters.set("docusign", new DocusignAdapter());
   
   const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
-  const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
+  const unknown = configured.filter((name) => !availableAdapters.has(name.trim().toLowerCase()));
   if (unknown.length > 0) {
     // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built: per envelope
     // (create_esign_envelope.ts) and per webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.

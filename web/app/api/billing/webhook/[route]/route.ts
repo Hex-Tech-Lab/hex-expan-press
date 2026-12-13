@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createWebhookHandler } from "../handler";
-import { webhookEndpoint } from "../verifiers";
+import { isRegistryRouteFault, webhookEndpoint } from "../verifiers";
 import { reportPaymentFault } from "../../../../../../payments/src/fault_reporter";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { claimUnknownRouteReport } from "../unknown_route_dedupe";
@@ -30,8 +30,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Every unknown-route request is answered 404 Not Found. Sentry gets at most unknown_route_sentry_max_tags events per process
     // (one per distinct sanitised route tag, capped without eviction in unknown_route_dedupe.ts), so neither repeated routes nor
     // cycling distinct segments can flood the quota. The console line is written on every request.
+    // A registry fault (a route two providers claim, or a provider with no reviewed verifier) was already reported once by
+    // webhookEndpoint, so it is not reported again here.
     const tag = routeTag(route);
-    if (claimUnknownRouteReport(tag, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+    if (!isRegistryRouteFault(route) && claimUnknownRouteReport(tag, GLOBAL.payments.unknown_route_sentry_max_tags)) {
       reportPaymentFault(new Error(UNKNOWN_ROUTE_MESSAGE), {
         area: ROUTE_AREA,
         level: "warning",

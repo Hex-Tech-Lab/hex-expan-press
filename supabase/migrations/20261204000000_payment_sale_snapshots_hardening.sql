@@ -18,3 +18,7 @@ create policy "service_role full access on payment_sale_snapshots"
   to service_role
   using (true)
   with check (true);
+
+-- PostgREST serves this table: reload its schema cache now. Supabase projects also run the pgrst_ddl_watch event trigger
+-- (seen on the test project), which does the same; this line keeps the migration correct where it is absent (cubic P1, PR 170).
+notify pgrst, 'reload schema';
