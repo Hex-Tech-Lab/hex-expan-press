@@ -190,6 +190,24 @@ describe("requestSignal fires only after its deadline", () => {
     }
   });
 
+  // cubic P2 (PR 175): the timer runs on the monotonic clock, the budget on the wall clock. If the wall clock steps back after the
+  // signal is armed, a fixed timer fires with budget still left. The signal must wait until budgetLeftMs reads 0.
+  it("a wall clock that steps back after arming does not fire the signal early", async () => {
+    const { requestSignal, budgetLeftMs } = await import("../src/webhook_budget");
+    const realNow = Date.now.bind(Date);
+    const deadlineAt = realNow() + 5;
+    const signal = requestSignal(deadlineAt)!;
+    const stepBackMs = 30;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() - stepBackMs);
+    try {
+      const leftAtAbort = await new Promise<number>((resolve) => signal.addEventListener("abort", () => resolve(budgetLeftMs(deadlineAt)), { once: true }));
+      expect(leftAtAbort).toBe(0);
+      expect((signal.reason as DOMException).name).toBe("TimeoutError");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("no deadline means no signal", async () => {
     const { requestSignal } = await import("../src/webhook_budget");
     expect(requestSignal(undefined)).toBeUndefined();

@@ -294,7 +294,21 @@ async function refuseSwitchedOffDelivery(
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    else if (result.httpStatus !== 400) {
+      // Unverified (bad signature, stale timestamp, unclassified). The adapters only log their 401s, so the route reports here,
+      // through the same per-process dedupe as the main path, so public traffic cannot flood Sentry (cubic P2, PR 175).
+      const status = String(result.httpStatus ?? "unknown");
+      if (claimUnknownRouteReport(`unauth:switched_off:${rail.providerName}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+        reportPaymentFault(new Error(`switched-off rail ${rail.providerName} refused an unverified delivery (httpStatus=${status}); nothing recorded`), {
+          area: WEBHOOK_SWITCHED_OFF_AREA,
+          level: "warning",
+          tags: { path: "unverified_reject", provider: rail.providerName, status },
+        });
+      } else {
+        console.warn(`[${WEBHOOK_SWITCHED_OFF_AREA}] unverified delivery on ${rail.providerName} (${status}, Sentry deduped/capped in this process)`);
+      }
+      return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    }
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", rail.providerName, `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
