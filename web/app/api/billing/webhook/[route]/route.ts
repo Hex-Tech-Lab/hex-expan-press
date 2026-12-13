@@ -27,8 +27,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { route } = await params;
   const endpoint = webhookEndpoint(route);
   if (!endpoint) {
-    // Every unknown-route request is answered 404 Not Found. Sentry gets one event per distinct sanitised route tag per process
-    // (unknown_route_dedupe.ts), so a probe that repeats a route cannot flood the quota. The console line is written on every request.
+    // Every unknown-route request is answered 404 Not Found. Sentry gets at most unknown_route_sentry_max_tags events per process
+    // (one per distinct sanitised route tag, capped without eviction in unknown_route_dedupe.ts), so neither repeated routes nor
+    // cycling distinct segments can flood the quota. The console line is written on every request.
     const tag = routeTag(route);
     if (claimUnknownRouteReport(tag, GLOBAL.payments.unknown_route_sentry_max_tags)) {
       reportPaymentFault(new Error(UNKNOWN_ROUTE_MESSAGE), {
@@ -37,8 +38,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         tags: { path: "unknown_route", route: tag },
       });
     } else {
-      // The tag is already in Sentry for this process. The console line names no route, so the segment stays out of the log.
-      console.warn(`[${ROUTE_AREA}] unknown route answered 404 Not Found (already reported to Sentry in this process)`);
+      // Already reported or per-process Sentry cap reached. The console line names no route, so the segment stays out of the log.
+      console.warn(`[${ROUTE_AREA}] unknown route answered 404 Not Found (Sentry deduped/capped in this process)`);
     }
     return NextResponse.json({ ok: false, error: "Not Found" }, { status: 404 });
   }

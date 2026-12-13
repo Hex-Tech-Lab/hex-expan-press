@@ -39,7 +39,7 @@ import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
 import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
-import { BookingSwitchOffError } from "../../../../../../src/domain/webhook/webhook_errors";
+import { BookingSwitchOffError, WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
 
 function captureLines(): string[] {
   const lines: string[] = [];
@@ -191,8 +191,8 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
       expect(nodeSentry.captureException).toHaveBeenCalledTimes(2);
     });
 
-    it("the bound is the registry key unknown_route_sentry_max_tags: past the cap the oldest tag is evicted and reported again", async () => {
-      captureLines();
+    it("the bound is the registry key unknown_route_sentry_max_tags: once reached, new distinct routes stay console-only and never evict", async () => {
+      const lines = captureLines();
       const payments = GLOBAL.payments as { unknown_route_sentry_max_tags?: number };
       const saved = payments.unknown_route_sentry_max_tags;
       payments.unknown_route_sentry_max_tags = 2;
@@ -201,10 +201,34 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
         await postUnknown("cap-b");
         await postUnknown("cap-c");
         await postUnknown("cap-a");
-        expect(nodeSentry.captureException).toHaveBeenCalledTimes(4);
+        expect(nodeSentry.captureException).toHaveBeenCalledTimes(2);
+        expect(lines.filter((l) => l.startsWith("[webhook.route]"))).toHaveLength(4);
       } finally {
         payments.unknown_route_sentry_max_tags = saved;
       }
+    });
+
+    it("unauthenticated 401 and senderVerified=false rejects on known routes deduplicate Sentry events via the shared dedupe helper", async () => {
+      vi.stubEnv("SUPABASE_URL", "");
+      vi.stubEnv("SUPABASE_SECRET_KEY", "");
+      const lines = captureLines();
+      const req = () =>
+        new NextRequest("https://expanpress.com/api/billing/webhook/whop", { method: "POST", body: "{}", headers: {} });
+
+      // 401 reject on named provider "whop": reported once, second request is console-only.
+      useCaseState.error = Object.assign(new Error("bad sig"), { httpStatus: 401 });
+      const hWhop = createWebhookHandler(() => [], () => [], "whop");
+      expect((await hWhop(req())).status).toBe(401);
+      expect((await hWhop(req())).status).toBe(401);
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+
+      // senderVerified=false (400) with undefined endpointProvider: reported once, second request is console-only.
+      useCaseState.error = Object.assign(new WebhookValidationError("unclaimed", 400), { senderVerified: false });
+      const hUnknown = createWebhookHandler(() => [], () => []);
+      expect((await hUnknown(req())).status).toBe(400);
+      expect((await hUnknown(req())).status).toBe(400);
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(2);
+      expect(lines.filter((l) => l.startsWith("[webhook.generic]"))).toHaveLength(4);
     });
   });
 
