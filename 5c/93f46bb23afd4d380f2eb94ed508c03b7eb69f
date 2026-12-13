@@ -1,0 +1,21 @@
+scripts/ops/__tests__/cc_changelog_digest.test.ts
+  s_83105efbdda667::t_76b8a5f306cb26 1-94
+scripts/ops/cc_changelog_digest.ts
+  s_83105efbdda667::t_4349d73615003c 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c93f46bb23afd4d380f2eb94ed508c03b7eb69f",
+  "prompts": {},
+  "sessions": {
+    "s_83105efbdda667": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f01532a6-03a0-4ddf-83cc-f49ecf6a5edd",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
