@@ -43,6 +43,7 @@ import {
   type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
+import { checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
 
@@ -223,6 +224,8 @@ async function handleCheckout(
     const lookup = await lookupProduct(supabase, product);
     if ("response" in lookup) return lookup.response;
     resolvedProduct = lookup.product;
+    const originProblem = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode);
+    if (originProblem) return sandboxOriginRefusal(product, originProblem);
 
     const mode = resolvedProduct.checkout_mode;
     const bookable = mode === "live" ? liveAllowed() : mode === "sandbox" && sandboxAllowed();
@@ -405,6 +408,8 @@ async function handleCheckout(
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
   }
 
+  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider);
+  if (railOrigin) return sandboxOriginRefusal(product, railOrigin, selectedRail.provider);
   const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
   if (liveProblem) {
     console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
