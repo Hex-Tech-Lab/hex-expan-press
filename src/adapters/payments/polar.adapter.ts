@@ -14,9 +14,9 @@
  * Product ID path: data.product_id OR data.product.id
  * Attribution ID path: data.metadata.reference_id
  */
-import crypto from "node:crypto";
+import { webhooks as polarWebhooks } from "@polar-sh/sdk/2027-01";
 import { z } from "zod";
-import { cleanAttributionId, hashEmail, safeEqualBytes } from "../../../payments/src/provider.ts";
+import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, RefundIssuedEvent } from "../../domain/payments/payments.port.ts";
 
@@ -107,22 +107,26 @@ export class PolarAdapter implements PaymentProviderPort {
       return { isValid: false, error: `Webhook timestamp outside the ${POLAR_WEBHOOK_TOLERANCE_SECONDS}-second tolerance`, httpStatus: 401 };
     }
 
-    // Polar supports two concurrent key derivations
-    const b64part = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret;
-    const swKey = Buffer.from(b64part, "base64");
-    const keys = swKey.length > 0 ? [swKey, Buffer.from(secret, "utf8")] : [Buffer.from(secret, "utf8")];
-    const signedContent = `${id}.${ts}.${body}`;
-    const expectedSigs = keys.map((key) => crypto.createHmac("sha256", key).update(signedContent).digest());
-    const providedSigs = signatureStr.split(" ").map(s => s.trim().replace(/^v1,/, "")).filter(Boolean).map(s => Buffer.from(s, "base64"));
-
-    let valid = false;
-    for (const got of providedSigs) {
-      for (const exp of expectedSigs) {
-        if (safeEqualBytes(got, exp)) { valid = true; break; }
+    // Official SDK (ADR-0085, ADR-0086). Its signature check covers the same two key derivations the
+    // hand-written check used (UTF-8 and whsec_ base64), with a constant-time comparison.
+    // Only a verification failure refuses here. The SDK's post-verification errors (unknown type,
+    // unparsable body) fall through to the strict parse below. Any other unexpected error fails closed.
+    try {
+      await polarWebhooks.validateEvent(body, { "webhook-id": id, "webhook-timestamp": ts, "webhook-signature": signatureStr }, secret);
+    } catch (e) {
+      if (e instanceof polarWebhooks.PolarWebhookVerificationError) {
+        return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
       }
-    }
-    if (!valid) {
-      return { isValid: false, error: "Invalid Polar signature", httpStatus: 401 };
+      if (!(e instanceof polarWebhooks.PolarWebhookError)) {
+        // Not an SDK error: an internal fault (for example a malformed secret inside the SDK's key setup).
+        // Log it and return a retryable 500. Nothing is recorded either way.
+        // Log the error name only: an SDK error's cause can echo body text (buyer email).
+        console.error("[polar-adapter] internal error during signature verification; refusing with a retryable 500", e instanceof Error ? e.name : typeof e);
+        return { isValid: false, error: "Internal Polar adapter error", httpStatus: 500 };
+      }
+      // An SDK post-verification error (unknown event type, unparsable body). The SDK verifies before it throws
+      // these (verified in dist/webhooks-BLtctEVQ.mjs, verifySignature precedes JSON.parse), so the strict parse
+      // below only sees a signed body and decides: 400 for an unmapped type, or ignored.
     }
 
     try {
