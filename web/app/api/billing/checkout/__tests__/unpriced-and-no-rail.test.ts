@@ -19,6 +19,22 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true } } };
+});
+
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  return {
+    ...actual,
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+    },
+  };
+});
+
 // The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused buyer.
 const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/node", async (importOriginal) => ({
