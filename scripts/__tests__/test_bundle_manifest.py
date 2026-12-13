@@ -1422,12 +1422,12 @@ class TestOutputPathsNeverOverwriteSources(unittest.TestCase):
 class TestSiteCheckRoutes(unittest.TestCase):
     """live_site_check.py must check the product page and the creator hub, and derive the hub from the handle."""
 
-    def _load_with_config(self, site_slug):
+    def _load_with_config(self, creator_id, product_slug):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         os.makedirs(os.path.join(tmp, "payments"))
         with open(os.path.join(tmp, "payments", "config.duane.json"), "w", encoding="utf-8") as f:
-            json.dump({"site_slug": site_slug, "price_usd": 1, "title": "t", "checkout_mode": "gated"}, f)
+            json.dump({"creator_id": creator_id, "product_slug": product_slug, "price_usd": 1, "title": "t", "checkout_mode": "gated"}, f)
         from pathlib import Path
         fake_book_config = types.ModuleType("book_config")  # live_site_check imports REPO and QA from it
         fake_book_config.REPO = Path(tmp)
@@ -1440,12 +1440,12 @@ class TestSiteCheckRoutes(unittest.TestCase):
         return module
 
     def test_pages_are_the_home_page_the_product_page_and_the_creator_hub(self):
-        mod = self._load_with_config("example-creator/sample-book")
+        mod = self._load_with_config("example-creator", "sample-book")
         self.assertEqual(mod.PAGES, ("/", "/books/example-creator/sample-book/", "/books/example-creator/"))
         self.assertEqual(mod.CREATOR_HUB, "/books/example-creator/")
 
     def test_hub_is_not_the_product_page(self):
-        mod = self._load_with_config("example-creator/sample-book")
+        mod = self._load_with_config("example-creator", "sample-book")
         self.assertNotEqual(mod.CREATOR_HUB, mod.PRODUCT_PAGE)
 
 
@@ -1803,7 +1803,7 @@ class TestSiteCheckAcceptsTheSitePages(unittest.TestCase):
         os.makedirs(os.path.join(tmp, "payments"))
         os.makedirs(os.path.join(tmp, "qa"))
         with open(os.path.join(tmp, "payments", "config.duane.json"), "w", encoding="utf-8") as f:
-            json.dump({"site_slug": "duane/sample-book", "price_usd": 19.99, "title": "Sample Book",
+            json.dump({"creator_id": "duane", "product_slug": "sample-book", "price_usd": 19.99, "title": "Sample Book",
                        "checkout_mode": "live"}, f)
         from pathlib import Path
         fake_book_config = types.ModuleType("book_config")  # live_site_check imports REPO and QA from it
