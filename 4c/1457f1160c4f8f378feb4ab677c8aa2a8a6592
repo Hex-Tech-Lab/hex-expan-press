@@ -1,0 +1,23 @@
+scripts/__tests__/whop-sandbox-setup.test.ts
+  s_be6de06bdbcac2::t_b4145885aa5f29 1-93
+scripts/set-whop-sandbox-keys.sh
+  s_be6de06bdbcac2::t_7a002d4564fd93 46-48
+scripts/whop-sandbox-setup.ts
+  s_be6de06bdbcac2::t_49e2a29aa6b72b 1-2,34-49,51-52,54-55,65,194-232,257,260-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c1457f1160c4f8f378feb4ab677c8aa2a8a6592",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
