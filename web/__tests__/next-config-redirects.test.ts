@@ -16,18 +16,15 @@ function declaredHost(file: string, name = "PAY_HOST"): string | undefined {
 const declaredPayHost = (file: string) => declaredHost(file);
 
 describe("legacy redirects never answer on the pay host (F-05, ADR 0061)", () => {
-  it("next.config.ts and proxy.ts declare the same pay host, so the redirect exclusion cannot drift from the host gate", () => {
-    const configHost = declaredPayHost("next.config.ts");
-    const proxyHost = declaredPayHost("proxy.ts");
-    expect(configHost, "next.config.ts must declare PAY_HOST").toBeDefined();
-    expect(proxyHost, "proxy.ts must declare PAY_HOST").toBeDefined();
-    expect(configHost).toBe(proxyHost);
-    expect(configHost).toBe("pay.expanpress.com");
+  it("next.config.ts declares the pay host from src/lib/pay-hosts.ts, which proxy.ts and the checkout gate import", () => {
+    expect(declaredPayHost("src/lib/pay-hosts.ts")).toBe("pay.expanpress.com");
+    expect(declaredPayHost("next.config.ts")).toBe(declaredPayHost("src/lib/pay-hosts.ts"));
+    expect(readFileSync(join(WEB, "proxy.ts"), "utf8")).toMatch(/import \{ PAY_HOST, PAY_TEST_HOST \} from "\.\/src\/lib\/pay-hosts";/);
   });
 
-  it("next.config.ts and proxy.ts declare the same pay-test host (ADR 0061 amendment)", () => {
+  it("next.config.ts declares the same pay-test host as src/lib/pay-hosts.ts (ADR 0061 amendment)", () => {
+    expect(declaredHost("src/lib/pay-hosts.ts", "PAY_TEST_HOST")).toBe("pay-test.expanpress.com");
     expect(declaredHost("next.config.ts", "PAY_TEST_HOST")).toBe("pay-test.expanpress.com");
-    expect(declaredHost("proxy.ts", "PAY_TEST_HOST")).toBe("pay-test.expanpress.com");
   });
 
   it("scopes every /c and /d redirect with missing pay and pay-test host conditions", async () => {

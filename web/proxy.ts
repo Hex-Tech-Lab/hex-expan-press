@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
+import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 
 /**
  * Session-refresh boundary (Wave 5.1, P1): the ONLY place in Next.js where a
@@ -24,8 +25,6 @@ import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
  * pay-test.expanpress.com is the sandbox and KYC checkout origin (proposed ADR 0061 amendment, PR #172). It gets
  * the same confinement as pay, so it never serves the creator site or the main robots file.
  */
-const PAY_HOST = "pay.expanpress.com";
-const PAY_TEST_HOST = "pay-test.expanpress.com";
 const PAY_HOSTS: ReadonlySet<string> = new Set([PAY_HOST, PAY_TEST_HOST]);
 const MAIN_HOST = "expanpress.com";
 // www is the B2B host (founder, 2026-11-15). It must not serve checkout either: ADR 0061 makes pay the only checkout origin.
