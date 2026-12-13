@@ -6,6 +6,7 @@ import {
   appendEntries,
   classifyVector,
   coveringRules,
+  defaultLedgerPath,
   dedupeKey,
   fetchPrPayload,
   harvest,
@@ -17,6 +18,14 @@ import {
   type LessonEntry,
   type RawPayload,
 } from "../harvest_pr_lessons";
+
+describe("defaultLedgerPath (settings registry)", () => {
+  test("resolves paths.cubic_vector_ledger to an absolute canonical ledger path", () => {
+    const p = defaultLedgerPath("/fake/home");
+    expect(path.isAbsolute(p)).toBe(true);
+    expect(path.basename(p)).toBe("CUBIC_VECTOR_LEDGER.md");
+  });
+});
 
 const PR = 999;
 const CUBIC = "cubic-dev-ai[bot]";
