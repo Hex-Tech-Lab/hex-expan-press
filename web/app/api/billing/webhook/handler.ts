@@ -295,7 +295,8 @@ async function refuseSwitchedOffDelivery(
     }
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) {
-      // Unverified (bad signature, stale timestamp, unclassified). The adapters only log their 401s, so the route reports here,
+      // Unverified (bad signature, stale timestamp, unclassified). No adapter reports its 401s (Whop logs them, Paddle, Polar and
+      // Creem return them silently), so this report is the only signal for this path. It goes
       // through the same per-process dedupe as the main path, so public traffic cannot flood Sentry (cubic P2, PR 175).
       const status = String(result.httpStatus ?? "unknown");
       if (claimUnknownRouteReport(`unauth:switched_off:${rail.providerName}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
