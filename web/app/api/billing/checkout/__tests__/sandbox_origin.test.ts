@@ -161,7 +161,7 @@ describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only
     adminModule.mockAdminClient = adminClient("sandbox", SANDBOX_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain("sandbox.whop.com");
+    expect(res.headers.get("location")).toBe(SANDBOX_URL);
   });
 });
 
@@ -172,7 +172,7 @@ describe("checkout on the live origin (pay) is unchanged by the sandbox-origin g
     adminModule.mockAdminClient = adminClient("live", LIVE_URL);
     const res = await GET(checkoutRequest("pay.expanpress.com"));
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain("whop.com/checkout/plan_live");
+    expect(res.headers.get("location")).toBe(LIVE_URL);
   });
 });
 

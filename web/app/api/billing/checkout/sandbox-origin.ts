@@ -4,10 +4,11 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { paymentProviderSetting } from "../../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { PAY_TEST_HOST } from "../../../../src/lib/pay-hosts";
 import { jsonError } from "./checkout-helpers";
 
-/** Must equal PAY_TEST_HOST in web/proxy.ts and web/next.config.ts (PR #173). */
-export const SANDBOX_CHECKOUT_HOST = "pay-test.expanpress.com";
+/** The pay-test host, from the shared pay-hosts module that proxy.ts also reads (PR #173). */
+export const SANDBOX_CHECKOUT_HOST = PAY_TEST_HOST;
 
 export type SandboxOriginProblem = "live_product_on_sandbox_origin" | "live_provider_on_sandbox_origin";
 
@@ -31,9 +32,8 @@ export function sandboxOriginProblem(
   return null;
 }
 
-/** 403 for a sandbox-origin refusal, reported once at error level: a live path reaching pay-test is a misconfiguration. */
+/** 403 for a sandbox-origin refusal, reported once at error level (reportPaymentFault writes the console line too): a live path reaching pay-test is a misconfiguration. */
 export function sandboxOriginRefusal(product: string, problem: SandboxOriginProblem, provider?: string): NextResponse {
-  console.error(`[billing/checkout] ${problem} for '${product}'${provider ? ` (provider '${provider}')` : ""} — answering 403`);
   reportPaymentFault(new Error(`checkout refused: ${problem} for product '${product}'${provider ? ` (provider '${provider}')` : ""}`), {
     area: "billing.checkout",
     level: "error",
