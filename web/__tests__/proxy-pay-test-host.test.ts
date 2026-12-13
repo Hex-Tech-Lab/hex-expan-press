@@ -1,0 +1,73 @@
+// pay-test.expanpress.com gets the same confinement as pay.expanpress.com (ADR 0061 amendment, 2026-12-13).
+// It is the sandbox and KYC checkout origin, so it must serve only checkout, the buyer legal set and the
+// disallow-all robots file, and never the creator site. Pay-host requests return before any Supabase call,
+// so no mocks are needed.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const PAY_TEST = "https://pay-test.expanpress.com";
+
+function hostRequest(url: string, headers: Record<string, string> = {}, method = "GET"): unknown {
+  return { cookies: { getAll: () => [], set: () => undefined }, url, method, headers: new Headers(headers) };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("pay-test host confinement", () => {
+  it("rewrites robots.txt to the disallow-all file", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest(`${PAY_TEST}/robots.txt`) as never);
+    expect(res.headers.get("x-middleware-rewrite")).toContain("/robots-pay.txt");
+  });
+
+  it("serves the noindex pay landing page at /", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest(`${PAY_TEST}/`) as never);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("serves checkout pages, the checkout API and the buyer legal set", async () => {
+    const { proxy } = await import("../proxy");
+    for (const path of ["/checkout/p1", "/api/billing/checkout?product=p1", "/books/legal/terms.html"]) {
+      const res = await proxy(hostRequest(`${PAY_TEST}${path}`, { "x-vercel-ip-country": "US" }) as never);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("location"), path).toBeNull();
+    }
+  });
+
+  it("returns a hard 404 with no redirect for creator, B2B and legacy paths", async () => {
+    const { proxy } = await import("../proxy");
+    for (const path of ["/creator", "/creator/dashboard", "/terms.html", "/books", "/c/someone", "/d/token"]) {
+      const res = await proxy(hostRequest(`${PAY_TEST}${path}`) as never);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("location"), path).toBeNull();
+    }
+  });
+
+  it("applies the buyer country block as on pay", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest(`${PAY_TEST}/checkout/p1`, { "x-vercel-ip-country": "DE" }) as never);
+    expect(res.status).toBe(403);
+  });
+
+  it("does not confine a look-alike host", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest("https://pay-test.expanpress.com.evil.example/terms.html") as never);
+    expect(res.status).not.toBe(404);
+  });
+
+  it("E2E host override maps a localhost request to pay-test only outside production", async () => {
+    const { proxy } = await import("../proxy");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("E2E_PROXY_HOST_OVERRIDE", "1");
+    const dev = await proxy(hostRequest("http://localhost:3100/terms.html", { host: "pay-test.expanpress.com" }) as never);
+    expect(dev.status).toBe(404);
+
+    vi.stubEnv("NODE_ENV", "production");
+    const prod = await proxy(hostRequest("http://localhost:3100/terms.html", { host: "pay-test.expanpress.com" }) as never);
+    expect(prod.status).not.toBe(404);
+  });
+});

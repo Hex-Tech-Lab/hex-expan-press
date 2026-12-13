@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 
 // Same pay host as proxy.ts (ADR 0061). Kept in sync by the redirect test.
 const PAY_HOST = "pay.expanpress.com";
+// Sandbox and KYC checkout host (ADR 0061 amendment, 2026-12-13). Same confinement as PAY_HOST in proxy.ts.
+const PAY_TEST_HOST = "pay-test.expanpress.com";
 
 // Legacy-URL preservation during the phased static->Next migration.
 // Directory-style URLs (trailing slash, no filename) were rewritten to static
@@ -42,11 +44,15 @@ const nextConfig: NextConfig = {
   },
   eslint: { ignoreDuringBuilds: false },
   // ADR 0061: creator storefronts moved from /c/ to /books/. Old links keep working through 301s.
-  // Redirects run before proxy.ts, so each one excludes the pay host (missing host condition).
-  // On pay.expanpress.com these paths must reach proxy.ts and return its hard 404, not a 301.
+  // Redirects run before proxy.ts, so each one excludes both pay hosts (missing host conditions; Next applies a
+  // redirect only when no missing item matches). On pay and pay-test these paths must reach proxy.ts and return
+  // its hard 404, not a 301.
   // Every other host (apex and www) keeps the legacy redirect.
   async redirects() {
-    const notPayHost = [{ type: "host" as const, value: PAY_HOST }];
+    const notPayHost = [
+      { type: "host" as const, value: PAY_HOST },
+      { type: "host" as const, value: PAY_TEST_HOST },
+    ];
     return [
       { source: "/c/:handle", destination: "/books/:handle", statusCode: 301, missing: notPayHost },
       { source: "/c/:handle/:product", destination: "/books/:handle/:product", statusCode: 301, missing: notPayHost },

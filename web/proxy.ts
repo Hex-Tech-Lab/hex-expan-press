@@ -21,8 +21,12 @@ import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
  * Host boundary (ADR 0061). pay.expanpress.com is the only checkout origin: it
  * serves checkout pages, the checkout API, the legal pages and its own robots
  * file, and nothing else. expanpress.com sends checkout paths to pay.
+ * pay-test.expanpress.com is the sandbox and KYC checkout origin (ADR 0061 amendment, 2026-12-13). It gets the
+ * same confinement as pay, so it never serves the creator site or the main robots file.
  */
 const PAY_HOST = "pay.expanpress.com";
+const PAY_TEST_HOST = "pay-test.expanpress.com";
+const PAY_HOSTS: ReadonlySet<string> = new Set([PAY_HOST, PAY_TEST_HOST]);
 const MAIN_HOST = "expanpress.com";
 // www is the B2B host (founder, 2026-11-15). It must not serve checkout either: ADR 0061 makes pay the only checkout origin.
 const WWW_HOST = "www.expanpress.com";
@@ -107,7 +111,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     (host === "localhost" || host === "127.0.0.1")
   ) {
     const hdrHost = request.headers.get("host")?.split(":")[0]?.trim().toLowerCase();
-    if (hdrHost === PAY_HOST) host = PAY_HOST;
+    if (hdrHost && PAY_HOSTS.has(hdrHost)) host = hdrHost;
   }
   const path = url.pathname;
   // Test-only probe for the cross-origin E2E: reports the hostname the proxy sees. Off in production builds
@@ -115,7 +119,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (process.env.NODE_ENV !== "production" && process.env.E2E_PROXY_HOST_DIAGNOSTIC === "1" && path === "/__e2e/proxy-host") {
     return NextResponse.json({ requestUrlHostname: url.hostname, hostHeader: request.headers.get("host") });
   }
-  if (host === PAY_HOST) {
+  if (PAY_HOSTS.has(host)) {
     if (path === "/robots.txt") return NextResponse.rewrite(new URL("/robots-pay.txt", request.url));
     if (path === "/" || path === "") {
       const headers = {
