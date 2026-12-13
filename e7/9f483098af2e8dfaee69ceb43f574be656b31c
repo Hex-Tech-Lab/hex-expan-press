@@ -1,0 +1,19 @@
+docs/handover/PR2_DEPLOY_PRECONDITIONS.md
+  s_be6de06bdbcac2::t_93dcaa4100ff7c 3-10,31-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e79f483098af2e8dfaee69ceb43f574be656b31c",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
