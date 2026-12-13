@@ -260,6 +260,29 @@ describe("WhopAdapter", () => {
     expect(res.isValid).toBe(true);
   });
 
+  it("keeps a three-decimal presentment subtotal exactly (KWD), never rounding it to two decimals", async () => {
+    const kwd = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        id: "pay_native_kwd_001",
+        presentment_total: localCurrency("3.152", "kwd"),
+        presentment_tax_amount: localCurrency("0.387", "kwd"),
+        quote_id: undefined,
+      },
+    };
+    const { raw, headers } = signed(kwd);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot).toMatchObject({
+      presentment_currency: "KWD",
+      presentment_subtotal: 2.765,
+      presentment_tax: 0.387,
+      presentment_total: 3.152,
+    });
+  });
+
   it("records the exact FX rate on a successful paymentQuotes.retrieve lookup", async () => {
     retrieveQuoteMock.mockResolvedValueOnce({
       id: "pq_test_1",

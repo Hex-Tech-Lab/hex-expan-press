@@ -113,21 +113,22 @@ function decimalStringGreater(aStr: string, bStr: string): boolean | null {
   return BigInt(aMatch[1] + aFrac.padEnd(dp, "0")) > BigInt(bMatch[1] + bFrac.padEnd(dp, "0"));
 }
 
-/** Subtract two non-negative decimal strings using integer minor units, rounded to 2 decimal places. */
-function subtractDecimalsTo2Dp(aStr: string, bStr: string): number | null {
+/**
+ * Subtract two non-negative decimal strings exactly, in integer minor units. No rounding: the result keeps the larger scale of the
+ * two, so a three-decimal currency (KWD) keeps its third decimal. The snapshot schema refuses a scale its currency does not allow.
+ */
+function subtractDecimals(aStr: string, bStr: string): number | null {
   const aMatch = STRICT_DECIMAL_RE.exec(aStr);
   const bMatch = STRICT_DECIMAL_RE.exec(bStr);
   if (!aMatch || !bMatch) return null;
   const aFrac = aMatch[2] ?? "";
   const bFrac = bMatch[2] ?? "";
-  const dp = Math.max(aFrac.length, bFrac.length, 2);
+  const dp = Math.max(aFrac.length, bFrac.length);
   if (dp > MAX_MONEY_DECIMALS) return null;
   const aUnits = toFiniteNumber(aMatch[1] + aFrac.padEnd(dp, "0"));
   const bUnits = toFiniteNumber(bMatch[1] + bFrac.padEnd(dp, "0"));
   if (aUnits === undefined || bUnits === undefined || !Number.isSafeInteger(aUnits) || !Number.isSafeInteger(bUnits)) return null;
-  const diffUnits = aUnits - bUnits;
-  if (dp === 2) return diffUnits / 100;
-  return Math.round((diffUnits * 100) / 10 ** dp) / 100;
+  return Number(`${aUnits - bUnits}e-${dp}`);
 }
 
 // --- SSOT Schemas (Zod) ---
@@ -634,7 +635,7 @@ export class WhopAdapter implements PaymentProviderPort {
         : undefined;
       let presentmentSubtotal: number | null = null;
       if (data.presentment_total && data.presentment_tax_amount && data.tax_behavior === "exclusive") {
-        presentmentSubtotal = subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount);
+        presentmentSubtotal = subtractDecimals(data.presentment_total.amount, data.presentment_tax_amount.amount);
         if (presentmentSubtotal === null) {
           reportPaymentFault(new Error("presentment subtotal could not be computed exactly; recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
         }
