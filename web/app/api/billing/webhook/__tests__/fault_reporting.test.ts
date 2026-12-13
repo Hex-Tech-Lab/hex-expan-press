@@ -35,7 +35,7 @@ vi.mock("@sentry/node", async (importOriginal) => ({
 
 import { auditBounded, insertTerminalRejectAudit } from "../handler";
 import { createWebhookHandler } from "../handler";
-import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
+import { buildWebhookVerifiers, verifiedProviderNames, webhookEndpoint } from "../verifiers";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
 import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
@@ -232,11 +232,33 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     });
   });
 
-  it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {
+  it("M1: a registered provider with no reviewed verifier is reported once per process by buildWebhookVerifiers (area webhook.verifier)", () => {
+    nodeSentry.captureException.mockClear();
     const lines = captureLines();
-    const verifiers = buildWebhookVerifiers({ ghostrail: { route: "ghost-route" } } as unknown as typeof PAYMENT_PROVIDERS);
+    const input = { ghostrail: { route: "ghost-route" } } as unknown as typeof PAYMENT_PROVIDERS;
+    const verifiers = buildWebhookVerifiers(input);
     expect(verifiers).toHaveLength(0);
     expect(lines.some((l) => l.startsWith("[webhook.verifier]"))).toBe(true);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+
+    // Second call for the same provider in the same process logs console.warn only, no second Sentry event.
+    buildWebhookVerifiers(input);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    expect(lines.filter((l) => l.startsWith("[webhook.verifier]"))).toHaveLength(2);
+  });
+
+  it("verifiedProviderNames computes directly from VERIFIER_FACTORIES & PAYMENT_PROVIDERS without firing Sentry warnings for non-payment keys", () => {
+    nodeSentry.captureException.mockClear();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, unknown>;
+    registry.hikerapi = { route: "hikerapi" };
+    try {
+      const names = verifiedProviderNames();
+      expect(names.has("whop")).toBe(true);
+      expect(names.has("hikerapi")).toBe(false);
+      expect(nodeSentry.captureException).not.toHaveBeenCalled();
+    } finally {
+      delete registry.hikerapi;
+    }
   });
 
   it("M1: a route whose provider has no reviewed verifier is reported by webhookEndpoint (area webhook.verifier)", () => {
