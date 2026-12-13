@@ -2,6 +2,10 @@
 
 Trend-harvest + digital-product qualification pipeline. Flat repo, public GitHub repo under the org (`github.com/Hex-Tech-Lab/hex-expan-press` — moved 2026-09-18 from a stray personal repo at `TechHypeXP/hex-expan`; public because CodeRabbit/Cubic PR-review tools need it on their free tiers; `.env`, `data/`, `downloads/` all gitignored). All GitHub work for this project goes through the `Hex-Tech-Lab` org, never a personal account. TypeScript-only, run via `pnpm exec tsx` (npm is disabled on this machine — pnpm only). Test suite: Vitest, `pnpm test` (`payments/src/ledger.ts`, `payments/src/pricing_tier_cascade.ts`, `payments/src/redis.ts` covered; `payments/src/provider_router.ts` has no test yet — see naming note below).
 
+## Recipes first (added 2026-11-28 — binding for every agent)
+
+Recipes are the verified answers to problems we already solved. They live in `~/.claude/recipes/` (outside git, so private material never reaches the public repo). Before researching or running commands, read `~/.claude/recipes/README.md` and any recipe whose `triggers:` words match the task. When you solve a problem that took more than one attempt, write a recipe from `~/.claude/recipes/TEMPLATE.md` in the same turn. Never put a secret value in a recipe. Claude Code also gets this automatically from the `recipe-check.sh` UserPromptSubmit hook; other agents follow this rule by reading this file.
+
 **Naming convention (added 2026-09-22, fixes a real collision):** `payments/src/pricing_tier_cascade.ts` (auto price-tier drops on refund-rate tripwire) and `payments/src/provider_router.ts` (weighted/sequential multi-provider distribution + failover, built but unwired — no config, no caller, no test yet) both used to be informally called "cascade" — never call either one just "cascade" in prose or new code; use the full filename-derived name so the two unrelated systems can't be confused again.
 
 ## Agent Routing & Roles (added 2026-09-22 — binding, replaces any session-verbal routing statement)
