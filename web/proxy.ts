@@ -56,6 +56,10 @@ function applyNoindexHeader(response: NextResponse, path: string): NextResponse 
 // /api/billing/checkoutevil to pay, which bounced it back to main in a loop (Cubic P2, 2026-10-15).
 const isPayCheckoutApi = (path: string): boolean => PAY_ALLOWED_EXACT_API.includes(path) || path.startsWith("/api/billing/checkout/");
 
+// Everything a pay host serves besides / and robots.txt.
+const payPathAllowed = (path: string): boolean =>
+  PAY_ALLOWED_EXACT.includes(path) || isPayCheckoutApi(path) || PAY_ALLOWED_PREFIXES.some((p) => path.startsWith(p));
+
 function buyerCountryBlocked(request: NextRequest, path: string): NextResponse | null {
   if (!path.startsWith("/checkout/") && !isPayCheckoutApi(path)) return null;
   const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
@@ -121,6 +125,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (process.env.NODE_ENV !== "production" && process.env.E2E_PROXY_HOST_DIAGNOSTIC === "1" && path === "/__e2e/proxy-host") {
     return NextResponse.json({ requestUrlHostname: url.hostname, hostHeader: request.headers.get("host") });
   }
+  // Trailing slash (#173 F-03). next.config.ts sets skipTrailingSlashRedirect, so Next no longer answers a
+  // slash-suffixed path with its own 308 before this proxy sees the host. Every other host keeps that 308
+  // (same rule as Next's: any path but / that ends in a slash). A pay host gives the 308 only for a path it serves,
+  // and a hard 404 for the rest, so /c/x/ and /d/x/ never redirect there.
+  if (path.length > 1 && path.endsWith("/")) {
+    const bare = path.replace(/\/+$/, "");
+    if (PAY_HOSTS.has(host) && !payPathAllowed(bare)) return new NextResponse(null, { status: 404 });
+    // Set the path on a copy of the request URL, so a path like //other.example/ cannot become a cross-host redirect.
+    const target = new URL(url);
+    target.pathname = bare || "/";
+    return NextResponse.redirect(target, 308);
+  }
   if (PAY_HOSTS.has(host)) {
     if (path === "/robots.txt") return NextResponse.rewrite(new URL("/robots-pay.txt", request.url));
     if (path === "/" || path === "") {
@@ -131,7 +147,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       };
       return new NextResponse(request.method === "HEAD" ? null : payRootHtml(), { status: 200, headers });
     }
-    const allowed = PAY_ALLOWED_EXACT.includes(path) || isPayCheckoutApi(path) || PAY_ALLOWED_PREFIXES.some((p) => path.startsWith(p));
+    const allowed = payPathAllowed(path);
     // Pay serves /, checkout, legal pages and their assets only. Everything else is a hard 404: no redirect
     // to the main site, so a pay URL never bounces to the apex or www.
     if (!allowed) return new NextResponse(null, { status: 404 });

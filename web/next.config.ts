@@ -13,7 +13,12 @@ const PAY_TEST_HOST = "pay-test.expanpress.com";
 // public/ directly and need no rewrite. Sprint 16: /c/<handle> and
 // /c/<handle>/<product> are real SSR app routes now — the DIR_ROUTES
 // rewrites and the frozen public/c/ HTML are deleted. Trailing-slash legacy
-// URLs still work via Next's automatic 308 (trailingSlash: false).
+// URLs still get a one-hop 308 to the no-slash form, now from proxy.ts
+// (skipTrailingSlashRedirect below).
+
+// A redirect's host condition is matched by Next as an anchored regex against the Host header (port removed,
+// lowercased). Escape the dots and allow the trailing-dot form, which is the same DNS name (#173 F-02).
+const hostCondition = (host: string) => ({ type: "host" as const, value: `${host.replace(/\./g, "\\.")}\\.?` });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -23,6 +28,10 @@ const nextConfig: NextConfig = {
   // not follow redirects break. Legacy page URLs with trailing slashes get a
   // one-hop 308 to the no-slash form, then the rewrite serves the same HTML.
   trailingSlash: false,
+  // Next's own trailing-slash 308 runs before proxy.ts and cannot see the host, so it answered /c/x/ and /d/x/
+  // on the pay hosts with a redirect instead of their hard 404 (#173 F-03). proxy.ts applies the same 308 on
+  // every other host, and on a pay host only for a path it serves.
+  skipTrailingSlashRedirect: true,
   typescript: { ignoreBuildErrors: false },
   // Sentry bundle trimming (Wave 8.2). @sentry/nextjs v11 applies its treeshake
   // flags via webpack DefinePlugin only, which Turbopack (Next 16's builder) never
@@ -49,10 +58,7 @@ const nextConfig: NextConfig = {
   // its hard 404, not a 301.
   // Every other host (apex and www) keeps the legacy redirect.
   async redirects() {
-    const notPayHost = [
-      { type: "host" as const, value: PAY_HOST },
-      { type: "host" as const, value: PAY_TEST_HOST },
-    ];
+    const notPayHost = [hostCondition(PAY_HOST), hostCondition(PAY_TEST_HOST)];
     return [
       { source: "/c/:handle", destination: "/books/:handle", statusCode: 301, missing: notPayHost },
       { source: "/c/:handle/:product", destination: "/books/:handle/:product", statusCode: 301, missing: notPayHost },

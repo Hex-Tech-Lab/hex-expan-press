@@ -79,3 +79,53 @@ describe("pay-test host confinement", () => {
     expect(prod.status).not.toBe(404);
   });
 });
+
+// #173 F-03: Next's own slash 308 is off (skipTrailingSlashRedirect), so proxy.ts owns the trailing slash.
+describe("trailing slash on pay and other hosts", () => {
+  const PAY_ORIGINS = ["https://pay.expanpress.com", "https://pay-test.expanpress.com", "https://pay-test.expanpress.com."];
+
+  it("returns a hard 404 with no redirect for slash-suffixed legacy and creator paths on both pay hosts", async () => {
+    const { proxy } = await import("../proxy");
+    for (const origin of PAY_ORIGINS) {
+      for (const path of ["/c/someone/", "/c/someone/book/", "/d/token/", "/creator/", "/books/", "/robots.txt/"]) {
+        const res = await proxy(hostRequest(`${origin}${path}`) as never);
+        expect(res.status, origin + path).toBe(404);
+        expect(res.headers.get("location"), origin + path).toBeNull();
+      }
+    }
+  });
+
+  it("keeps a same-host 308 for a slash-suffixed path a pay host serves", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest("https://pay-test.expanpress.com/checkout/p1/?x=1") as never);
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe("https://pay-test.expanpress.com/checkout/p1?x=1");
+  });
+
+  it("keeps Next's one-hop 308 to the no-slash form on the apex, query included", async () => {
+    const { proxy } = await import("../proxy");
+    for (const [from, to] of [
+      ["https://expanpress.com/c/someone/?ref=a", "https://expanpress.com/c/someone?ref=a"],
+      ["https://expanpress.com/books/x/", "https://expanpress.com/books/x"],
+      ["https://expanpress.com/api/billing/webhook/", "https://expanpress.com/api/billing/webhook"],
+    ]) {
+      const res = await proxy(hostRequest(from, {}, "POST") as never);
+      expect(res.status, from).toBe(308);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
+  });
+
+  it("never turns a double-slash path into a redirect to another host", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest("https://expanpress.com//evil.example/") as never);
+    expect(res.status).toBe(308);
+    expect(new URL(res.headers.get("location")!).host).toBe("expanpress.com");
+  });
+
+  it("leaves / alone", async () => {
+    const { proxy } = await import("../proxy");
+    const res = await proxy(hostRequest("https://pay.expanpress.com/") as never);
+    expect(res.status).toBe(200);
+  });
+});
+
