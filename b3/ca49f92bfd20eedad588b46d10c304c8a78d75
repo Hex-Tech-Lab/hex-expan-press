@@ -1,0 +1,27 @@
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_8e65f10a6faf14 188-189
+web/app/api/billing/webhook/[route]/route.ts
+  s_be6de06bdbcac2::t_1f57c044ccea6a 30-32,41-42
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_ff9bf5ecb295b5 42,194-195,204-205,210-232
+web/app/api/billing/webhook/handler.ts
+  s_be6de06bdbcac2::t_7f32b6ac4f577f 9,210,212-221
+web/app/api/billing/webhook/unknown_route_dedupe.ts
+  s_be6de06bdbcac2::t_042836b6164b91 1,3-5,10-11,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b3ca49f92bfd20eedad588b46d10c304c8a78d75",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
