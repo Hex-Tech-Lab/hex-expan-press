@@ -1,0 +1,45 @@
+src/use_cases/billing/process_billing_webhook.ts
+  s_be6de06bdbcac2::t_d16cc962e08e85 10
+  s_be6de06bdbcac2::t_cf190c8abb8241 20-27
+  s_be6de06bdbcac2::t_6d87c24b1b2baa 813-815,817,820-825
+payments/test/booking_switches.test.ts
+  s_be6de06bdbcac2::t_7920982b6d2885 5
+  s_be6de06bdbcac2::t_779824badd7656 206,208,211,215,218,221-234,238
+web/app/api/billing/webhook/handler.ts
+  s_be6de06bdbcac2::t_26129965ee583f 208-215
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_be6de06bdbcac2::t_c1aecd1b9da9ae 13-16
+  s_be6de06bdbcac2::t_3b37b2e5590ebd 1977-1987
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_be6de06bdbcac2::t_7f7355113dafe1 1225-1237
+  s_be6de06bdbcac2::t_14b7a598ec1b85 24-25
+  s_be6de06bdbcac2::t_687eebdc524dbf 78
+src/domain/webhook/webhook_errors.ts
+  s_be6de06bdbcac2::t_e4d871031c0467 27-39
+web/app/api/billing/checkout/route.ts
+  s_be6de06bdbcac2::t_10e496d0289299 6-12
+  s_be6de06bdbcac2::t_fff6cc4aa17f85 255-266
+payments/src/settings_registry.ts
+  s_be6de06bdbcac2::t_b03d3afe4c6059 2432-2435,2437-2438
+  s_be6de06bdbcac2::t_3846980a2f0591 2458-2459,2464-2481
+  s_be6de06bdbcac2::t_06d1a4ecc43f3b 2520-2522
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_2bcb3039427818 107-119
+  s_be6de06bdbcac2::t_293c8c95ccc3e7 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa28ac524532e5cfdb3679ab5cb4dcb05d349ff2",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
