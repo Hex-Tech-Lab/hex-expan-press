@@ -58,8 +58,39 @@ export interface ParsedCheckoutRequest {
   expectedRail: string | null;
 }
 
+export type ProductLookup = { product: ProductRow } | { response: NextResponse };
+
 export function jsonError(status: number, error: string, code?: string): NextResponse {
   return NextResponse.json({ ok: false, error, code }, { status });
+}
+
+/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
+export function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
+  const res = jsonError(503, error, code);
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
+export function transientLookupUnavailable(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. Please try again shortly.",
+    "lookup_unavailable",
+    GLOBAL.payments.checkout_db_retry_after_seconds,
+  );
+}
+
+/** No active payment rail, so the buyer is never sent to a default provider. */
+export function noActiveRailResponse(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. No payment rail is accepting orders.",
+    "no_active_rail",
+    GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+  );
+}
+
+export function productNotFound(product: string): ProductLookup {
+  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
+  return { response: jsonError(404, "Product not found", "product_not_found") };
 }
 
 export function buyerCountryError(request: NextRequest): NextResponse | null {

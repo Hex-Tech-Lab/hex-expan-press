@@ -28,20 +28,24 @@ import {
   isHouseProduct,
   jsonError,
   liveAllowed,
+  noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
+  productNotFound,
   resolvePaddleOverlay,
+  retryAfterUnavailable,
   sandboxAllowed,
+  transientLookupUnavailable,
   wantsCheckoutOverlayJson,
   type CheckoutRail,
   type ParsedCheckoutRequest,
+  type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
 
 export const runtime = "nodejs";
 
 type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
-type ProductLookup = { product: ProductRow } | { response: NextResponse };
 
 const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd";
 const GATE_CONSENT_KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const;
@@ -49,41 +53,12 @@ const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 // Fault reporter area for every checkout refusal reported through reportPaymentFault. A label, not a tunable value.
 const CHECKOUT_AREA = "billing.checkout";
 
-/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
-function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
-  const res = jsonError(503, error, code);
-  res.headers.set("Retry-After", String(retryAfterSeconds));
-  return res;
-}
-
 /** A failed product lookup is a transient database read: 503 with Retry-After, reported to Sentry, no order or provider label written. */
 function lookupFailed(product: string, message: string): ProductLookup {
   console.warn(`[billing/checkout] product lookup warning for '${product}': ${message}`);
   // A failed product lookup on a revenue path is an incident: report it.
   Sentry.captureException(new Error(`checkout: product lookup failed: ${message}`), { tags: { surface: "checkout_route", reason: "product_lookup_failed" } });
   return { response: transientLookupUnavailable() };
-}
-
-function transientLookupUnavailable(): NextResponse {
-  return retryAfterUnavailable(
-    "Checkout is temporarily unavailable. Please try again shortly.",
-    "lookup_unavailable",
-    GLOBAL.payments.checkout_db_retry_after_seconds,
-  );
-}
-
-/** No active payment rail, so the buyer is never sent to a default provider. */
-function noActiveRailResponse(): NextResponse {
-  return retryAfterUnavailable(
-    "Checkout is temporarily unavailable. No payment rail is accepting orders.",
-    "no_active_rail",
-    GLOBAL.payments.checkout_no_rail_retry_after_seconds,
-  );
-}
-
-function productNotFound(product: string): ProductLookup {
-  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
-  return { response: jsonError(404, "Product not found", "product_not_found") };
 }
 
 async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<ProductLookup> {
@@ -456,7 +431,7 @@ async function handleCheckout(
   // Otherwise a consent given here is lost before the sale, so the sale records NULL (not captured). Reported as an error.
   if (buyer.value.consent && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
     reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); the sale records buyer_email_consent as NULL`), {
-      area: "billing.checkout",
+      area: CHECKOUT_AREA,
       level: "error",
       tags: { path: "consent_not_carried" },
     });
