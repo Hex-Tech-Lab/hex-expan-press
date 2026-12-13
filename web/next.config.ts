@@ -2,10 +2,9 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import { join } from "node:path";
 import type { NextConfig } from "next";
 
-// Same pay host as proxy.ts (ADR 0061). Kept in sync by the redirect test.
-const PAY_HOST = "pay.expanpress.com";
-// Sandbox and KYC checkout host (ADR 0061 amendment, 2026-12-13). Same confinement as PAY_HOST in proxy.ts.
-const PAY_TEST_HOST = "pay-test.expanpress.com";
+// The pay host (ADR 0061) and the sandbox and KYC checkout host (ADR 0061 amendment, 2026-12-13) come from the one module
+// that proxy.ts and the checkout origin gate also import, so the redirects, the host gate and the checkout gate cannot drift.
+import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 
 // Legacy-URL preservation during the phased static->Next migration.
 // Directory-style URLs (trailing slash, no filename) were rewritten to static
