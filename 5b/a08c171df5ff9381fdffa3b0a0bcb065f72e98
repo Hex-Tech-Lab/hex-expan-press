@@ -1,0 +1,21 @@
+scripts/__tests__/test_bundle_manifest.py
+  s_29893055f88353::t_00dda223cab8f9 1443,1448
+  s_29893055f88353::t_d48ceddad2c4c1 1806
+  s_29893055f88353::t_05a54ac0a9b58f 1425,1430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5ba08c171df5ff9381fdffa3b0a0bcb065f72e98",
+  "prompts": {},
+  "sessions": {
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
