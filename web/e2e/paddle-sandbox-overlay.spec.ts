@@ -10,12 +10,27 @@
  * Runs when E2E_PADDLE_SANDBOX=1 and NEXT_PUBLIC_PADDLE_CLIENT_TOKEN is a sandbox test_* token.
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, request as apiRequest, type FrameLocator, type Page } from "@playwright/test";
 import { APP_URL, E2E, MOCK_HTTP_URL } from "./constants";
 
 const SANDBOX_ENABLED = process.env.E2E_PADDLE_SANDBOX === "1";
 const CLIENT_TOKEN = (process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN ?? "").trim();
 const SANDBOX_API_KEY = (process.env.PADDLE_SANDBOX_API_KEY ?? "").trim();
+const EXTERNAL_APP_URL = process.env.E2E_EXTERNAL_APP_URL?.trim() || "";
+const TARGET_APP_URL = EXTERNAL_APP_URL || APP_URL;
+const STUB_HTTP_URL = process.env.E2E_STUB_HTTP_URL?.trim() || MOCK_HTTP_URL;
+const SANDBOX_PRODUCT_ID = process.env.E2E_SANDBOX_PRODUCT_ID?.trim() || E2E.sandboxSampleProductId;
+const SANDBOX_WEBHOOK_SECRET = process.env.E2E_SANDBOX_WEBHOOK_SECRET?.trim() || E2E.sandboxWebhookSecret;
+const SCREENSHOT_DIR = process.env.E2E_SANDBOX_SCREENSHOT_DIR?.trim() || "";
+const RESULT_FILE = process.env.E2E_SANDBOX_RESULT_FILE?.trim() || "";
+
+async function maybeScreenshot(page: Page, filename: string): Promise<void> {
+  if (!SCREENSHOT_DIR) return;
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename), fullPage: true });
+}
 
 interface SandboxTransactionRecord {
   id: string;
@@ -97,7 +112,7 @@ async function locatePaddleOverlayFrame(page: Page): Promise<FrameLocator> {
 
 test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () => {
   test.beforeEach(async () => {
-    await fetch(`${MOCK_HTTP_URL}/__reset`, { method: "POST" });
+    await fetch(`${STUB_HTTP_URL}/__reset`, { method: "POST" });
   });
 
   test("completes one $9.00 sandbox overlay purchase with published test card and verifies thank-you copy and delivery", async ({
@@ -108,21 +123,25 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
       "Requires E2E_PADDLE_SANDBOX=1 and a sandbox NEXT_PUBLIC_PADDLE_CLIENT_TOKEN (test_*)",
     );
 
-    // Fail closed against live Paddle and route production successUrl back to local APP_URL.
+    // Fail closed against live Paddle and route production successUrl back to local TARGET_APP_URL.
     await page.route("https://api.paddle.com/**", (route) => route.abort("blockedbyclient"));
     await page.route("https://checkout.paddle.com/**", (route) => route.abort("blockedbyclient"));
 
     let redirectedThanksUrl: string | null = null;
     await page.route("https://expanpress.com/**", async (route) => {
       const target = new URL(route.request().url());
-      if (!target.pathname.startsWith("/books/")) {
+      if (
+        !target.pathname.startsWith("/books/") &&
+        !target.pathname.startsWith("/_next/") &&
+        !target.pathname.startsWith("/assets/")
+      ) {
         await route.abort("blockedbyclient");
         return;
       }
       if (target.pathname === `/books/${E2E.houseCreatorHandle}/thanks`) {
         redirectedThanksUrl = target.toString();
       }
-      const localRes = await page.request.get(`${APP_URL}${target.pathname}${target.search}`);
+      const localRes = await page.request.get(`${TARGET_APP_URL}${target.pathname}${target.search}`);
       await route.fulfill({
         status: localRes.status(),
         headers: localRes.headers(),
@@ -147,7 +166,7 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
     });
 
     // 1. Open checkout page on local pay surface.
-    const checkoutRes = await page.goto(`/checkout/${E2E.sandboxSampleProductId}?src=e2e_sandbox`);
+    const checkoutRes = await page.goto(`/checkout/${SANDBOX_PRODUCT_ID}?src=e2e_sandbox`);
     expect(checkoutRes?.status(), "GET /checkout/[productId] status").toBe(200);
 
     await expect(page.getByRole("heading", { name: "The Quiet Workshop (Sample)" })).toBeVisible();
@@ -156,10 +175,12 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
     await expect(page.getByText(/Merchant of Record/)).toBeVisible();
     await expect(page.getByText(/usually within 2 minutes/)).toBeVisible();
     await expect(page.getByText(/within 1 hour, email support@expanpress\.com/)).toBeVisible();
+    await maybeScreenshot(page, "01-checkout-page.png");
 
     await page.locator('input[name="buyer_email"]').fill(E2E.sandboxBuyerEmail);
     await page.locator('input[name="buyer_email_confirm"]').fill(E2E.sandboxBuyerEmail);
     await expect(page.locator('input[name="buyer_consent"]')).toBeChecked();
+    await maybeScreenshot(page, "02-checkout-email-filled.png");
 
     // 2. Submit BuyerEmailStep -> POST /api/billing/checkout (200 OK paddle_overlay) -> Paddle.js overlay opens.
     const [checkoutApiRes] = await Promise.all([
@@ -200,6 +221,7 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
         { timeout: 30_000 },
       )
       .toBe(true);
+    await maybeScreenshot(page, "03-paddle-overlay-open.png");
 
     // Fill country / ZIP if shown before Continue, then click Continue if still on address/email step.
     const zipSel = ['input[name="postalCode"]', 'input[name="postcode"]', 'input[autocomplete="postal-code"]', 'input[placeholder*="ZIP" i]', 'input[placeholder*="Postal" i]'];
@@ -251,6 +273,7 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
       ['input[name="cardholderName"]', 'input[autocomplete="cc-name"]', 'input[placeholder*="Name on card" i]'],
       E2E.paddleTestCard.holder,
     );
+    await maybeScreenshot(page, "04-paddle-overlay-card-filled.png");
 
     const clickedPay = await clickFirstVisible(overlayFrame, [
       'button[type="submit"]:has-text("Pay")',
@@ -276,6 +299,7 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
     ).toBeVisible();
     const backLink = page.getByRole("link", { name: /Back to ExpanPress\u2019s books/ });
     await expect(backLink).toHaveAttribute("href", `/books/${E2E.houseCreatorHandle}`);
+    await maybeScreenshot(page, "05-thank-you-page.png");
 
     // 5. Fetch the real completed sandbox transaction and deliver the signed transaction.completed webhook locally.
     const sandboxTxn = await fetchSandboxTransaction(capturedTxnId, testStartedAtMs, E2E.sandboxSamplePriceId);
@@ -313,8 +337,8 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
       },
     });
     const tsSeconds = Math.floor(Date.now() / 1000);
-    const sig = signPaddleWebhook(E2E.sandboxWebhookSecret, webhookBody, tsSeconds);
-    const api = await apiRequest.newContext({ baseURL: APP_URL, ignoreHTTPSErrors: true });
+    const sig = signPaddleWebhook(SANDBOX_WEBHOOK_SECRET, webhookBody, tsSeconds);
+    const api = await apiRequest.newContext({ baseURL: TARGET_APP_URL, ignoreHTTPSErrors: true });
     try {
       const whRes = await api.post("/api/billing/webhook", {
         headers: {
@@ -327,23 +351,25 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
       const whJson = (await whRes.json()) as { ok: boolean };
       expect(whJson).toEqual({ ok: true });
 
-      // 6. Verify ledger order, buyer_email_consent, captured local email, and Dub link.
-      const deliveriesRes = await fetch(`${MOCK_HTTP_URL}/__deliveries`);
+      // 6. Verify captured local email and Dub link (plus mock orders when not using external DB).
+      const deliveriesRes = await fetch(`${STUB_HTTP_URL}/__deliveries`);
       expect(deliveriesRes.status).toBe(200);
       const deliveries = (await deliveriesRes.json()) as {
-        orders: Array<Record<string, unknown>>;
-        download_events: Array<Record<string, unknown>>;
+        orders?: Array<Record<string, unknown>>;
+        download_events?: Array<Record<string, unknown>>;
         capturedEmails: Array<{ to: string; subject: string; text: string; html: string }>;
         capturedDubLinks: Array<{ url: string; domain: string }>;
       };
 
-      const order = deliveries.orders.find((o) => o.sale_id === txnId);
-      expect(order).toBeDefined();
-      expect(order?.provider).toBe("paddle");
-      expect(order?.amount_usd).toBe(expectedAmountUsd);
-      expect(order?.currency).toBe("USD");
-      expect(order?.buyer_email_consent).toBe(true);
-      expect(order?.attribution_id).toBe("e2e_sandbox");
+      if (!EXTERNAL_APP_URL && Array.isArray(deliveries.orders)) {
+        const order = deliveries.orders.find((o) => o.sale_id === txnId);
+        expect(order).toBeDefined();
+        expect(order?.provider).toBe("paddle");
+        expect(order?.amount_usd).toBe(expectedAmountUsd);
+        expect(order?.currency).toBe("USD");
+        expect(order?.buyer_email_consent).toBe(true);
+        expect(order?.attribution_id).toBe("e2e_sandbox");
+      }
 
       expect(deliveries.capturedEmails.length).toBe(1);
       expect(deliveries.capturedEmails[0]?.to).toBe(E2E.sandboxBuyerEmail);
@@ -368,13 +394,46 @@ test.describe("Paddle.js Option A sandbox purchase + thank-you + delivery", () =
       const pdfBytes = await pdfRes.body();
       expect(pdfBytes.subarray(0, 5).toString("utf8")).toBe("%PDF-");
 
-      const afterDeliveries = (await (await fetch(`${MOCK_HTTP_URL}/__deliveries`)).json()) as {
-        download_events: Array<{ event_type: string; sale_id: string }>;
-      };
-      expect(afterDeliveries.download_events.filter((e) => e.sale_id === txnId).map((e) => e.event_type)).toEqual([
-        "link_issued",
-        "download_completed",
-      ]);
+      if (!EXTERNAL_APP_URL) {
+        const afterDeliveries = (await (await fetch(`${STUB_HTTP_URL}/__deliveries`)).json()) as {
+          download_events: Array<{ event_type: string; sale_id: string }>;
+        };
+        expect(afterDeliveries.download_events.filter((e) => e.sale_id === txnId).map((e) => e.event_type)).toEqual([
+          "link_issued",
+          "download_completed",
+        ]);
+      }
+
+      if (RESULT_FILE) {
+        fs.mkdirSync(path.dirname(RESULT_FILE), { recursive: true });
+        fs.writeFileSync(
+          RESULT_FILE,
+          JSON.stringify(
+            {
+              txnId,
+              totalCents,
+              expectedAmountUsd,
+              currency: sandboxTxn?.currency_code ?? "USD",
+              buyerEmail: E2E.sandboxBuyerEmail,
+              checkoutStatus: checkoutApiRes.status(),
+              webhookStatus: whRes.status(),
+              capturedEmailTo: deliveries.capturedEmails[0]?.to,
+              capturedEmailSubject: deliveries.capturedEmails[0]?.subject,
+              issuedPathname: issuedUrl.pathname,
+              headStatus: headRes.status(),
+              downloadRedirectStatus: dlRedirect.status(),
+              signedLocationHost: new URL(signedLocation!).hostname,
+              pdfStatus: pdfRes.status(),
+              pdfContentType: pdfRes.headers()["content-type"],
+              pdfBytesLength: pdfBytes.length,
+              pdfHeader: pdfBytes.subarray(0, 5).toString("utf8"),
+            },
+            null,
+            2,
+          ),
+          "utf8",
+        );
+      }
     } finally {
       await api.dispose();
     }

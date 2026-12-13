@@ -239,6 +239,29 @@ describe("createDubShortLink", () => {
     const httpImpl = (async () => new Response(JSON.stringify({ shortLink: "http://go.expanpress.com/abc" }), { status: 200 })) as unknown as typeof fetch;
     await expect(createDubShortLink("https://expanpress.com/d/x", httpImpl)).rejects.toThrow("returned no shortLink");
   });
+
+  it("allows loopback DUB_API_BASE_URL under VERCEL_ENV=preview even when NODE_ENV=production, and blocks production/non-loopback", async () => {
+    vi.stubEnv("DUB_API_KEY", "dub_test_key");
+    vi.stubEnv("DUB_API_BASE_URL", "http://127.0.0.1:54469/dub");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      return new Response(JSON.stringify({ shortLink: "https://go.expanpress.com/preview" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await createDubShortLink("https://expanpress.com/d/x", fetchImpl)).toBe("https://go.expanpress.com/preview");
+    expect(calls[0]).toBe("http://127.0.0.1:54469/dub/links");
+
+    vi.stubEnv("VERCEL_ENV", "production");
+    await createDubShortLink("https://expanpress.com/d/x", fetchImpl);
+    expect(calls[1]).toBe("https://api.dub.co/links");
+
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("DUB_API_BASE_URL", "https://evil.example.test/dub");
+    await createDubShortLink("https://expanpress.com/d/x", fetchImpl);
+    expect(calls[2]).toBe("https://api.dub.co/links");
+  });
 });
 
 describe("deliverSaleForWebhook (webhook entry point)", () => {

@@ -633,7 +633,11 @@ export async function createDubShortLink(
   // Non-production loopback override for hermetic/sandbox E2E only; production always calls api.dub.co.
   let dubBase = "https://api.dub.co";
   const override = process.env.DUB_API_BASE_URL?.trim();
-  if (override && process.env.NODE_ENV !== "production" && process.env.VERCEL_ENV !== "production") {
+  const isNonProduction =
+    process.env.VERCEL_ENV === "preview" ||
+    process.env.VERCEL_ENV === "development" ||
+    (process.env.VERCEL_ENV === undefined && process.env.NODE_ENV !== "production");
+  if (override && isNonProduction) {
     const parsed = new URL(override);
     if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
       dubBase = override.replace(/\/+$/, "");

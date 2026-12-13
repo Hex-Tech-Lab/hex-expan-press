@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { E2E, MOCK_URL, MOCK_HTTP_URL, APP_URL } from "./e2e/constants";
 
 const sandboxMode = process.env.E2E_PADDLE_SANDBOX === "1";
+const externalAppUrl = process.env.E2E_EXTERNAL_APP_URL?.trim();
 const sandboxClientToken = (process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN ?? "").trim();
 const sandboxApiKey = (process.env.PADDLE_SANDBOX_API_KEY ?? "").trim();
 
@@ -67,33 +68,37 @@ export default defineConfig({
   workers: 1, // one shared in-memory mock backend
   reporter: "list",
   use: {
-    baseURL: APP_URL,
+    baseURL: externalAppUrl || APP_URL,
     headless: true,
     launchOptions: { args: ["--disable-dev-shm-usage", "--no-sandbox"] },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: [
-    {
-      command: "pnpm exec tsx e2e/tls-cert.ts && pnpm exec tsx e2e/mock-supabase.ts",
-      // Readiness probe over plain HTTP (the mock's own twin port): the HTTPS mock's self-signed
-      // certificate made the probe fail TLS validation and hang until the timeout.
-      url: `${MOCK_HTTP_URL}/__calls`,
-      reuseExistingServer: false,
-      timeout: E2E.serverStartTimeoutMs,
-      env: {
-        E2E_MOCK_PORT: String(E2E.mockPort),
-        E2E_FIRMA_TLS_PORT: String(E2E.firmaTlsPort),
-        E2E_APP_PORT: String(E2E.appPort),
-        ...(process.env.E2E_PADDLE_SANDBOX_PRICE_ID ? { E2E_PADDLE_SANDBOX_PRICE_ID: process.env.E2E_PADDLE_SANDBOX_PRICE_ID } : {}),
-      },
-    },
-    {
-      // E2E_PROD=1 serves the production build (run `pnpm build` first with the mock env, see the B2C runbook).
-      command: process.env.E2E_PROD === "1" ? `pnpm exec next start -p ${E2E.appPort}` : `pnpm exec next dev -p ${E2E.appPort}`,
-      url: `${APP_URL}/creator/signin`,
-      reuseExistingServer: false,
-      timeout: E2E.serverStartTimeoutMs,
-      env: appEnv,
-    },
-  ],
+  ...(externalAppUrl
+    ? {}
+    : {
+        webServer: [
+          {
+            command: "pnpm exec tsx e2e/tls-cert.ts && pnpm exec tsx e2e/mock-supabase.ts",
+            // Readiness probe over plain HTTP (the mock's own twin port): the HTTPS mock's self-signed
+            // certificate made the probe fail TLS validation and hang until the timeout.
+            url: `${MOCK_HTTP_URL}/__calls`,
+            reuseExistingServer: false,
+            timeout: E2E.serverStartTimeoutMs,
+            env: {
+              E2E_MOCK_PORT: String(E2E.mockPort),
+              E2E_FIRMA_TLS_PORT: String(E2E.firmaTlsPort),
+              E2E_APP_PORT: String(E2E.appPort),
+              ...(process.env.E2E_PADDLE_SANDBOX_PRICE_ID ? { E2E_PADDLE_SANDBOX_PRICE_ID: process.env.E2E_PADDLE_SANDBOX_PRICE_ID } : {}),
+            },
+          },
+          {
+            // E2E_PROD=1 serves the production build (run `pnpm build` first with the mock env, see the B2C runbook).
+            command: process.env.E2E_PROD === "1" ? `pnpm exec next start -p ${E2E.appPort}` : `pnpm exec next dev -p ${E2E.appPort}`,
+            url: `${APP_URL}/creator/signin`,
+            reuseExistingServer: false,
+            timeout: E2E.serverStartTimeoutMs,
+            env: appEnv,
+          },
+        ],
+      }),
 });
