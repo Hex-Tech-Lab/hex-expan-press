@@ -43,6 +43,9 @@ if [[ -f "$ENV_FILE" ]]; then
   else
     sed -e "/^${API_VAR_NAME}=/d" "$ENV_FILE" > "$TMP"
   fi
+  if [[ -s "$TMP" && -n "$(tail -c 1 "$TMP")" ]]; then
+    printf '\n' >> "$TMP"
+  fi
 fi
 printf '%s=%s\n' "$API_VAR_NAME" "$API_KEY" >> "$TMP"
 if [[ -n "$SECRET" ]]; then
