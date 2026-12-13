@@ -20,7 +20,8 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 const registryOverride = vi.hoisted(() => ({
-  sandboxCheckoutEnabled: undefined as boolean | undefined,
+  // null = the key is absent from the settings source (the fixture omits it); undefined = the fixture's explicit false.
+  sandboxCheckoutEnabled: undefined as boolean | null | undefined,
   polarEnabled: false,
   creemEnabled: false,
   whopOff: false,
@@ -70,10 +71,13 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       actual.isEnabledPaymentProvider(name),
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
-        if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {
+        if (prop === "payments") {
+          // Explicit fixture values (PR1 convergence item 1: no default in code). S2 is false unless a case sets it through
+          // registryOverride; S3 is false unless the registry sets it. A case that needs a switch on sets it through an env stub.
           return {
             ...target.payments,
-            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled,
+            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled === null ? undefined : (registryOverride.sandboxCheckoutEnabled ?? false),
+            live_booking_enabled: target.payments.live_booking_enabled ?? false,
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -1214,15 +1218,64 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "not_launched", checkout_mode: "gated" } });
   });
 
-  it("settings registry defaults sandbox_checkout_enabled to false and fails closed on invalid values", () => {
+  // Filtered by path tag, not by call count: a switch that is absent from the settings source also reports its missing key.
+  const bookingOffCalls = (path: string) =>
+    nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === path) as Array<
+      [Error, { level: string; tags: Record<string, string> }]
+    >;
+
+  it("reports a sandbox product refused by the S2 switch to Sentry at warning level, with the sandbox_booking_off path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    registryOverride.sandboxCheckoutEnabled = false;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("sandbox_booking_off");
+    expect(calls).toHaveLength(1);
+    const [reported, options] = calls[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toContain("booking switch is off");
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
+  });
+
+  it("a sandbox product whose S2 key is absent from the settings source is refused with exactly one Sentry event, naming the key", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    registryOverride.sandboxCheckoutEnabled = null;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.sandbox_checkout_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { area: "settings_registry.booking", path: "booking_key_absent", key: "payments.sandbox_checkout_enabled" } });
+  });
+
+  it("reports a live product refused by the S3 switch to Sentry at warning level, with the live_booking_off path", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("live");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("live_booking_off");
+    expect(calls).toHaveLength(1);
+    const [reported, options] = calls[0];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toContain("S3 for live");
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
+  });
+
+  it("settings registry has no default for sandbox_checkout_enabled (no value in code) and fails closed on invalid values", () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(DEFAULT_GLOBAL.payments.sandbox_checkout_enabled).toBe(false);
-      expect(GLOBAL.payments.sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection(undefined).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({}).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({ sandbox_checkout_enabled: "true" }).sandbox_checkout_enabled).toBe(false);
-      expect(loadPaymentsSection({ sandbox_checkout_enabled: 1 }).sandbox_checkout_enabled).toBe(false);
+      // Absent means undefined, which the booking gate reads as OFF and reports (payments/test/booking_switches.test.ts).
+      expect(DEFAULT_GLOBAL.payments.sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection(undefined).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({}).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({ sandbox_checkout_enabled: "true" }).sandbox_checkout_enabled).toBeUndefined();
+      expect(loadPaymentsSection({ sandbox_checkout_enabled: 1 }).sandbox_checkout_enabled).toBeUndefined();
       expect(warn).toHaveBeenCalled();
       expect(loadPaymentsSection({ sandbox_checkout_enabled: true }).sandbox_checkout_enabled).toBe(true);
     } finally {

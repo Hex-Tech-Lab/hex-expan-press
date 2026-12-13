@@ -7,7 +7,7 @@
  * ADR: ADR-0049, ADR-0050
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
-import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
+import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
@@ -17,7 +17,14 @@ import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
-import { allowsDeferredBuyerEmail, bookingAllowed, GLOBAL, resolveBookingSwitches } from "../../../payments/src/settings_registry.ts";
+import {
+  absentBookingKey,
+  allowsDeferredBuyerEmail,
+  bookingAllowed,
+  GLOBAL,
+  reportAbsentBookingKey,
+  resolveBookingSwitches,
+} from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
 
@@ -803,13 +810,19 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         }
         // Booking switches (docs/specs/payment-environment-switches.md, section 3): the one seam every provider passes. Live
         // needs S3; sandbox needs S2 and I1 and is refused on production. A closed switch is a configuration state, so it is a
-        // plain 500: the provider retries after the switch is fixed. It is reported at once, never silent (rule 11).
+        // plain 500: the provider retries after the switch is fixed. It is reported at once, never silent (rule 11). This seam reports the
+        // refusal exactly once: the absent key when the switch key is absent, else the switch-off error. The route does not report it again
+        // (BookingSwitchOffError.alreadyReported), so one refusal is one Sentry event.
         if (!bookingAllowed(saleEvent.providerMode, resolveBookingSwitches(GLOBAL.payments))) {
-          const err = new Error(
+          const err = new BookingSwitchOffError(
             `sale ${saleEvent.saleId} from ${saleEvent.providerName}: ${saleEvent.providerMode} booking is switched off (S3 for live, S2 with I1 for sandbox); refused`,
           );
-          err.name = "BOOKING_SWITCH_OFF";
-          reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
+          const absentKey = absentBookingKey(saleEvent.providerMode, GLOBAL.payments);
+          if (absentKey) {
+            reportAbsentBookingKey(absentKey);
+          } else {
+            reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
+          }
           throw err;
         }
 

@@ -119,7 +119,9 @@ export class CompositeEsignAdapter implements EsignAdapter {
       }
       failure ??= result;
     }
-    return failure ?? { isValid: false, error: "No provider could validate this webhook signature." };
+    // No adapter is registered, so no sender was verified: 401 (unauthenticated). A 400 here would be read as a post-authentication
+    // reject and quarantined, which writes an audit row for an unverified sender (external review PR #78).
+    return failure ?? { isValid: false, error: "No provider could validate this webhook signature.", httpStatus: 401 };
   }
 
   fetchCompletedDocument(envelopeId: string): Promise<Uint8Array> {

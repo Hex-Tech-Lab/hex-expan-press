@@ -148,11 +148,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } else {
       status = 500;
     }
-    // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A 4xx is a rejected
-    // delivery, reported as a warning.
+    // A terminal reject is a 4xx other than 401: it is quarantined below and Firma stops retrying it, so it is an error. The
+    // classification reads the status only. It relies on the e-sign adapter contract: an unverified sender is rejected with httpStatus
+    // 401 (firma.adapter.ts), and a 400 is returned only after the signature verified. The factory's no-adapter fallback has no
+    // httpStatus (esign.factory.ts), so it is answered 400 here. A 401 is an unverified sender, is not quarantined, and stays a warning.
+    const terminal = status >= 400 && status < 500 && status !== 401;
+    // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A terminal 4xx is an
+    // error (see above). A 401 is a warning.
     reportPaymentFault(err, {
       area: AREA,
-      level: status >= 500 ? "error" : "warning",
+      level: status >= 500 || terminal ? "error" : "warning",
       tags: { path: status >= 500 ? "server_fault" : "rejected_delivery", status: String(status) },
     });
     let responseStatus = status;
@@ -162,11 +167,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // traffic force service-role audit_log inserts per request (external
     // review PR #78). If the row is not written (missing env, failed insert,
     // stalled write past the settings budget), the event exists only in this
-    // delivery, so the answer is 503 and Firma redelivers. This is the billing
-    // webhook's rule for an unrecorded terminal reject. A 5xx is a server fault
+    // delivery, so the answer is 503 and Firma redelivers. The owning decision is
+    // ADR 0077 D-3 (base-stack decisions, 12 Dec 2026): an unrecorded e-sign
+    // terminal reject answers 503, not 400. A 5xx is a server fault
     // (including a missing FIRMA_WEBHOOK_SECRET): it is retryable and is never
     // written as a terminal reject.
-    if (status >= 400 && status < 500 && status !== 401) {
+    if (terminal) {
       const recorded = await recordTerminalReject(bodyBuffer, err, settingsRegistry);
       if (!recorded) {
         responseStatus = 503;

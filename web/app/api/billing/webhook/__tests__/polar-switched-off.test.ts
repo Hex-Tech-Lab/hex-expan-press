@@ -49,6 +49,9 @@ describe("Polar switched off (launch switch)", () => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
     vi.stubEnv("NODE_ENV", "production");
+    // Both booking switches are set explicitly off, so the booking gate reads a value and no absent-key report fires.
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     const res = await billingPost(asNextRequest(new Request(URL_, { method: "POST", headers: signed(PAYLOAD), body: PAYLOAD })));
     expect(res.status).toBe(200); // refused by the switch, recorded for review, then 2xx (spec D4); the payload is a complete paid order

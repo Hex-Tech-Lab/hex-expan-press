@@ -36,8 +36,10 @@ vi.mock("@sentry/node", async (importOriginal) => ({
 import { auditBounded, insertTerminalRejectAudit } from "../handler";
 import { createWebhookHandler } from "../handler";
 import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
-import { PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
+import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
+import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
+import { BookingSwitchOffError } from "../../../../../../src/domain/webhook/webhook_errors";
 
 function captureLines(): string[] {
   const lines: string[] = [];
@@ -102,6 +104,19 @@ describe("billing webhook audit failures reach the fault reporter (PR1 gate H4)"
     expect(res.status).toBe(500);
     expect(lines.some((l) => l.startsWith("[webhook.generic]"))).toBe(true);
   });
+
+  it("a booking refused at the engine seam is reported there once: the handler sends no second Sentry event for it, and still answers 500", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    useCaseState.error = new BookingSwitchOffError("sale s1: sandbox booking is switched off; refused");
+    nodeSentry.captureException.mockClear();
+    captureLines();
+    const handler = createWebhookHandler(() => [], () => [], "paddle");
+    const req = new NextRequest("https://expanpress.com/api/billing/webhook/paddle", { method: "POST", body: "{}", headers: {} });
+    const res = await handler(req);
+    expect(res.status).toBe(500);
+    expect(nodeSentry.captureException).not.toHaveBeenCalled();
+  });
 });
 
 describe("unknown or unfactored webhook routes are reported before the 404 (PR1 gate M1)", () => {
@@ -130,6 +145,67 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     expect(options.tags).toMatchObject({ area: "webhook.route", path: "unknown_route" });
     expect(options.tags.route).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(options.tags.route).toHaveLength(64);
+  });
+
+  it("the route tag is cut to the registry key route_tag_max_chars (PR1 convergence item 2), not a code constant", async () => {
+    const payments = GLOBAL.payments as { route_tag_max_chars?: number };
+    const saved = payments.route_tag_max_chars;
+    payments.route_tag_max_chars = 20;
+    try {
+      nodeSentry.captureException.mockClear();
+      const req = new NextRequest("https://expanpress.com/api/billing/webhook/probe", { method: "POST", body: "{}" });
+      await routePost(req, { params: Promise.resolve({ route: "r".repeat(100) }) });
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+      const [, options] = nodeSentry.captureException.mock.calls[0] as [Error, { tags: Record<string, string> }];
+      expect(options.tags.route).toBe("r".repeat(20));
+    } finally {
+      payments.route_tag_max_chars = saved;
+    }
+  });
+
+  describe("SF-1: one Sentry event per distinct unknown route per process, a console line on every request", () => {
+    beforeEach(() => {
+      resetUnknownRouteReportsForTest();
+      nodeSentry.captureException.mockClear();
+    });
+
+    const postUnknown = (route: string) =>
+      routePost(new NextRequest(`https://expanpress.com/api/billing/webhook/${route}`, { method: "POST", body: "{}" }), {
+        params: Promise.resolve({ route }),
+      });
+
+    it("the same unknown route is sent to Sentry once, and writes a console line on all three requests", async () => {
+      const lines = captureLines();
+      for (let i = 0; i < 3; i++) {
+        expect((await postUnknown("dedupe-probe")).status).toBe(404);
+      }
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+      expect(lines.filter((l) => l.startsWith("[webhook.route]"))).toHaveLength(3);
+    });
+
+    it("a different unknown route is sent to Sentry once more", async () => {
+      captureLines();
+      await postUnknown("dedupe-a");
+      await postUnknown("dedupe-b");
+      await postUnknown("dedupe-a");
+      expect(nodeSentry.captureException).toHaveBeenCalledTimes(2);
+    });
+
+    it("the bound is the registry key unknown_route_sentry_max_tags: past the cap the oldest tag is evicted and reported again", async () => {
+      captureLines();
+      const payments = GLOBAL.payments as { unknown_route_sentry_max_tags?: number };
+      const saved = payments.unknown_route_sentry_max_tags;
+      payments.unknown_route_sentry_max_tags = 2;
+      try {
+        await postUnknown("cap-a");
+        await postUnknown("cap-b");
+        await postUnknown("cap-c");
+        await postUnknown("cap-a");
+        expect(nodeSentry.captureException).toHaveBeenCalledTimes(4);
+      } finally {
+        payments.unknown_route_sentry_max_tags = saved;
+      }
+    });
   });
 
   it("M1: a registered provider with no reviewed verifier is reported by buildWebhookVerifiers (area webhook.verifier)", () => {

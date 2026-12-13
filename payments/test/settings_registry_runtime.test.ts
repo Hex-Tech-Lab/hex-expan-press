@@ -112,6 +112,36 @@ describe("settings registry: payments section", () => {
     });
   });
 
+  describe("route_tag_max_chars (registry key, PR1 convergence item 2)", () => {
+    it("defaults to 64 in DEFAULT_GLOBAL, the same value the route used before it moved to the registry", () => {
+      expect(DEFAULT_GLOBAL.payments.route_tag_max_chars).toBe(64);
+    });
+    it("accepts in-range values at the min (8) and max (512)", () => {
+      expect(loadPaymentsSection({ route_tag_max_chars: 8 }).route_tag_max_chars).toBe(8);
+      expect(loadPaymentsSection({ route_tag_max_chars: 512 }).route_tag_max_chars).toBe(512);
+    });
+    it.each([7, 513, 0, -1, 1.5, "64", null])("rejects out-of-range or invalid %j and falls back to 64, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ route_tag_max_chars: bad }).route_tag_max_chars).toBe(64);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
+  describe("unknown_route_sentry_max_tags (registry key, PR1 convergence item 3)", () => {
+    it("defaults to 256 in DEFAULT_GLOBAL and accepts the min (1) and max (4096)", () => {
+      expect(DEFAULT_GLOBAL.payments.unknown_route_sentry_max_tags).toBe(256);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 1 }).unknown_route_sentry_max_tags).toBe(1);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 4096 }).unknown_route_sentry_max_tags).toBe(4096);
+    });
+    it.each([0, 4097, -1, 2.5, "256", null])("rejects out-of-range or invalid %j and falls back to 256, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: bad }).unknown_route_sentry_max_tags).toBe(256);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
   describe("allowed_currencies validation", () => {
     it.each([
       [["usd"]],

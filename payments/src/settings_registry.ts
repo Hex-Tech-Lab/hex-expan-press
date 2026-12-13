@@ -229,22 +229,30 @@ export interface GlobalSettings {
      *  the label is JSON-encoded, U+2028 and U+2029 are escaped, and the encoded text (quotes included) is cut to this length, so the logged value is bounded. JSON encoding escapes
      *  CR, LF and control characters; the route also escapes U+2028 and U+2029 (JSON leaves them raw), so the logged line is one line and its length is bounded. */
     rail_label_log_max_chars: number;
-    paddle: { api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
+    /** Longest route segment kept as the Sentry tag for an unknown webhook route (web/app/api/billing/webhook/[route]). A longer
+     *  segment is cut to this length. The route segment is attacker-controlled, so the cut keeps the tag bounded. */
+    route_tag_max_chars: number;
+    /** Most distinct unknown-route tags remembered per process for the Sentry dedupe (one event per tag). Past the cap the oldest
+     *  tag is forgotten and may be reported again, so the memory stays bounded. The console line is written on every request. */
+    unknown_route_sentry_max_tags: number;
+    paddle:{ api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
     /** Creem TEST mode is accepted only when this is true, creem_test_database_ref is non-empty,
      *  AND new URL(SUPABASE_URL).hostname equals `${creem_test_database_ref}.supabase.co`.
      *  Production has no global.json, so this stays false there. Test-only; see creem.adapter.ts. */
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
-    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. The inline fallback
-     *  in DEFAULT_GLOBAL is OFF (false), so the switch fails closed. A missing global.json is written to the console only
-     *  (warnFallback), not to Sentry, and a key omitted from global.json is read as OFF with no report. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED
-     *  overrides it when set. Booking also needs the I1 identity check. */
-    sandbox_checkout_enabled: boolean;
-    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). The inline
-     *  fallback in DEFAULT_GLOBAL is OFF (false), so the switch fails closed, with the same console-only reporting as S2. Env PAYMENTS_LIVE_BOOKING_ENABLED
-     *  overrides it when set. Live booking does not depend on S2 or the I1 identity check. */
-    live_booking_enabled: boolean;
+    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. No value is set in
+     *  code: DEFAULT_GLOBAL omits this key. A key absent from the settings source (and not set in env) reads as OFF, refuses the
+     *  booking, and is reported to Sentry at error level, naming the key (bookingAllowed). An invalid value is warned to the console
+     *  (warnFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
+     *  needs the I1 identity check. */
+    sandbox_checkout_enabled?: boolean;
+    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). No value is set
+     *  in code: DEFAULT_GLOBAL omits this key. An absent key reads as OFF, refuses the booking, and is reported to Sentry at error
+     *  level, naming the key, as for S2. Env PAYMENTS_LIVE_BOOKING_ENABLED overrides it when set. Live booking does not depend on S2
+     *  or the I1 identity check. */
+    live_booking_enabled?: boolean;
     /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
      *  from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
     sandbox_database_ref: string;
@@ -632,10 +640,10 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     checkout_router_error_retry_after_seconds: 30,
     checkout_db_retry_after_seconds: 30,
     rail_label_log_max_chars: 64,
+    route_tag_max_chars: 64,
+    unknown_route_sentry_max_tags: 256,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
-    sandbox_checkout_enabled: false,
-    live_booking_enabled: false,
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     paddle: {
@@ -1012,6 +1020,8 @@ export const PAYMENTS_LIMITS = {
   checkout_router_error_retry_after_seconds: { min: 1, max: 600 },
   checkout_db_retry_after_seconds: { min: 1, max: 600 },
   rail_label_log_max_chars: { min: 8, max: 512 },
+  route_tag_max_chars: { min: 8, max: 512 },
+  unknown_route_sentry_max_tags: { min: 1, max: 4096 },
 } as const;
 
 function intInRange(value: unknown, min: number, max: number): value is number {
@@ -1133,6 +1143,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const checkoutRouterErrorRetryAfterSeconds = num("checkout_router_error_retry_after_seconds");
   const checkoutDbRetryAfterSeconds = num("checkout_db_retry_after_seconds");
   const railLabelLogMaxChars = num("rail_label_log_max_chars");
+  const routeTagMaxChars = num("route_tag_max_chars");
+  const unknownRouteSentryMaxTags = num("unknown_route_sentry_max_tags");
   const paddleUrl = (v: unknown, expected: string, label: string, validateAndNormalize: (x: unknown) => string | null): string => {
     const normalized = v === undefined ? null : validateAndNormalize(v);
     if (normalized !== null) return normalized;
@@ -1160,7 +1172,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_currencies");
     }
   }
-  let sandboxCheckoutEnabled = defaults.sandbox_checkout_enabled;
+  // No default in code: undefined until the source sets a valid boolean. bookingAllowed reads undefined as OFF and reports it.
+  let sandboxCheckoutEnabled: boolean | undefined;
   if ("sandbox_checkout_enabled" in p) {
     if (typeof p.sandbox_checkout_enabled === "boolean") {
       sandboxCheckoutEnabled = p.sandbox_checkout_enabled;
@@ -1168,7 +1181,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("sandbox_checkout_enabled");
     }
   }
-  let liveBookingEnabled = defaults.live_booking_enabled;
+  let liveBookingEnabled: boolean | undefined;
   if ("live_booking_enabled" in p) {
     if (typeof p.live_booking_enabled === "boolean") {
       liveBookingEnabled = p.live_booking_enabled;
@@ -1216,7 +1229,9 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     checkout_router_error_retry_after_seconds: checkoutRouterErrorRetryAfterSeconds,
     checkout_db_retry_after_seconds: checkoutDbRetryAfterSeconds,
     rail_label_log_max_chars: railLabelLogMaxChars,
-    paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
+    route_tag_max_chars: routeTagMaxChars,
+    unknown_route_sentry_max_tags: unknownRouteSentryMaxTags,
+    paddle:{ api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
@@ -2444,10 +2459,10 @@ export function isMoneyPath(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. The inline fallback in DEFAULT_GLOBAL is
-// OFF, so a switch that is unset everywhere reads as refusal. Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per
-// environment: an env var wins when set (Vercel sets env per environment); otherwise the global.json value, and the OFF fallback when
-// global.json has no value. A booking is refused unless bookingAllowed() says so.
+// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. No value for either switch is set in
+// code (DEFAULT_GLOBAL omits both keys). Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per environment: an env var
+// wins when set (Vercel sets env per environment); otherwise the global.json value. A switch that is unset in env and absent from the
+// settings source reads as OFF, refuses the booking, and is reported to Sentry at error level, naming the key (bookingAllowed).
 // ---------------------------------------------------------------------------
 export const BOOKING_ENV_VARS = {
   sandboxCheckoutEnabled: "PAYMENTS_SANDBOX_CHECKOUT_ENABLED",
@@ -2463,8 +2478,12 @@ export interface BookingSwitches {
   sandboxDatabaseRef: string;
 }
 
+/** The registry key behind each booking switch. */
+export type BookingKey = "sandbox_checkout_enabled" | "live_booking_enabled";
+
 function bookingBoolean(envName: string, fromRegistry: boolean | undefined): boolean {
   const raw = process.env[envName];
+  // An absent registry value (undefined) reads as OFF. The refusal is reported at the seam (absentBookingKey), not here.
   if (raw === undefined || raw === "") return fromRegistry === true;
   // Exact match, as the spec says: " true", "TRUE" and "1" are configuration faults, not accepted values.
   if (raw === "true") return true;
@@ -2489,6 +2508,31 @@ export function resolveBookingSwitches(
     liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled),
     sandboxDatabaseRef: envRef !== undefined && envRef !== "" ? envRef : registryRef,
   };
+}
+
+/**
+ * The registry key behind the switch a booking mode reads, when neither its env var nor the settings source sets it (so the switch
+ * reads as OFF). Null when the switch has a value, or for a mode that has no switch. The refusal seam calls this to decide whether
+ * its one Sentry event names the absent key (reportAbsentBookingKey) or the ordinary switch-off refusal.
+ */
+export function absentBookingKey(mode: string | null | undefined, payments: Pick<GlobalSettings["payments"], BookingKey> = GLOBAL.payments): BookingKey | null {
+  const isSandbox = mode === "sandbox";
+  if (!isSandbox && mode !== "live") return null;
+  const envName = isSandbox ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const key: BookingKey = isSandbox ? "sandbox_checkout_enabled" : "live_booking_enabled";
+  const raw = process.env[envName];
+  if (raw !== undefined && raw !== "") return null;
+  return payments[key] === undefined ? key : null;
+}
+
+/** The one Sentry event for a refused booking whose switch key is absent: error level, naming the key. Call it only at the seam
+ *  that refuses the booking, and only when absentBookingKey returned the key, so one refusal is one event. */
+export function reportAbsentBookingKey(key: BookingKey): void {
+  reportPaymentFault(new Error(`payments.${key} is absent from the settings source and its env var is unset; the booking switch is treated as off and the booking is refused`), {
+    area: "settings_registry.booking",
+    level: "error",
+    tags: { path: "booking_key_absent", key: `payments.${key}` },
+  });
 }
 
 /** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
@@ -2522,9 +2566,8 @@ export function isProductionDeployment(): boolean {
  *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
  *  and S2 is sandbox-only. */
 export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
-  if (mode === "sandbox") {
-    return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
-  }
+  // Pure: no event is sent from here. The refusal seam reports, once (absentBookingKey and reportAbsentBookingKey).
+  if (mode === "sandbox") return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
   if (mode === "live") return switches.liveBookingEnabled;
   return false;
 }
