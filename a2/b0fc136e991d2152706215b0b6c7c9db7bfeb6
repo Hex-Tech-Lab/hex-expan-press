@@ -1,0 +1,35 @@
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_be6de06bdbcac2::t_0dc4937fa1aafa 56-60
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_be6de06bdbcac2::t_6798c09880aa25 21-36
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_be6de06bdbcac2::t_4584b7d9fad981 33-48
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_be6de06bdbcac2::t_83742e6ab6b5dc 18-22,25-32
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_be6de06bdbcac2::t_73042b3a974a89 17,31-32,74-80,241,1348-1417
+web/app/api/billing/checkout/__tests__/support/test_routing.ts
+  s_be6de06bdbcac2::t_c87a88ca2634cf 13,21,26,39-47
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_be6de06bdbcac2::t_cfc28761b8cba0 22-37
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_be6de06bdbcac2::t_64a033f02e98a3 29-44
+web/app/api/billing/checkout/route.ts
+  s_be6de06bdbcac2::t_f5d6cc5695baf4 11,432-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a2b0fc136e991d2152706215b0b6c7c9db7bfeb6",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
