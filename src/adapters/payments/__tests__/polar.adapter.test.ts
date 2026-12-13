@@ -4,9 +4,15 @@
 // amount-less event the ledger would treat as a full reversal.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
+
+const reportFaultMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../payments/src/fault_reporter.ts", () => ({
+  reportPaymentFault: (...args: unknown[]) => reportFaultMock(...args),
+}));
+
 import { PolarAdapter, POLAR_WEBHOOK_TOLERANCE_SECONDS } from "../polar.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
-import type { RefundIssuedEvent } from "../../../domain/payments/payments.port.ts";
+import type { IgnoredEvent, RefundIssuedEvent } from "../../../domain/payments/payments.port.ts";
 
 const KEY = "wave72-polar-adapter-test-key";
 
@@ -206,5 +212,55 @@ describe("PolarAdapter internal errors stay retryable", () => {
     const parsed = new URL(out.checkoutUrl);
     expect(parsed.searchParams.get("email")).toBe("buyer@example.com");
     expect(parsed.searchParams.get("theme")).toBe(GLOBAL.branding.theme_mode);
+  });
+});
+
+describe("PolarAdapter ADR 0069 claim, pre-auth silence, non-sale ignore, and union field tag", () => {
+  afterEach(() => {
+    reportFaultMock.mockClear();
+    vi.unstubAllEnvs();
+  });
+
+  it("canHandleWebhook accepts any signed JSON object with a string type and never reports invalid JSON pre-auth", () => {
+    const adapter = new PolarAdapter();
+    const headers = signed("{}");
+    expect(adapter.canHandleWebhook(headers, JSON.stringify({ type: "subscription.created", data: {} }))).toBe(true);
+    expect(adapter.canHandleWebhook(headers, "{not json")).toBe(false);
+    expect(reportFaultMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 200 ignored and reports a validly signed non-sale Polar event", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    const body = JSON.stringify({ type: "subscription.created", data: { id: "sub_1" } });
+    const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    const ev = res.event as IgnoredEvent;
+    expect(ev.eventType).toBe("ignored");
+    expect(ev.providerName).toBe("polar");
+    expect(reportFaultMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "polar.adapter", level: "warning", tags: { path: "non_sale_ignored" } }),
+    );
+  });
+
+  it("unwraps Zod union errors so Sentry gets the real failing field path for refund and sale payloads", async () => {
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
+    const badRefund = refund({ amount: undefined });
+    const refundRes = await new PolarAdapter().parseAndValidateWebhook(signed(badRefund), badRefund);
+    expect(refundRes).toMatchObject({ isValid: false, httpStatus: 400 });
+    expect(reportFaultMock).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "polar.adapter", level: "warning", tags: { path: "schema", field: "data.amount" } }),
+    );
+
+    reportFaultMock.mockClear();
+    const badSale = JSON.stringify({ type: "order.paid", data: { id: "ord_1", currency: "USD" } });
+    const saleRes = await new PolarAdapter().parseAndValidateWebhook(signed(badSale), badSale);
+    expect(saleRes).toMatchObject({ isValid: false, httpStatus: 400 });
+    expect(reportFaultMock).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "polar.adapter", level: "warning", tags: { path: "schema", field: "data.total_amount" } }),
+    );
   });
 });

@@ -25,9 +25,9 @@
  *    with 422 for manual review and never applied. Emit eventType "sale_completed" only for the registry sale_event;
  *    any other string event type logs a line and returns eventType "ignored".
  * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a non-empty string,
- *    then verify the JSON body's top-level type is the registry's sale_event or one of its refund_events, so refunds
- *    are claimed and recorded rather than ignored. A missing sale_event claims any string type and fails at parse with 500
- *    (a configuration fault), so the provider retries until the registry is fixed.
+ *    then verify the JSON body is an object with a string top-level type (ADR 0069 item 6; identity comes from endpoint +
+ *    signature, and non-sale events are verified and answered 200 ignored). A missing sale_event claims any string type and
+ *    fails at parse with 500 (a configuration fault), so the provider retries until the registry is fixed.
  * 8. createCheckout: return { checkoutUrl: "", providerName: "whop" } because checkout URLs come from
  *    product_rails (matching the legacy wrapper contract).
  * 9. API key lookup: read paymentProviderSetting("whop")?.api_key_env ("WHOP_SANDBOX_API_KEY") from
@@ -458,12 +458,8 @@ export class WhopAdapter implements PaymentProviderPort {
       const parsed: unknown = JSON.parse(body);
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
       const type = (parsed as { type?: unknown }).type;
-      if (typeof type !== "string") return false;
-      if (this.refundEvents().has(type)) return true;
-      return saleEvent === null || type === saleEvent;
+      return typeof type === "string";
     } catch {
-      // Reported with a fixed diagnostic: the parser message can carry request text, so it is not forwarded.
-      reportPaymentFault(new Error("invalid_webhook_json"), { area: "whop.claim", level: "warning", tags: { path: "claim_invalid_json" } });
       return false;
     }
   }
