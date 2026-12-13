@@ -39,6 +39,7 @@ import { buildWebhookVerifiers, webhookEndpoint } from "../verifiers";
 import { GLOBAL, PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { POST as routePost } from "../[route]/route";
 import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
+import { BookingSwitchOffError } from "../../../../../../src/domain/webhook/webhook_errors";
 
 function captureLines(): string[] {
   const lines: string[] = [];
@@ -102,6 +103,19 @@ describe("billing webhook audit failures reach the fault reporter (PR1 gate H4)"
     const res = await handler(req);
     expect(res.status).toBe(500);
     expect(lines.some((l) => l.startsWith("[webhook.generic]"))).toBe(true);
+  });
+
+  it("a booking refused at the engine seam is reported there once: the handler sends no second Sentry event for it, and still answers 500", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    useCaseState.error = new BookingSwitchOffError("sale s1: sandbox booking is switched off; refused");
+    nodeSentry.captureException.mockClear();
+    captureLines();
+    const handler = createWebhookHandler(() => [], () => [], "paddle");
+    const req = new NextRequest("https://expanpress.com/api/billing/webhook/paddle", { method: "POST", body: "{}", headers: {} });
+    const res = await handler(req);
+    expect(res.status).toBe(500);
+    expect(nodeSentry.captureException).not.toHaveBeenCalled();
   });
 });
 

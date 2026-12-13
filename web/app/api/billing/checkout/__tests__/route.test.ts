@@ -21,7 +21,8 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 const registryOverride = vi.hoisted(() => ({
-  sandboxCheckoutEnabled: undefined as boolean | undefined,
+  // null = the key is absent from the settings source (the fixture omits it); undefined = the fixture's explicit false.
+  sandboxCheckoutEnabled: undefined as boolean | null | undefined,
   polarEnabled: false,
   creemEnabled: false,
   allProvidersOff: false,
@@ -74,7 +75,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
           // registryOverride; S3 is false unless the registry sets it. A case that needs a switch on sets it through an env stub.
           return {
             ...target.payments,
-            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled ?? false,
+            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled === null ? undefined : (registryOverride.sandboxCheckoutEnabled ?? false),
             live_booking_enabled: target.payments.live_booking_enabled ?? false,
           };
         }
@@ -1219,6 +1220,19 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(reported).toBeInstanceOf(Error);
     expect(reported.message).toContain("booking switch is off");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
+  });
+
+  it("a sandbox product whose S2 key is absent from the settings source is refused with exactly one Sentry event, naming the key", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    registryOverride.sandboxCheckoutEnabled = null;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.sandbox_checkout_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { area: "settings_registry.booking", path: "booking_key_absent", key: "payments.sandbox_checkout_enabled" } });
   });
 
   it("reports a live product refused by the S3 switch to Sentry at warning level, with the live_booking_off path", async () => {

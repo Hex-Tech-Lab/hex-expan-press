@@ -10,6 +10,10 @@ import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../../../adapters/payments/legacy.adapter.ts";
+
+// The fault reporter sends to @sentry/node. The spy counts the events one refusal produces.
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", () => ({ captureException: sentry.captureException }));
 import { CreemAdapter } from "../../../adapters/payments/creem.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
@@ -1968,6 +1972,17 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(err.name).toBe("BOOKING_SWITCH_OFF");
     expect(booked()).toEqual([]);
     expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  it("a sandbox sale with S2 absent from the settings source produces exactly one Sentry event, naming payments.sandbox_checkout_enabled", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_s2_absent", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = sentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.sandbox_checkout_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { path: "booking_key_absent", key: "payments.sandbox_checkout_enabled" } });
   });
 
   it("a sandbox sale is refused by the engine when the I1 identity does not match", async () => {

@@ -205,11 +205,14 @@ async function handleWebhook(
       return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt);
     }
     // Every fault that is not quarantined is reported here, never only logged (terminalAck reports the quarantined rejects itself).
-    reportPaymentFault(err, {
-      area: WEBHOOK_GENERIC_AREA,
-      level: status >= 500 ? "error" : "warning",
-      tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
-    });
+    // A booking refused at the engine seam is already reported there (BookingSwitchOffError.alreadyReported): not reported again here.
+    if ((err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported !== true) {
+      reportPaymentFault(err, {
+        area: WEBHOOK_GENERIC_AREA,
+        level: status >= 500 ? "error" : "warning",
+        tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
+      });
+    }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
 }

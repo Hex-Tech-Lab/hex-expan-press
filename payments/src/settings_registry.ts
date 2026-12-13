@@ -2427,20 +2427,15 @@ export interface BookingSwitches {
   sandboxCheckoutEnabled: boolean;
   liveBookingEnabled: boolean;
   sandboxDatabaseRef: string;
-  /** Registry keys (payments section names) that are absent from the settings source and unset in env. Their switch reads as OFF. */
-  absentKeys: Array<"sandbox_checkout_enabled" | "live_booking_enabled">;
 }
 
-function bookingBoolean(envName: string, fromRegistry: boolean | undefined, registryKey: "sandbox_checkout_enabled" | "live_booking_enabled", absentKeys: BookingSwitches["absentKeys"]): boolean {
+/** The registry key behind each booking switch. */
+export type BookingKey = "sandbox_checkout_enabled" | "live_booking_enabled";
+
+function bookingBoolean(envName: string, fromRegistry: boolean | undefined): boolean {
   const raw = process.env[envName];
-  if (raw === undefined || raw === "") {
-    // No env value and no registry value: refuse. bookingAllowed reports the absent key when this mode consults it.
-    if (fromRegistry === undefined) {
-      absentKeys.push(registryKey);
-      return false;
-    }
-    return fromRegistry;
-  }
+  // An absent registry value (undefined) reads as OFF. The refusal is reported at the seam (absentBookingKey), not here.
+  if (raw === undefined || raw === "") return fromRegistry === true;
   // Exact match, as the spec says: " true", "TRUE" and "1" are configuration faults, not accepted values.
   if (raw === "true") return true;
   if (raw === "false") return false;
@@ -2459,19 +2454,31 @@ export function resolveBookingSwitches(
 ): BookingSwitches {
   const envRef = process.env[BOOKING_ENV_VARS.sandboxDatabaseRef];
   const registryRef = (payments.sandbox_database_ref ?? "").trim();
-  const absentKeys: BookingSwitches["absentKeys"] = [];
   return {
-    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled, "sandbox_checkout_enabled", absentKeys),
-    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled, "live_booking_enabled", absentKeys),
+    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled),
+    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled),
     sandboxDatabaseRef: envRef !== undefined && envRef !== "" ? envRef : registryRef,
-    absentKeys,
   };
 }
 
-/** Reports an absent switch key, naming it, when the mode being booked consults that switch. Error level: a missing key on a payment
- *  switch is a configuration fault, and the booking is refused. */
-function reportAbsentBookingKey(switches: BookingSwitches, key: "sandbox_checkout_enabled" | "live_booking_enabled"): void {
-  if (!switches.absentKeys.includes(key)) return;
+/**
+ * The registry key behind the switch a booking mode reads, when neither its env var nor the settings source sets it (so the switch
+ * reads as OFF). Null when the switch has a value, or for a mode that has no switch. The refusal seam calls this to decide whether
+ * its one Sentry event names the absent key (reportAbsentBookingKey) or the ordinary switch-off refusal.
+ */
+export function absentBookingKey(mode: string | null | undefined, payments: Pick<GlobalSettings["payments"], BookingKey> = GLOBAL.payments): BookingKey | null {
+  const isSandbox = mode === "sandbox";
+  if (!isSandbox && mode !== "live") return null;
+  const envName = isSandbox ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const key: BookingKey = isSandbox ? "sandbox_checkout_enabled" : "live_booking_enabled";
+  const raw = process.env[envName];
+  if (raw !== undefined && raw !== "") return null;
+  return payments[key] === undefined ? key : null;
+}
+
+/** The one Sentry event for a refused booking whose switch key is absent: error level, naming the key. Call it only at the seam
+ *  that refuses the booking, and only when absentBookingKey returned the key, so one refusal is one event. */
+export function reportAbsentBookingKey(key: BookingKey): void {
   reportPaymentFault(new Error(`payments.${key} is absent from the settings source and its env var is unset; the booking switch is treated as off and the booking is refused`), {
     area: "settings_registry.booking",
     level: "error",
@@ -2510,14 +2517,9 @@ export function isProductionDeployment(): boolean {
  *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
  *  and S2 is sandbox-only. */
 export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
-  if (mode === "sandbox") {
-    reportAbsentBookingKey(switches, "sandbox_checkout_enabled");
-    return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
-  }
-  if (mode === "live") {
-    reportAbsentBookingKey(switches, "live_booking_enabled");
-    return switches.liveBookingEnabled;
-  }
+  // Pure: no event is sent from here. The refusal seam reports, once (absentBookingKey and reportAbsentBookingKey).
+  if (mode === "sandbox") return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
+  if (mode === "live") return switches.liveBookingEnabled;
   return false;
 }
 

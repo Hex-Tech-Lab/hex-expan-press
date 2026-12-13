@@ -3,7 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
 import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
-import { GLOBAL, PAYMENT_PROVIDERS, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
+import {
+  GLOBAL,
+  PAYMENT_PROVIDERS,
+  absentBookingKey,
+  isEnabledPaymentProvider,
+  reportAbsentBookingKey,
+} from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
@@ -246,11 +252,18 @@ async function handleCheckout(
     if (!bookable) {
       // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
       if (mode === "live" || mode === "sandbox") {
-        reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
-          area: CHECKOUT_AREA,
-          level: "warning",
-          tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
-        });
+        // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
+        // otherwise the switch-off warning. The predicates in checkout-helpers.ts are pure and send nothing.
+        const absentKey = absentBookingKey(mode, GLOBAL.payments);
+        if (absentKey) {
+          reportAbsentBookingKey(absentKey);
+        } else {
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
+            area: CHECKOUT_AREA,
+            level: "warning",
+            tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
+          });
+        }
       } else {
         // A gated product refused as not launched is a refused buyer too: reported at warning level, so the 403 is never silent.
         reportPaymentFault(new Error(`checkout refused: product '${product}' is not launched (checkout_mode=${mode ?? "null"})`), {
