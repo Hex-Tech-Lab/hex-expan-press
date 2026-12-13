@@ -6,6 +6,7 @@ import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts
 import { MatrixRouter } from "../../../infrastructure/matrix_router/matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../../../infrastructure/matrix_router/matrix_router_errors.ts";
 import { reportPaymentFault } from "../../../infrastructure/fault_reporter.ts";
+import { ESIGN_CONFIG } from "../../../config/esign.ts";
 
 // Test world only: the e-sign router reports through the shared fault reporter. The tests assert the report tags.
 vi.mock("../../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
@@ -113,6 +114,22 @@ describe("CompositeEsignAdapter", () => {
     expect(result.envelopeId).toBe("env_docusign");
     expect(primary.createEnvelope).toHaveBeenCalledWith(dummyCommand);
     expect(fallback.createEnvelope).toHaveBeenCalledWith(dummyCommand);
+  });
+
+  it("marks a failed provider down for the tracked e-sign breaker window, not MatrixRouter's built-in default (cubic, PR 170)", async () => {
+    const outage = Object.assign(new Error("Firma primary down (503)"), { status: 503 });
+    const markSpy = vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValue({ degraded: false });
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(outage) })],
+      ["docusign", createMockAdapter("docusign")],
+    ]);
+    const strategy: ProviderStrategy = { distribution: [{ provider: "firma", weight: 100 }], fallbacks: ["docusign"] };
+    await new CompositeEsignAdapter(strategy, adapterMap).createEnvelope(dummyCommand);
+    expect(markSpy).toHaveBeenCalledWith("esign", "global_esign", "firma", ESIGN_CONFIG.breaker_down_ms);
+    markSpy.mockClear();
+    adapterMap.get("firma")!.createEnvelope = vi.fn().mockRejectedValue(outage);
+    await new CompositeEsignAdapter(strategy, adapterMap, 60_000).createEnvelope(dummyCommand);
+    expect(markSpy).toHaveBeenCalledWith("esign", "global_esign", "firma", 60_000);
   });
 
   it("normalises provider names: a fallback spelled 'Firma' behind a failed primary 'firma' is not tried again (cubic P1, PR 170)", async () => {

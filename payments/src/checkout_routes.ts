@@ -43,6 +43,7 @@ export function validateRouting(
     else if (switches[provider]?.enabled !== true) errors.push(`provider_switched_off:${provider}`);
   }
   if (new Set(used).size !== used.length) errors.push("provider_listed_twice");
+  if (!Number.isSafeInteger(routing.breaker_down_ms) || routing.breaker_down_ms <= 0) errors.push("breaker_down_ms_invalid");
   if (new Set(used).size > 1 && !(routing.kyc_passed.whop && routing.kyc_passed.paddle)) {
     errors.push("second_provider_before_both_kyc");
   }

@@ -23,6 +23,16 @@ describe("phase 1 routing config (payments/config/routing.ts)", () => {
   });
 });
 
+describe("breaker window (cubic, PR 170)", () => {
+  it("the tracked routing config carries the breaker window and validation refuses a bad one", () => {
+    expect(PAYMENT_ROUTING.breaker_down_ms).toBe(15 * 60 * 1000);
+    expect(validateRouting()).not.toContain("breaker_down_ms_invalid");
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(validateRouting({ ...PAYMENT_ROUTING, breaker_down_ms: bad }), String(bad)).toContain("breaker_down_ms_invalid");
+    }
+  });
+});
+
 describe("checkoutRoutes, mode single", () => {
   it("offers only the primary when the product has its rail", () => {
     expect(checkoutRoutes([whop])).toEqual([{ provider: "whop", weight: 1 }]);

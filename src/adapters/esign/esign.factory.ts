@@ -3,6 +3,7 @@ import { FirmaAdapter } from "./firma.adapter.ts";
 import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
 import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
+import { ESIGN_CONFIG } from "../../config/esign.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
@@ -47,7 +48,9 @@ export class CompositeEsignAdapter implements EsignAdapter {
 
   constructor(
     private strategy: ProviderStrategy,
-    private adapterMap: Map<string, EsignAdapter>
+    private adapterMap: Map<string, EsignAdapter>,
+    // The breaker window comes from the tracked e-sign config, not MatrixRouter's built-in default (cubic, PR 170).
+    private breakerDownMs: number = ESIGN_CONFIG.breaker_down_ms,
   ) {}
 
   private resolveAdapter(name: string): EsignAdapter {
@@ -93,7 +96,7 @@ export class CompositeEsignAdapter implements EsignAdapter {
         failed.set(providerName, err);
         // markProviderDown does not throw on a failed Redis write: it returns degraded and logs a warning only. A degraded
         // result must be reported here, or the breaker silently fails open and the next request goes to the same provider.
-        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
+        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName, this.breakerDownMs).catch((markErr: unknown) => {
           reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
           return null;
         });
