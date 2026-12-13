@@ -4,6 +4,7 @@
 **Date:** 2026-10-15
 **Supersedes (in part):** the "NO subdomains" rule in archived ADR 0030 (`docs/_archive/legacy_adrs/0030-domain-architecture-subpaths.md`) and locked decision 5 of the 2026-09-14 handover (`data/intel/THOS_2026-09-14_payment_rails.md` §2). Those rules still stand for creator pages: per-creator subdomains remain forbidden. This ADR adds one checkout hostname, `pay.expanpress.com`, because provider reviews work at hostname level and one fixed hostname is reviewed once for every provider. The earlier practice of linking Buy buttons to `/api/billing/checkout` on the main site is also replaced.
 **Superseded-by:** —
+**Amended:** 2026-12-13 (sandbox and KYC checkout domain, below)
 
 ## Context
 
@@ -26,6 +27,18 @@ Payment providers review the URL they approve. Paddle (and any other rail) asks 
 - Standing rule: a new provider SDK is added only to the `pay.` build surface, and a PR that imports one elsewhere fails review.
 - Known gap: providers currently in use are hosted-redirect checkouts, so no overlay SDK is loaded yet. "Loads the active provider overlay" from the founder's note is therefore not implemented in PR 2a. It is recorded here so the first overlay provider is held to Decision 2.
 - Failure mode to watch: the `pay.` host must not be able to start a charge for a product whose consent gate is closed. The consent check stays on the server route (see ADR 0060), not on the page.
+
+## Amendment 2026-12-13: sandbox and KYC checkout domain
+
+**Decision record:** the founder ruled on 2026-12-13 that sandbox and KYC work always lands in the test database, never in production. The founder delegated the domain choice to the coordinating Claude session the same day, which chose this option.
+
+1. **`pay.expanpress.com` stays the only LIVE checkout origin.** Live sales, and every live provider submission, use it alone (Decision 1 is unchanged for live).
+2. **`pay-test.expanpress.com` is the sandbox and KYC checkout origin.** It is served by its own Vercel project (`hex-pay-sandbox`) and always reads and writes the test database (`hex-expan-test`). A provider's sandbox or KYC review, including the Whop KYC sample sale, is pointed at `pay-test.expanpress.com`.
+3. **The two never share a database.** Production and Preview deployments of `hex-expan-press` use the production database and cannot book sandbox sales: sandbox checkout is off there and the sandbox database guard (I1) names no production database. On `pay-test`, the guard names the test database and live booking is off.
+4. **Same host rules as `pay.`.** `pay-test.expanpress.com` gets the pay-host boundary of Decision 3 and the `Disallow: /` robots rule of Decision 6. Until `proxy.ts` knows the host, it is treated as neither the pay host nor the main host; that gap is a finding to close before the KYC sale.
+5. **Sandbox deployment class.** The booking rule refuses sandbox sales on any deployment whose `VERCEL_ENV` is `production`. `pay-test` therefore serves a non-production Vercel environment (a custom environment or a branch domain), so the refusal stays a plain safety guard and is not loosened in code.
+
+**Consequences.** A provider sees two hostnames: `pay-test` for sandbox review and `pay` for live approval. The industry norm (separate sandbox and live endpoints on separate data, for example a provider's own sandbox API host) is followed. The cost is one more host to keep in step with `pay.` (legal pages, footer, robots).
 
 ## Sources
 
