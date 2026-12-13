@@ -5,7 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createSsrClient } from "../../../src/lib/supabase-ssr";
 import { clearPortalCookies, getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { EnvSettingsAdapter } from "../../../../src/adapters/settings/env_settings.adapter";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { selectCreatorProduct, type CreatorProductRef } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { toError } from "../../../src/lib/error-reporting";
@@ -43,26 +43,29 @@ export async function signOutAction(): Promise<void> {
  * kind, supersession resolved across the creator's complete history, and C2
  * approving the product's CURRENT release hash. Firma errors surface as
  * dashboard error params, never as raw exceptions.
+ *
+ * The book is the form's `productId` (ADR 0065 / audit C-01). It is re-checked
+ * against the caller's own products; with several books and no valid choice the
+ * action redirects back to the dashboard picker and creates nothing.
  */
-export async function startPublisherAgreementAction(): Promise<void> {
+export async function startPublisherAgreementAction(formData?: FormData): Promise<void> {
   const session = await getVerifiedPortalSession();
   if (!session) redirect("/creator/signin");
   const { supabase, user } = session;
 
-  // Every portal status surface reads the PRIMARY product, so the C3 envelope may only be created for it.
-  const { product: primary, error: productError } = await resolvePrimaryProduct<{
-    id: string;
-    creator_id: string | null;
-    release_sha256: string | null;
-  }>(supabase, "id, creator_id, release_sha256");
-  if (productError) {
-    console.error("[dashboard] products query failed:", productError.message);
-    Sentry.captureException(toError(productError), { tags: { surface: "dashboard", query: "products" } });
+  const selection = await selectCreatorProduct<CreatorProductRef & { creator_id: string | null; release_sha256: string | null }>(
+    supabase,
+    "creator_id, release_sha256",
+    formData ? String(formData.get("productId") ?? "") : null,
+  );
+  if (selection.kind === "error") {
+    console.error("[dashboard] products query failed:", selection.error.message);
+    Sentry.captureException(toError(selection.error), { tags: { surface: "dashboard", query: "products" } });
     redirect("/creator/dashboard?error=load_failed");
   }
-  if (!primary || !primary.id) {
-    redirect("/creator/dashboard?error=no_product");
-  }
+  if (selection.kind === "none") redirect("/creator/dashboard?error=no_product");
+  if (selection.kind === "choose" || selection.kind === "not_found") redirect("/creator/dashboard?error=choose_product");
+  const primary = selection.product;
 
   // Creator-wide read: a successor on any product of this creator can supersede a row here.
   // A read error or a truncated history (safety cap) fails closed.

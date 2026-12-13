@@ -31,6 +31,8 @@ export interface ReviewClientProps {
   saved: Record<string, SavedAnswer>;
   pdfUrl: string | null;
   bookTitle: string;
+  /** Consents link for this book: "/creator/consents" plus "?product=<id>" for a multi-book creator. */
+  consentsHref: string;
 }
 
 type PdfDoc = {
@@ -53,7 +55,7 @@ const KIND_LABEL: Record<string, string> = {
   premise: "Premise",
 };
 
-export default function ReviewClient({ items, saved, pdfUrl, bookTitle }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, bookTitle, consentsHref }: ReviewClientProps) {
   const reduced = useReducedMotion();
 
   const firstOpen = items.findIndex((it) => !saved[it.id]);
@@ -348,7 +350,7 @@ export default function ReviewClient({ items, saved, pdfUrl, bookTitle }: Review
             Thank you — your manuscript review is done. Continue to the legal consents to move your book toward release.
           </p>
           <Link
-            href="/creator/consents"
+            href={consentsHref}
             className="mt-5 inline-flex min-h-11 items-center rounded-[10px] bg-[#2B2520] px-6 text-[length:var(--font-size-base)] font-semibold text-[#FAF7F2] no-underline transition-colors hover:bg-[#3d352d]"
           >
             Continue to consents →

@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { selectCreatorProduct, type CreatorProductRef } from "../../../src/lib/creator-product";
 import { clientIp } from "../../../src/lib/client-ip";
 import { consentTextVersion } from "../../../../payments/src/settings_registry.ts";
 
@@ -43,11 +43,22 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: "Please type your full legal name — first and last name, as in your passport." };
   }
 
-  const { product, error: productError } = await resolvePrimaryProduct<{ id: string; release_sha256: string | null }>(
+  // The consent binds to the book the form names (hidden productId, ADR 0065). The selection is
+  // re-checked here against the caller's own products; a foreign or missing id never reaches the RPC.
+  const selection = await selectCreatorProduct<CreatorProductRef & { release_sha256: string | null }>(
     session.supabase,
-    "id, release_sha256",
+    "release_sha256",
+    String(formData.get("productId") ?? ""),
   );
-  if (productError || !product) return { error: "No product is linked to your account yet — contact support@expanpress.com." };
+  if (selection.kind === "error") {
+    console.error("[consents] products query failed:", selection.error.message);
+    return { error: "Could not record your consent — please try again." };
+  }
+  if (selection.kind === "none") return { error: "No product is linked to your account yet — contact support@expanpress.com." };
+  if (selection.kind === "choose" || selection.kind === "not_found") {
+    return { error: "Choose the book you are signing for, then sign again." };
+  }
+  const product = selection.product;
 
   // C2 approves a specific release PDF — it must bind to that file's real hash
   // (the submit_consent RPC enforces the same rule). C1 has no document.

@@ -49,7 +49,11 @@ export interface DashboardClientProps {
   hasC3: boolean;
   journeyActive: number;
   /** Dashboard ?error= param from a failed Step 3 Server Action redirect. */
-  actionError?: "credits" | "esign" | "no_product" | "load_failed";
+  actionError?: "credits" | "esign" | "no_product" | "load_failed" | "choose_product";
+  /** The book this dashboard is bound to; the Step 3 form sends it as productId (audit C-01). */
+  productId: string | null;
+  /** "" for a single-book creator, or "?product=<id>" so the step links keep the chosen book. */
+  scopeQuery: string;
 }
 
 const ACTION_ERROR_COPY: Record<NonNullable<DashboardClientProps["actionError"]>, string> = {
@@ -57,6 +61,7 @@ const ACTION_ERROR_COPY: Record<NonNullable<DashboardClientProps["actionError"]>
   esign: "Something went wrong starting your agreement — please try again.",
   no_product: "No product is linked to your account yet — contact support@expanpress.com.",
   load_failed: "We could not load your agreement status. Please reload. If it keeps happening, contact support.",
+  choose_product: "Choose the book you want to continue with, then try again.",
 };
 
 const JOURNEY_LABELS = ["Bio & Content", "Legal & Assets", "Revenue & Publish"];
@@ -82,6 +87,8 @@ export default function DashboardClient({
   hasC3,
   journeyActive,
   actionError,
+  productId,
+  scopeQuery,
 }: DashboardClientProps) {
   const [iconsReady, setIconsReady] = useState(false);
   const reduced = useReducedMotion();
@@ -115,7 +122,7 @@ export default function DashboardClient({
       num: "Step 1",
       title: "Manuscript & Quote Review",
       desc: "Review quotes, confirm facts, and verify figures in your manuscript draft with the interactive page-flip reader.",
-      href: "/creator/review/",
+      href: `/creator/review/${scopeQuery}`,
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
@@ -125,7 +132,7 @@ export default function DashboardClient({
       num: "Step 2",
       title: "Accuracy & Release Consents (C1 & C2)",
       desc: "Confirm factual accuracy of your answers (C1) and sign release approval for publication of the completed book (C2).",
-      href: "/creator/consents/",
+      href: `/creator/consents/${scopeQuery}`,
       status: step2Done ? "Completed & Signed" : "Legal Consents",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
@@ -135,7 +142,7 @@ export default function DashboardClient({
       num: "Step 3",
       title: "Publisher Agreement (C3)",
       desc: "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
-      href: "/creator/consents/",
+      href: `/creator/consents/${scopeQuery}`,
       status: step3Done ? "Executed" : "Publishing Terms",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",
@@ -269,6 +276,7 @@ export default function DashboardClient({
                 transition={{ duration: 0.5, ease: EASE, delay: 0.34 + i * 0.09 }}
                 className="neu-card mb-3.5 block rounded-xl p-(--space-5) transition-shadow hover:shadow-[0_4px_12px_rgba(43,37,32,0.05)]"
               >
+                <input type="hidden" name="productId" value={productId ?? ""} />
                 <Step3SubmitButton>{body}</Step3SubmitButton>
                 <a
                   href={step.href}

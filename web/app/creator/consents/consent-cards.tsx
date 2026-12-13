@@ -20,6 +20,10 @@ const EMPTY: ConsentFormState = {};
 
 export interface ConsentCardsProps {
   bookTitle: string;
+  /** The book these consents bind to (sent as the hidden productId field, audit C-01). */
+  productId: string;
+  /** "" for a single-book creator, or "?product=<id>" so the back link keeps the chosen book. */
+  scopeQuery: string;
   hasC1: boolean;
   hasC2: boolean;
   hasC3: boolean;
@@ -67,6 +71,7 @@ function ConsentFormCard({
   done,
   state,
   formAction,
+  productId,
 }: {
   kindValue: string;
   label: string;
@@ -75,6 +80,7 @@ function ConsentFormCard({
   done: boolean;
   state: ConsentFormState;
   formAction: (fd: FormData) => void;
+  productId: string;
 }) {
   return (
     <m.section
@@ -99,6 +105,7 @@ function ConsentFormCard({
       ) : (
         <form action={formAction} className="mt-3">
           <input type="hidden" name="kind" value={kindValue} />
+          <input type="hidden" name="productId" value={productId} />
           <label htmlFor={`typedName-${kindValue}`} className="block text-[length:var(--font-size-sm)] font-semibold text-[#2B2520]">
             Type your full legal name to sign
           </label>
@@ -122,7 +129,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3 }: ConsentCardsProps) {
+export default function ConsentCards({ bookTitle, productId, scopeQuery, hasC1, hasC2, hasC3 }: ConsentCardsProps) {
   const router = useRouter();
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -159,6 +166,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3 }: Consent
         done={!!c1Done}
         state={c1State}
         formAction={c1Action}
+        productId={productId}
       />
 
       <ConsentFormCard
@@ -174,6 +182,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3 }: Consent
         done={!!c2Done}
         state={c2State}
         formAction={c2Action}
+        productId={productId}
       />
 
       <AnimatePresence>
@@ -199,6 +208,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3 }: Consent
                   action={startPublisherAgreementAction}
                   className="mt-3"
                 >
+                  <input type="hidden" name="productId" value={productId} />
                   <SubmitButton idle="Open the agreement →" busy="Opening agreement…" className="disabled:opacity-60" />
                 </form>
               </>
@@ -210,7 +220,7 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3 }: Consent
       <m.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.4, ease: EASE, delay: 0.2 } }} className="mt-7">
         <m.div whileHover={{ y: -2, transition: { duration: 0.2, ease: "easeOut" } }} className="inline-block">
           <Link
-            href="/creator/dashboard"
+            href={`/creator/dashboard${scopeQuery}`}
             className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[#EADFD1] bg-[#FFFDF9] px-5 text-[length:var(--font-size-sm)] font-semibold text-[#6E5F53] no-underline shadow-[0_1px_3px_rgba(43,37,32,0.04)] transition-colors hover:bg-[#F3ECDF] hover:text-[#2B2520]"
           >
             ← Back to dashboard

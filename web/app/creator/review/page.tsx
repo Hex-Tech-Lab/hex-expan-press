@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import { getPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { selectCreatorProduct, productScopeQuery, type CreatorProductRef } from "../../../src/lib/creator-product";
+import ProductPicker from "../product-picker";
 import ReviewClient from "./review-client";
 
 export const metadata: Metadata = {
@@ -28,26 +29,49 @@ export interface ReviewItemView {
  * the caller's RLS identity: their product, its review items, their own
  * saved answers. The private review PDF is exposed only as a short-lived
  * signed URL created server-side from product.release_path.
+ *
+ * The book is the `product` query parameter (audit C-01). With several books and no
+ * valid choice the page shows the picker; it never serves another book's review.
  */
-export default async function ReviewPage() {
+export default async function ReviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ product?: string }>;
+}) {
   const session = await getPortalSession();
   if (!session) {
     redirect("/creator/signin");
   }
   const { supabase } = session;
 
-  const productRes = await resolvePrimaryProduct<{ id: string; slug: string; title: string; release_path: string | null }>(
+  const params = await searchParams;
+  const selection = await selectCreatorProduct<CreatorProductRef & { release_path: string | null }>(
     supabase,
-    "id, slug, title, release_path",
+    "release_path",
+    params.product,
   );
 
-  const product = productRes.product;
-  if (productRes.error || !product) {
+  if (selection.kind === "choose" || selection.kind === "not_found") {
+    return (
+      <ProductPicker
+        title={selection.kind === "choose" ? "Choose the book to review" : "That book isn't in your account"}
+        body="Each book has its own review. Pick the one you want to review."
+        basePath="/creator/review"
+        products={selection.products}
+      />
+    );
+  }
+  if (selection.kind === "error") {
+    console.error("[review] products query failed:", selection.error.message);
+  }
+
+  const product = selection.kind === "selected" ? selection.product : null;
+  if (selection.kind === "error" || !product) {
     return (
       <ReviewNotice
-        title={productRes.error ? "We couldn't load your review." : "No review assigned to your account yet."}
+        title={selection.kind === "error" ? "We couldn't load your review." : "No review assigned to your account yet."}
         body={
-          productRes.error
+          selection.kind === "error"
             ? "This looks like a temporary problem on our side — your work is safe. Please reload in a moment."
             : "Once your manuscript review is prepared, it will appear here."
         }

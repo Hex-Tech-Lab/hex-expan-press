@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { getPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { selectCreatorProduct, productScopeQuery, type CreatorProductRef } from "../../../src/lib/creator-product";
+import ProductPicker from "../product-picker";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { toError } from "../../../src/lib/error-reporting";
@@ -38,13 +39,13 @@ function computeJourneyStep(state: { hasC1: boolean; hasC2: boolean; hasC3: bool
   return state.hasC3 ? 2 : state.hasC1 && state.hasC2 ? 1 : 0;
 }
 
-const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed"] as const;
+const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "choose_product"] as const;
 type ActionError = (typeof ACTION_ERRORS)[number];
 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; product?: string }>;
 }) {
   // Single auth path: ssr-format HttpOnly cookie -> locally verified JWT (>60s TTL) or auth.getUser() fallback.
   const session = await getPortalSession();
@@ -61,16 +62,30 @@ export default async function DashboardPage({
 
   const { user, supabase } = session;
 
-  // Profile and primary product resolved first
-  const [profileRes, productRes] = await Promise.all([
+  // Profile and the selected book (audit C-01: the book is the `product` param, never the first one).
+  const [profileRes, selection] = await Promise.all([
     supabase.from("profiles").select("full_name, email").eq("user_id", user.id).maybeSingle(),
-    resolvePrimaryProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(
+    selectCreatorProduct<CreatorProductRef & { creator_id: string | null; release_sha256: string | null }>(
       supabase,
-      "id, creator_id, release_sha256",
+      "creator_id, release_sha256",
+      params.product,
     ),
   ]);
 
-  const product = productRes.product;
+  if (selection.kind === "choose" || selection.kind === "not_found") {
+    return (
+      <ProductPicker
+        title={selection.kind === "choose" ? "Choose the book for your dashboard" : "That book isn't in your account"}
+        body="Each book has its own steps, review and consents. Pick the one you want to work on."
+        basePath="/creator/dashboard"
+        products={selection.products}
+      />
+    );
+  }
+
+  const product = selection.kind === "selected" ? selection.product : null;
+  const scopeQuery = productScopeQuery(selection);
+  const productRes = { error: selection.kind === "error" ? selection.error : null };
 
   // Review items scoped to the primary product; consents are read creator-wide so supersession
   // resolves the same way checkout resolves it (see portalConsentState).
@@ -172,6 +187,8 @@ export default async function DashboardPage({
         hasC3={hasC3}
         journeyActive={journeyActive}
         actionError={clientActionError}
+        productId={product?.id ?? null}
+        scopeQuery={scopeQuery}
       />
     </>
   );

@@ -151,7 +151,8 @@ product_slug: { min_length: number; max_length: number; separator: string };
      *  No retry can succeed, so the sale is answered 422 and quarantined, not retried. Config refusals (401, 403) stay retryable. */
     address_rejected_status: number;
   };
-  portal: { jwt_clock_skew_retry_delay_ms: number };
+  /** Creator portal. max_products_per_creator bounds the product list a creator picks from; above it the portal fails closed. */
+  portal: { jwt_clock_skew_retry_delay_ms: number; max_products_per_creator: number };
   consent: { text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
@@ -280,7 +281,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     concurrent_request_error_name: "concurrent_idempotent_requests",
     address_rejected_status: 422,
   },
-  portal: { jwt_clock_skew_retry_delay_ms: 350 },
+  portal: { jwt_clock_skew_retry_delay_ms: 350, max_products_per_creator: 50 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
     text_version: "v1.1",
@@ -645,6 +646,12 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
   }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
+}
+
+/** portal.max_products_per_creator from the loaded registry; a non-integer or out-of-range value falls back to the default. */
+export function maxProductsPerCreator(): number {
+  const v = GLOBAL.portal?.max_products_per_creator;
+  return intInRange(v, 1, 500) ? v : DEFAULT_GLOBAL.portal.max_products_per_creator;
 }
 
 /** Clamp a raw jwt_clock_skew_retry_delay_ms into [250,500]; non-finite/missing -> 350. */
