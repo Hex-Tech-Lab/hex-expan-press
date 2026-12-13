@@ -1,12 +1,12 @@
 /**
  * Defect-vector classifier for harvested bot findings. V1-V10 map to the vector headings in
- * cubic-lessons.md; "new" means no keyword hit. Pure: no I/O.
+ * CUBIC_VECTOR_LEDGER.md; "new" means no keyword hit. Pure: no I/O.
  */
 
 export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "new";
 
 /**
- * Keyword heuristics for V1-V10 (see the vector headings in cubic-lessons.md). The
+ * Keyword heuristics for V1-V10 (see the vector headings in CUBIC_VECTOR_LEDGER.md). The
  * best-scoring vector wins; ties go to the lower number; no hit gives "new".
  */
 const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
