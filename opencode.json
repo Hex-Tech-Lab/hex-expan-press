@@ -108,7 +108,8 @@
     "openrouter": {
       "options": {
         "headers": {
-          "X-Title": "OC-hex-expan"
+          "X-Title": "OC-hex-expan",
+          "HTTP-Referer": "https://github.com/Hex-Tech-Lab/hex-expan-press"
         }
       },
       "models": {
