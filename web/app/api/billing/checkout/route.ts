@@ -7,6 +7,7 @@ import {
   GLOBAL,
   PAYMENT_PROVIDERS,
   absentBookingKey,
+  invalidBookingEnv,
   isEnabledPaymentProvider,
   reportAbsentBookingKey,
 } from "../../../../../payments/src/settings_registry";
@@ -255,8 +256,11 @@ async function handleCheckout(
       if (mode === "live" || mode === "sandbox") {
         // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
         // otherwise the switch-off warning. The predicates in checkout-helpers.ts are pure and send nothing.
+        // An invalid switch value was already reported where it was read (booking_env_invalid), so that report is the one event.
         const absentKey = absentBookingKey(mode, GLOBAL.payments);
-        if (absentKey) {
+        if (invalidBookingEnv(mode) !== null) {
+          // Already reported by resolveBookingSwitches; nothing more to send.
+        } else if (absentKey) {
           reportAbsentBookingKey(absentKey);
         } else {
           reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {

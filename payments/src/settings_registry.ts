@@ -2479,6 +2479,19 @@ export function absentBookingKey(mode: string | null | undefined, payments: Pick
   return payments[key] === undefined ? key : null;
 }
 
+/**
+ * The env var behind a booking mode's switch when it holds a value other than exactly "true" or "false". Null when it is unset,
+ * valid, or for a mode with no switch. resolveBookingSwitches has already reported that value (booking_env_invalid, error level),
+ * so the refusal seam calls this to send no second event for the same refused checkout (cubic P2, PR 170).
+ */
+export function invalidBookingEnv(mode: string | null | undefined): string | null {
+  if (mode !== "sandbox" && mode !== "live") return null;
+  const envName = mode === "sandbox" ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const raw = process.env[envName];
+  if (raw === undefined || raw === "" || raw === "true" || raw === "false") return null;
+  return envName;
+}
+
 /** The one Sentry event for a refused booking whose switch key is absent: error level, naming the key. Call it only at the seam
  *  that refuses the booking, and only when absentBookingKey returned the key, so one refusal is one event. */
 export function reportAbsentBookingKey(key: BookingKey): void {
