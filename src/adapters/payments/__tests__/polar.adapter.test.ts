@@ -19,7 +19,7 @@ function signed(payload: string) {
 const refund = (data: Record<string, unknown>) =>
   JSON.stringify({ type: "refund.created", data: { id: "rf_1", order_id: "ord_1", amount: 3500, tax_amount: 400, status: "succeeded", created_at: "2026-09-30T00:00:00.000Z", ...data } });
 
-async function parse(body: string) {
+function parse(body: string) {
   vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
   return new PolarAdapter().parseAndValidateWebhook(signed(body), body);
 }
@@ -94,7 +94,7 @@ describe("PolarAdapter webhook replay window", () => {
     return { "webhook-id": id, "webhook-timestamp": tsStr, "webhook-signature": `v1,${sig}` };
   }
 
-  async function parseWithTs(payload: string, ts: number | string) {
+  function parseWithTs(payload: string, ts: number | string) {
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     return new PolarAdapter().parseAndValidateWebhook(signedWithTs(payload, ts), payload);
   }
@@ -188,7 +188,15 @@ describe("PolarAdapter internal errors stay retryable", () => {
   it("a non-schema exception during parse returns 500, not a terminal 400", async () => {
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     const body = refund({});
-    const spy = vi.spyOn(JSON, "parse").mockImplementationOnce(() => { throw new Error("transient internal failure"); });
+    // The official SDK parses the verified body first (call 1) and wraps its own parse failures, so the
+    // internal failure is injected on the adapter's own parse (call 2).
+    const realParse = JSON.parse;
+    let calls = 0;
+    const spy = vi.spyOn(JSON, "parse").mockImplementation((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+      calls += 1;
+      if (calls === 2) throw new Error("transient internal failure");
+      return realParse(text, reviver);
+    });
     const res = await new PolarAdapter().parseAndValidateWebhook(signed(body), body);
     spy.mockRestore();
     expect(res.isValid).toBe(false);
