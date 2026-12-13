@@ -1,0 +1,20 @@
+.claude/hooks/test-redact-env.sh
+  s_29893055f88353::t_a2ddb168d3bb9c 16-19
+  s_29893055f88353::t_97457af5a3d238 24-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e417093da5249db9178279ae4b864e602b8306be",
+  "prompts": {},
+  "sessions": {
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
