@@ -8,7 +8,6 @@ import {
   PAYMENT_PROVIDERS,
   absentBookingKey,
   isEnabledPaymentProvider,
-  paymentProviderSetting,
   reportAbsentBookingKey,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
@@ -28,6 +27,7 @@ import {
   isHouseProduct,
   jsonError,
   liveAllowed,
+  liveRailReadinessProblem,
   parseBuyerQuery,
   parsePostBody,
   resolvePaddleOverlay,
@@ -429,22 +429,15 @@ async function handleCheckout(
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
   }
 
-  // Live gate (Items 1 & 2): a live checkout may only go to a provider that is explicitly in live mode AND has passed KYC.
-  // Sandbox checkouts are unaffected so pre-KYC sandbox testing continues to work.
-  if (resolvedProduct.checkout_mode === "live") {
-    const provider = selectedRail.provider;
-    const providerMode = paymentProviderSetting(provider)?.provider_mode;
-    const kycPassed = (PAYMENT_ROUTING.kyc_passed as Record<string, boolean | undefined>)[provider] === true;
-    if (providerMode !== "live" || !kycPassed) {
-      console.error(
-        `[billing/checkout] live checkout refused for '${product}': routed provider '${provider}' is not live-ready (provider_mode=${providerMode ?? "unset"}, kyc_passed=${kycPassed})`,
-      );
-      reportPaymentFault(
-        new Error(`checkout refused: live checkout requires provider '${provider}' in live mode with kyc_passed=true`),
-        { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider } },
-      );
-      return noActiveRailResponse();
-    }
+  const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
+  if (liveProblem) {
+    console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
+    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), {
+      area: CHECKOUT_AREA,
+      level: "error",
+      tags: { path: "live_provider_not_ready", provider: selectedRail.provider },
+    });
+    return noActiveRailResponse();
   }
 
   // The label the buyer saw must be the rail that is charged. A rail set that changed since the page rendered (a rail added,

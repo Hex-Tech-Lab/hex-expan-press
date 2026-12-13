@@ -94,6 +94,19 @@ export function liveAllowed(): boolean {
   return bookingAllowed("live", resolveBookingSwitches(GLOBAL.payments));
 }
 
+/** Live gate (Items 1 & 2): returns readiness details when a live checkout's routed provider is not in live mode with kyc_passed=true. */
+export function liveRailReadinessProblem(
+  checkoutMode: string | null | undefined,
+  provider: string,
+  kycPassedMap: Record<string, boolean | undefined>,
+): { providerMode: string; kycPassed: boolean } | null {
+  if (checkoutMode !== "live") return null;
+  const providerMode = paymentProviderSetting(provider)?.provider_mode;
+  const kycPassed = kycPassedMap[provider] === true;
+  if (providerMode === "live" && kycPassed) return null;
+  return { providerMode: providerMode ?? "unset", kycPassed };
+}
+
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   return paymentProviderSetting(provider) ?? defaults[provider];
