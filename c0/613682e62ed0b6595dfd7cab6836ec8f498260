@@ -1,0 +1,25 @@
+payments/src/delivery.ts
+  s_be6de06bdbcac2::t_433a873dc61031 636-640
+payments/test/delivery.test.ts
+  s_be6de06bdbcac2::t_1889ffb3c639ae 242-264
+web/e2e/paddle-sandbox-overlay.spec.ts
+  s_be6de06bdbcac2::t_5c8ef656ceb116 13-14,21-33,115,126,133-137,144,169,178,183,224,276,302,340-341,354-355,358-359,364-372,397-436
+web/playwright.config.ts
+  s_be6de06bdbcac2::t_cc18e34fbf6d43 7,71,76-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c0613682e62ed0b6595dfd7cab6836ec8f498260",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
