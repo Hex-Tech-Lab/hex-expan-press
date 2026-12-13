@@ -13,7 +13,6 @@ const WEB = new URL("../", import.meta.url).pathname;
 function declaredHost(file: string, name = "PAY_HOST"): string | undefined {
   return readFileSync(join(WEB, file), "utf8").match(new RegExp(`const ${name} = "([^"]+)";`))?.[1];
 }
-const declaredPayHost = (file: string) => declaredHost(file);
 
 describe("legacy redirects never answer on the pay host (F-05, ADR 0061)", () => {
   it("next.config.ts and proxy.ts import both pay hosts from src/lib/pay-hosts.ts and declare no host literal of their own", () => {
