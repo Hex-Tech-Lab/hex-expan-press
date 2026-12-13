@@ -1,0 +1,19 @@
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_be6de06bdbcac2::t_0b0e5a68d63535 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5a382d27a9970fb7f7276c065be5bfb07f658a1c",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
