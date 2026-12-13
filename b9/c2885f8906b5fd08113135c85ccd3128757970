@@ -1,0 +1,64 @@
+payments/src/settings_registry.ts
+  s_0e99959cd74c50::t_bab839e39fe325 154-155
+  s_0e99959cd74c50::t_8845c15c6dda04 651-656
+  s_0e99959cd74c50::t_8d2b95ef599eb8 284
+web/src/lib/creator-product.ts
+  s_0e99959cd74c50::t_37b009cf3062fc 1-120
+web/app/creator/consents/page.tsx
+  s_0e99959cd74c50::t_634a563fe4d9ee 5,10,25-27,29-33,39,41,43-44,46-48,56-73,75,93-94
+web/app/creator/dashboard/page.tsx
+  s_0e99959cd74c50::t_91f1b0d26292b8 65-66,68,70-71,75-88
+  s_0e99959cd74c50::t_161e8905a4a301 190-191
+  s_0e99959cd74c50::t_caa9b80d3059a5 42
+  s_0e99959cd74c50::t_9f4bf3aed66eac 48
+  s_0e99959cd74c50::t_2e8385eb494e18 4-5
+web/app/creator/consents/actions.ts
+  s_0e99959cd74c50::t_29ba662fb4904b 46-47,50-51,53-61
+  s_0e99959cd74c50::t_55686547f8fe22 7
+  s_0e99959cd74c50::t_3c87d875b0701c 48
+web/app/creator/consents/consent-cards.tsx
+  s_0e99959cd74c50::t_19682b0539bd47 185
+  s_0e99959cd74c50::t_ca42492a1e9aed 108
+  s_0e99959cd74c50::t_a3ccd558cd6c48 23-26
+  s_0e99959cd74c50::t_eba8450d1ec18e 223
+  s_0e99959cd74c50::t_b90888c0c9ed21 74,83
+  s_0e99959cd74c50::t_262694aaad3f86 132
+  s_0e99959cd74c50::t_4be154f50e90ce 211
+  s_0e99959cd74c50::t_88e08eee174fb9 169
+web/app/creator/product-picker.tsx
+  s_0e99959cd74c50::t_86f47563a6bfab 1-38
+web/app/creator/dashboard/dashboard-client.tsx
+  s_0e99959cd74c50::t_716de62cc6e9aa 135
+  s_0e99959cd74c50::t_f6353d0e3a5359 52-56,64
+  s_0e99959cd74c50::t_de59e3912bad8e 145
+  s_0e99959cd74c50::t_3b8e2817b258e7 90-91
+  s_0e99959cd74c50::t_c9603c5ef783bd 125
+  s_0e99959cd74c50::t_757fbc071bcd3c 279
+web/app/creator/review/review-client.tsx
+  s_0e99959cd74c50::t_f0ddcb1f01a107 34-35
+  s_0e99959cd74c50::t_2098a842efd4f2 58
+  s_0e99959cd74c50::t_f031a7471c94f2 353
+web/app/creator/review/page.tsx
+  s_0e99959cd74c50::t_612b256242d4a4 6-7
+  s_0e99959cd74c50::t_7d25544de2e6d4 47-48,50-51,54-69,72,74
+  s_0e99959cd74c50::t_da1948b76e772c 32-34,36-40
+web/app/creator/dashboard/actions.ts
+  s_0e99959cd74c50::t_537408b724721e 46-49,51,56-63,66-68
+  s_0e99959cd74c50::t_dc23feeb78777a 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9c2885f8906b5fd08113135c85ccd3128757970",
+  "prompts": {},
+  "sessions": {
+    "s_0e99959cd74c50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21b00acc-7513-46d6-9a35-038af7845be2",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
