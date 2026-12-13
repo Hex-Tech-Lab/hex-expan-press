@@ -147,7 +147,11 @@ describe("billing webhook handler: edge branches", () => {
     );
     expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts).toHaveLength(1);
-    expect(state.inserts[0]).toMatchObject({ event: "WEBHOOK_TERMINAL_REJECT" });
+    expect(state.inserts[0]).toMatchObject({
+      op: "upsert",
+      event: "WEBHOOK_TERMINAL_REJECT",
+      idempotency_key: expect.stringMatching(/^WEBHOOK_TERMINAL_REJECT:unknown:[0-9a-f]{64}$/),
+    });
   });
 
   it("uses reason 'unknown' and handles malformed JSON in auditContext for non-Error 503 and 422 throws", async () => {
@@ -181,7 +185,9 @@ describe("billing webhook handler: edge branches", () => {
     );
     expect(res422.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts[0]).toMatchObject({
+      op: "upsert",
       event: "WEBHOOK_TERMINAL_REJECT",
+      idempotency_key: expect.stringMatching(/^WEBHOOK_TERMINAL_REJECT:paddle:[0-9a-f]{64}$/),
       details: { provider: "paddle", reason: "unknown" },
     });
   });

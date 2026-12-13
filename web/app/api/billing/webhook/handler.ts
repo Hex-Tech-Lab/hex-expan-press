@@ -288,7 +288,15 @@ async function terminalAck(
   endpointProvider: string | undefined,
   deadlineAt: number,
 ): Promise<NextResponse> {
-  const recorded = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", endpointProvider);
+  const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
+  const recorded = await auditTerminalBounded(
+    headers,
+    bodyBuffer,
+    reason,
+    "WEBHOOK_TERMINAL_REJECT",
+    endpointProvider,
+    `WEBHOOK_TERMINAL_REJECT:${endpointProvider ?? "unknown"}:${payloadSha256}`,
+  );
   if (!recorded) {
     await audit503({ ...auditContext(headers, bodyBuffer.toString("utf8"), endpointProvider), reason: "terminal_reject_unrecorded" }, deadlineAt);
     return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });

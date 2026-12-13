@@ -37,10 +37,11 @@ vi.mock("@supabase/supabase-js", () => ({
             const insertResult = Promise.resolve({ error: supa.auditInsertError });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
           },
-          // flagRefundForManualReview upserts on idempotency_key (20261004001000)
-          upsert: async (row: Record<string, unknown>) => {
+          // flagRefundForManualReview + writeTerminalAudit upsert on idempotency_key (20261004001000)
+          upsert: (row: Record<string, unknown>) => {
             supa.auditInserts.push(row);
-            return { error: supa.auditInsertError };
+            const upsertResult = Promise.resolve({ error: supa.auditInsertError });
+            return Object.assign(upsertResult, { abortSignal: () => upsertResult });
           },
         };
       }
