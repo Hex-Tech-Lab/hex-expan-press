@@ -432,11 +432,7 @@ async function handleCheckout(
   const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
   if (liveProblem) {
     console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
-    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), {
-      area: CHECKOUT_AREA,
-      level: "error",
-      tags: { path: "live_provider_not_ready", provider: selectedRail.provider },
-    });
+    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider: selectedRail.provider } });
     return noActiveRailResponse();
   }
 
