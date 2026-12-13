@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadEnvConfig, persistOrVerifyWebhookSecret, resolveEnvPath } from "../whop-sandbox-setup";
+import { ensureWebhook, loadEnvConfig, persistOrVerifyWebhookSecret, resolveEnvPath } from "../whop-sandbox-setup";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SET_KEYS_SCRIPT = path.join(REPO_ROOT, "scripts/set-whop-sandbox-keys.sh");
@@ -82,12 +82,57 @@ describe("scripts/whop-sandbox-setup.ts", () => {
       webhook_secret: "unit-fixture-webhook-secret",
     });
 
+    chmodSync(secretFile, 0o644);
     const reusedMsg = persistOrVerifyWebhookSecret(secretFile, { id: "hook_1", webhook_secret: null });
     expect(reusedMsg).toContain("existing secret file is kept");
+    expect(statSync(secretFile).mode & 0o777).toBe(0o600);
 
     expect(() => persistOrVerifyWebhookSecret(secretFile, { id: "hook_2", webhook_secret: null })).toThrow(/hook_2/);
 
     writeFileSync(secretFile, "legacy-plain-text-fixture\n", "utf8");
     expect(() => persistOrVerifyWebhookSecret(secretFile, { id: "hook_1", webhook_secret: null })).toThrow(/hook_1/);
+  });
+});
+
+describe("ensureWebhook event subscription", () => {
+  const URL = "https://pay-test.example/api/billing/webhook/whop";
+  const EVENTS = ["payment.succeeded", "refund.created", "refund.updated"];
+
+  function fakeClient(existing: Array<{ id: string; url: string; enabled: boolean; events: string[] }>) {
+    const update = vi.fn(async (params: unknown) => ({ id: "wh_updated", params }));
+    const create = vi.fn(async (params: unknown) => ({ id: "wh_created", params }));
+    const list = vi.fn(async () => existing);
+    return { client: { webhooks: { list, update, create } } as never, update, create };
+  }
+
+  it("creates a webhook subscribed to the sale event and every refund event", async () => {
+    const { client, create, update } = fakeClient([]);
+    await ensureWebhook(client, "biz_1", URL, EVENTS);
+    expect(update).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledWith({ url: URL, events: EVENTS });
+  });
+
+  it("widens an existing webhook that lacks the refund events", async () => {
+    const { client, create, update } = fakeClient([
+      { id: "wh_1", url: URL, enabled: true, events: ["payment.succeeded"] },
+    ]);
+    await ensureWebhook(client, "biz_1", URL, EVENTS);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({ id: "wh_1", enabled: true, events: EVENTS });
+  });
+
+  it("reuses an enabled webhook that already has every event", async () => {
+    const existing = { id: "wh_1", url: URL, enabled: true, events: [...EVENTS, "membership.went_valid"] };
+    const { client, create, update } = fakeClient([existing]);
+    await expect(ensureWebhook(client, "biz_1", URL, EVENTS)).resolves.toBe(existing);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("subscribes the registry's refund events by default", async () => {
+    const { client, create } = fakeClient([]);
+    await ensureWebhook(client, "biz_1", URL);
+    const events = (create.mock.calls[0]?.[0] as { events: string[] }).events;
+    expect(events).toEqual(expect.arrayContaining(EVENTS));
   });
 });

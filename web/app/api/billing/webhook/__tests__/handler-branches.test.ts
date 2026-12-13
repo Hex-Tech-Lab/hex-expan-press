@@ -245,3 +245,16 @@ describe("billing webhook handler: edge branches", () => {
     expect(state.signals[0]?.aborted).toBe(true);
   });
 });
+
+describe("withheldMessageFault: the generic webhook report carries no error message (cubic P2, PR 170)", () => {
+  it("keeps the class, status and stack frames and drops the message", async () => {
+    const { withheldMessageFault } = await import("../handler");
+    const raw = new TypeError("lookup failed for buyer jane@example.com");
+    const fault = withheldMessageFault(raw, 500);
+    expect(fault.name).toBe("TypeError");
+    expect(fault.message).toContain("500");
+    expect(`${fault.message}\n${fault.stack}`).not.toContain("jane@example.com");
+    expect(fault.stack?.split("\n").slice(1)).toEqual(raw.stack?.split("\n").filter((l) => /^\s+at /.test(l)));
+    expect(withheldMessageFault("plain secret text", 400).message).not.toContain("secret");
+  });
+});

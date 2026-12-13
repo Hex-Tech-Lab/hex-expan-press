@@ -213,7 +213,7 @@ async function handleWebhook(
       if (isUnauth && !claimUnknownRouteReport(`unauth:${endpointProvider ?? "unknown"}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
         console.warn(`[${WEBHOOK_GENERIC_AREA}] unauthenticated reject (${status}, Sentry deduped/capped in this process)`);
       } else {
-        reportPaymentFault(err, {
+        reportPaymentFault(withheldMessageFault(err, status), {
           area: WEBHOOK_GENERIC_AREA,
           level: status >= 500 ? "error" : "warning",
           tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
@@ -222,6 +222,18 @@ async function handleWebhook(
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
+}
+
+/** The webhook failure as Sentry and the log see it: the error's class and the HTTP status, never its message, which can carry
+ *  buyer data from the provider payload or a downstream response (cubic P2, PR 170). The stack frames are kept for triage; the
+ *  stack's first line, which repeats the message, is replaced. */
+export function withheldMessageFault(err: unknown, status: number): Error {
+  const name = err instanceof Error ? err.name : "non-Error";
+  const fault = new Error(`webhook delivery failed with ${status} (${name}); message withheld because it may carry buyer data`);
+  fault.name = name;
+  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
+  fault.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  return fault;
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
