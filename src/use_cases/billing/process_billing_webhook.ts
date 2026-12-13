@@ -267,10 +267,12 @@ export async function processBillingWebhookUseCase(
   if (!validation.isValid) {
     // The adapter's httpStatus hint (401 bad signature, 500 missing secret,
     // 503 recoverable state) travels with the typed error; undefined → 400.
-    throw new WebhookValidationError(
+    const refusal = new WebhookValidationError(
       `Webhook validation failed for ${matchedAdapter.providerName}: ${validation.error}`,
       validation.httpStatus,
     );
+    if (validation.reported === true) refusal.alreadyReported = true;
+    throw refusal;
   }
 
   // A delivery may carry several events (FastSpring). Every event runs, even after a sibling fails:
@@ -755,10 +757,13 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
               tags: { path: "snapshot_refused_before_write", provider: saleEvent.providerName },
               extra: { errorName: err instanceof Error ? err.name : "unknown" },
             });
-            throw new WebhookValidationError(
+            const refusal = new WebhookValidationError(
               `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has a sale snapshot the table would refuse; refused before any write`,
               422,
             );
+            // Reported just above with the snapshot path; the route's terminal reject records it without a second event.
+            refusal.alreadyReported = true;
+            throw refusal;
           }
         }
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have

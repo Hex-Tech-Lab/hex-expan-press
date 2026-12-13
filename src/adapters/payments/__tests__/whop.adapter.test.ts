@@ -871,15 +871,31 @@ describe("WhopAdapter", () => {
     expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
-  it("claims a sale delivery when sale_event is missing and reports the configuration fault at error", () => {
+  it("claims a sale delivery when sale_event is missing without reporting before authentication (one event, from the parse)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     saleEventOverride = { active: true, value: undefined };
     const { raw, headers } = signed(SALE);
-    expect(new WhopAdapter().canHandleWebhook(headers, raw)).toBe(true);
+    const adapter = new WhopAdapter();
+    expect(adapter.canHandleWebhook(headers, raw)).toBe(true);
+    expect(reportFaultMock).not.toHaveBeenCalled();
+    const res = await adapter.parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
+    expect(reportFaultMock).toHaveBeenCalledTimes(1);
     expect(reportFaultMock).toHaveBeenCalledWith(
       expect.any(Error),
-      expect.objectContaining({ area: "whop.claim", level: "error", tags: { path: "config_sale_event" } }),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_sale_event" } }),
     );
+  });
+
+  it("marks a refusal it already reported, and leaves a bad signature to the route's deduped reporting", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
+    const signedBad = signed(bad);
+    await expect(new WhopAdapter().parseAndValidateWebhook(signedBad.headers, signedBad.raw)).resolves.toMatchObject({ isValid: false, reported: true });
+    const { raw, headers } = signed(SALE);
+    const tampered = await new WhopAdapter().parseAndValidateWebhook(headers, raw.replace("pay_", "pax_"));
+    expect(tampered).toMatchObject({ isValid: false, httpStatus: 401 });
+    expect(tampered).not.toHaveProperty("reported");
   });
 
   it("declines an invalid claim body without calling reportPaymentFault pre-auth", () => {

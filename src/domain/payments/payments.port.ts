@@ -232,6 +232,8 @@ export interface WebhookParseFailure {
   isValid: false;
   error: string;
   httpStatus?: 400 | 401 | 422 | 500 | 503; // Hint to the controller for what to return
+  /** True when the adapter already sent this refusal's Sentry event, so the route records it without reporting it again. */
+  reported?: boolean;
 }
 
 export type WebhookParseResult = WebhookParseSuccess | WebhookParseFailure;

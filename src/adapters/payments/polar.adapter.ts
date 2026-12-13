@@ -216,7 +216,7 @@ export class PolarAdapter implements PaymentProviderPort {
       if (e instanceof SyntaxError) {
         // Never echo the parser message: V8 quotes a slice of the signed body, and the handler logs this text.
         reportPaymentFault(new Error("invalid_webhook_json"), { area: "polar.adapter", level: "warning", tags: { path: "schema" } });
-        return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
+        return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400, reported: true };
       }
       if (e instanceof z.ZodError) {
         // Reported with a fixed message. Sentry gets the failing field name (a path, never its value), so triage can see which field failed.
@@ -229,7 +229,7 @@ export class PolarAdapter implements PaymentProviderPort {
             : first;
         const field = issue?.path.map(String).join(".") || "unknown";
         reportPaymentFault(new Error("schema_validation_failed"), { area: "polar.adapter", level: "warning", tags: { path: "schema", field } });
-        return { isValid: false, error: `Schema validation failed: ${e.message}`, httpStatus: 400 };
+        return { isValid: false, error: `Schema validation failed: ${e.message}`, httpStatus: 400, reported: true };
       }
       console.error("[polar-adapter] internal error while parsing a verified delivery:", e);
       return { isValid: false, error: "Internal Polar adapter error", httpStatus: 500 };

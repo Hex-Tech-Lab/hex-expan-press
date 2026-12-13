@@ -203,7 +203,8 @@ async function handleWebhook(
     // audit_log inserts per request (external review PR #78). 503s are already
     // audited via auditBounded above.
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
-      return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt);
+      const alreadyReported = (err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported === true;
+      return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt, alreadyReported);
     }
     // Every fault that is not quarantined is reported here, never only logged (terminalAck reports the quarantined rejects itself).
     // A booking refused at the engine seam is already reported there (BookingSwitchOffError.alreadyReported): not reported again here.
@@ -299,6 +300,7 @@ async function terminalAck(
   error: string,
   endpointProvider: string | undefined,
   deadlineAt: number,
+  alreadyReported = false,
 ): Promise<NextResponse> {
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(
@@ -313,11 +315,14 @@ async function terminalAck(
     await audit503({ ...auditContext(headers, bodyBuffer.toString("utf8"), endpointProvider), reason: "terminal_reject_unrecorded" }, deadlineAt);
     return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   }
-  reportPaymentFault(new Error(`verified terminal reject recorded: ${reason}`), {
-    area: "webhook.terminal_reject",
-    level: "warning",
-    tags: { path: "terminal_reject", provider: endpointProvider ?? "unknown" },
-  });
+  // A refusal already reported where it was decided is recorded here but not reported again: one refusal, one Sentry event.
+  if (!alreadyReported) {
+    reportPaymentFault(new Error(`verified terminal reject recorded: ${reason}`), {
+      area: "webhook.terminal_reject",
+      level: "warning",
+      tags: { path: "terminal_reject", provider: endpointProvider ?? "unknown" },
+    });
+  }
   return NextResponse.json({ ok: false, error, recorded: true }, { status: 200 });
 }
 

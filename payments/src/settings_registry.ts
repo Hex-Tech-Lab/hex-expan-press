@@ -1327,8 +1327,11 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
       fallbacks.push("allowed_non_live_sample_modes");
     }
   }
-  const b2cLanding = isHttpsUrl(raw.b2c_landing_url) ? raw.b2c_landing_url : defaults.b2c_landing_url;
-  if (raw.b2c_landing_url !== undefined && !isHttpsUrl(raw.b2c_landing_url)) fallbacks.push("b2c_landing_url");
+  // Validated once: isHttpsUrl reports a malformed URL, so a second call would send a second event (cubic P2, PR 170).
+  const rawLanding = raw.b2c_landing_url;
+  const b2cLandingValid = typeof rawLanding === "string" && isHttpsUrl(rawLanding);
+  const b2cLanding = b2cLandingValid ? rawLanding : defaults.b2c_landing_url;
+  if (raw.b2c_landing_url !== undefined && !b2cLandingValid) fallbacks.push("b2c_landing_url");
   const brandName =
     typeof raw.brand_name === "string" && raw.brand_name.trim() !== ""
       ? raw.brand_name.trim()
@@ -2498,7 +2501,9 @@ export function sandboxDatabaseMatches(ref: string): boolean {
     const u = new URL(supabaseUrl);
     return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
   } catch (err) {
-    reportPaymentFault(err, { area: "settings_registry.booking", level: "error", tags: { path: "supabase_url_invalid" } });
+    // Not reported here: the refused booking is reported once at the seam that refuses it, so one refusal is one Sentry event
+    // (cubic P2, PR 170). The log line keeps the cause visible.
+    console.warn(`[settings_registry.booking] SUPABASE_URL is not a valid URL; the sandbox database check refuses (${err instanceof Error ? err.name : "unknown"})`);
     return false;
   }
 }
@@ -2885,7 +2890,8 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       reportPaymentFault(new Error(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "descriptor_missing", provider: name } });
       continue;
     }
-    if (map[name] && map[name].enabled !== sw.enabled) {
+    // A malformed entry was already reported and is OFF below; its enabled value is not compared again (cubic P2, PR 170).
+    if (map[name] && !malformedProviders.has(name) && map[name].enabled !== sw.enabled) {
       reportPaymentFault(new Error(`providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`), { area: "settings_registry.providers", level: "error", tags: { path: "switch_disagrees", provider: name } });
     }
     // A malformed entry is OFF whatever the routing config says (fail closed).
