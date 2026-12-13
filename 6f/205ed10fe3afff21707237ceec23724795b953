@@ -1,0 +1,21 @@
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_be6de06bdbcac2::t_8948c86292037b 38,235-236,238-239,242-261
+web/app/api/billing/webhook/verifiers.ts
+  s_be6de06bdbcac2::t_b0ee099415ab38 20,45-46,48,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6f205ed10fe3afff21707237ceec23724795b953",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
