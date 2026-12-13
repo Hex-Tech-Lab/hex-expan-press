@@ -151,10 +151,16 @@ describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only
     expectSandboxRefusal(res, "live_provider_on_sandbox_origin");
   });
 
-  it("refuses a sandbox product whose rail points at a live checkout URL (no redirect)", async () => {
+  it("refuses a sandbox product whose rail points at a live checkout URL with the specific 403, not a generic 500 (cubic, PR 174)", async () => {
     adminModule.mockAdminClient = adminClient("sandbox", LIVE_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    expectSandboxRefusal(res, "live_checkout_url_on_sandbox_origin");
+  });
+
+  it("keeps the generic 500 for the same malformed rail on the live origin", async () => {
+    adminModule.mockAdminClient = adminClient("sandbox", LIVE_URL);
+    const res = await GET(checkoutRequest("pay.expanpress.com"));
+    expect(res.status).toBe(500);
     expect(res.headers.get("location")).toBeNull();
   });
 

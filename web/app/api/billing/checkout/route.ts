@@ -43,7 +43,7 @@ import {
   type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
-import { checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
+import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
 
@@ -296,6 +296,12 @@ async function handleCheckout(
       checkoutMode: resolvedProduct.checkout_mode,
       checkoutUrlProblem: checkoutUrlProblem,
     });
+    // On pay-test a rail whose checkout_url fails the sandbox URL test is a live URL on the sandbox origin: answer the same
+    // specific 403 the later rail-host gate gives, not the generic 500 for a malformed rail (cubic, PR 174).
+    // The product's own mode was already checked against this origin above, so only the URL is left to name.
+    if (resolution.kind === "malformed" && resolution.reason === "invalid_checkout_url" && checkoutRequestHost(request) === SANDBOX_CHECKOUT_HOST) {
+      return sandboxOriginRefusal(product, "live_checkout_url_on_sandbox_origin");
+    }
     if (resolution.kind === "malformed") {
       const detail =
         resolution.reason === "non_object_row"
