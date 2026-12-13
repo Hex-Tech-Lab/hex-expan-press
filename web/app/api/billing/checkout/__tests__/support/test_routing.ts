@@ -12,7 +12,7 @@
 // registryOverride, so this set describes the pairwise suite only.
 import { afterEach, beforeEach } from "vitest";
 
-export const testRouting: { provider: string | null } = { provider: null };
+export const testRouting: { provider: string | null; kycPassed: boolean | null } = { provider: null, kycPassed: null };
 
 export function routeTestProvider(provider: string): void {
   beforeEach(() => {
@@ -20,11 +20,12 @@ export function routeTestProvider(provider: string): void {
   });
   afterEach(() => {
     testRouting.provider = null;
+    testRouting.kycPassed = null;
   });
 }
 
 interface RoutingExports {
-  PAYMENT_ROUTING: { mode: string; single: { primary: string; fallback: string | null } };
+  PAYMENT_ROUTING: { mode: string; single: { primary: string; fallback: string | null }; kyc_passed: Record<string, boolean> };
   PAYMENT_PROVIDER_SWITCHES: Record<string, { enabled: boolean }>;
   PHASE1_PROVIDERS: readonly string[];
 }
@@ -37,7 +38,15 @@ export function testRoutingConfig<T extends RoutingExports>(actual: T): T {
     get PAYMENT_ROUTING() {
       const p = testRouting.provider;
       if (p === null) return actual.PAYMENT_ROUTING;
-      return { ...actual.PAYMENT_ROUTING, mode: "single", single: { primary: p, fallback: null } };
+      return {
+        ...actual.PAYMENT_ROUTING,
+        mode: "single",
+        single: { primary: p, fallback: null },
+        kyc_passed: {
+          ...actual.PAYMENT_ROUTING.kyc_passed,
+          [p]: testRouting.kycPassed ?? true,
+        },
+      };
     },
     get PAYMENT_PROVIDER_SWITCHES() {
       const p = testRouting.provider;

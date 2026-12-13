@@ -6,6 +6,7 @@ import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { budgetLeftMs, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { claimUnknownRouteReport } from "./unknown_route_dedupe";
 
 // Fault reporter areas for the webhook handler (labels, not tunable values).
 const WEBHOOK_AUDIT_AREA = "webhook.audit";
@@ -206,12 +207,18 @@ async function handleWebhook(
     }
     // Every fault that is not quarantined is reported here, never only logged (terminalAck reports the quarantined rejects itself).
     // A booking refused at the engine seam is already reported there (BookingSwitchOffError.alreadyReported): not reported again here.
+    // Unauthenticated rejects (401 / senderVerified=false) share the per-process dedupe helper so public traffic cannot flood Sentry.
     if ((err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported !== true) {
-      reportPaymentFault(err, {
-        area: WEBHOOK_GENERIC_AREA,
-        level: status >= 500 ? "error" : "warning",
-        tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
-      });
+      const isUnauth = status === 401 || (err as { senderVerified?: boolean }).senderVerified === false;
+      if (isUnauth && !claimUnknownRouteReport(`unauth:${endpointProvider ?? "unknown"}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+        console.warn(`[${WEBHOOK_GENERIC_AREA}] unauthenticated reject (${status}, Sentry deduped/capped in this process)`);
+      } else {
+        reportPaymentFault(err, {
+          area: WEBHOOK_GENERIC_AREA,
+          level: status >= 500 ? "error" : "warning",
+          tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
+        });
+      }
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
@@ -281,7 +288,15 @@ async function terminalAck(
   endpointProvider: string | undefined,
   deadlineAt: number,
 ): Promise<NextResponse> {
-  const recorded = await auditTerminalBounded(headers, bodyBuffer, reason, "WEBHOOK_TERMINAL_REJECT", endpointProvider);
+  const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
+  const recorded = await auditTerminalBounded(
+    headers,
+    bodyBuffer,
+    reason,
+    "WEBHOOK_TERMINAL_REJECT",
+    endpointProvider,
+    `WEBHOOK_TERMINAL_REJECT:${endpointProvider ?? "unknown"}:${payloadSha256}`,
+  );
   if (!recorded) {
     await audit503({ ...auditContext(headers, bodyBuffer.toString("utf8"), endpointProvider), reason: "terminal_reject_unrecorded" }, deadlineAt);
     return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });

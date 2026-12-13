@@ -1008,4 +1008,19 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(err.status).toBeUndefined();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("create-and-send"))).toBe(false);
   });
+
+  it("maps a TimeoutError during res.json() body read to a 503 outage, while keeping SyntaxError un-wrapped", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const timeoutErr = Object.assign(new Error("body read timed out"), { name: "TimeoutError" });
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(timeoutErr) })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.status).toBe(503);
+    expect(err.message).toContain("Firma create-and-send unreachable");
+
+    const syntaxErr = new SyntaxError("Unexpected token");
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(syntaxErr) })));
+    const rawErr = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(rawErr).toBe(syntaxErr);
+    expect(rawErr.status).toBeUndefined();
+  });
 });

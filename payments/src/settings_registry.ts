@@ -232,8 +232,8 @@ export interface GlobalSettings {
     /** Longest route segment kept as the Sentry tag for an unknown webhook route (web/app/api/billing/webhook/[route]). A longer
      *  segment is cut to this length. The route segment is attacker-controlled, so the cut keeps the tag bounded. */
     route_tag_max_chars: number;
-    /** Most distinct unknown-route tags remembered per process for the Sentry dedupe (one event per tag). Past the cap the oldest
-     *  tag is forgotten and may be reported again, so the memory stays bounded. The console line is written on every request. */
+    /** Most distinct unknown-route / unauthenticated-reject tags sent to Sentry per process (one event per tag, capped without
+     *  eviction so neither memory nor Sentry volume can grow unbounded). The console line is written on every request. */
     unknown_route_sentry_max_tags: number;
     paddle:{ api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
     /** Creem TEST mode is accepted only when this is true, creem_test_database_ref is non-empty,

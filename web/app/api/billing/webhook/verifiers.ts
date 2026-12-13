@@ -17,6 +17,7 @@ import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 
 // Fault reporter area for a registered provider that has no reviewed verifier (a label, not a tunable value).
 const VERIFIER_AREA = "webhook.verifier";
+const warnedMissingVerifiers = new Set<string>();
 
 const VERIFIER_FACTORIES: Record<string, () => PaymentProviderPort> = {
   polar: () => new PolarAdapter(),
@@ -41,7 +42,10 @@ export function buildWebhookVerifiers(
     const factory = VERIFIER_FACTORIES[name];
     if (factory) {
       out.push(factory());
+    } else if (warnedMissingVerifiers.has(name)) {
+      console.warn(`[${VERIFIER_AREA}] provider '${name}' is registered but has no reviewed webhook verifier (already reported to Sentry in this process)`);
     } else {
+      warnedMissingVerifiers.add(name);
       // A registered provider with no verifier cannot verify a delivery, so it is skipped. The skip is reported, never silent.
       reportPaymentFault(new Error(`provider '${name}' is registered but has no reviewed webhook verifier; it is not offered deliveries`), {
         area: VERIFIER_AREA,
@@ -77,5 +81,5 @@ export function webhookEndpoint(route: string): { adapter: PaymentProviderPort; 
 
 /** Names of providers that have a verifier. A rail for any other provider cannot be verified, so it must not take a buyer. */
 export function verifiedProviderNames(): Set<string> {
-  return new Set(buildWebhookVerifiers().map((a) => a.providerName));
+  return new Set(Object.keys(VERIFIER_FACTORIES).filter((k) => Object.prototype.hasOwnProperty.call(PAYMENT_PROVIDERS, k)));
 }

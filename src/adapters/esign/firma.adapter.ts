@@ -548,6 +548,21 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`).toString();
     const headers = this.authHeaders();
     const payload = JSON.stringify(body);
+    const toTransportError = (cause: unknown): unknown => {
+      // The Firma call or response-body read failed in transport: fetch/json rejected with a network-level TypeError (or an abort or timeout name).
+      // That is a provider outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol or SyntaxError) propagates as is.
+      const name = (cause as { name?: unknown } | null)?.name;
+      // Some refused requests (for example a DEL character in a header) come back as a TypeError whose cause is UND_ERR_INVALID_ARG.
+      // That is a configuration fault, not a network outage, so it is not wrapped. authHeaders() rejects every character outside
+      // printable ASCII before the call, so a NUL or a curly quote never reaches fetch.
+      const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
+      if (undiciCode === "UND_ERR_INVALID_ARG") return cause;
+      if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
+        return Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
+      }
+      return cause;
+    };
+
     let res: Response;
     try {
       res = await this.fetchWithRelease(endpoint, {
@@ -557,18 +572,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
         signal: AbortSignal.timeout(ESIGN_CONFIG.create_envelope_timeout_ms),
       });
     } catch (cause) {
-      // The Firma call itself failed in transport: fetch rejected with a network-level TypeError (or an abort or timeout name).
-      // That is a provider outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol) propagates as is.
-      const name = (cause as { name?: unknown } | null)?.name;
-      // Some refused requests (for example a DEL character in a header) come back as a TypeError whose cause is UND_ERR_INVALID_ARG.
-      // That is a configuration fault, not a network outage, so it is not wrapped. authHeaders() rejects every character outside
-      // printable ASCII before the call, so a NUL or a curly quote never reaches fetch.
-      const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
-      if (undiciCode === "UND_ERR_INVALID_ARG") throw cause;
-      if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
-        throw Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
-      }
-      throw cause;
+      throw toTransportError(cause);
     }
 
     if (!res.ok) {
@@ -579,7 +583,12 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       throw err;
     }
 
-    const data = await res.json();
+    let data: { id?: string; recipients?: Array<{ id?: string }> } | null | undefined;
+    try {
+      data = await res.json();
+    } catch (cause) {
+      throw toTransportError(cause);
+    }
     const recipientId = data?.recipients?.[0]?.id;
     if (!data?.id || !recipientId) {
       throw new Error(`Firma response missing id/recipients: ${truncate(JSON.stringify(data), 300)}`);

@@ -721,18 +721,18 @@ describe("WhopAdapter", () => {
     expect(reported?.[1]).toMatchObject({ level: "warning", tags: { path: "non_sale_ignored" } });
   });
 
-  it("canHandleWebhook requires webhook-signature header and a sale or refund event type", () => {
+  it("canHandleWebhook requires webhook-signature header and any JSON object with a string type", () => {
     const adapter = new WhopAdapter();
     const saleBody = JSON.stringify({ type: "payment.succeeded", data: {} });
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, saleBody)).toBe(true);
     expect(adapter.canHandleWebhook({}, saleBody)).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": ["v1,a", "v1,b"] }, saleBody)).toBe(false);
-    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "order.paid", data: {} }))).toBe(false);
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "order.paid", data: {} }))).toBe(true);
     // Refund notices come from the registry (refund_events) and are claimed so they are recorded, never ignored.
     const refundBody = JSON.stringify({ type: "refund.created", data: {} });
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, refundBody)).toBe(true);
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, JSON.stringify({ type: "refund.updated", data: {} }))).toBe(true);
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, "{}")).toBe(false);
     expect(adapter.canHandleWebhook({ "webhook-signature": "v1,abc" }, "{bad json")).toBe(false);
   });
 
@@ -859,13 +859,10 @@ describe("WhopAdapter", () => {
     );
   });
 
-  it("reports an invalid claim body with the fixed diagnostic, never the parser message", () => {
+  it("declines an invalid claim body without calling reportPaymentFault pre-auth", () => {
     const { headers } = signed(SALE);
     expect(new WhopAdapter().canHandleWebhook(headers, "{not json")).toBe(false);
-    expect(reportFaultMock).toHaveBeenCalledTimes(1);
-    const [err, context] = reportFaultMock.mock.calls[0] as [Error, { area: string; level: string; tags: { path: string } }];
-    expect(err.message).toBe("invalid_webhook_json");
-    expect(context).toMatchObject({ area: "whop.claim", level: "warning", tags: { path: "claim_invalid_json" } });
+    expect(reportFaultMock).not.toHaveBeenCalled();
   });
 
   it("reports a missing secret_env at error on the config_secret_env path and returns 500", async () => {

@@ -28,6 +28,7 @@ import {
   isHouseProduct,
   jsonError,
   liveAllowed,
+  liveRailReadinessProblem,
   noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
@@ -402,6 +403,13 @@ async function handleCheckout(
     console.error(`[billing/checkout] MatrixRouter unexpected failure for '${product}': ${detail} — answering 500, no default provider`);
     Sentry.captureException(err, { tags: { surface: "checkout_route", reason: "router_unexpected_error" } });
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
+  }
+
+  const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
+  if (liveProblem) {
+    console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
+    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider: selectedRail.provider } });
+    return noActiveRailResponse();
   }
 
   // The label the buyer saw must be the rail that is charged. A rail set that changed since the page rendered (a rail added,

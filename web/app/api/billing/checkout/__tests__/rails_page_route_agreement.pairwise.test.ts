@@ -15,9 +15,21 @@ vi.mock("server-only", () => ({}));
 
 // Creem is off by default (Paddle-only launch). The two-rail case needs two usable rails, so this test switches Creem on for
 // both the route and the storefront read. Everything else in the registry is the real one.
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true } } };
+});
+
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
-  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "whop" || name === "creem" };
+  return {
+    ...actual,
+    isEnabledPaymentProvider: (name: string) => name === "whop" || name === "creem",
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+    },
+  };
 });
 
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));

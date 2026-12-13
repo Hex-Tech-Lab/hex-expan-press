@@ -60,6 +60,11 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     // Test world only: creem is always routable here so its rows reach the rail. Production settings keep creem switched off.
     isEnabledPaymentProvider: (name: string) =>
       name === "creem" || testRouting.provider === name || actual.isEnabledPaymentProvider(name),
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      if (testRouting.provider !== name) return real;
+      return real ? { ...real, provider_mode: "live" } : { route: name, provider_mode: "live" };
+    },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
         if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {

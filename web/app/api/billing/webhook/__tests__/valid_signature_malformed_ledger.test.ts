@@ -19,7 +19,14 @@ vi.mock("@supabase/supabase-js", () => ({
         select: async () => ({ data: [] as unknown[], error: null }),
       });
       return {
-        upsert: async (row: unknown) => { db.upserts.push(row); return { error: null }; },
+        upsert: (row: unknown) => {
+          const r = row as { event?: string; details?: Record<string, unknown> };
+          if (table === "orders") db.upserts.push(row);
+          if (table === "audit_log" && r.event === "WEBHOOK_TERMINAL_REJECT") db.terminalRejects.push(r);
+          db.audits.push({ table, row });
+          const upsertResult = Promise.resolve({ error: null });
+          return Object.assign(upsertResult, { abortSignal: () => upsertResult });
+        },
         update: () => makeUpdate(),
         insert: (row: unknown) => {
           const r = row as { event?: string; details?: Record<string, unknown> };

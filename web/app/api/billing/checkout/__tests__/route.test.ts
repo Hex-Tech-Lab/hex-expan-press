@@ -13,6 +13,7 @@ const pickFirstRoute = async (_scope: string, _productId: string, rails: Array<{
 // Test world only: a case routes the provider label of the rails it installs (see railsTableMock). Each case starts unrouted.
 afterEach(() => {
   testRouting.provider = null;
+  testRouting.kycPassed = null;
 });
 
 const adminModule = vi.hoisted(() => ({
@@ -27,6 +28,8 @@ const registryOverride = vi.hoisted(() => ({
   whopOff: false,
   allProvidersOff: false,
   routingInvalid: false,
+  // undefined = test-world routed provider defaults to live; "sandbox" / null override for live-gate tests.
+  providerMode: undefined as "live" | "sandbox" | null | undefined,
 }));
 
 // Test world only: the route reports to Sentry through captureException. This spy lets the tests assert the report tags.
@@ -69,6 +72,13 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       (name === "polar" && registryOverride.polarEnabled) ||
       (name === "creem" && registryOverride.creemEnabled) ||
       actual.isEnabledPaymentProvider(name),
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      if (testRouting.provider !== name) return real;
+      if (registryOverride.providerMode === null) return undefined;
+      const mode = registryOverride.providerMode ?? "live";
+      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
+    },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
         if (prop === "payments") {
@@ -232,6 +242,7 @@ beforeEach(() => {
   registryOverride.polarEnabled = false;
   registryOverride.creemEnabled = false;
   registryOverride.whopOff = false;
+  registryOverride.providerMode = undefined;
   // I1 (docs/specs/payment-environment-switches.md): sandbox checkout needs the registered sandbox ref to match SUPABASE_URL.
   // This fixture is the matching database; a test that needs a mismatch overrides SUPABASE_URL itself.
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "unitchk");
@@ -1349,6 +1360,76 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     const nodeProdUrlRes = await GET(request());
     expect(nodeProdUrlRes.status).toBe(500);
     expect(nodeProdUrlRes.headers.get("location")).toBeNull();
+  });
+
+  it("refuses checkout_mode=live with 503 no_active_rail when routed provider is in sandbox mode (even if kyc_passed=true)", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = gateAdminClient(
+      undefined,
+      undefined,
+      { data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/live-test", active: true }], error: null },
+    );
+    registryOverride.providerMode = "sandbox";
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+    expect(nodeSentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "live_provider_not_ready", provider: "whop" }) }),
+    );
+  });
+
+  it("refuses checkout_mode=live with 503 no_active_rail when routed provider has no provider_mode setting", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    adminModule.mockAdminClient = gateAdminClient(
+      undefined,
+      undefined,
+      { data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/live-test", active: true }], error: null },
+    );
+    registryOverride.providerMode = null;
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("refuses checkout_mode=live with 503 no_active_rail when kyc_passed is false for the routed provider (even in live mode)", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = gateAdminClient(
+      undefined,
+      undefined,
+      { data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/live-test", active: true }], error: null },
+    );
+    registryOverride.providerMode = "live";
+    testRouting.kycPassed = false;
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+    expect(nodeSentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "live_provider_not_ready", provider: "whop" }) }),
+    );
+  });
+
+  it("allows checkout_mode=sandbox when provider_mode is sandbox and kyc_passed is false", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
+      undefined,
+      { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
+    );
+    testRouting.kycPassed = false;
+    const res = await GET(request());
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
   });
 
   it.each([

@@ -78,20 +78,18 @@ const PolarWebhookSchema = z.union([PolarSaleSchema, PolarRefundSchema]);
 // is a captured-then-replayed delivery and fails closed with 401.
 export const POLAR_WEBHOOK_TOLERANCE_SECONDS = GLOBAL.payments.webhook_tolerance_seconds;
 
-/** The event types this adapter parses (see the Zod schemas above). Used to decide routing, never to parse. */
+/** The event types this adapter parses (see the Zod schemas above). Non-sale string types are verified and answered 200 ignored. */
 const POLAR_EVENT_TYPES: ReadonlySet<string> = new Set(["order.created", "order.paid", "refund.created"]);
 
-/** The top-level `type` of a JSON body, or "" when the body is not an object with a string type. Never throws. */
-function eventTypeOf(body: string): string {
+/** The top-level `type` of a JSON object body, or null when the body is not an object with a string type. Never throws or reports pre-auth. */
+function eventTypeOf(body: string): string | null {
   try {
     const parsed: unknown = JSON.parse(body);
-    if (typeof parsed !== "object" || parsed === null) return "";
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
     const type = (parsed as { type?: unknown }).type;
-    return typeof type === "string" ? type : "";
+    return typeof type === "string" ? type : null;
   } catch {
-    // Not a claim, so the caller declines. Reported with a fixed diagnostic: the parser message can carry request text.
-    reportPaymentFault(new Error("invalid_webhook_json"), { area: "polar.claim", level: "warning", tags: { path: "claim_invalid_json" } });
-    return "";
+    return null;
   }
 }
 
@@ -101,11 +99,10 @@ export class PolarAdapter implements PaymentProviderPort {
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body?: string): boolean {
     const standardWebhook = Boolean(headers["webhook-signature"] && headers["webhook-id"] && headers["webhook-timestamp"]);
     if (!standardWebhook) return false;
-    // Under ADR 0069 the endpoint's route picks this provider, and its own secret verifies the delivery. This claim is a shape
-    // check on that adapter only and no longer chooses a provider: the Standard Webhooks headers do not identify the sender
-    // (Whop uses the same headers), so the claim is limited to the event types Polar sends.
+    // Under ADR 0069 item 6 the endpoint's route picks this provider, and its own secret verifies the delivery. Accept any
+    // signed JSON object with a string type so non-sale deliveries reach signature verification instead of unverified 400s.
     if (body === undefined) return true;
-    return POLAR_EVENT_TYPES.has(eventTypeOf(body));
+    return eventTypeOf(body) !== null;
   }
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
@@ -152,6 +149,25 @@ export class PolarAdapter implements PaymentProviderPort {
 
     try {
       const parsedJson = JSON.parse(body) as unknown;
+      const rawType =
+        typeof parsedJson === "object" && parsedJson !== null && !Array.isArray(parsedJson)
+          ? (parsedJson as { type?: unknown }).type
+          : undefined;
+      if (typeof rawType === "string" && !POLAR_EVENT_TYPES.has(rawType)) {
+        reportPaymentFault(new Error(`ignoring non-sale event type=${rawType}`), {
+          area: "polar.adapter",
+          level: "warning",
+          tags: { path: "non_sale_ignored" },
+        });
+        return {
+          isValid: true,
+          event: {
+            eventType: "ignored",
+            providerName: this.providerName,
+            reason: `Non-sale event: ${rawType}`,
+          },
+        };
+      }
       const validated = PolarWebhookSchema.parse(parsedJson);
 
       if (validated.type === "refund.created") {
@@ -204,7 +220,14 @@ export class PolarAdapter implements PaymentProviderPort {
       }
       if (e instanceof z.ZodError) {
         // Reported with a fixed message. Sentry gets the failing field name (a path, never its value), so triage can see which field failed.
-        const field = e.issues[0]?.path.map(String).join(".") || "unknown";
+        // PolarWebhookSchema is a union [PolarSaleSchema, PolarRefundSchema], so unwrap invalid_union branch errors before reading path.
+        const first = e.issues[0];
+        const branchIndex = eventTypeOf(body) === "refund.created" ? 1 : 0;
+        const issue =
+          first?.code === "invalid_union" && "errors" in first && Array.isArray(first.errors)
+            ? (first.errors[branchIndex]?.[0] ?? first)
+            : first;
+        const field = issue?.path.map(String).join(".") || "unknown";
         reportPaymentFault(new Error("schema_validation_failed"), { area: "polar.adapter", level: "warning", tags: { path: "schema", field } });
         return { isValid: false, error: `Schema validation failed: ${e.message}`, httpStatus: 400 };
       }

@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,14 +31,28 @@ interface EnvConfig {
   webhookUrl: string;
 }
 
-function loadEnvConfig(): EnvConfig {
-  const preApiKey = process.env.WHOP_SANDBOX_API_KEY;
-  const preWebhookUrl = process.env.WHOP_SANDBOX_WEBHOOK_URL;
+export function resolveEnvPath(
+  cwd: string = process.cwd(),
+  readGitCommonDir: () => string = () =>
+    execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      cwd,
+      encoding: "utf8",
+    }),
+): string {
+  try {
+    const commonDir = readGitCommonDir().trim();
+    if (commonDir) return path.join(path.dirname(commonDir), ".env");
+  } catch {
+    // Fallback when run outside a git repository or worktree.
+  }
+  return path.join(cwd, ".env");
+}
 
-  dotenv.config({ override: true, quiet: true });
+export function loadEnvConfig(envPath: string = resolveEnvPath()): EnvConfig {
+  dotenv.config({ path: envPath, override: true, quiet: true });
 
-  const apiKey = (preApiKey || process.env.WHOP_SANDBOX_API_KEY || "").trim();
-  const webhookUrl = (preWebhookUrl || process.env.WHOP_SANDBOX_WEBHOOK_URL || "").trim();
+  const apiKey = (process.env.WHOP_SANDBOX_API_KEY || "").trim();
+  const webhookUrl = (process.env.WHOP_SANDBOX_WEBHOOK_URL || "").trim();
 
   if (!apiKey) {
     throw new Error("Missing required environment variable WHOP_SANDBOX_API_KEY.");
@@ -47,7 +62,7 @@ function loadEnvConfig(): EnvConfig {
   }
   try {
     const parsed = new URL(webhookUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (parsed.protocol !== "https:") {
       throw new Error(`Unsupported protocol: ${parsed.protocol}`);
     }
   } catch (err) {
@@ -176,6 +191,45 @@ async function ensureWebhook(
   });
 }
 
+export function persistOrVerifyWebhookSecret(
+  secretFile: string,
+  webhook: { id: string; webhook_secret?: string | null },
+): string {
+  // The signing secret never goes to stdout. It is written to the gitignored file only, mode 0600, alongside webhook.id.
+  // Whop returns webhook_secret only on create, so a re-run verifies the stored webhook_id matches before keeping the file.
+  if (webhook.webhook_secret) {
+    const payload = JSON.stringify({ webhook_id: webhook.id, webhook_secret: webhook.webhook_secret });
+    writeFileSync(secretFile, `${payload}\n`, { encoding: "utf8", mode: 0o600 });
+    chmodSync(secretFile, 0o600);
+    return `webhook_secret_file=${secretFile}\n`;
+  }
+  if (existsSync(secretFile)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(secretFile, "utf8"));
+    } catch {
+      parsed = null;
+    }
+    const stored =
+      parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as { webhook_id?: unknown; webhook_secret?: unknown })
+        : null;
+    if (
+      stored &&
+      stored.webhook_id === webhook.id &&
+      typeof stored.webhook_secret === "string" &&
+      stored.webhook_secret.length > 0
+    ) {
+      return "webhook_secret=not returned for this existing webhook; the existing secret file is kept\n";
+    }
+    throw new Error(
+      `Existing ${secretFile} does not match webhook ${webhook.id}; delete the sandbox webhook and secret file, then re-run to provision a fresh secret`,
+    );
+  }
+  // No secret came back and no file exists: the webhook cannot verify its deliveries. Fail loudly, do not report success.
+  throw new Error("Whop returned no webhook_secret and no secret file exists; delete the sandbox webhook and re-run to get a new secret");
+}
+
 async function main(): Promise<void> {
   const config = loadEnvConfig();
   const client = new WhopClient({
@@ -198,24 +252,15 @@ async function main(): Promise<void> {
   ];
   process.stdout.write(`${outputLines.join("\n")}\n`);
 
-  // The signing secret never goes to stdout. It is written to the gitignored file only, mode 0600.
-  // Whop returns webhook_secret only on create, so a re-run finds it null and leaves the existing file alone.
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const secretFile = path.join(scriptDir, ".whop-webhook-secret.local");
-  if (webhook.webhook_secret) {
-    writeFileSync(secretFile, `${webhook.webhook_secret}\n`, { encoding: "utf8", mode: 0o600 });
-    chmodSync(secretFile, 0o600);
-    process.stdout.write(`webhook_secret_file=${secretFile}\n`);
-  } else if (existsSync(secretFile)) {
-    process.stdout.write("webhook_secret=not returned for this existing webhook; the existing secret file is kept\n");
-  } else {
-    // No secret came back and no file exists: the webhook cannot verify its deliveries. Fail loudly, do not report success.
-    throw new Error("Whop returned no webhook_secret and no secret file exists; delete the sandbox webhook and re-run to get a new secret");
-  }
+  process.stdout.write(persistOrVerifyWebhookSecret(secretFile, webhook));
 }
 
-// Provisioning runs only when the registry supplies sale_event. Errors set exitCode and let Node drain the Sentry queue.
-if (WEBHOOK_EVENT !== "") {
+const isDirectRun = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+// Provisioning runs only when invoked directly and the registry supplies sale_event. Errors set exitCode and let Node drain the Sentry queue.
+if (isDirectRun && WEBHOOK_EVENT !== "") {
   main().catch((err: unknown) => {
     reportPaymentFault(err, { area: "whop.sandbox_setup" });
     console.error(formatError(err));
