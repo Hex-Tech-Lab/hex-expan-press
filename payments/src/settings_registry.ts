@@ -64,8 +64,20 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
+/** A settings value was refused and its inline fallback is in effect. Logged, and reported to Sentry (cubic P2, PR 170), because a
+ *  corrupt or invalid settings file is a fault. A file that is simply absent is logged only (fallbackMissing): production deploys
+ *  no global.json, so reporting it would send an event on every cold start. */
 function warnFallback(file: string, why: string): void {
   console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`);
+  reportPaymentFault(new Error(`settings registry: ${file} ${why}; inline fallbacks in effect`), {
+    area: "settings_registry",
+    level: "warning",
+    tags: { path: "settings_fallback", file },
+  });
+}
+
+function fallbackMissing(file: string): void {
+  console.error(`[settings-registry] ${file} missing — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`);
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
@@ -1547,9 +1559,11 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 }
 
 function loadGlobal(): GlobalSettings {
-  const raw = readRegistryFile("global.json");
+  const read = readRegistryResult("global.json");
+  const raw = read.kind === "ok" ? read.data : undefined;
   if (!raw) {
-    warnFallback("global.json", "missing/unreadable");
+    if (read.kind === "invalid") warnFallback("global.json", "unreadable or not a JSON object");
+    else fallbackMissing("global.json");
     // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
     return {
       ...DEFAULT_GLOBAL,
