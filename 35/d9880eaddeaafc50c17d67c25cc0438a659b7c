@@ -1,0 +1,21 @@
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_be6de06bdbcac2::t_3dba7a4f589fd3 97-109
+web/app/api/billing/checkout/route.ts
+  s_be6de06bdbcac2::t_e926885b80d337 30,432-440
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "35d9880eaddeaafc50c17d67c25cc0438a659b7c",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
