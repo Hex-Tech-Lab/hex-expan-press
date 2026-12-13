@@ -1,0 +1,20 @@
+scripts/lessons/vectors.ts
+  s_29893055f88353::t_4c2867917e821a 9
+  s_29893055f88353::t_e723123fd3f38c 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cd74d3749baa2cf7e04ff7e80cb4171d0f6fc412",
+  "prompts": {},
+  "sessions": {
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
