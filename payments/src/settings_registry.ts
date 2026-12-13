@@ -207,6 +207,9 @@ export interface GlobalSettings {
     /** Webhook budget held back for the sale's own reads and writes (lock check, lookups, persist) before the Whop quote
      *  lookup may run. The lookup gets budget left minus this reserve. A tunable starting point; set from measured read times. */
     whop_quote_budget_reserve_ms: number;
+    /** Upper bound, in ms, on creating a Whop checkout configuration at checkout (it carries the buyer's consent as metadata).
+     *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
+    whop_checkout_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
@@ -632,6 +635,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_max_retries: 0,
     whop_quote_timeout_ms: 1000,
     whop_quote_budget_reserve_ms: 1000,
+    whop_checkout_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
     review_queue_page_size: 200,
@@ -1013,6 +1017,8 @@ export const PAYMENTS_LIMITS = {
   whop_quote_timeout_ms: { min: 500, max: 2000 },
   // Up to the whole webhook budget: a reserve at or above the budget simply skips the quote lookup.
   whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
+  // A buyer waits on this call before the redirect, so it stays short; a failure refuses with Retry-After.
+  whop_checkout_timeout_ms: { min: 500, max: 8000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
@@ -1135,6 +1141,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteMaxRetries = num("whop_quote_max_retries");
   const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
+  const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
   const reviewQueuePageSize = num("review_queue_page_size");
@@ -1222,6 +1229,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_max_retries: whopQuoteMaxRetries,
     whop_quote_timeout_ms: whopQuoteTimeoutMs,
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
+    whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
     retry_after_seconds: retryAfterSeconds,
