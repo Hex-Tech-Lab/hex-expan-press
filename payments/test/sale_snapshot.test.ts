@@ -506,6 +506,9 @@ describe("payments/src/sale_snapshot minor units and signs (decision 13 Dec 2026
     expect(currencyMinorUnits("KWD")).toBe(3);
     expect(currencyMinorUnits("usd")).toBeUndefined();
     expect(currencyMinorUnits("EU")).toBeUndefined();
+    // Well-formed codes that are not currencies a sale is priced in (cubic, PR 175): Intl would format these with 2 digits.
+    expect(currencyMinorUnits("XYZ")).toBeUndefined();
+    expect(currencyMinorUnits("XXX")).toBeUndefined();
   });
 
   it("refuses a USD amount with more than two decimals instead of letting the column round it", () => {

@@ -310,6 +310,31 @@ describe("unknown or unfactored webhook routes are reported before the 404 (PR1 
     expect(verifiedProviderNames().has("payhip")).toBe(true);
   });
 
+  it("cubic (PR 175): a configured route that is not a usable token counts as a registry fault, so the route handler stays quiet", () => {
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, { route: unknown }>;
+    const original = registry.payhip.route;
+    try {
+      registry.payhip = { ...registry.payhip, route: "pay.hip" };
+      expect(isRegistryRouteFault("pay.hip")).toBe(true);
+    } finally {
+      registry.payhip = { ...registry.payhip, route: original };
+    }
+    expect(isRegistryRouteFault("pay.hip")).toBe(false);
+  });
+
+  it("cubic (PR 175): a route with no reviewed verifier is reported as a warning, not an error", () => {
+    nodeSentry.captureException.mockClear();
+    const registry = PAYMENT_PROVIDERS as unknown as Record<string, unknown>;
+    registry.ghostrail3 = { route: "ghost-route-level" };
+    try {
+      expect(webhookEndpoint("ghost-route-level")).toBeUndefined();
+    } finally {
+      delete registry.ghostrail3;
+    }
+    const [, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string }];
+    expect(options.level).toBe("warning");
+  });
+
   it("cubic P2 (PR 170): a route with no reviewed verifier is reported once per route, then console only", () => {
     nodeSentry.captureException.mockClear();
     const registry = PAYMENT_PROVIDERS as unknown as Record<string, unknown>;

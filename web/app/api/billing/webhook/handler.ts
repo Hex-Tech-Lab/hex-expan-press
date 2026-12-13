@@ -230,11 +230,31 @@ async function handleWebhook(
  *  stack's first line, which repeats the message, is replaced. */
 export function withheldMessageFault(err: unknown, status: number): Error {
   const name = err instanceof Error ? err.name : "non-Error";
-  const fault = new Error(`webhook delivery failed with ${status} (${name}); message withheld because it may carry buyer data`);
-  fault.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
-  fault.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  const fault = withheldError(err, `webhook delivery failed with ${status} (${name}); message withheld because it may carry buyer data`);
+  // The cause chain (for example a ledger dual-write error wrapping the database error) keeps each cause's class and frames,
+  // with its message withheld too, so Sentry still shows the root cause (cubic P2, PR 175). The depth is bounded.
+  let source: unknown = err instanceof Error ? err.cause : undefined;
+  let tail: Error = fault;
+  for (let depth = 0; depth < WITHHELD_CAUSE_DEPTH && source !== undefined && source !== null; depth += 1) {
+    const sourceName = source instanceof Error ? source.name : "non-Error";
+    const link = withheldError(source, `caused by ${sourceName}; message withheld`);
+    tail.cause = link;
+    tail = link;
+    source = source instanceof Error ? source.cause : undefined;
+  }
   return fault;
+}
+
+const WITHHELD_CAUSE_DEPTH = 5;
+
+/** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
+function withheldError(err: unknown, message: string): Error {
+  const name = err instanceof Error ? err.name : "non-Error";
+  const copy = new Error(message);
+  copy.name = name;
+  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
+  copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  return copy;
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is

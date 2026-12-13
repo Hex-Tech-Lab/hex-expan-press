@@ -121,6 +121,18 @@ describe("ensureWebhook event subscription", () => {
     expect(update).toHaveBeenCalledWith({ id: "wh_1", enabled: true, events: EVENTS });
   });
 
+  it("keeps an existing webhook's other events when it widens it (cubic, PR 175)", async () => {
+    const { client, update } = fakeClient([
+      { id: "wh_1", url: URL, enabled: true, events: ["membership.went_valid", "payment.succeeded"] },
+    ]);
+    await ensureWebhook(client, "biz_1", URL, EVENTS);
+    expect(update).toHaveBeenCalledWith({
+      id: "wh_1",
+      enabled: true,
+      events: ["membership.went_valid", "payment.succeeded", "refund.created", "refund.updated"],
+    });
+  });
+
   it("reuses an enabled webhook that already has every event", async () => {
     const existing = { id: "wh_1", url: URL, enabled: true, events: [...EVENTS, "membership.went_valid"] };
     const { client, create, update } = fakeClient([existing]);

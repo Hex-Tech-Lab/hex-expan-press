@@ -63,13 +63,13 @@ const ROUTE_TOKEN = /^[A-Za-z0-9_-]+$/;
 // never from the request, so the set is bounded by the number of providers.
 const reportedRouteFaults = new Set<string>();
 
-function reportRouteFaultOnce(key: string, message: string, tags: Record<string, string>): void {
+function reportRouteFaultOnce(key: string, message: string, tags: Record<string, string>, level: "error" | "warning" = "error"): void {
   if (reportedRouteFaults.has(key)) {
     console.warn(`[${VERIFIER_AREA}] ${message} (already reported to Sentry in this process)`);
     return;
   }
   reportedRouteFaults.add(key);
-  reportPaymentFault(new Error(message), { area: VERIFIER_AREA, level: "error", tags });
+  reportPaymentFault(new Error(message), { area: VERIFIER_AREA, level, tags });
 }
 
 /** The provider's route when it is a usable URL token, else undefined. */
@@ -85,11 +85,16 @@ function routeOwners(route: string): string[] {
     .map(([name]) => name);
 }
 
-/** True when `route` names registry providers but cannot serve them: two providers claim it, or its one provider has no
- *  reviewed verifier. webhookEndpoint reports these faults itself, so the route handler does not report them again. */
+/** True when `route` names registry providers but cannot serve them: two providers claim it, its one provider has no
+ *  reviewed verifier, or it is a provider's configured route that is not a usable URL token. The registry lookups report
+ *  these faults themselves (webhookEndpoint and verifiedProviderNames), so the route handler does not report them again. */
 export function isRegistryRouteFault(route: string): boolean {
   const owners = routeOwners(route);
-  return owners.length > 1 || (owners.length === 1 && !VERIFIER_FACTORIES[owners[0]]);
+  if (owners.length > 1 || (owners.length === 1 && !VERIFIER_FACTORIES[owners[0]])) return true;
+  return Object.values(PAYMENT_PROVIDERS).some((setting) => {
+    const configured = (setting as { route?: unknown } | undefined)?.route;
+    return configured === route && usableRoute(setting) === undefined;
+  });
 }
 
 /** The one verifier for a provider's own endpoint, found by its registry `route` token (ADR 0069). The URL names the
@@ -114,7 +119,7 @@ export function webhookEndpoint(route: string): { adapter: PaymentProviderPort; 
     reportRouteFaultOnce(`no_verifier:${route}`, `route '${route}' names provider '${name}', which has no reviewed webhook verifier`, {
       path: "route_without_verifier",
       provider: name,
-    });
+    }, "warning");
     return undefined;
   }
   return { adapter: factory(), enabled: isEnabledPaymentProvider(name) };

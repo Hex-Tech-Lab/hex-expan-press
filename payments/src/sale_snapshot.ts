@@ -47,9 +47,13 @@ export function decimalPlaces(value: number): number {
   return Math.max(0, fraction.length - Number(exponent ?? 0));
 }
 
+// Intl.NumberFormat formats any well-formed three-letter code (XYZ resolves to 2 digits), so only codes the runtime lists as
+// currencies count. The list leaves out the X-codes for no currency, metals and testing (XXX, XAU, XTS), which a sale never uses.
+const ISO_CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+
 /** ISO 4217 minor units for a currency code (USD 2, JPY 0, KWD 3), or undefined when the code is not a currency code. */
 export function currencyMinorUnits(code: string): number | undefined {
-  if (!/^[A-Z]{3}$/.test(code)) return undefined;
+  if (!ISO_CURRENCIES.has(code)) return undefined;
   try {
     return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
   } catch {

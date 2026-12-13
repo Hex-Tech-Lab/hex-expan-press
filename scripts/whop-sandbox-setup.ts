@@ -185,7 +185,8 @@ export async function ensureWebhook(
       return client.webhooks.update({
         id: item.id,
         enabled: true,
-        events: events as typeof item.events,
+        // Widen the hook: keep every event it already has and add the missing ones, so no other subscription is dropped.
+        events: [...new Set([...(item.events as string[]), ...events])] as typeof item.events,
       });
     }
   }

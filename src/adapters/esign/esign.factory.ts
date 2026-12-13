@@ -19,24 +19,25 @@ export function isProviderOutage(err: unknown): boolean {
   return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
 }
 
-/** The strategy's routes with each provider name trimmed and lowercased, the form the adapter map and the breaker use. A name
- *  that repeats after normalisation (for example a fallback "Firma" behind a primary "firma") is dropped, keeping the first,
- *  so the primary's weight wins and a provider that already failed in this request is never tried again under another
- *  spelling (cubic P1 on PR 170). Blank names are dropped; an unregistered name still fails when it is resolved. */
+/** The strategy's routes with each provider name trimmed and lowercased, the form the adapter map and the breaker use. A
+ *  provider listed more than once in the primary distribution keeps one route carrying the sum of its weights, so its share
+ *  of envelopes is what the strategy configured (Sourcery, PR 175). A fallback whose provider is already routed is dropped, so
+ *  a provider that already failed in this request is never tried again under another spelling (cubic P1 on PR 170). Blank
+ *  names are dropped; an unregistered name still fails when it is resolved. */
 export function normalizedRoutes(strategy: ProviderStrategy): ProviderRoute[] {
-  const seen = new Set<string>();
-  const routes: ProviderRoute[] = [];
-  const candidates: ProviderRoute[] = [
-    ...strategy.distribution,
-    ...strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
-  ];
-  for (const route of candidates) {
+  const routes = new Map<string, ProviderRoute>();
+  for (const route of strategy.distribution) {
     const provider = route.provider.trim().toLowerCase();
-    if (provider === "" || seen.has(provider)) continue;
-    seen.add(provider);
-    routes.push({ ...route, provider });
+    if (provider === "") continue;
+    const earlier = routes.get(provider);
+    routes.set(provider, earlier ? { ...earlier, weight: earlier.weight + route.weight } : { ...route, provider });
   }
-  return routes;
+  for (const name of strategy.fallbacks) {
+    const provider = name.trim().toLowerCase();
+    if (provider === "" || routes.has(provider)) continue;
+    routes.set(provider, { provider, weight: 0 });
+  }
+  return [...routes.values()];
 }
 
 export class CompositeEsignAdapter implements EsignAdapter {
@@ -156,7 +157,8 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   // availableAdapters.set("docusign", new DocusignAdapter());
   
   const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
-  const unknown = configured.filter((name) => !availableAdapters.has(name.trim().toLowerCase()));
+  // Blank names (a trailing comma in ESIGN_FALLBACKS) are dropped by normalizedRoutes, so they are not unknown providers.
+  const unknown = configured.filter((name) => name.trim() !== "" && !availableAdapters.has(name.trim().toLowerCase()));
   if (unknown.length > 0) {
     // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built: per envelope
     // (create_esign_envelope.ts) and per webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.

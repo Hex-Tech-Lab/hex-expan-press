@@ -129,6 +129,26 @@ describe("CompositeEsignAdapter", () => {
     expect(primary.createEnvelope).toHaveBeenCalledTimes(1);
   });
 
+  it("normalizedRoutes sums the weights of a primary listed twice under different spellings (Sourcery, PR 175)", () => {
+    expect(
+      normalizedRoutes({
+        distribution: [{ provider: "firma", weight: 60 }, { provider: "DocuSign", weight: 20 }, { provider: " Firma ", weight: 20 }],
+        fallbacks: ["docusign"],
+      }),
+    ).toEqual([
+      { provider: "firma", weight: 80 },
+      { provider: "docusign", weight: 20 },
+    ]);
+  });
+
+  it("createEsignAdapter ignores a blank fallback name, as normalizedRoutes does (cubic, PR 175)", () => {
+    vi.mocked(reportPaymentFault).mockClear();
+    expect(() =>
+      createEsignAdapter({ strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: ["firma", "", "  "] } } as unknown as EsignSettings),
+    ).not.toThrow();
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
   it("normalizedRoutes trims and lowercases names, drops blanks and repeats, and keeps the first (primary) weight", () => {
     expect(
       normalizedRoutes({ distribution: [{ provider: " Firma", weight: 100 }, { provider: "", weight: 5 }], fallbacks: ["firma", "DocuSign", "docusign "] }),
