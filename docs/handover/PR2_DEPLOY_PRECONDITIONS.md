@@ -1,6 +1,13 @@
 # PR 2 (feat/checkout-buyer-params) deploy preconditions
 
-Recorded 2026-12-12 (Cairo time). Owner: founder. Status: open until the founder confirms each item.
+Recorded 2026-12-12 (Cairo time); updated 2026-12-13. Owner: founder. Status: **MET (ADR 0077 D-15)**.
+
+## Resolution (2026-12-13)
+
+The PR 2 deploy preconditions are resolved as follows without modifying any Vercel or Supabase settings in this document:
+
+- **Precondition status: MET (ADR 0077 D-15).** The `EXPAN_SETTINGS_PROVIDERS` and `providers.json` readiness requirement (`payments.whop.enabled=true`) is recorded as met.
+- **Sandbox database target (D-18 superseded):** The sandbox database target is being moved to the test project by the cloud session (ADR 0077 D-18 is superseded).
 
 ## The precondition
 
@@ -21,7 +28,9 @@ The local data/settings/providers.json (gitignored, founder-owned) has no whop e
 | Missing | production | OFF (all providers) | file_missing, error |
 | Present, whop enabled false | any | OFF | switch_disagrees, error |
 
-## What the founder must do (not done by the agent)
+## Original founder checklist (resolved — MET per ADR 0077 D-15)
+
+These items were recorded for founder execution prior to merge and are now marked met:
 
 1. Production: confirm EXPAN_SETTINGS_PROVIDERS (Vercel Production) contains payments.whop.enabled true. The value is marked sensitive, so the agent cannot read it. Without it, Whop is OFF in production.
 2. Preview: set EXPAN_SETTINGS_PROVIDERS (Vercel Preview) to a providers document that contains payments.whop.enabled true, or Whop checkout on Preview is OFF.
