@@ -1,0 +1,18 @@
+web/app/api/billing/checkout/__tests__/checkout_responses.test.ts
+  h_e6b68dcbbd0983 1-55
+web/app/api/billing/checkout/checkout-helpers.ts
+  h_e6b68dcbbd0983 61-62,67-95
+web/app/api/billing/checkout/route.ts
+  h_e6b68dcbbd0983 31,34,36,38,42,434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "561dbc838e61b66c80c181d3b9941c309d135925",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
