@@ -1,0 +1,21 @@
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_be6de06bdbcac2::t_a07f1f78aa0de8 994-1008
+src/adapters/esign/firma.adapter.ts
+  s_be6de06bdbcac2::t_999e7c8997b6e8 551-565,575,586-591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "580958133d12934bee7afaa3b96e2bfbe167eaac",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
