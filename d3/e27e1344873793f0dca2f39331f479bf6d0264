@@ -1,0 +1,27 @@
+src/adapters/payments/paddle.adapter.ts
+  s_0c865bbd36aa90::t_d502f468699333 169-176,178
+  s_0c865bbd36aa90::t_7ae6e7fc49a2e8 116,121
+  s_0c865bbd36aa90::t_583e2689d43ecc 109-115,117-120,123-124,129,131-135
+  s_0c865bbd36aa90::t_d761e79b96d02f 177
+  s_0c865bbd36aa90::t_c8ead314a61deb 125-128,130
+  s_0c865bbd36aa90::t_7ef3ad21e74781 28
+  s_0c865bbd36aa90::t_8a170cfa6b253f 122
+  s_0c865bbd36aa90::t_76607f29037b59 107-108
+  s_0c865bbd36aa90::t_8b3c1241ff2b40 365-372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3e27e1344873793f0dca2f39331f479bf6d0264",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
