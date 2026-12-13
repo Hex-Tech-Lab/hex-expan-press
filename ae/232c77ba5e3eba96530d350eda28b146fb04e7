@@ -1,0 +1,27 @@
+web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts
+  s_be6de06bdbcac2::t_2991a2b1678c04 40-41,43-44
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_be6de06bdbcac2::t_8ecd711abfe57a 150-154,188,190
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_be6de06bdbcac2::t_8f08df2975d6b3 42-43,45-46
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_be6de06bdbcac2::t_57064287ad5270 22-29
+web/app/api/billing/webhook/handler.ts
+  s_be6de06bdbcac2::t_ca71d1c5c4cdab 291-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ae232c77ba5e3eba96530d350eda28b146fb04e7",
+  "prompts": {},
+  "sessions": {
+    "s_be6de06bdbcac2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10e48a22-1c41-4caa-ae29-31a355ff1e0a",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
