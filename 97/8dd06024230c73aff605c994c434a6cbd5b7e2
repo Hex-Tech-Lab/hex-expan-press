@@ -1,0 +1,22 @@
+scripts/lessons/harvest_pr_lessons.ts
+  s_29893055f88353::t_a9e87ef2b5688d 454
+  s_29893055f88353::t_2334873cccb561 440-444
+  s_29893055f88353::t_ae073f1ea7128a 24
+  s_29893055f88353::t_811847180bbe0e 3,8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "978dd06024230c73aff605c994c434a6cbd5b7e2",
+  "prompts": {},
+  "sessions": {
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
