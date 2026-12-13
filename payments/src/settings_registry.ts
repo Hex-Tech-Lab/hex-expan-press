@@ -57,7 +57,7 @@ function warnFallback(file: string, why: string): void {
 // global.json — paths, endpoints, tool paths, server, shared defaults
 // ---------------------------------------------------------------------------
 export interface GlobalSettings {
-  paths: { sales_ledger: string; reports_dir: string; cache_dir: string; env_file: string };
+  paths: { sales_ledger: string; reports_dir: string; cache_dir: string; env_file: string; cubic_vector_ledger: string };
   endpoints: { openrouter_chat: string; openrouter_stt: string };
   tool_paths: { ffmpeg: string; ffprobe: string; typst_font_dirs: string[] };
   server: { bind_host: string; bind_port: number; max_body_bytes: number };
@@ -144,6 +144,9 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     reports_dir: "data/db/reports",
     cache_dir: "data/cache",
     env_file: ".env",
+    // Lessons ledger the harvester appends to. Canonical copy is kept in the private repo; set the
+    // real path in data/settings/global.json (gitignored) so the public repo never names it.
+    cubic_vector_ledger: "data/review/CUBIC_VECTOR_LEDGER.md",
   },
   endpoints: {
     openrouter_chat: "https://openrouter.ai/api/v1/chat/completions",
@@ -718,6 +721,17 @@ export const DEFAULT_PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> =
       ts_epoch_s: "data.changed_at",
       email: "data.custom_data.email",
     },
+  },
+  creem: {
+    // Off until KYC is complete (ADR-0084 rule 5: adapter, tests, registry entry and KYC status). Signature check runs on
+    // Creem's official SDK (creem/webhooks, ADR-0085). Test-mode deliveries are refused unless the test gate is open.
+    enabled: false,
+    route: "creem",
+    signature_header: "creem-signature",
+    sale_event: "checkout.completed",
+    secret_env: "CREEM_WEBHOOK_SECRET",
+    base_urls: { live: "https://api.creem.io", sandbox: "https://test-api.creem.io" },
+    base_urls_note: "Verified from the installed creem package (lib/config.js): prod api.creem.io, test test-api.creem.io",
   },
   fastspring: {
     enabled: false,
