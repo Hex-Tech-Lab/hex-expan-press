@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 import { reportPaymentFault } from "../src/fault_reporter";
-import { loadBrandingSection, loadEndpointsSection, loadStorefrontSection } from "../src/settings_registry";
+import { loadAdminSection, loadBrandingSection, loadEndpointsSection, loadStorefrontSection } from "../src/settings_registry";
 
 // cubic P2 (PR 170): a refused global.json value used to stop at console.error. It now also reaches Sentry, once per refused section.
 describe("settings registry: a refused global.json value is reported, not only logged", () => {
@@ -54,6 +54,32 @@ describe("settings registry: a refused global.json value is reported, not only l
     expect(out.openrouter_chat).toBe(loadEndpointsSection({}).openrouter_chat);
     expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(reportPaymentFault).mock.calls[0][0]).toMatchObject({ message: expect.stringContaining("openrouter_chat") });
+    err.mockRestore();
+  });
+
+  // cubic P3 (PR 175): an admin value refused from its env var is tagged with that env var, not with global.json.
+  it("an invalid ADMIN_AUDIT_LOG_PAGE_SIZE is reported against the env var, not global.json", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("ADMIN_AUDIT_LOG_PAGE_SIZE", "abc");
+    vi.stubEnv("ADMIN_USER_IDS", "not-a-uuid");
+    vi.mocked(reportPaymentFault).mockClear();
+    loadAdminSection({});
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { file: "env ADMIN_USER_IDS, ADMIN_AUDIT_LOG_PAGE_SIZE" } });
+    expect(String(err.mock.calls[0][0])).not.toContain("looked in");
+    vi.unstubAllEnvs();
+    err.mockRestore();
+  });
+
+  it("an invalid admin value from global.json keeps the global.json tag", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("ADMIN_AUDIT_LOG_PAGE_SIZE", undefined);
+    vi.stubEnv("ADMIN_USER_IDS", undefined);
+    vi.mocked(reportPaymentFault).mockClear();
+    loadAdminSection({ audit_log_page_size: -1 });
+    expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { file: "global.json" } });
+    vi.unstubAllEnvs();
     err.mockRestore();
   });
 });

@@ -43,8 +43,9 @@ export interface PaymentRouting {
   // two_d: a weighted split across the first tier, and an ordered cascade behind it for when the whole tier is down.
   two_d: { weights: WeightedProvider[]; cascade: string[] };
   kyc_passed: { whop: boolean; paddle: boolean };
-  // How long (ms) a payment provider marked down stays out of rotation. The payment health probe passes this to
-  // MatrixRouter.markProviderDown. MatrixRouter itself reads no config, because e-sign shares it and keeps its own window
+  // How long (ms) a payment provider marked down stays out of rotation. Reserved for the payment health probe, which is not built
+  // yet (docs/specs/payment-routing-phase1.md section 5): no payment code reads it at runtime today, and validateRouting checks it so
+  // the probe starts from a valid value. The only markProviderDown caller now is e-sign, which uses its own window
   // (ESIGN_CONFIG.breaker_down_ms): payment code never reads e-sign values and e-sign code never reads payment values.
   breaker_down_ms: number;
 }

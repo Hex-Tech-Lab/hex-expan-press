@@ -22,6 +22,7 @@ import {
   allowsDeferredBuyerEmail,
   bookingAllowed,
   GLOBAL,
+  invalidBookingEnv,
   reportAbsentBookingKey,
   resolveBookingSwitches,
   supabaseUrlInvalid,
@@ -826,6 +827,9 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           const absentKey = absentBookingKey(saleEvent.providerMode, GLOBAL.payments);
           if (absentKey) {
             reportAbsentBookingKey(absentKey);
+          } else if (invalidBookingEnv(saleEvent.providerMode) !== null) {
+            // resolveBookingSwitches already reported the invalid switch value (booking_env_invalid, error level), so that report
+            // is this refusal's one event (cubic P3, PR 175).
           } else if (saleEvent.providerMode === "sandbox" && supabaseUrlInvalid()) {
             // The cause is the database URL, not the switch: name it, so the event points at what to fix (cubic P2, PR 175).
             reportPaymentFault(new Error(`sale ${saleEvent.saleId}: SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {

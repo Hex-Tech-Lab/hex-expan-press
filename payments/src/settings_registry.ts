@@ -68,7 +68,9 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
  *  corrupt or invalid settings file is a fault. A file that is simply absent is logged only (fallbackMissing): production deploys
  *  no global.json, so reporting it would send an event on every cold start. */
 function warnFallback(file: string, why: string): void {
-  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`);
+  // An env var source names itself (file "env ADMIN_USER_IDS"), so the directories searched for files are not listed for it.
+  const where = file.startsWith("env ") ? "" : ` (looked in: ${CANDIDATE_DIRS.join(", ")})`;
+  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect${where}`);
   reportPaymentFault(new Error(`settings registry: ${file} ${why}; inline fallbacks in effect`), {
     area: "settings_registry",
     level: "warning",
@@ -1729,7 +1731,9 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
   const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // Each refused value is reported against its real source: the env var that set it, or global.json (cubic P3, PR 175).
   const fallbacks: string[] = [];
+  const envFallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).
   // An empty / commas-only ADMIN_USER_IDS counts as unset, so it can't silently blank a file allowlist.
@@ -1742,18 +1746,24 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
       && rawIds.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
     ) {
       userIds = rawIds.map((id) => id.toLowerCase()); // Supabase auth ids are lowercase
+    } else if (rawIds === envIds) {
+      envFallbacks.push("ADMIN_USER_IDS");
     } else {
       fallbacks.push("admin_user_ids");
     }
   }
   let pageSize = defaults.audit_log_page_size;
-  const rawSize = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
+  const sizeFromEnv = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined;
+  const rawSize = sizeFromEnv ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
   if (intInRange(rawSize, ADMIN_LIMITS.audit_log_page_size.min, ADMIN_LIMITS.audit_log_page_size.max)) {
     pageSize = rawSize;
+  } else if (sizeFromEnv) {
+    envFallbacks.push("ADMIN_AUDIT_LOG_PAGE_SIZE");
   } else if (rawSize !== undefined) {
     fallbacks.push("audit_log_page_size");
   }
   if (fallbacks.length > 0) warnFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (envFallbacks.length > 0) warnFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
 }
 
