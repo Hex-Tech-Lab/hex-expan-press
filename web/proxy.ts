@@ -18,11 +18,11 @@ import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
  * (verified v0.12.7 constants.js), which would defeat the Wave 5 objective.
  */
 /**
- * Host boundary (ADR 0061). pay.expanpress.com is the only checkout origin: it
+ * Host boundary (ADR 0061). pay.expanpress.com is the only live checkout origin: it
  * serves checkout pages, the checkout API, the legal pages and its own robots
  * file, and nothing else. expanpress.com sends checkout paths to pay.
- * pay-test.expanpress.com is the sandbox and KYC checkout origin (ADR 0061 amendment, 2026-12-13). It gets the
- * same confinement as pay, so it never serves the creator site or the main robots file.
+ * pay-test.expanpress.com is the sandbox and KYC checkout origin (proposed ADR 0061 amendment, PR #172). It gets
+ * the same confinement as pay, so it never serves the creator site or the main robots file.
  */
 const PAY_HOST = "pay.expanpress.com";
 const PAY_TEST_HOST = "pay-test.expanpress.com";
@@ -103,7 +103,9 @@ export { decodeAndVerifyJwt };
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const url = new URL(request.url);
-  let host = url.hostname.toLowerCase();
+  // A trailing dot is the same DNS name (pay-test.expanpress.com. == pay-test.expanpress.com), so strip it
+  // before the host gate; otherwise the fully qualified form would skip the pay confinement.
+  let host = url.hostname.toLowerCase().replace(/\.$/, "");
   // Local E2E only: next dev sets request.url to localhost regardless of Host header. Never active in production.
   if (
     process.env.NODE_ENV !== "production" &&

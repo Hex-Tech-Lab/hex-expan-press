@@ -53,6 +53,14 @@ describe("pay-test host confinement", () => {
     expect(res.status).toBe(403);
   });
 
+  it("confines the trailing-dot form of both pay hosts", async () => {
+    const { proxy } = await import("../proxy");
+    for (const origin of ["https://pay-test.expanpress.com.", "https://pay.expanpress.com."]) {
+      const res = await proxy(hostRequest(`${origin}/terms.html`) as never);
+      expect(res.status, origin).toBe(404);
+    }
+  });
+
   it("does not confine a look-alike host", async () => {
     const { proxy } = await import("../proxy");
     const res = await proxy(hostRequest("https://pay-test.expanpress.com.evil.example/terms.html") as never);
