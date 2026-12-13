@@ -1,11 +1,11 @@
 /**
  * Lessons harvester: pulls bot review findings for one PR, normalises them, maps each
- * to a defect vector (V1-V10 in cubic-lessons.md, or "new"), appends unseen entries to
+ * to a defect vector (V1-V10 in CUBIC_VECTOR_LEDGER.md, or "new"), appends unseen entries to
  * the lessons ledger, and prints a JSON summary of new-vector candidates that no
  * qa-intel rule covers yet.
  *
  * Usage: tsx scripts/lessons/harvest_pr_lessons.ts --pr 136
- *          [--ledger <cubic-lessons.md>] [--private-lessons <file>]
+ *          [--ledger <CUBIC_VECTOR_LEDGER.md>] [--private-lessons <file>]
  *          [--rules-dir <dir>] [--date YYYY-MM-DD]
  *
  * Idempotent: every appended entry carries a `lesson-key` marker (a hash of
@@ -21,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO, fetchPrPayload, type Exec, type RawPayload } from "./gh_payload.ts";
 import { classifyVector, type Vector } from "./vectors.ts";
+import { GLOBAL, expandHome } from "../../payments/src/settings_registry.ts";
 
 export { REPO, fetchPrPayload, parseConcatenatedJsonArrays } from "./gh_payload.ts";
 export type { Exec, RawPayload } from "./gh_payload.ts";
@@ -436,6 +437,11 @@ function parseArgs(argv: string[]): Record<string, string> {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
 
+/** Default ledger path from the settings registry (paths.cubic_vector_ledger). Relative paths resolve against the repo root. */
+export function defaultLedgerPath(home: string = os.homedir()): string {
+  return path.resolve(repoRoot, expandHome(GLOBAL.paths.cubic_vector_ledger, home));
+}
+
 function main(argv: string[]): number {
   const args = parseArgs(argv);
   const pr = Number(args.pr);
@@ -445,7 +451,7 @@ function main(argv: string[]): number {
   }
   const summary = harvest({
     pr,
-    ledgerPath: args.ledger ?? path.join(os.homedir(), ".claude", "shared", "hex-sop", "cubic-lessons.md"),
+    ledgerPath: args.ledger ?? defaultLedgerPath(),
     privateLessonsPath: args["private-lessons"],
     rulesDir: args["rules-dir"] ?? path.join(repoRoot, "scripts", "qa-intel", "engine", "rules"),
     date: args.date ?? new Date().toISOString().slice(0, 10),
