@@ -24,6 +24,7 @@ import {
   GLOBAL,
   reportAbsentBookingKey,
   resolveBookingSwitches,
+  supabaseUrlInvalid,
 } from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
@@ -825,6 +826,13 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           const absentKey = absentBookingKey(saleEvent.providerMode, GLOBAL.payments);
           if (absentKey) {
             reportAbsentBookingKey(absentKey);
+          } else if (saleEvent.providerMode === "sandbox" && supabaseUrlInvalid()) {
+            // The cause is the database URL, not the switch: name it, so the event points at what to fix (cubic P2, PR 175).
+            reportPaymentFault(new Error(`sale ${saleEvent.saleId}: SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+              area: "billing.booking",
+              level: "error",
+              tags: { path: "supabase_url_invalid", provider: saleEvent.providerName },
+            });
           } else {
             reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
           }

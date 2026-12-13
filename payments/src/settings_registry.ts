@@ -1024,13 +1024,14 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
   "PHP", "THB", "TWD", "UAH", "RUB",
 ] as const);
 
+/** Not reported here: every caller pushes a refused value into its section's fallbacks, and warnFallback reports that once, so
+ *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
   try {
     new URL(value);
     return true;
-  } catch (err) {
-    reportPaymentFault(err, { area: "settings_registry.url", level: "warning", tags: { path: "https_url_invalid" } });
+  } catch {
     return false;
   }
 }
@@ -1339,7 +1340,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
       fallbacks.push("allowed_non_live_sample_modes");
     }
   }
-  // Validated once: isHttpsUrl reports a malformed URL, so a second call would send a second event (cubic P2, PR 170).
+  // Validated once, so the refused value lands in fallbacks once and warnFallback reports it once (cubic P2, PR 170).
   const rawLanding = raw.b2c_landing_url;
   const b2cLandingValid = typeof rawLanding === "string" && isHttpsUrl(rawLanding);
   const b2cLanding = b2cLandingValid ? rawLanding : defaults.b2c_landing_url;
@@ -1488,8 +1489,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     intInRange(raw.button_border_radius_px, 0, 100)
       ? raw.button_border_radius_px
       : (raw.button_border_radius_px !== undefined && fallbacks.push("button_border_radius_px"), defaults.button_border_radius_px);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
-  return {
+  // Built before the report: str, httpsVal and hex push into fallbacks as they run, so warnFallback must come after them.
+  const branding: BrandCheckoutSettings = {
     version: str(raw.version, defaults.version, "version"),
     theme_mode: themeMode,
     font_family: str(raw.font_family, defaults.font_family, "font_family"),
@@ -1511,6 +1512,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     },
     button_border_radius_px: radius,
   };
+  if (fallbacks.length > 0) warnFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
+  return branding;
 }
 
 export const VOICE_CREATOR_ALLOWED_ORIGINS = ["https://api.vcp.name"] as const;
@@ -1550,10 +1553,13 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
+  // Resolved before the report, so a refused OpenRouter endpoint is in fallbacks when warnFallback runs.
+  const openrouterChat = httpsEndpoint("openrouter_chat");
+  const openrouterStt = httpsEndpoint("openrouter_stt");
   if (fallbacks.length > 0) warnFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
-    openrouter_chat: httpsEndpoint("openrouter_chat"),
-    openrouter_stt: httpsEndpoint("openrouter_stt"),
+    openrouter_chat: openrouterChat,
+    openrouter_stt: openrouterStt,
     voicecreator_api: voicecreatorApi,
   };
 }
@@ -2529,10 +2535,17 @@ export function sandboxDatabaseMatches(ref: string): boolean {
     return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
   } catch (err) {
     // Not reported here: the refused booking is reported once at the seam that refuses it, so one refusal is one Sentry event
-    // (cubic P2, PR 170). The log line keeps the cause visible.
+    // (cubic P2, PR 170). That seam names this cause through supabaseUrlInvalid (cubic P2, PR 175).
     console.warn(`[settings_registry.booking] SUPABASE_URL is not a valid URL; the sandbox database check refuses (${err instanceof Error ? err.name : "unknown"})`);
     return false;
   }
+}
+
+/** True when SUPABASE_URL is set but is not a parseable URL. The refusal seams use it to report that cause by name, at error
+ *  level, in place of the generic switch-off event, so an operator is pointed at the URL and not at the switch. */
+export function supabaseUrlInvalid(): boolean {
+  const v = process.env.SUPABASE_URL;
+  return typeof v === "string" && v !== "" && !URL.canParse(v);
 }
 
 /** True only for a deployment that is production by its own declaration. Used as a refusal, never as a grant: a sandbox sale is

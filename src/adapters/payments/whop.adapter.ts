@@ -486,7 +486,9 @@ export class WhopAdapter implements PaymentProviderPort {
       verified = unwrapWebhook<unknown>(body, { headers: verifyHeaders, key: secret });
     } catch (err) {
       if (err instanceof WebhookVerificationError) {
-        reportPaymentFault(err, { area: "whop.verify", level: "warning" });
+        // Not reported here: a bad signature is unauthenticated traffic, and the route reports 401s through its per-process
+        // dedupe so public traffic cannot flood Sentry. Reporting here too sent a second, undeduped event (cubic P2, PR 175).
+        console.warn("[whop.verify] webhook signature refused (401)");
         return { isValid: false, error: "Invalid Whop webhook signature", httpStatus: 401 };
       }
       if (err instanceof SyntaxError) {
@@ -514,6 +516,7 @@ export class WhopAdapter implements PaymentProviderPort {
           isValid: false,
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
           httpStatus: 422,
+          reported: true,
         };
       }
       // The mode gates run after verification and the refund refusal. An unverified request keeps its 401 and a verified refund
@@ -608,6 +611,8 @@ export class WhopAdapter implements PaymentProviderPort {
           isValid: false,
           error: "no usable time: data.paid_at and webhook-timestamp are both missing",
           httpStatus: 400,
+          // Reported just above: marked so the handler does not send a second event for the same refusal (cubic P2, PR 175).
+          reported: true,
         };
       }
 

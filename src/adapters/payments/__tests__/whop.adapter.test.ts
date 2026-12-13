@@ -224,6 +224,9 @@ describe("WhopAdapter", () => {
     const { raw, headers } = signed(SALE, "fixture-wrong-secret");
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+    // The adapter sends no event: the route's deduped 401 report is the one event (cubic P2, PR 175).
+    expect(res).not.toHaveProperty("reported");
+    expect(reportFaultMock).not.toHaveBeenCalled();
   });
 
   it("refuses a missing or unknown provider_mode from the registry with 500", async () => {
@@ -766,6 +769,7 @@ describe("WhopAdapter", () => {
     if (res.isValid) throw new Error("expected a refusal");
     expect(res.httpStatus).toBe(422);
     expect(res.error).toContain("recorded for manual review");
+    expect(res.reported).toBe(true);
   });
 
   it("reports an invalid JSON body as a warning on the invalid_json path and still returns 400", async () => {

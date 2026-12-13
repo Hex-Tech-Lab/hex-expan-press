@@ -34,7 +34,10 @@ export function settleByDeadline<T>(work: Promise<T>, deadlineAt: number, onExpi
  * at the budget and cannot hold the response or the sale lock. Undefined when the caller set no deadline.
  */
 export function requestSignal(deadlineAt: number | undefined): AbortSignal | undefined {
-  return deadlineAt === undefined ? undefined : AbortSignal.timeout(budgetLeftMs(deadlineAt));
+  // One millisecond past the budget: the timer runs on the monotonic clock and Date.now() is truncated to whole milliseconds, so
+  // a signal set to the exact budget can fire while budgetLeftMs still reads 1. Callers map an abort to "budget spent" by reading
+  // budgetLeftMs after it fires (deliverSale's pre-send steps), so the signal must never fire before the deadline it stands for.
+  return deadlineAt === undefined ? undefined : AbortSignal.timeout(budgetLeftMs(deadlineAt) + 1);
 }
 
 /** Applies the request signal to a Supabase query builder (postgrest `abortSignal`) when there is one. */

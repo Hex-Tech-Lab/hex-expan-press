@@ -176,3 +176,22 @@ describe("delivery under the webhook budget", () => {
     expect(links).toHaveLength(0);
   });
 });
+
+// CI flake on PR 175 (job 151072582354): the request signal fired while budgetLeftMs still read 1, so a stalled pre-send lookup
+// surfaced as a plain abort instead of DeliveryPendingError. The signal now fires only once the deadline has passed.
+describe("requestSignal fires only after its deadline", () => {
+  it("budgetLeftMs reads 0 whenever the request signal has fired", async () => {
+    const { requestSignal, budgetLeftMs } = await import("../src/webhook_budget");
+    for (let i = 0; i < 40; i++) {
+      const deadlineAt = Date.now() + 2 + (i % 5);
+      const signal = requestSignal(deadlineAt)!;
+      const leftAtAbort = await new Promise<number>((resolve) => signal.addEventListener("abort", () => resolve(budgetLeftMs(deadlineAt)), { once: true }));
+      expect(leftAtAbort).toBe(0);
+    }
+  });
+
+  it("no deadline means no signal", async () => {
+    const { requestSignal } = await import("../src/webhook_budget");
+    expect(requestSignal(undefined)).toBeUndefined();
+  });
+});

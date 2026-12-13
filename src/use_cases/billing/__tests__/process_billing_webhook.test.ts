@@ -1992,6 +1992,20 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(booked()).toEqual([]);
   });
 
+  // cubic P2 (PR 175): the one event names an invalid SUPABASE_URL instead of the switch.
+  it("a sandbox sale refused because SUPABASE_URL is not a valid URL sends one error event naming SUPABASE_URL", async () => {
+    vi.stubEnv("SUPABASE_URL", "not a url");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_i1_badurl", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    const calls = sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "supabase_url_invalid");
+    expect(calls).toHaveLength(1);
+    expect((calls[0][0] as Error).message).toContain("SUPABASE_URL");
+    expect(calls[0][1]).toMatchObject({ level: "error" });
+    expect(sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "booking_off_sandbox")).toHaveLength(0);
+  });
+
   it("a live sale on a live product is booked and delivered", async () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });
     expect(booked()).toEqual(["sale_mode_ok"]);
