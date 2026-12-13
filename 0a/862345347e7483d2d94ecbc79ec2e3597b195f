@@ -1,0 +1,73 @@
+CLAUDE.md
+  s_29893055f88353::t_19d9068f5ef00d 17,19-26
+  s_0e99959cd74c50::t_dab82fd8451a9f 85
+  s_0c865bbd36aa90::t_e2a40c3a8b015c 104
+  s_1ab2f3639ae941::t_3e6ea71e99fb29 11
+  s_1ab2f3639ae941::t_6bd70d00df8595 9-10,12-15
+  s_1ab2f3639ae941::t_b8ea8bbd6af6a4 8
+  s_c407d2968d4a01::t_d594ae145be1f1 79-82
+  s_0c865bbd36aa90::t_945db8c3ebc506 91
+  s_1ab2f3639ae941::t_279eff09c57674 1-7,16
+  s_0c865bbd36aa90::t_718ead0e78604e 108
+  s_29893055f88353::t_5be4425c36c17a 27-28
+  s_0c865bbd36aa90::t_902b3a66f9b1da 92-94,101-103
+  s_0c865bbd36aa90::t_087b8a3fed050f 105-107
+  s_0c865bbd36aa90::t_689e40d198a517 109-110
+  s_b550bca399690b::t_6024b02df11fd7 83-84,86-90,95-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a862345347e7483d2d94ecbc79ec2e3597b195f",
+  "prompts": {},
+  "sessions": {
+    "s_0c865bbd36aa90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91868c0-df8b-453c-a369-daac76d67031",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_0e99959cd74c50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21b00acc-7513-46d6-9a35-038af7845be2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_1ab2f3639ae941": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4acf960-1d93-4b32-9174-402e40ca1386",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_b550bca399690b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa211fb1c851efbca",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    },
+    "s_c407d2968d4a01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "edb55214-dedc-4f01-aace-ac8fd42cc5e7",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
