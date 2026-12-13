@@ -244,6 +244,12 @@ describe("CompositeEsignAdapter", () => {
     );
   });
 
+  it("an empty adapter map answers an unverified delivery 401 (httpStatus), so the route never quarantines it", () => {
+    const composite = new CompositeEsignAdapter({ distribution: [], fallbacks: [] } as never, new Map());
+    const result = composite.parseAndValidateWebhook("{}", {});
+    expect(result).toMatchObject({ isValid: false, httpStatus: 401 });
+  });
+
   it("fails closed on MatrixRouterUnavailableError and never calls a provider", async () => {
     vi.spyOn(MatrixRouter, "getNextProvider").mockRejectedValueOnce(
       new MatrixRouterUnavailableError("esign", "global_esign")

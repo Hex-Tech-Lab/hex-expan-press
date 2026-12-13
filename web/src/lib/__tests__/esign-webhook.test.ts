@@ -876,4 +876,40 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     expect(lines.some((l) => l.startsWith("[esign.webhook]"))).toBe(true);
     expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "server_fault", status: "500" }));
   });
+
+  it("an empty adapter map (no e-sign provider) answers an unverified delivery 401: never quarantined, and reported as a rejected delivery", async () => {
+    vi.resetModules();
+    vi.doUnmock("../../../../src/use_cases/process_esign_webhook");
+    // The real use case and route run; only the factory is replaced, by a composite that has no adapter registered.
+    vi.doMock("../../../../src/adapters/esign/esign.factory", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../../../../src/adapters/esign/esign.factory")>();
+      return {
+        ...actual,
+        createEsignAdapter: () => new actual.CompositeEsignAdapter({ distribution: [], fallbacks: [] } as never, new Map()),
+      };
+    });
+    const inserts: Array<{ event?: string }> = [];
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: (table: string) => ({
+          insert: (row: unknown) => {
+            if (table === "audit_log") inserts.push(row as { event?: string });
+            const insertResult = Promise.resolve({ error: null });
+            return Object.assign(insertResult, { abortSignal: () => insertResult });
+          },
+        }),
+      }),
+    }));
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    nodeSentry.captureException.mockClear();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_empty" } } });
+    const res = await POST(new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: {} }) as never);
+    expect(res.status).toBe(401);
+    expect(inserts).toHaveLength(0);
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0][1] as { level: string; tags: Record<string, string> })).toMatchObject({ level: "warning", tags: { status: "401" } });
+  });
 });
