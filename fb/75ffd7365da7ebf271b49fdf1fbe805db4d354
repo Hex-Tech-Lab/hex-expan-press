@@ -1,0 +1,19 @@
+scripts/seed_review_items.py
+  s_29893055f88353::t_3633feef593015 2,4-12,21,123-188,190-192,195,197-198,201-203,205-206,208-246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb75ffd7365da7ebf271b49fdf1fbe805db4d354",
+  "prompts": {},
+  "sessions": {
+    "s_29893055f88353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1c444932-1da1-4ad5-9e8b-395eb468f52a",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
