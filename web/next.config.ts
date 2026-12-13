@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { NextConfig } from "next";
 
 // The pay host (ADR 0061) and the sandbox and KYC checkout host (ADR 0061 amendment, 2026-12-13) come from the one module
-// that proxy.ts and the checkout origin gate also import, so the redirects, the host gate and the checkout gate cannot drift.
+// that proxy.ts also imports, so the redirects and the host gate cannot drift. The checkout origin gate imports it too once
+// PR 174 lands.
 import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 
 // Legacy-URL preservation during the phased static->Next migration.
@@ -29,7 +30,9 @@ const nextConfig: NextConfig = {
   trailingSlash: false,
   // Next's own trailing-slash 308 runs before proxy.ts and cannot see the host, so it answered /c/x/ and /d/x/
   // on the pay hosts with a redirect instead of their hard 404 (#173 F-03). proxy.ts applies the same 308 on
-  // every other host, and on a pay host only for a path it serves.
+  // every other host, and on a pay host only for a path it serves. Paths the proxy matcher excludes (/_next/static,
+  // /_next/image, /favicon.ico) get no slash redirect at all; a slash-suffixed form of one of them answers 404, which no
+  // browser or asset reference requests.
   skipTrailingSlashRedirect: true,
   typescript: { ignoreBuildErrors: false },
   // Sentry bundle trimming (Wave 8.2). @sentry/nextjs v11 applies its treeshake
