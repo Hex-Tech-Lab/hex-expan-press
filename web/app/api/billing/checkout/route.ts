@@ -240,8 +240,8 @@ async function handleCheckout(
       // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
       if (mode === "live" || mode === "sandbox") {
         // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
-        // an invalid SUPABASE_URL (error, naming it) for a sandbox product, otherwise the switch-off warning. The predicates in
-        // checkout-helpers.ts send nothing of their own, but resolveBookingSwitches, which they call, reports an invalid switch value
+        // an invalid SUPABASE_URL (error, naming it) for a sandbox product, otherwise the switch-off warning. bookingAllowed and
+        // sandboxRefusalCause (settings_registry.ts) send nothing of their own, but resolveBookingSwitches reports an invalid switch value
         // where it reads it (booking_env_invalid), so that report is then the one event.
         const absentKey = absentBookingKey(mode, GLOBAL.payments);
         if (invalidBookingEnv(mode) !== null) {

@@ -200,6 +200,6 @@ export async function createWhopConsentCheckout(
     return { ok: true, url: purchaseUrl.trim(), planId: request.variant_id };
   } catch (err) {
     // The error name only: an SDK error message can echo request details.
-    return refused(`checkout configuration read or create failed: ${err instanceof Error ? err.name : "unknown error"}`);
+    return refused(`Whop read or create failed: ${err instanceof Error ? err.name : "unknown error"}`);
   }
 }
