@@ -3,6 +3,7 @@
 // - lookup_unavailable: a product or rails database read that fails is a transient 503 with registry Retry-After, not a 500.
 // - no_active_rail: reported ONLY when an active, enabled rail exists and none is usable. A switched-off rail is silent by design.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -20,7 +21,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 // Force a rail to be enabled but unverified (no webhook verifier), so an active rail exists and none is usable.
@@ -69,7 +70,9 @@ function client(opts: {
   };
 }
 
-const PADDLE_LIVE: Rail = { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
+const PADDLE_LIVE: Rail = { provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true };
+
+launchedLiveSwitch();
 
 describe("billing/checkout Sentry tags and transient reads", () => {
   beforeEach(() => {
@@ -77,7 +80,7 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     verifierOverride.names = undefined;
     adminModule.mockAdminClient = client({ rows: [PADDLE_LIVE] });
     vi.mocked(MatrixRouter.getNextProvider).mockReset();
-    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
   });
 
   afterEach(() => {
@@ -129,19 +132,25 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     expect(options.tags).toEqual({ surface: "checkout_route", reason: "no_active_rail" });
   });
 
-  it("no_active_rail is silent for a switched-off rail (active=false): 503 with no Sentry report", async () => {
+  it("a switched-off rail (active=false) answers 503 and is reported as no_rail_for_product", async () => {
     adminModule.mockAdminClient = client({ rows: [{ ...PADDLE_LIVE, active: false }] });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
-  it("no_active_rail is silent when the product has no rail rows at all: 503 with no Sentry report", async () => {
+  it("a product with no rail rows answers 503 and is reported as no_rail_for_product", async () => {
     adminModule.mockAdminClient = client({ rows: [] });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 });

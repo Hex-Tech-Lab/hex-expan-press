@@ -11,6 +11,7 @@ export const MODEL_COLUMNS = [
   "provider_path",
   "checkout_mode",
   "sandbox_flag",
+  "sandbox_identity",
   "vercel_env",
   "product_state",
   "rail_mode",
@@ -24,10 +25,11 @@ export const MODEL_COLUMNS = [
 export const COLUMN_VALUES = {
   consent_kind: CONSENT_KINDS,
   decision: ["given", "refused", "forked", "resolved_by_set"],
-  provider: ["paddle", "polar", "creem", "fungies", "lemonsqueezy"],
+  provider: ["whop", "paddle", "polar", "creem", "fungies", "lemonsqueezy"],
   provider_path: ["overlay", "redirect"],
   checkout_mode: ["live", "sandbox", "gated"],
   sandbox_flag: ["false", "true"],
+  sandbox_identity: ["matches", "mismatch", "unset"],
   vercel_env: ["production", "preview", "development", "unset_node_prod", "unset_node_test"],
   product_state: ["active_rail", "no_rails", "release_hash_mismatch", "bare_slug_ambiguous", "bare_slug_single"],
   rail_mode: ["live", "sandbox"],
@@ -47,6 +49,8 @@ export const RELEASE_SHA = "a".repeat(64);
 export const OLD_SHA = "b".repeat(64);
 export const LIVE_RAIL_URL = "https://buy.paddle.com/live-rail";
 export const SANDBOX_RAIL_URL = "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect";
+/** The purchase URL the test world's Whop consent checkout answers (a checkout configuration that carries the consent). */
+export const WHOP_CONSENT_CHECKOUT_URL = "https://whop.com/checkout/ch_pairwise_consent";
 
 /** Parses the PICT TSV. The header must match the model columns exactly, and every value must be in its column's set. */
 export function parseRows(tsv: string): PairwiseRow[] {
@@ -82,10 +86,11 @@ export interface Outcome {
   code?: string;
 }
 
-/** True when the request runs where sandbox checkout may open: a preview or development deploy, or no VERCEL_ENV outside production. */
+/** Sandbox checkout opens only when S2 is on, the I1 identity matches, and the deployment is not production. No runtime name
+ *  grants it (spec section 3); production is refused as a guard. Mirrors bookingAllowed("sandbox") in payments/src/settings_registry.ts. */
 function sandboxOpen(row: PairwiseRow): boolean {
-  const nonProd = row.vercel_env === "preview" || row.vercel_env === "development" || row.vercel_env === "unset_node_test";
-  return nonProd && row.sandbox_flag === "true";
+  const production = row.vercel_env === "production" || row.vercel_env === "unset_node_prod";
+  return row.sandbox_flag === "true" && row.sandbox_identity === "matches" && !production;
 }
 
 /** Expected HTTP outcome for one row, in the order the checkout route evaluates its gates. */
@@ -113,9 +118,9 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
   // 6. Release hash: the creator's approved C2 document, or for a house title its pinned digest, must match the release hash.
   if (row.product_state === "release_hash_mismatch") return { status: 403 };
 
-  // 7. Rails: none configured, or none routable (switched-off or unverified provider). No active rail is 503 + Retry-After.
+  // 7. Rails: none configured, or none routable in the pairwise test world (only whop, paddle and creem). No active rail is 503 + Retry-After (the route sets the header; this oracle asserts the status only).
   if (row.product_state === "no_rails") return { status: 503 };
-  if (row.provider !== "paddle" && row.provider !== "creem") return { status: 503 };
+  if (row.provider !== "whop" && row.provider !== "paddle" && row.provider !== "creem") return { status: 503 };
 
   // 8. Rail host class must match the product's mode. A sandbox host is refused unless sandbox checkout may open.
   const railSandbox = row.rail_mode === "sandbox";
@@ -124,6 +129,13 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
 
   // 9. Routed: Paddle overlay returns 200 JSON payload; redirect path returns 302 to the matching rail URL.
   if (row.provider_path === "overlay") return { status: 200, kind: "paddle_overlay" };
+
+  // 10. A consent the buyer gave reaches the provider or the checkout is refused (F-1). Creem's link carries it; Whop carries it in
+  //     a checkout configuration, whose purchase URL replaces the rail; any other redirect (Paddle's) cannot carry it: 409.
+  if (row.buyer_consent === "checked" && row.provider === "whop") {
+    return { status: 302, kind: "redirect", railUrl: WHOP_CONSENT_CHECKOUT_URL };
+  }
+  if (row.buyer_consent === "checked" && row.provider !== "creem") return { status: 409, code: "consent_not_carried" };
   return { status: 302, kind: "redirect", railUrl: railSandbox ? SANDBOX_RAIL_URL : LIVE_RAIL_URL };
 }
 

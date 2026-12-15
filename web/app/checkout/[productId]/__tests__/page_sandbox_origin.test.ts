@@ -1,0 +1,89 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { fetchCheckoutProduct } from "../../../../src/components/storefront/storefront";
+import CheckoutPage from "../page";
+
+// On pay-test the checkout route refuses a rail whose provider is not in sandbox mode or whose URL is not on that provider's own
+// sandbox host. The page must count only the rails that gate passes, or it offers a buy form that always answers 403 (cubic P2, PR 174).
+
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../../../src/components/storefront/buyer-email-step", () => ({ BuyerEmailStep: "BuyerEmailStep" }));
+vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }) }));
+
+const requestHeaders = vi.hoisted(() => ({ host: "pay-test.expanpress.com" as string | null }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(requestHeaders.host ? { host: requestHeaders.host } : {}),
+}));
+
+const providerMode = vi.hoisted(() => ({ value: "sandbox" as string | undefined }));
+vi.mock("../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../payments/src/settings_registry")>();
+  return {
+    ...actual,
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      return real ? { ...real, provider_mode: providerMode.value } : undefined;
+    },
+  };
+});
+
+vi.mock("../../../../src/components/storefront/storefront", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/components/storefront/storefront")>();
+  return { ...actual, StorefrontFooter: "StorefrontFooter", fetchCheckoutProduct: vi.fn(), isWorkingTitle: () => false, priceOf: () => 39 };
+});
+
+type Node = { type?: unknown; props?: Record<string, unknown> } | string | number | boolean | null | undefined | Node[];
+function formCount(node: Node): number {
+  if (node === null || node === undefined || typeof node !== "object") return 0;
+  if (Array.isArray(node)) return node.reduce((n: number, c) => n + formCount(c), 0);
+  const el = node as { type?: unknown; props: Record<string, unknown> };
+  return (el.type === "BuyerEmailStep" ? 1 : 0) + formCount(el.props.children as Node);
+}
+
+const SANDBOX_REF = "pagechk";
+function sandboxProduct(checkoutUrl: string) {
+  return {
+    creator: { handle: "ada", display_name: "Ada", is_house: false },
+    usableRails: [{ provider: "whop", weight: 100, checkout_url: checkoutUrl }],
+    activeRailCount: 1,
+    railKind: "ok",
+    product: { id: "p1", title: "Book", slug: "book", description: null, currency: "USD", checkout_mode: "sandbox", paddle_price_id: null, price_usd: "39.00" },
+  };
+}
+const render = () => CheckoutPage({ params: Promise.resolve({ productId: "p1" }), searchParams: Promise.resolve({}) });
+
+beforeEach(() => {
+  vi.mocked(fetchCheckoutProduct).mockReset();
+  vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
+  vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", SANDBOX_REF);
+  vi.stubEnv("SUPABASE_URL", `https://${SANDBOX_REF}.supabase.co`);
+  vi.stubEnv("VERCEL_ENV", "preview");
+  requestHeaders.host = "pay-test.expanpress.com";
+  providerMode.value = "sandbox";
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("checkout page on pay-test: the buy form follows the route's origin gate", () => {
+  it("shows the form for a sandbox-mode provider on its own sandbox host", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://sandbox.whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
+  it("shows no form when the provider is not in sandbox mode", async () => {
+    providerMode.value = "live";
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://sandbox.whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+  });
+
+  it("shows no form when the rail URL is not on the provider's sandbox host", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://whop.com/checkout/sandbox-plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+  });
+
+  it("applies no origin gate on another host, as the route does", async () => {
+    requestHeaders.host = "preview.expanpress.vercel.app";
+    providerMode.value = "live";
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+});

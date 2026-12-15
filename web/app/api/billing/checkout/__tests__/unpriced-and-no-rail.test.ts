@@ -1,6 +1,7 @@
 // Fail-closed checkout contracts for a product with no price (409) and a product with no active payment rail (503 + Retry-After).
 // Neither path may write an order or label a provider: the router is never asked to pick a rail on either path.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -15,7 +16,30 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
+}));
+
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true } } };
+});
+
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  return {
+    ...actual,
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+    },
+  };
+});
+
+// The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused buyer.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -70,7 +94,7 @@ function adminClient(product: Product, rails: Array<Record<string, unknown>>) {
   };
 }
 
-const livePaddleRail = [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }];
+const livePaddleRail = [{ provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }];
 
 function request(): NextRequest {
   return new NextRequest(CHECKOUT_URL);
@@ -80,12 +104,14 @@ beforeEach(() => {
   adminModule.mockAdminClient = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+launchedLiveSwitch();
 
 describe("billing/checkout: product with no price fails closed with 409 Conflict", () => {
   it.each([
@@ -100,6 +126,17 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
     expect(res.headers.get("location")).toBeNull();
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
     expect(touched).toEqual(["products"]);
+  });
+
+  it("reports the refused unpriced product to Sentry at warning level, with the billing.checkout area and the product_unpriced path", async () => {
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: null }, livePaddleRail);
+    const res = await GET(request());
+    expect(res.status).toBe(409);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "product_unpriced" } });
   });
 
   it("a set price still reaches the rail (control: the 409 is the price gate, not a blanket refusal)", async () => {
@@ -124,7 +161,7 @@ describe("billing/checkout: no active payment rail fails closed with 503 and Ret
   it("only inactive rail rows: same 503, and no order or provider table is written", async () => {
     adminModule.mockAdminClient = adminClient(
       { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" },
-      [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: false }],
+      [{ provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: false }],
     );
     const res = await GET(request());
     expect(res.status).toBe(503);

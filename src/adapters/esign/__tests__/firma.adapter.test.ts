@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import { Agent as UndiciAgent } from "undici";
 import { FirmaAdapter, assertDialIsSafe, pinnedDispatcherFactory, pinnedDownloadFetch, pinnedLookupFor, type PinnedDispatcherFactory, type Pin } from "../firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
+import { ESIGN_CONFIG } from "../../../config/esign";
 
 const SECRET = "test-webhook-secret";
 
@@ -785,5 +786,241 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
       /SUPABASE_URL\/SUPABASE_SECRET_KEY are not configured/,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// The Firma create-and-send call is the provider's own request. Its transport failure carries status 503 (an outage for the
+// router). A failure in the agreement PDF fetch from storage is not the provider and carries no status.
+describe("FirmaAdapter.createEnvelope: which failures are provider outages", () => {
+  const command = {
+    agreementPath: "agreements/ann.pdf",
+    signers: [{ name: "Ann Lee", email: "ann@example.com" }],
+    metadata: {},
+    redirectUrl: "https://example.com/done",
+    webhookUrl: "https://example.com/webhook",
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.FIRMA_API_KEY;
+  });
+
+  it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toContain("Firma create-and-send unreachable");
+    expect(err.status).toBe(503);
+  });
+
+  it("reports a timed-out Firma call (AbortError or TimeoutError) as status 503", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const abort = new Error("the request timed out");
+      abort.name = name;
+      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(abort)));
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err.status).toBe(503);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rethrows a non-network error from the Firma call unchanged, with no status (a disallowed protocol is a configuration fault)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_BASE = "http://insecure.example.com/api";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err.message).toContain("Disallowed protocol");
+      expect(err.status).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FIRMA_API_BASE;
+    }
+  });
+
+  it("a malformed base URL is a configuration fault that throws before any request, with no status", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_BASE = "not a url";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+      vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+      const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+      expect(err).toBeInstanceOf(TypeError);
+      expect(err.status).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FIRMA_API_BASE;
+    }
+  });
+
+  it("does not give a storage failure a status: the router must not mark Firma down for it", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockRejectedValue(new TypeError("storage fetch failed"));
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("storage fetch failed");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// The status a provider HTTP failure carries decides the outage, and the configuration and storage paths must never carry one.
+describe("FirmaAdapter.createEnvelope: status decides the outage, configuration and storage never do", () => {
+  const command = {
+    agreementPath: "agreements/ann.pdf",
+    signers: [{ name: "Ann Lee", email: "ann@example.com" }],
+    metadata: {},
+    redirectUrl: "https://example.com/done",
+    webhookUrl: "https://example.com/webhook",
+  };
+  const pdfBytes = new Uint8Array([1, 2, 3]);
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.FIRMA_API_KEY;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SECRET_KEY;
+  });
+
+  function adapterWithPdf() {
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(pdfBytes);
+    return adapter;
+  }
+
+  it.each([503, 401])("carries the HTTP status %i from create-and-send on the error (the router reads it)", async (status) => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("provider says no", { status })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toContain(`Firma create-and-send failed (${status})`);
+    expect(err.status).toBe(status);
+  });
+
+  it("keeps status 503 when reading the error body fails (the body is detail only)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const broken = { ok: false, status: 503, text: () => Promise.reject(new Error("body stream reset")) };
+    vi.stubGlobal("fetch", vi.fn(async () => broken));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toContain("Firma create-and-send failed (503)");
+    expect(err.status).toBe(503);
+  });
+
+  it("gives a missing FIRMA_API_KEY no status and sends no request (a configuration fault, not an outage)", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY is not configured");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gives a FIRMA_API_KEY with a control character no status and sends no request (invalid headers are a configuration fault)", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key\r\nX-Injected: 1");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(err.message).not.toContain("X-Injected");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a space", "key with-space"],
+    ["a tab", "key\twith-tab"],
+    ["a leading space", " keyvalue"],
+    ["a trailing line feed (a pasted key)", "keyvalue\n"],
+    ["a carriage return", "key\rvalue"],
+    ["a DEL character", "key\x7fvalue"],
+  ])("gives a FIRMA_API_KEY with %s no status and sends no request (the check is stricter than the header grammar on purpose)", async (_label, key) => {
+    vi.stubEnv("FIRMA_API_KEY", key);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the create-and-send with a deadline signal from ESIGN_CONFIG, and a transport failure on it is a 503 outage", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const fetchMock = vi.fn((_input: unknown, _init?: RequestInit) => Promise.reject(new TypeError("fetch failed")));
+    vi.stubGlobal("fetch", fetchMock);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    // The deadline is the settings value, not a literal: a mutant that drops or changes it fails here.
+    expect(timeoutSpy).toHaveBeenCalledWith(ESIGN_CONFIG.create_envelope_timeout_ms);
+    timeoutSpy.mockRestore();
+    delete process.env.FIRMA_API_KEY;
+  });
+
+  it("gives a FIRMA_API_KEY with a non-ASCII character (a pasted curly quote) no status and sends no request", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "key\u201d");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not wrap an undici UND_ERR_INVALID_ARG TypeError as an outage (a request the client refused to build)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const invalidArg = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("invalid header"), { code: "UND_ERR_INVALID_ARG" }) });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(invalidArg)));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err).toBe(invalidArg);
+    expect(err.status).toBeUndefined();
+  });
+
+  it("gives a storage HTTP failure while fetching the agreement PDF no status (storage is not the provider)", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    process.env.SUPABASE_URL = "https://project.supabase.co";
+    process.env.SUPABASE_SECRET_KEY = "storage_secret";
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes("create-and-send")) throw new Error("create-and-send must not be reached");
+      return new Response("storage down", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toContain("Agreement PDF fetch failed (500)");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("create-and-send"))).toBe(false);
+  });
+
+  it("maps a TimeoutError during res.json() body read to a 503 outage, while keeping SyntaxError un-wrapped", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const timeoutErr = Object.assign(new Error("body read timed out"), { name: "TimeoutError" });
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(timeoutErr) })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.status).toBe(503);
+    expect(err.message).toContain("Firma create-and-send unreachable");
+
+    const syntaxErr = new SyntaxError("Unexpected token");
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(syntaxErr) })));
+    const rawErr = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(rawErr).toBe(syntaxErr);
+    expect(rawErr.status).toBeUndefined();
   });
 });

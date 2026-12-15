@@ -145,9 +145,13 @@ describe("billing webhook handler: edge branches", () => {
     const res = await handler(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "{}" })),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts).toHaveLength(1);
-    expect(state.inserts[0]).toMatchObject({ event: "WEBHOOK_TERMINAL_REJECT" });
+    expect(state.inserts[0]).toMatchObject({
+      op: "upsert",
+      event: "WEBHOOK_TERMINAL_REJECT",
+      idempotency_key: expect.stringMatching(/^WEBHOOK_TERMINAL_REJECT:unknown:[0-9a-f]{64}$/),
+    });
   });
 
   it("uses reason 'unknown' and handles malformed JSON in auditContext for non-Error 503 and 422 throws", async () => {
@@ -158,7 +162,7 @@ describe("billing webhook handler: edge branches", () => {
           throw { httpStatus: 503 };
         },
       }) as never,
-    ]);
+    ], undefined, "paddle");
     const res503 = await handler503(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "not-json{" })),
     );
@@ -175,13 +179,15 @@ describe("billing webhook handler: edge branches", () => {
           throw { httpStatus: 422 };
         },
       }) as never,
-    ]);
+    ], undefined, "paddle");
     const res422 = await handler422(
       asNextRequest(new Request(URL_, { method: "POST", headers: { "paddle-signature": "ts=1;h1=x" }, body: "not-json{" })),
     );
-    expect(res422.status).toBe(422);
+    expect(res422.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(state.inserts[0]).toMatchObject({
+      op: "upsert",
       event: "WEBHOOK_TERMINAL_REJECT",
+      idempotency_key: expect.stringMatching(/^WEBHOOK_TERMINAL_REJECT:paddle:[0-9a-f]{64}$/),
       details: { provider: "paddle", reason: "unknown" },
     });
   });
@@ -237,5 +243,41 @@ describe("billing webhook handler: edge branches", () => {
     const res = await pending;
     expect(res.status).toBe(503);
     expect(state.signals[0]?.aborted).toBe(true);
+  });
+});
+
+describe("withheldMessageFault: the generic webhook report carries no error message (cubic P2, PR 170)", () => {
+  it("keeps the class, status and stack frames and drops the message", async () => {
+    const { withheldMessageFault } = await import("../handler");
+    const raw = new TypeError("lookup failed for buyer jane@example.com");
+    const fault = withheldMessageFault(raw, 500);
+    expect(fault.name).toBe("TypeError");
+    expect(fault.message).toContain("500");
+    expect(`${fault.message}\n${fault.stack}`).not.toContain("jane@example.com");
+    expect(fault.stack?.split("\n").slice(1)).toEqual(raw.stack?.split("\n").filter((l) => /^\s+at /.test(l)));
+    expect(withheldMessageFault("plain secret text", 400).message).not.toContain("secret");
+  });
+
+  it("keeps the cause chain's classes and frames, with every message withheld and the depth bounded (cubic, PR 175)", async () => {
+    const { withheldMessageFault } = await import("../handler");
+    const root = new RangeError("row for jane@example.com rejected");
+    const middle = new Error("ledger write for jane@example.com failed", { cause: root });
+    middle.name = "LedgerDualWriteError";
+    const fault = withheldMessageFault(new TypeError("delivery for jane@example.com failed", { cause: middle }), 503);
+    const first = fault.cause as Error;
+    const second = first.cause as Error;
+    expect(first.name).toBe("LedgerDualWriteError");
+    expect(second.name).toBe("RangeError");
+    expect(second.cause).toBeUndefined();
+    expect(second.stack?.split("\n").slice(1)).toEqual(root.stack?.split("\n").filter((l) => /^\s+at /.test(l)));
+    for (const link of [fault, first, second]) {
+      expect(`${link.message}\n${link.stack}`).not.toContain("jane@example.com");
+    }
+
+    let deep: unknown = new Error("bottom");
+    for (let i = 0; i < 20; i += 1) deep = new Error(`level ${i}`, { cause: deep });
+    let depth = 0;
+    for (let link: unknown = withheldMessageFault(deep, 500).cause; link instanceof Error; link = link.cause) depth += 1;
+    expect(depth).toBe(5);
   });
 });

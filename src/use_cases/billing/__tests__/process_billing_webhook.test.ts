@@ -4,11 +4,16 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // an already-recorded event returns normally (no duplicate ledger writes, no
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "./support/booking_switches";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../../../adapters/payments/legacy.adapter.ts";
+
+// The fault reporter sends to @sentry/node. The spy counts the events one refusal produces.
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", () => ({ captureException: sentry.captureException }));
 import { CreemAdapter } from "../../../adapters/payments/creem.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
@@ -22,6 +27,21 @@ const delivery = vi.hoisted(() => ({
   saleDeliveryConfirmed: vi.fn(async (_provider: unknown, _saleId: unknown) => false),
 }));
 vi.mock("../../../../payments/src/delivery.ts", () => delivery);
+
+// Snapshot row presence for the contended-sale acknowledgement. Recording stays real; only the confirm read is controlled.
+const snapshot = vi.hoisted(() => ({ recorded: true, writeFails: false }));
+vi.mock("../../../../payments/src/sale_snapshot.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../../../payments/src/sale_snapshot.ts")>();
+  return {
+    ...orig,
+    // The write can be made to fail, to test the order of the heal and the delivery. Otherwise it is the real write.
+    recordSaleSnapshot: async (...args: Parameters<typeof orig.recordSaleSnapshot>) => {
+      if (snapshot.writeFails) throw new Error("payment_sale_snapshots unavailable");
+      return orig.recordSaleSnapshot(...args);
+    },
+    saleSnapshotRecorded: async (_provider: string, _saleId: string) => snapshot.recorded,
+  };
+});
 
 // Local ledger mirror fault: when set, mirrorToLocalLedger throws before writing (ENOSPC-style local-file failure).
 // Other exports stay real; with the fault clear the mirror behaves exactly as before.
@@ -250,6 +270,8 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
   };
 });
 
+bookingSwitchesOn();
+
 describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   it("a sale whose alias resolves to no product is a terminal 422, and the lookup uses the sale's provider", async () => {
     setnx.mockResolvedValue(1);
@@ -317,6 +339,89 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     });
     expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // ledger never written
     expect(setnx.mock.calls[0]?.[0]).toBe("lock:sale:polar:sale_dup_1");
+  });
+
+  // A sale that carries a snapshot is acknowledged under contention only when its snapshot row exists. A failed snapshot
+  // write must answer 503 (retry), not 200, or the provider stops retrying and the snapshot is never written.
+  it("contended, delivery-confirmed sale with a snapshot is acknowledged only once the snapshot row exists", async () => {
+    const withSnapshot: SaleCompletedEvent = {
+      ...SALE,
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 39,
+        total_usd: 39,
+        tax_usd: 0,
+        tax_rate_pct: 0,
+      },
+    };
+    await appendSale(BASE_SALE, salesFilePath);
+    setnx.mockResolvedValue(0);
+    delivery.saleDeliveryConfirmed.mockResolvedValue(true);
+    try {
+      snapshot.recorded = false;
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).rejects.toMatchObject({
+        name: "WebhookInFlightError",
+      });
+      snapshot.recorded = true;
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).resolves.toBeUndefined();
+    } finally {
+      snapshot.recorded = true;
+      delivery.saleDeliveryConfirmed.mockResolvedValue(false);
+    }
+  });
+
+  // A snapshot the table would refuse is refused before any write: no order is booked and no link is sent. Without this the
+  // order is booked, the snapshot write fails on every retry, and the download link goes out on the duplicate path.
+  it("a sale whose snapshot the table would refuse is refused 422 before any write or delivery", async () => {
+    delivery.deliverSaleForWebhook.mockClear();
+    setnx.mockResolvedValue(1);
+    const outOfRange: SaleCompletedEvent = {
+      ...SALE,
+      saleId: "sale_snapshot_range_1",
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 100_000_000_000,
+        tax_usd: 0,
+        total_usd: 100_000_000_000,
+        tax_rate_pct: 0,
+      },
+    };
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(outOfRange)])).rejects.toMatchObject({ httpStatus: 422 });
+    expect(() => readFileSync(salesFilePath, "utf8")).toThrow(); // ledger never written
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  // On a retry of a booked sale the snapshot heal runs before delivery. If the heal fails, no download link is sent, so the
+  // sale never reaches the buyer while its snapshot is still missing.
+  it("duplicate of a booked sale: a failed snapshot heal stops delivery, so no link goes out without its snapshot", async () => {
+    delivery.deliverSaleForWebhook.mockClear();
+    await appendSale(BASE_SALE, salesFilePath);
+    setnx.mockResolvedValue(1);
+    const withSnapshot: SaleCompletedEvent = {
+      ...SALE,
+      saleSnapshot: {
+        occurred_at: "2026-09-28T00:00:00.000Z",
+        time_precision: "seconds",
+        settlement_currency: "USD",
+        subtotal_usd: 39,
+        total_usd: 39,
+        tax_usd: 0,
+        tax_rate_pct: 0,
+      },
+    };
+    snapshot.writeFails = true;
+    try {
+      await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(withSnapshot)])).rejects.toThrow(
+        "payment_sale_snapshots unavailable",
+      );
+      expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    } finally {
+      snapshot.writeFails = false;
+    }
   });
 
   // A recorded sale is not proof of delivery: the lock holder may still be sending the receipt, or may have
@@ -1850,6 +1955,68 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(err).toBeInstanceOf(WebhookValidationError);
     return err as WebhookValidationError;
   }
+
+  // The booking gate is shared by every provider (spec section 3): S3 for live, S2 with I1 for sandbox. A closed switch is a
+  // plain error named BOOKING_SWITCH_OFF (a 500, so the provider retries), and nothing is written or delivered.
+  it("a live sale is refused by the engine when S3 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
+    const err = (await run({ ...SALE, saleId: "sale_s3_off", providerMode: "live" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  it("a sandbox sale is refused by the engine when S2 is off: BOOKING_SWITCH_OFF, no row, no link", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
+    const err = (await run({ ...SALE, saleId: "sale_s2_off", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
+  it("a sandbox sale with S2 absent from the settings source produces exactly one Sentry event, naming payments.sandbox_checkout_enabled", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_s2_absent", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = sentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("payments.sandbox_checkout_enabled");
+    expect(options).toMatchObject({ level: "error", tags: { path: "booking_key_absent", key: "payments.sandbox_checkout_enabled" } });
+  });
+
+  it("a sandbox sale is refused by the engine when the I1 identity does not match", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://someotherdb.supabase.co");
+    const err = (await run({ ...SALE, saleId: "sale_i1_off", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+  });
+
+  // cubic P3 (PR 175): an invalid switch value is reported where it is read (booking_env_invalid); the seam sends no second event.
+  it("a sandbox sale refused by an invalid switch value sends exactly one event, booking_env_invalid", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "TRUE");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_s2_invalid", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    const paths = sentry.captureException.mock.calls.map((c) => (c[1] as { tags?: Record<string, string> }).tags?.path);
+    expect(paths.filter((p) => p === "booking_env_invalid")).toHaveLength(1);
+    expect(paths).not.toContain("booking_off_sandbox");
+  });
+
+  // cubic P2 (PR 175): the one event names an invalid SUPABASE_URL instead of the switch.
+  it("a sandbox sale refused because SUPABASE_URL is not a valid URL sends one error event naming SUPABASE_URL", async () => {
+    vi.stubEnv("SUPABASE_URL", "not a url");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_i1_badurl", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    const calls = sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "supabase_url_invalid");
+    expect(calls).toHaveLength(1);
+    expect((calls[0][0] as Error).message).toContain("SUPABASE_URL");
+    expect(calls[0][1]).toMatchObject({ level: "error" });
+    expect(sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "booking_off_sandbox")).toHaveLength(0);
+  });
 
   it("a live sale on a live product is booked and delivered", async () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });
