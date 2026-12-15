@@ -195,15 +195,14 @@ export const SchemaContractRule: Rule = {
       return findings;
     }
 
-    // Walk the full method chain from a .refine() call to collect all method names
-    // in both directions: wrapping calls like .optional() that surround .refine(),
-    // and inner calls like .string() that precede .refine() in the chain.
-    function collectMethodChain(callExpr: import("ts-morph").CallExpression): string[] {
+    // Collect the wrapping calls that surround a .refine() call, e.g. .optional() or .default() in
+    // z.number().refine(fn).optional(). Zod short-circuits these, so the refine never sees an absent value.
+    // Calls BEFORE .refine() are not collected here: they decide what the refine receives (see preRefineMethods).
+    function collectWrapperMethods(callExpr: import("ts-morph").CallExpression): string[] {
       const methods: string[] = [];
       const MAX_DEPTH = 15;
 
       // Walk UP through ancestor PropertyAccessExpression → CallExpression chains
-      // to capture wrapping calls like .optional() that surround .refine()
       let current: import("ts-morph").Node = callExpr;
       let depth = 0;
       while (current.getParent() && depth < MAX_DEPTH) {
@@ -218,21 +217,6 @@ export const SchemaContractRule: Rule = {
           }
         }
         break;
-      }
-
-      // Walk DOWN the expression chain to capture inner calls before .refine()
-      // e.g. .string(), .min(1), .email() in z.string().min(1).refine(...).optional()
-      let expr = callExpr.getExpression();
-      depth = 0;
-      while (Node.isPropertyAccessExpression(expr) && depth < MAX_DEPTH) {
-        methods.push(expr.getName());
-        const obj = expr.getExpression();
-        if (Node.isCallExpression(obj)) {
-          expr = obj.getExpression();
-          depth++;
-        } else {
-          break;
-        }
       }
 
       return methods;
@@ -306,10 +290,10 @@ export const SchemaContractRule: Rule = {
           );
           if (!inObjectProperty) return;
 
-          const chainMethods = collectMethodChain(node);
-          // .default() provides the same protection as .optional() — if a field
-          // has a default, missing input is handled without rejecting the request.
-          const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
+          // .optional() or .default() AFTER .refine() guarantees the refine never runs on a missing value, so the
+          // request is not rejected for a missing field. The same methods BEFORE .refine() do not guarantee it: the
+          // refine receives undefined (optional) or the default value, and can reject it (see acceptsAbsent below).
+          const hasGuarantee = collectWrapperMethods(node).some((m) => m === 'optional' || m === 'default');
           const base = chainBaseName(node);
           // Only the methods BEFORE .refine() decide what the refine receives. A step there that lets an absent value reach
           // the refine voids the strict-base exemption. Verified against zod 4.6.6 on an omitted field:
@@ -322,7 +306,7 @@ export const SchemaContractRule: Rule = {
           // through them) keep the exemption.
           const ABSENT_ADMITTING_BRANCH = /^z\.(undefined|void|any|unknown)\(\)$|\.(optional|nullish|default|prefault)\(/;
           const acceptsAbsent = preRefineMethods(node).some((m) =>
-            m.name === 'nullish' || m.name === 'catch' || m.name === 'prefault' ||
+            m.name === 'nullish' || m.name === 'optional' || m.name === 'default' || m.name === 'catch' || m.name === 'prefault' ||
             (m.name === 'or' && m.args.some((a) => ABSENT_ADMITTING_BRANCH.test(a))));
           const root = rootZCall(node);
           const literalAcceptsUndefined = base === 'literal' && (root?.getArguments() ?? []).some((a) => a.getText() === 'undefined');

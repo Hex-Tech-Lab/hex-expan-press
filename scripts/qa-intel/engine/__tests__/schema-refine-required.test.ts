@@ -148,4 +148,23 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.string().or(z.undefined()).refine((v) => v === undefined || v.length > 0, { message: 'set' })"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
+
+  // A pre-refine .optional() or .default() does not guarantee anything: the refine receives undefined or the default and can reject it.
+  test('flags a refine after a pre-refine .optional() (the refine receives undefined and can reject it)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().optional().refine((n) => n !== undefined && n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after a pre-refine .default() (the refine receives the default and can reject it)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().default(0).refine((n) => n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still does not flag a refine followed by .optional() when a pre-refine default is also present (wrapper after refine guarantees)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().default(1).refine((n) => n > 0, { message: 'pos' }).optional()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
 });
