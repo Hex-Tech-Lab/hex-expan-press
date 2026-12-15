@@ -120,12 +120,6 @@ export function sandboxAllowed(): boolean {
   return bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
 }
 
-/** Live checkout needs S3, the live switch (spec section 3). Off until launch, so no buyer is charged into a flow the webhook
- *  would refuse: the gate is at checkout, and the webhook checks again. */
-export function liveAllowed(): boolean {
-  return bookingAllowed("live", resolveBookingSwitches(GLOBAL.payments));
-}
-
 /** Live gate (Items 1 & 2): returns readiness details when a live checkout's routed provider is not in live mode with kyc_passed=true. */
 export function liveRailReadinessProblem(
   checkoutMode: string | null | undefined,

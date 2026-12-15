@@ -20,10 +20,13 @@ const BUDGET = GLOBAL.payments.whop_checkout_timeout_ms;
 // A frozen clock: with Date.now a millisecond can pass between the deadline and the call, so the budget would not be exact.
 const FROZEN = () => 1_000;
 
-function api(overrides: Partial<Api> = {}): Api & { create: ReturnType<typeof vi.fn>; retrieve: ReturnType<typeof vi.fn> } {
+function api(
+  overrides: Partial<Api> = {},
+): Api & { create: ReturnType<typeof vi.fn>; retrieve: ReturnType<typeof vi.fn>; plan: ReturnType<typeof vi.fn> } {
   return {
     create: vi.fn(async () => ({ purchase_url: "https://whop.com/checkout/ch_new1" })),
     retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url: "https://expanpress.com/books/duane/thanks" })),
+    plan: vi.fn(async () => ({ account: { id: "biz_1" } })),
     ...overrides,
   } as never;
 }
@@ -62,7 +65,9 @@ describe("createWhopConsentCheckout", () => {
     const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", consent: true, productId: PID }, whop, FROZEN);
     expect(out).toEqual({ ok: true, url: "https://whop.com/checkout/ch_new1", planId: "plan_abc" });
     expect(whop.retrieve).not.toHaveBeenCalled();
-    expect(whop.create).toHaveBeenCalledWith({ variant_id: "plan_abc", metadata: { [KEY]: "true", product_id: PID } }, BUDGET);
+    // Whop requires account_id, so a plan link reads the plan's account first (cubic P1, PR 171).
+    expect(whop.plan).toHaveBeenCalledWith("plan_abc", BUDGET);
+    expect(whop.create).toHaveBeenCalledWith({ variant_id: "plan_abc", account_id: "biz_1", metadata: { [KEY]: "true", product_id: PID } }, BUDGET);
     expect(refusals()).toHaveLength(0);
   });
 
@@ -78,20 +83,43 @@ describe("createWhopConsentCheckout", () => {
   });
 
   it("does not copy a non-https redirect from the rail's configuration", async () => {
-    const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: null, redirect_url: "http://example.com" })) });
+    const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url: "http://example.com" })) });
     await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
-    expect(whop.create.mock.calls[0]?.[0]).toEqual({ variant_id: "plan_abc", metadata: { [KEY]: "true", product_id: PID } });
+    expect(whop.create.mock.calls[0]?.[0]).toEqual({ variant_id: "plan_abc", account_id: "biz_1", metadata: { [KEY]: "true", product_id: PID } });
+  });
+
+  it("keeps the rail configuration's affiliate code, payment-method overrides and 3-D Secure level (cubic P2, PR 171)", async () => {
+    const pmc = { enabled: ["card"], include_platform_defaults: false };
+    const whop = api({
+      retrieve: vi.fn(async () => ({
+        variant: { id: "plan_abc" },
+        account_id: "biz_1",
+        redirect_url: null,
+        affiliate_code: "aff1",
+        payment_method_configuration: pmc,
+        three_ds_level: "mandate_challenge",
+      })),
+    });
+    await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop, FROZEN);
+    expect(whop.create.mock.calls[0]?.[0]).toEqual({
+      variant_id: "plan_abc",
+      account_id: "biz_1",
+      metadata: { [KEY]: "true", product_id: PID },
+      affiliate_code: "aff1",
+      payment_method_configuration: pmc,
+      three_ds_level: "mandate_challenge",
+    });
   });
 
   it("shares one time budget between the read and the create, and refuses when the read used it all", async () => {
     let t = 1_000;
     const now = () => t;
-    const slowRead = api({ retrieve: vi.fn(async () => { t += 400; return { variant: { id: "plan_abc" } }; }) });
+    const slowRead = api({ retrieve: vi.fn(async () => { t += 400; return { variant: { id: "plan_abc" }, account_id: "biz_1" }; }) });
     await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, slowRead, now);
     expect(slowRead.create.mock.calls[0]?.[1]).toBe(BUDGET - 400);
 
     t = 1_000;
-    const spentRead = api({ retrieve: vi.fn(async () => { t += BUDGET; return { variant: { id: "plan_abc" } }; }) });
+    const spentRead = api({ retrieve: vi.fn(async () => { t += BUDGET; return { variant: { id: "plan_abc" }, account_id: "biz_1" }; }) });
     const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, spentRead, now);
     expect(out).toMatchObject({ ok: false });
     expect(spentRead.create).not.toHaveBeenCalled();
@@ -101,6 +129,9 @@ describe("createWhopConsentCheckout", () => {
   it.each([
     ["a rail link that names no plan or configuration", "https://whop.com/checkout/prod_live", api()],
     ["a configuration with no plan", "https://whop.com/checkout/ch_rail1", api({ retrieve: vi.fn(async () => ({ variant: null })) })],
+    ["a configuration with no account", "https://whop.com/checkout/ch_rail1", api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: null })) })],
+    ["a plan with no account", "https://whop.com/checkout/plan_abc", api({ plan: vi.fn(async () => ({ account: null })) })],
+    ["a plan read that throws", "https://whop.com/checkout/plan_abc", api({ plan: vi.fn(async () => { throw new Error("boom"); }) })],
     ["a purchase_url on another host", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => ({ purchase_url: "https://evil.example/pay" })) })],
     ["no purchase_url", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => ({})) })],
     ["a create that throws (timeout)", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => { throw Object.assign(new Error("secret detail"), { name: "TimeoutError" }); }) })],

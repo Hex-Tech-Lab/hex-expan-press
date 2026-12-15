@@ -7,10 +7,12 @@
  * payment.succeeded webhook carries it back (data.metadata), where whop.adapter.ts reads it as buyerEmailConsent.
  *
  * PLAN:
- * 1. Read the rail checkout_url's last path segment. A plan link (plan_<id>) names the plan directly. A checkout-configuration
- *    link (ch_<id>, the shape Whop's dashboard hands out) is read back from Whop to get its plan, its account and its
- *    redirect_url, which the new configuration keeps. Any other link shape is refused (the route then refuses the checkout;
- *    consent is never dropped).
+ * 1. Read the rail checkout_url's last path segment. A plan link (plan_<id>) names the plan; the plan is read back from Whop
+ *    for its account, because Whop's create requires account_id (cubic P1, PR 171). A checkout-configuration link (ch_<id>,
+ *    the shape Whop's dashboard hands out) is read back to get its plan, its account, its redirect_url and its checkout
+ *    settings (affiliate code, payment-method overrides, 3-D Secure level), which the new configuration keeps. A link of any
+ *    other shape, or a plan or configuration with no account, is refused (the route then refuses the checkout; consent is
+ *    never dropped).
  * 2. Build the client like the quote lookup in whop.adapter.ts: api_key_env and base_urls[provider_mode] from the settings
  *    registry, the key read from process.env at call time and never logged. A missing value refuses, it never falls back.
  * 3. Create the configuration with metadata { <buyer_consent_metadata_key>: "true"|"false", product_id }. The call is bounded by
@@ -23,11 +25,16 @@ import { WhopClient } from "@whop/sdk";
 import { GLOBAL, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
+export type WhopThreeDsLevel = "mandate_challenge" | "mandate_if_required" | "frictionless_if_required";
+
 export interface WhopCheckoutConfigurationRequest {
   variant_id: string;
+  account_id: string;
   metadata: Record<string, string>;
-  account_id?: string;
   redirect_url?: string;
+  affiliate_code?: string;
+  payment_method_configuration?: object;
+  three_ds_level?: WhopThreeDsLevel;
 }
 
 /** What the new configuration copies from an existing ch_ configuration. */
@@ -35,12 +42,21 @@ export interface WhopExistingConfiguration {
   variant?: { id?: string | null } | null;
   account_id?: string | null;
   redirect_url?: string | null;
+  affiliate_code?: string | null;
+  payment_method_configuration?: object | null;
+  three_ds_level?: string | null;
 }
 
-/** The two Whop calls this module makes. Each gets the milliseconds left in the shared budget. */
+/** What this module reads from a plan: its owning account. */
+export interface WhopPlanAccount {
+  account?: { id?: string | null } | null;
+}
+
+/** The Whop calls this module makes. Each gets the milliseconds left in the shared budget. */
 export interface WhopCheckoutApi {
   create: (request: WhopCheckoutConfigurationRequest, timeoutMs: number) => Promise<{ purchase_url?: string | null } | null | undefined>;
   retrieve: (id: string, timeoutMs: number) => Promise<WhopExistingConfiguration | null | undefined>;
+  plan: (id: string, timeoutMs: number) => Promise<WhopPlanAccount | null | undefined>;
 }
 
 export type WhopConsentCheckout = { ok: true; url: string; planId: string } | { ok: false; reason: string };
@@ -58,6 +74,8 @@ export interface WhopConsentCheckoutInput {
 }
 
 const PLAN_ID_RE = /^plan_[A-Za-z0-9]+$/;
+const ACCOUNT_ID_RE = /^biz_[A-Za-z0-9]+$/;
+const THREE_DS_LEVELS: ReadonlySet<string> = new Set(["mandate_challenge", "mandate_if_required", "frictionless_if_required"]);
 const CONFIGURATION_ID_RE = /^ch_[A-Za-z0-9]+$/;
 const AREA = "whop.checkout";
 
@@ -114,8 +132,13 @@ export function sdkWhopCheckoutApi(
   const client = (timeoutMs: number) =>
     new WhopClient({ token: apiKey, baseUrl, timeoutInSeconds: Math.max(1, Math.ceil(timeoutMs / 1000)), maxRetries: 0 });
   const api: WhopCheckoutApi = {
-    create: (request, timeoutMs) => client(timeoutMs).checkoutConfigurations.create(request, { abortSignal: AbortSignal.timeout(timeoutMs) }),
+    // payment_method_configuration is copied as Whop returned it, so it is passed back in Whop's own request type.
+    create: (request, timeoutMs) =>
+      client(timeoutMs).checkoutConfigurations.create(request as Parameters<WhopClient["checkoutConfigurations"]["create"]>[0], {
+        abortSignal: AbortSignal.timeout(timeoutMs),
+      }),
     retrieve: (id, timeoutMs) => client(timeoutMs).checkoutConfigurations.retrieve({ id }, { abortSignal: AbortSignal.timeout(timeoutMs) }),
+    plan: (id, timeoutMs) => client(timeoutMs).plans.retrieve({ id }, { abortSignal: AbortSignal.timeout(timeoutMs) }),
   };
   return { ok: true, api };
 }
@@ -146,23 +169,37 @@ export async function createWhopConsentCheckout(
     product_id: input.productId,
   };
   try {
-    const request: WhopCheckoutConfigurationRequest = { variant_id: ref.id, metadata };
+    let request: WhopCheckoutConfigurationRequest;
     if (ref.kind === "configuration") {
       const existing = await whop.retrieve(ref.id, left());
       const planId = existing?.variant?.id;
       if (typeof planId !== "string" || !PLAN_ID_RE.test(planId)) return refused("the rail's checkout configuration has no plan (variant) id");
-      request.variant_id = planId;
-      if (typeof existing?.account_id === "string" && existing.account_id !== "") request.account_id = existing.account_id;
+      const accountId = existing?.account_id;
+      if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's checkout configuration has no account id");
+      request = { variant_id: planId, account_id: accountId, metadata };
       // Keep where the rail's own configuration sends the buyer after paying; only an https URL is copied.
       if (typeof existing?.redirect_url === "string" && existing.redirect_url.startsWith("https://")) request.redirect_url = existing.redirect_url;
-      if (deadline - now() <= 0) return refused("the checkout configuration read used the whole time budget");
+      // Keep the rail's own checkout settings, so a consenting buyer gets the same checkout as one who does not consent.
+      if (typeof existing?.affiliate_code === "string" && existing.affiliate_code !== "") request.affiliate_code = existing.affiliate_code;
+      if (existing?.payment_method_configuration && typeof existing.payment_method_configuration === "object") {
+        request.payment_method_configuration = existing.payment_method_configuration;
+      }
+      if (typeof existing?.three_ds_level === "string" && THREE_DS_LEVELS.has(existing.three_ds_level)) {
+        request.three_ds_level = existing.three_ds_level as WhopThreeDsLevel;
+      }
+    } else {
+      const plan = await whop.plan(ref.id, left());
+      const accountId = plan?.account?.id;
+      if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's plan has no account id");
+      request = { variant_id: ref.id, account_id: accountId, metadata };
     }
+    if (deadline - now() <= 0) return refused("the Whop read used the whole time budget");
     const created = await whop.create(request, left());
     const purchaseUrl = created?.purchase_url;
     if (!isWhopPurchaseUrl(purchaseUrl)) return refused("the checkout configuration has no https whop.com purchase_url");
     return { ok: true, url: purchaseUrl.trim(), planId: request.variant_id };
   } catch (err) {
     // The error name only: an SDK error message can echo request details.
-    return refused(`checkout configuration ${ref.kind === "configuration" ? "read or create" : "create"} failed: ${err instanceof Error ? err.name : "unknown error"}`);
+    return refused(`Whop read or create failed: ${err instanceof Error ? err.name : "unknown error"}`);
   }
 }

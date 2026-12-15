@@ -213,7 +213,8 @@ export interface GlobalSettings {
     /** Webhook budget held back for the sale's own reads and writes (lock check, lookups, persist) before the Whop quote
      *  lookup may run. The lookup gets budget left minus this reserve. A tunable starting point; set from measured read times. */
     whop_quote_budget_reserve_ms: number;
-    /** Upper bound, in ms, on creating a Whop checkout configuration at checkout (it carries the buyer's consent as metadata).
+    /** Upper bound, in ms, on the Whop calls that make a consent checkout: the read of the rail's plan or checkout configuration
+     *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
      *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
     whop_checkout_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
@@ -2615,12 +2616,14 @@ export function isProductionDeployment(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
-/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, a production deployment, or an I1 mismatch.
- *  Null when sandbox booking is allowed. Checked in bookingAllowed's order, so the first failing condition is the one named. */
-export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_refused_production" | "sandbox_database_mismatch";
+/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, a production deployment, no registered sandbox
+ *  database ref, or an I1 mismatch. Null when sandbox booking is allowed. Checked in bookingAllowed's order, so the first failing
+ *  condition is the one named. */
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_refused_production" | "sandbox_database_unset" | "sandbox_database_mismatch";
 export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
   if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
   if (isProductionDeployment()) return "sandbox_refused_production";
+  if (switches.sandboxDatabaseRef.trim() === "") return "sandbox_database_unset";
   if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
   return null;
 }

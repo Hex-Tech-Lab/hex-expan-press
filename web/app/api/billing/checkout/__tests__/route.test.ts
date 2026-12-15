@@ -1275,6 +1275,32 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_refused_production" } });
   });
 
+  it("an invalid S3 value on a refused sandbox checkout is reported once, not again when the refusal names its cause (cubic P2, PR 171)", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "yes");
+    registryOverride.sandboxCheckoutEnabled = false;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("booking_env_invalid")).toHaveLength(1);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(1);
+  });
+
+  it("a sandbox product refused because no sandbox database ref is registered reports sandbox_database_unset (cubic P3, PR 171)", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
+    vi.stubEnv("SUPABASE_URL", "https://someotherref.supabase.co");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("sandbox_database_unset");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("no sandbox database ref");
+  });
+
   it("a sandbox product refused because SUPABASE_URL is a valid URL for another database reports sandbox_database_mismatch", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("SUPABASE_URL", "https://someotherref.supabase.co");

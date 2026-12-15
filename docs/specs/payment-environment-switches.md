@@ -63,8 +63,8 @@ Preview deployments: S2 is off in Production. Preview sets S2 on only after its 
 - `payments/src/settings_registry.ts`: add S2, S3, I1 to the `payments` section, defaults off or empty. Add the ref-match helper (parse the project ref from `SUPABASE_URL`).
 - `payments/src/settings_registry.ts`: replace `isNonProductionRuntime()` for booking decisions with the rule above. Keep `isMoneyPath()` (it guards durable writes, a different concern).
 - Architecture (amended 2026-12-10 after the audit): the booking rule is enforced ONCE, in the shared billing engine, `src/use_cases/billing/process_billing_webhook.ts` (the booking gate, next to the F-09 mode gate). Every provider (Whop, Paddle, Creem, and any future rail) passes this one seam, and a closed switch throws `BOOKING_SWITCH_OFF`, a plain 500 so the provider retries. Adapters only state the provider mode of the sale; they do not decide booking. An earlier draft put the check in `whop.adapter.ts` alone; that left Paddle and Creem open and was removed.
-- Checkout (`web/app/api/billing/checkout/route.ts`) applies the same rule before any buyer is charged: `liveAllowed()` and `sandboxAllowed()` in `checkout-helpers.ts`. A refused live or sandbox product is reported to Sentry.
-- `web/app/api/billing/checkout/route.ts`: `sandboxAllowed()` uses the same rule (it is the checkout half of the same decision).
+- Checkout (`web/app/api/billing/checkout/route.ts`) applies the same rule before any buyer is charged: it resolves the switches once and calls `bookingAllowed()` from `settings_registry.ts`, and `sandboxRefusalCause()` names the condition that refused. A refused live or sandbox product is reported to Sentry.
+- `web/app/api/billing/checkout/checkout-helpers.ts`: `sandboxAllowed()` applies the same rule to a sandbox checkout URL (it is the checkout half of the same decision).
 - Tests: one matrix test per row of section 4, and a test that a preview with no sandbox ref refuses a sandbox sale.
 
 ## 6. Out of scope (recorded, not dropped)
