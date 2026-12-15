@@ -1233,6 +1233,22 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
   });
 
+  // cubic P2 (PR 175): an invalid SUPABASE_URL is named in the one event, at error level, not hidden behind the switch-off warning.
+  it("a sandbox product refused because SUPABASE_URL is not a valid URL sends one error-level event naming SUPABASE_URL", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", "not a url");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    const calls = bookingOffCalls("supabase_url_invalid");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("SUPABASE_URL");
+    expect(calls[0][1]).toMatchObject({ level: "error", tags: { area: "billing.checkout", path: "supabase_url_invalid" } });
+  });
+
   it("a sandbox product whose S2 key is absent from the settings source is refused with exactly one Sentry event, naming the key", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     registryOverride.sandboxCheckoutEnabled = null;
@@ -1259,6 +1275,24 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(reported).toBeInstanceOf(Error);
     expect(reported.message).toContain("S3 for live");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
+  });
+
+  // cubic P2 (PR 170): an invalid switch value is reported where it is read (booking_env_invalid); the refusal adds no second event.
+  it.each([
+    ["live", "PAYMENTS_LIVE_BOOKING_ENABLED"],
+    ["sandbox", "PAYMENTS_SANDBOX_CHECKOUT_ENABLED"],
+  ])("a %s product refused because %s holds an invalid value sends exactly one Sentry event", async (mode, envName) => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
+    vi.stubEnv(envName, "TRUE");
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode(mode);
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(options).toMatchObject({ level: "error", tags: { path: "booking_env_invalid", env: envName } });
   });
 
   it("settings registry has no default for sandbox_checkout_enabled (no value in code) and fails closed on invalid values", () => {

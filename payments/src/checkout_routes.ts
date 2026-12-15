@@ -43,6 +43,7 @@ export function validateRouting(
     else if (switches[provider]?.enabled !== true) errors.push(`provider_switched_off:${provider}`);
   }
   if (new Set(used).size !== used.length) errors.push("provider_listed_twice");
+  if (!Number.isSafeInteger(routing.breaker_down_ms) || routing.breaker_down_ms <= 0) errors.push("breaker_down_ms_invalid");
   if (new Set(used).size > 1 && !(routing.kyc_passed.whop && routing.kyc_passed.paddle)) {
     errors.push("second_provider_before_both_kyc");
   }
@@ -76,42 +77,47 @@ export function validateRouting(
 export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRouting = PAYMENT_ROUTING): ProviderRoute[] {
   const has = (provider: string) => rails.some((rail) => rail.provider === provider);
   // A configured provider with no rail for this product is dropped from the routes. That silently changes the split (distribute
-  // 50/50 becomes 100/0), so each drop is reported at warning level.
-  const reportDrops = (missing: readonly string[], mode: string) => {
-    for (const provider of missing) {
-      reportPaymentFault(new Error(`routing: configured provider '${provider}' has no rail for this product and is not offered`), {
-        area: "checkout_routes",
-        level: "warning",
-        tags: { provider, mode, path: "route_dropped" },
-      });
-    }
-  };
+  // 50/50 becomes 100/0), so each drop is reported at warning level. Drops are collected and reported only when a route remains:
+  // with no route left the checkout route reports the refusal (no_routed_rail) once, so one refusal is one event (cubic P2, PR 170).
+  const dropped: string[] = [];
   const positive = (list: readonly WeightedProvider[]): ProviderRoute[] => {
-    reportDrops(list.filter((w) => !has(w.provider)).map((w) => w.provider), routing.mode);
+    dropped.push(...list.filter((w) => !has(w.provider)).map((w) => w.provider));
     return list.filter((w) => has(w.provider)).map((w) => ({ provider: w.provider, weight: w.weight }));
   };
   const cascadeTier = (order: readonly string[]): ProviderRoute[] => {
-    reportDrops(order.filter((p) => !has(p)), routing.mode);
+    dropped.push(...order.filter((p) => !has(p)));
     return order.filter((p) => has(p)).map((p) => ({ provider: p, weight: 0 }));
   };
-
-  switch (routing.mode) {
-    case "single": {
-      // Single uses the primary at weight 1, and adds the fallback at weight 0 only when it has a rail (line below). Weight 1 keeps the primary positive.
-      const { primary, fallback } = routing.single;
-      if (!has(primary)) return [];
-      const routes: ProviderRoute[] = [{ provider: primary, weight: 1 }];
-      if (fallback !== null && has(fallback)) routes.push({ provider: fallback, weight: 0 });
-      else if (fallback !== null) reportDrops([fallback], routing.mode);
-      return routes;
+  const build = (): ProviderRoute[] => {
+    switch (routing.mode) {
+      case "single": {
+        // Single uses the primary at weight 1, and adds the fallback at weight 0 only when it has a rail (line below). Weight 1 keeps the primary positive.
+        const { primary, fallback } = routing.single;
+        if (!has(primary)) return [];
+        const routes: ProviderRoute[] = [{ provider: primary, weight: 1 }];
+        if (fallback !== null && has(fallback)) routes.push({ provider: fallback, weight: 0 });
+        else if (fallback !== null) dropped.push(fallback);
+        return routes;
+      }
+      case "distribute":
+        return positive(routing.distribute.weights);
+      case "cascade":
+        return cascadeTier(routing.cascade.order);
+      case "two_d":
+        return [...positive(routing.two_d.weights), ...cascadeTier(routing.two_d.cascade)];
+      default:
+        return [];
     }
-    case "distribute":
-      return positive(routing.distribute.weights);
-    case "cascade":
-      return cascadeTier(routing.cascade.order);
-    case "two_d":
-      return [...positive(routing.two_d.weights), ...cascadeTier(routing.two_d.cascade)];
-    default:
-      return [];
+  };
+  const routes = build();
+  if (routes.length > 0) {
+    for (const provider of new Set(dropped)) {
+      reportPaymentFault(new Error(`routing: configured provider '${provider}' has no rail for this product and is not offered`), {
+        area: "checkout_routes",
+        level: "warning",
+        tags: { provider, mode: routing.mode, path: "route_dropped" },
+      });
+    }
   }
+  return routes;
 }

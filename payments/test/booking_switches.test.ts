@@ -139,9 +139,14 @@ describe("I1 identity check", () => {
     expect(sandboxDatabaseMatches(SANDBOX_REF)).toBe(false);
   });
 
-  it("invalid SUPABASE_URL refuses", () => {
+  it("invalid SUPABASE_URL refuses without its own Sentry event (the refusing seam reports the booking once)", () => {
     vi.stubEnv("SUPABASE_URL", "not a url");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    sentry.captureException.mockClear();
     expect(sandboxDatabaseMatches(SANDBOX_REF)).toBe(false);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("SUPABASE_URL is not a valid URL"));
+    warn.mockRestore();
   });
 
   it("a host that only starts with the ref refuses (exact host, not prefix)", () => {

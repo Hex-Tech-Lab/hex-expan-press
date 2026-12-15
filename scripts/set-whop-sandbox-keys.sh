@@ -25,9 +25,9 @@ read -r -s -p "Paste the sandbox webhook signing secret, which starts with ws_ (
 echo
 # Optional: the webhook is created later, once a public HTTPS URL exists. Skipping leaves any existing secret line untouched.
 # Whop's docs: the secret is a "ws_" string, passed to the helper exactly as given (never stripped or base64-encoded).
-if [[ -n "$SECRET" && ( "$SECRET" != ws_* || "$SECRET" =~ [[:space:]] ) ]]; then
+if [[ -n "$SECRET" && ( "$SECRET" != ws_?* || "$SECRET" =~ [[:space:]] ) ]]; then
   unset API_KEY SECRET
-  echo "Not saved: the webhook secret must start with ws_ and contain no whitespace (or leave it empty to skip)." >&2
+  echo "Not saved: the webhook secret must start with ws_ followed by the secret itself, and contain no whitespace (or leave it empty to skip)." >&2
   exit 1
 fi
 

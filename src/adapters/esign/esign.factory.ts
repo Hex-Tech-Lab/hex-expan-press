@@ -3,6 +3,7 @@ import { FirmaAdapter } from "./firma.adapter.ts";
 import { EsignSettings, ProviderRoute, ProviderStrategy } from "../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../infrastructure/matrix_router/matrix_router.ts";
 import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
+import { ESIGN_CONFIG } from "../../config/esign.ts";
 
 export type EsignAdapter = EsignProviderPort & EsignWebhookPort & EsignEvidencePort;
 
@@ -19,6 +20,27 @@ export function isProviderOutage(err: unknown): boolean {
   return typeof status === "number" && (status >= 500 || PROVIDER_WIDE_STATUSES.has(status));
 }
 
+/** The strategy's routes with each provider name trimmed and lowercased, the form the adapter map and the breaker use. A
+ *  provider listed more than once in the primary distribution keeps one route carrying the sum of its weights, so its share
+ *  of envelopes is what the strategy configured (Sourcery, PR 175). A fallback whose provider is already routed is dropped, so
+ *  a provider that already failed in this request is never tried again under another spelling (cubic P1 on PR 170). Blank
+ *  names are dropped; an unregistered name still fails when it is resolved. */
+export function normalizedRoutes(strategy: ProviderStrategy): ProviderRoute[] {
+  const routes = new Map<string, ProviderRoute>();
+  for (const route of strategy.distribution) {
+    const provider = route.provider.trim().toLowerCase();
+    if (provider === "") continue;
+    const earlier = routes.get(provider);
+    routes.set(provider, earlier ? { ...earlier, weight: earlier.weight + route.weight } : { ...route, provider });
+  }
+  for (const name of strategy.fallbacks) {
+    const provider = name.trim().toLowerCase();
+    if (provider === "" || routes.has(provider)) continue;
+    routes.set(provider, { provider, weight: 0 });
+  }
+  return [...routes.values()];
+}
+
 export class CompositeEsignAdapter implements EsignAdapter {
   /** Adapter whose webhook validation last succeeded — evidence operations
    * for the current delivery dispatch to that same provider. */
@@ -26,7 +48,9 @@ export class CompositeEsignAdapter implements EsignAdapter {
 
   constructor(
     private strategy: ProviderStrategy,
-    private adapterMap: Map<string, EsignAdapter>
+    private adapterMap: Map<string, EsignAdapter>,
+    // The breaker window comes from the tracked e-sign config, not MatrixRouter's built-in default (cubic, PR 170).
+    private breakerDownMs: number = ESIGN_CONFIG.breaker_down_ms,
   ) {}
 
   private resolveAdapter(name: string): EsignAdapter {
@@ -48,10 +72,7 @@ export class CompositeEsignAdapter implements EsignAdapter {
     // router is still consulted on each attempt: if the breaker cannot be read on a later attempt, the cascade ends with an error
     // (reported), it does not continue. Across requests, a failed send is marked down in the breaker. The loop is bounded by
     // the route count, so it cannot spin.
-    const routes: ProviderRoute[] = [
-      ...this.strategy.distribution,
-      ...this.strategy.fallbacks.map((provider) => ({ provider, weight: 0 })),
-    ];
+    const routes = normalizedRoutes(this.strategy);
     const failed = new Map<string, unknown>();
     for (let attempt = 0; attempt < routes.length; attempt++) {
       const live = routes.filter((route) => !failed.has(route.provider));
@@ -75,7 +96,7 @@ export class CompositeEsignAdapter implements EsignAdapter {
         failed.set(providerName, err);
         // markProviderDown does not throw on a failed Redis write: it returns degraded and logs a warning only. A degraded
         // result must be reported here, or the breaker silently fails open and the next request goes to the same provider.
-        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName).catch((markErr: unknown) => {
+        const marked = await MatrixRouter.markProviderDown("esign", "global_esign", providerName, this.breakerDownMs).catch((markErr: unknown) => {
           reportPaymentFault(markErr, { area: "esign.router", level: "error", tags: { path: "breaker_mark_failed", provider: providerName } });
           return null;
         });
@@ -139,7 +160,8 @@ export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
   // availableAdapters.set("docusign", new DocusignAdapter());
   
   const configured = [...settings.strategy.distribution.map((r) => r.provider), ...settings.strategy.fallbacks];
-  const unknown = configured.filter((name) => !availableAdapters.has(name.toLowerCase()));
+  // Blank names (a trailing comma in ESIGN_FALLBACKS) are dropped by normalizedRoutes, so they are not unknown providers.
+  const unknown = configured.filter((name) => name.trim() !== "" && !availableAdapters.has(name.trim().toLowerCase()));
   if (unknown.length > 0) {
     // A typo in ESIGN_PRIMARY_PROVIDER or ESIGN_FALLBACKS is caught when the adapter is built: per envelope
     // (create_esign_envelope.ts) and per webhook (process_esign_webhook.ts), not at startup. No startup check exists yet.

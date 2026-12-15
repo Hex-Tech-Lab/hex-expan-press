@@ -16,6 +16,12 @@ export class WebhookValidationError extends Error {
    */
   senderVerified?: boolean;
 
+  /**
+   * True when the refusal's Sentry event was already sent where it was decided (an adapter or the snapshot check). The route still
+   * records and answers it, but does not report it again, so one refusal is one Sentry event (cubic P2, PR 170).
+   */
+  alreadyReported?: boolean;
+
   constructor(
     message: string,
     readonly httpStatus = 400

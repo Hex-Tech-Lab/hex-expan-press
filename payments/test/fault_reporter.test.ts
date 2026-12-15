@@ -27,6 +27,12 @@ describe("reportPaymentFault", () => {
     });
   });
 
+  it("keeps the canonical area tag when a caller also passes a tag named area (cubic P3, PR 170)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reportPaymentFault(new Error("x"), { area: "billing.checkout", tags: { area: "spoofed", path: "p" } });
+    expect(captureException.mock.lastCall?.[1]).toMatchObject({ tags: { area: "billing.checkout", path: "p" } });
+  });
+
   it("uses console.warn and level warning when asked", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});

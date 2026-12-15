@@ -224,6 +224,9 @@ describe("WhopAdapter", () => {
     const { raw, headers } = signed(SALE, "fixture-wrong-secret");
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+    // The adapter sends no event: the route's deduped 401 report is the one event (cubic P2, PR 175).
+    expect(res).not.toHaveProperty("reported");
+    expect(reportFaultMock).not.toHaveBeenCalled();
   });
 
   it("refuses a missing or unknown provider_mode from the registry with 500", async () => {
@@ -258,6 +261,29 @@ describe("WhopAdapter", () => {
     const { raw, headers } = signed(SALE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res.isValid).toBe(true);
+  });
+
+  it("keeps a three-decimal presentment subtotal exactly (KWD), never rounding it to two decimals", async () => {
+    const kwd = {
+      ...SALE,
+      data: {
+        ...SALE.data,
+        id: "pay_native_kwd_001",
+        presentment_total: localCurrency("3.152", "kwd"),
+        presentment_tax_amount: localCurrency("0.387", "kwd"),
+        quote_id: undefined,
+      },
+    };
+    const { raw, headers } = signed(kwd);
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res.isValid).toBe(true);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).saleSnapshot).toMatchObject({
+      presentment_currency: "KWD",
+      presentment_subtotal: 2.765,
+      presentment_tax: 0.387,
+      presentment_total: 3.152,
+    });
   });
 
   it("records the exact FX rate on a successful paymentQuotes.retrieve lookup", async () => {
@@ -743,6 +769,7 @@ describe("WhopAdapter", () => {
     if (res.isValid) throw new Error("expected a refusal");
     expect(res.httpStatus).toBe(422);
     expect(res.error).toContain("recorded for manual review");
+    expect(res.reported).toBe(true);
   });
 
   it("reports an invalid JSON body as a warning on the invalid_json path and still returns 400", async () => {
@@ -848,15 +875,31 @@ describe("WhopAdapter", () => {
     expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
-  it("claims a sale delivery when sale_event is missing and reports the configuration fault at error", () => {
+  it("claims a sale delivery when sale_event is missing without reporting before authentication (one event, from the parse)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     saleEventOverride = { active: true, value: undefined };
     const { raw, headers } = signed(SALE);
-    expect(new WhopAdapter().canHandleWebhook(headers, raw)).toBe(true);
+    const adapter = new WhopAdapter();
+    expect(adapter.canHandleWebhook(headers, raw)).toBe(true);
+    expect(reportFaultMock).not.toHaveBeenCalled();
+    const res = await adapter.parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
+    expect(reportFaultMock).toHaveBeenCalledTimes(1);
     expect(reportFaultMock).toHaveBeenCalledWith(
       expect.any(Error),
-      expect.objectContaining({ area: "whop.claim", level: "error", tags: { path: "config_sale_event" } }),
+      expect.objectContaining({ area: "whop.adapter", level: "error", tags: { path: "config_sale_event" } }),
     );
+  });
+
+  it("marks a refusal it already reported, and leaves a bad signature to the route's deduped reporting", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bad = { ...SALE, data: { ...SALE.data, subtotal: { ...SALE.data.subtotal, amount: 900 } } };
+    const signedBad = signed(bad);
+    await expect(new WhopAdapter().parseAndValidateWebhook(signedBad.headers, signedBad.raw)).resolves.toMatchObject({ isValid: false, reported: true });
+    const { raw, headers } = signed(SALE);
+    const tampered = await new WhopAdapter().parseAndValidateWebhook(headers, raw.replace("pay_", "pax_"));
+    expect(tampered).toMatchObject({ isValid: false, httpStatus: 401 });
+    expect(tampered).not.toHaveProperty("reported");
   });
 
   it("declines an invalid claim body without calling reportPaymentFault pre-auth", () => {

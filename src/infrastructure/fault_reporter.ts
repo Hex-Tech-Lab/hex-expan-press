@@ -35,7 +35,8 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
     }
     Sentry.captureException(err, {
       level,
-      tags: { area: context.area, ...context.tags },
+      // area goes last, so a caller tag named "area" cannot relabel the event (cubic P3, PR 170).
+      tags: { ...context.tags, area: context.area },
       extra: context.extra,
     });
   } catch (reportErr) {
