@@ -167,4 +167,36 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.number().default(1).refine((n) => n > 0, { message: 'pos' }).optional()"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
+
+  // F2: a branch that is literally undefined admits an omitted field, so the refine can receive undefined.
+  test('flags a refine after an or(z.literal(undefined)) branch (zod passes undefined to the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.literal(undefined)).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after an or() whose union member accepts undefined (nested branch, not source text)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.union([z.number(), z.undefined()])).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine after an or() whose union members all reject undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.union([z.number(), z.boolean()])).refine((v) => v !== 'x', { message: 'not x' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // F3: an invalid prefault fallback fails the base parse before the refine runs, so the refine cannot be the rejection path.
+  test('does not flag a refine after a prefault whose fallback the base rejects (z.number().prefault(Number.NaN))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().prefault(Number.NaN).refine(() => false, { message: 'never' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a refine after a prefault whose fallback parses (z.number().prefault(1))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().prefault(1).refine((n) => n > 5, { message: 'big' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
 });
