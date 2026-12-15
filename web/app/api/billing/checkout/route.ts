@@ -258,14 +258,14 @@ async function handleCheckout(
             tags: { path: "supabase_url_invalid" },
           });
         } else {
-          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, a production deployment, or
-          // an I1 database mismatch, so an operator is pointed at the right fix.
+          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, no sandbox database ref, the
+          // production database ref, or an I1 mismatch, so an operator is pointed at the right fix.
           const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(switches ?? undefined) ?? "sandbox_booking_off");
           const reason: Record<string, string> = {
             live_booking_off: "its live booking switch (S3) is off",
             sandbox_booking_off: "its sandbox booking switch (S2) is off",
-            sandbox_refused_production: "sandbox booking is refused on a production deployment",
             sandbox_database_unset: "no sandbox database ref is registered, so the sandbox database check (I1) refuses",
+            sandbox_database_production: "the sandbox database ref names the production database, which sandbox never uses (I1)",
             sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
           };
           reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {

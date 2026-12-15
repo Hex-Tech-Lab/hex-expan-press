@@ -19,9 +19,7 @@ export function paddleOverlayConfig(env: Record<string, string | undefined> = pr
   if (raw !== "sandbox" && raw !== "production") {
     return { ok: false, reason: `${o.environment_env} must be sandbox or production` };
   }
-  // An empty VERCEL_ENV and NODE_ENV are passed as "" (not undefined): resolvePaddleEnvironment would otherwise read its own
-  // process.env defaults. An empty value takes the fail-closed branch: sandbox needs a positive non-production signal.
-  const resolved = resolvePaddleEnvironment(raw, env.VERCEL_ENV ?? "", env.NODE_ENV ?? "");
+  const resolved = resolvePaddleEnvironment(raw);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   return { ok: true, client: { token, environment: resolved.env } };
 }
