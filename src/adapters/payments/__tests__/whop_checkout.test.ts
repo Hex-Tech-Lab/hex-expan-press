@@ -17,6 +17,8 @@ type Api = import("../whop_checkout.ts").WhopCheckoutApi;
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const KEY = GLOBAL.delivery.buyer_consent_metadata_key;
 const BUDGET = GLOBAL.payments.whop_checkout_timeout_ms;
+// A frozen clock: with Date.now a millisecond can pass between the deadline and the call, so the budget would not be exact.
+const FROZEN = () => 1_000;
 
 function api(overrides: Partial<Api> = {}): Api & { create: ReturnType<typeof vi.fn>; retrieve: ReturnType<typeof vi.fn> } {
   return {
@@ -57,7 +59,7 @@ describe("isWhopPurchaseUrl", () => {
 describe("createWhopConsentCheckout", () => {
   it("creates a configuration on the plan with the consent and the product id as metadata", async () => {
     const whop = api();
-    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", consent: true, productId: PID }, whop);
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", consent: true, productId: PID }, whop, FROZEN);
     expect(out).toEqual({ ok: true, url: "https://whop.com/checkout/ch_new1", planId: "plan_abc" });
     expect(whop.retrieve).not.toHaveBeenCalled();
     expect(whop.create).toHaveBeenCalledWith({ variant_id: "plan_abc", metadata: { [KEY]: "true", product_id: PID } }, BUDGET);
@@ -66,7 +68,7 @@ describe("createWhopConsentCheckout", () => {
 
   it("reads a ch_ rail back from Whop and keeps its plan, account and https redirect", async () => {
     const whop = api();
-    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop, FROZEN);
     expect(out).toMatchObject({ ok: true, planId: "plan_abc" });
     expect(whop.retrieve).toHaveBeenCalledWith("ch_rail1", BUDGET);
     expect(whop.create).toHaveBeenCalledWith(

@@ -2615,6 +2615,16 @@ export function isProductionDeployment(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
+/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, a production deployment, or an I1 mismatch.
+ *  Null when sandbox booking is allowed. Checked in bookingAllowed's order, so the first failing condition is the one named. */
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_refused_production" | "sandbox_database_mismatch";
+export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
+  if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
+  if (isProductionDeployment()) return "sandbox_refused_production";
+  if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
+  return null;
+}
+
 /** The single booking rule (spec section 3). Unknown or missing mode refuses. Sandbox needs S2 and I1, and is refused on any
  *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
  *  and S2 is sandbox-only. */

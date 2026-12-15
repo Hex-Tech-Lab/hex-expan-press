@@ -1256,8 +1256,38 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(calls).toHaveLength(1);
     const [reported, options] = calls[0];
     expect(reported).toBeInstanceOf(Error);
-    expect(reported.message).toContain("booking switch is off");
+    expect(reported.message).toContain("sandbox booking switch (S2) is off");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
+  });
+
+  // cubic P2 (PR 170): a sandbox refusal names the condition that refused, not always the S2 switch.
+  it("a sandbox product refused on a production deployment with S2 on reports sandbox_refused_production, not sandbox_booking_off", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    const calls = bookingOffCalls("sandbox_refused_production");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("production deployment");
+    expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_refused_production" } });
+  });
+
+  it("a sandbox product refused because SUPABASE_URL is a valid URL for another database reports sandbox_database_mismatch", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", "https://someotherref.supabase.co");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    const calls = bookingOffCalls("sandbox_database_mismatch");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("(I1)");
+    expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_database_mismatch" } });
   });
 
   // cubic P2 (PR 175): an invalid SUPABASE_URL is named in the one event, at error level, not hidden behind the switch-off warning.
@@ -1300,7 +1330,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(calls).toHaveLength(1);
     const [reported, options] = calls[0];
     expect(reported).toBeInstanceOf(Error);
-    expect(reported.message).toContain("S3 for live");
+    expect(reported.message).toContain("live booking switch (S3) is off");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
   });
 

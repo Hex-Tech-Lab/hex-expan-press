@@ -10,6 +10,8 @@ import {
   invalidBookingEnv,
   isEnabledPaymentProvider,
   reportAbsentBookingKey,
+  resolveBookingSwitches,
+  sandboxRefusalCause,
   supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
@@ -249,10 +251,19 @@ async function handleCheckout(
             tags: { path: "supabase_url_invalid" },
           });
         } else {
-          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
+          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, a production deployment, or
+          // an I1 database mismatch, so an operator is pointed at the right fix.
+          const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(resolveBookingSwitches(GLOBAL.payments)) ?? "sandbox_booking_off");
+          const reason: Record<string, string> = {
+            live_booking_off: "its live booking switch (S3) is off",
+            sandbox_booking_off: "its sandbox booking switch (S2) is off",
+            sandbox_refused_production: "sandbox booking is refused on a production deployment",
+            sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
+          };
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {
             area: CHECKOUT_AREA,
             level: "warning",
-            tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
+            tags: { path },
           });
         }
       } else {
