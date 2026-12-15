@@ -95,10 +95,11 @@ export default async function CheckoutPage({
     }
   }
   // More than one usable rail: no merchant of record is named and the overlay is skipped, so the buyer gets the POST fallback.
-  if (usableRails.length > 1) {
+  // Counted on the rails the view uses (railsForView), which on pay-test drops rails the origin gate refuses (cubic P3, PR 174).
+  if (railsForView.length > 1) {
     console.warn(
       "[checkout] more than one active rail; no merchant of record is named and the overlay is skipped, buyer gets the POST fallback",
-      { productId, activeRailCount: usableRails.length },
+      { productId, activeRailCount: railsForView.length },
     );
   }
   const morName = activeProvider ? paymentProviderDisplayName(activeProvider) : null;
