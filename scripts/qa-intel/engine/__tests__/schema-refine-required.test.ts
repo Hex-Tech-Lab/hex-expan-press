@@ -194,9 +194,254 @@ describe('SchemaContractRule: refinement on required fields', () => {
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
 
+  // CodeRabbit (PR 178, 4932950990): a local `Number` that shadows the global must not be read as the global Number.NaN.
+  // The fallback then parses (it is the number 1), so the refine can receive an omitted value and the finding stands.
+  test('flags a refine when a local Number shadows the global Number.NaN fallback', () => {
+    const shadowed = [
+      "const Number = { NaN: 1 };",
+      "export const S = z.object({ amount: z.number().prefault((Number.NaN)).refine(() => false, { message: 'never' }) });",
+    ].join('\n');
+    const findings = check(SchemaContractRule, 'payments/src/shadow.ts', ["import { z } from 'zod';", shadowed].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine when a local NaN shadows the global bare NaN fallback', () => {
+    const shadowed = [
+      "import { z } from 'zod';",
+      "const NaN = 1;",
+      "export const S = z.object({ amount: z.number().prefault(NaN).refine(() => false, { message: 'never' }) });",
+    ].join('\n');
+    const findings = check(SchemaContractRule, 'payments/src/shadow-bare.ts', shadowed);
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
   test('flags a refine after a prefault whose fallback parses (z.number().prefault(1))', () => {
     const findings = check(SchemaContractRule, 'payments/src/x.ts',
       schema("z.number().prefault(1).refine((n) => n > 5, { message: 'big' })"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F1 (PR 177): a root union whose every member rejects absent input never runs its refine.
+  test('does not flag a root union whose branches both reject omitted input', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.number()]).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a root union whose identifier members are strict (resolved through const aliases)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const n = z.number();',
+      "export const S = z.object({ amount: z.union([z.string(), n]).refine(() => true, { message: 'valid' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a root union with a member that accepts undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.undefined()]).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F2 (PR 177): the refine receives a prefault fallback that fails an inner constraint, so the flag stays.
+  test('flags a refine after a prefault whose fallback fails an inner string constraint (refine still runs)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().min(5).prefault('x').refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F3 (PR 177): void 0 and undefined classify identically.
+  test('flags z.literal(void 0), which passes undefined to refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(void 0).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags z.literal(undefined), which passes undefined to refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(undefined).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F4 (PR 177): an identifier or-branch is resolved to its initializer.
+  test('flags an optional schema variable used as an or branch', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const maybe = z.string().optional();',
+      "export const S = z.object({ amount: z.string().or(maybe).refine((v) => v !== undefined, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a strict or-branch variable (resolved, rejects absent input)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const n = z.number();',
+      "export const S = z.object({ amount: z.string().or(n).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // Unresolvable branches (imports, parameters) cannot be proven strict, so they stay flagged.
+  test('flags an or-branch whose schema cannot be resolved (conservative)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "import { imported } from './schemas';",
+      "export const S = z.object({ amount: z.string().or(imported).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Sourcery (PR 178): z.coerce.* accepts undefined (it coerces it), so a coerce member is never a strict rejecting branch.
+  test('flags a root union with a z.coerce member, which coerces the omitted value and runs the refine', () => {
+    for (const member of ['z.coerce.string()', 'z.coerce.boolean()']) {
+      const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+        "import { z } from 'zod';",
+        `export const S = z.object({ amount: z.union([${member}, z.number()]).refine(() => true, { message: 'set' }) });`,
+      ].join('\n'));
+      expect(findings.filter((f) => f.title === REFINE_TITLE), member).toHaveLength(1);
+    }
+  });
+
+  // Sourcery (PR 178): only z.<base>() is a Zod constructor; a custom method named like one is not proven strict.
+  test('flags a root union with a custom method call named like a strict base (maybe.string())', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "import { maybe } from './schemas';",
+      "export const S = z.object({ amount: z.union([maybe.string(), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Sourcery (PR 178): a const prefault schema used as an or() branch admits absent input when its fallback parses.
+  test('flags an or-branch const whose prefault fallback parses (the branch substitutes it for undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "const p = z.string().prefault('x');",
+      "export const S = z.object({ amount: z.string().or(p).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag an or-branch const whose prefault fallback the base rejects (fails before the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const p = z.number().prefault(Number.NaN);',
+      "export const S = z.object({ amount: z.string().or(p).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // Sourcery (PR 178): a let binding can be reassigned, so its first initializer does not describe the schema.
+  test('flags a root union whose member is a let binding (reassignment makes it unresolved)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'let alias = z.number();',
+      'alias = z.string().optional();',
+      "export const S = z.object({ amount: z.union([alias, z.string()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Sourcery (PR 178): any void expression is undefined, parenthesized or not.
+  test('flags z.literal(void (0)), a parenthesized void operand', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(void (0)).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Sourcery (PR 178): a z.literal argument that is a const bound to undefined is undefined; a const bound to a literal is not.
+  test('flags a root union with z.literal(missing) where missing is a const bound to undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const missing = undefined;',
+      "export const S = z.object({ amount: z.union([z.literal(missing), z.string()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a root union with z.literal(kind) where kind is a const bound to a literal string', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "const kind = 'a';",
+      "export const S = z.object({ amount: z.union([z.literal(kind), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // Found while triaging the Sourcery review: a chained .or(z.undefined()) accepts absent input, so the refine runs.
+  test('flags a refine after an or-branch that itself chains an or(undefined) (the nested branch accepts undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().or(z.string().or(z.undefined())).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // PR 178 cubic review: a BigInt literal is a defined value, so it never reaches the refine with undefined.
+  test('does not flag z.literal(1n) and z.literal(-1n), which reject an omitted value before the refine', () => {
+    for (const literal of ['z.literal(1n)', 'z.literal(-1n)']) {
+      const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+        "import { z } from 'zod';",
+        `export const S = z.object({ amount: z.union([${literal}, z.number()]).refine(() => true, { message: 'set' }) });`,
+      ].join('\n'));
+      expect(findings.filter((f) => f.title === REFINE_TITLE), literal).toHaveLength(0);
+    }
+  });
+
+  // PR 178 cubic review: a prefault whose fallback fails the base parse rejects the omitted value before the refine.
+  test('does not flag a root union whose member is a prefault that the base rejects (z.number().prefault(Number.NaN))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault(Number.NaN), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // PR 178 cubic review: z.null() and z.never() reject every omitted value, so a union of them is strict.
+  test('does not flag a root union of z.null() and z.never(), which reject an omitted value before the refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.null(), z.never()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // PR 178 CodeRabbit review: the prefault fallback is parsed by the whole schema it wraps, including .or() branches, not only the root.
+  test('flags a root union whose prefault wraps an .or() that accepts the fallback (z.number().or(z.string()).prefault("x"))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().or(z.string()).prefault('x'), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // PR 178 CodeRabbit review: the fallback is classified from its AST, not its text. 'x'.length is a number, not a string.
+  test('flags a root union whose prefault fallback is a number expression that starts with a quote (\'x\'.length)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault('x'.length), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // PR 178 CodeRabbit review: z.custom() and z.lazy() can accept an omitted value, so an .or() holding them is not strict.
+  test('flags z.null().or(z.custom()), since z.custom() may accept the omitted value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.null().or(z.custom()).refine(() => true, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags z.never().or(z.lazy(() => z.undefined())), since the lazy branch accepts the omitted value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.never().or(z.lazy(() => z.undefined())).refine(() => true, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Control: the prefault is applied to z.number() before .or(), so 'x' is rejected by the base and the union stays strict.
+  test('does not flag a root union whose prefault fallback the wrapped base rejects, with .or() applied after the prefault', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault('x').or(z.string()), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
 });

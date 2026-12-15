@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchCheckoutProduct } from "../../../../src/components/storefront/storefront";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import CheckoutPage from "../page";
 
 // On pay-test the checkout route refuses a rail whose provider is not in sandbox mode or whose URL is not on that provider's own
@@ -7,12 +8,17 @@ import CheckoutPage from "../page";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 vi.mock("../../../../src/components/storefront/buyer-email-step", () => ({ BuyerEmailStep: "BuyerEmailStep" }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }) }));
 
-const requestHeaders = vi.hoisted(() => ({ host: "pay-test.expanpress.com" as string | null }));
+const requestHeaders = vi.hoisted(() => ({ host: "pay-test.expanpress.com" as string | null, forwardedHost: null as string | null }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers(requestHeaders.host ? { host: requestHeaders.host } : {}),
+  headers: async () =>
+    new Headers({
+      ...(requestHeaders.host ? { host: requestHeaders.host } : {}),
+      ...(requestHeaders.forwardedHost ? { "x-forwarded-host": requestHeaders.forwardedHost } : {}),
+    }),
 }));
 
 const providerMode = vi.hoisted(() => ({ value: "sandbox" as string | undefined }));
@@ -54,11 +60,13 @@ const render = () => CheckoutPage({ params: Promise.resolve({ productId: "p1" })
 
 beforeEach(() => {
   vi.mocked(fetchCheckoutProduct).mockReset();
+  vi.mocked(reportPaymentFault).mockClear();
   vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", SANDBOX_REF);
   vi.stubEnv("SUPABASE_URL", `https://${SANDBOX_REF}.supabase.co`);
   vi.stubEnv("VERCEL_ENV", "preview");
   requestHeaders.host = "pay-test.expanpress.com";
+  requestHeaders.forwardedHost = null;
   providerMode.value = "sandbox";
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -80,10 +88,85 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     expect(formCount((await render()) as unknown as Node)).toBe(0);
   });
 
+  // Review F-01 (PR 174): a live product on pay-test was purchasable, so the form rendered, and the route then answered 403.
+  it("shows no form for a live product on pay-test (the route refuses it before any rail)", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+  });
+
+  // PR 178 review (Sourcery): suppressing the form for a live product that has usable rails must be reported, as the route reports
+  // its refusal. Without this the buyer sees no form and no operator sees a fault.
+  it("reports the product-level refusal when it suppresses a live product that has usable rails on pay-test", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    await render();
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "billing.checkout", tags: expect.objectContaining({ path: "live_product_on_sandbox_origin" }) }),
+    );
+  });
+
+  // PR 178 cubic review: when the origin gate drops every usable rail, the empty form must still be reported.
+  it("reports when the origin gate refuses every usable rail on pay-test (the form is empty)", async () => {
+    providerMode.value = "live";
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://sandbox.whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "billing.checkout", tags: expect.objectContaining({ path: "rails_refused_on_sandbox_origin" }) }),
+    );
+  });
+
+  it("does not report the suppression when there is no usable rail (the no-rail report covers it)", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    live.usableRails = [];
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    await render();
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("still shows the form for the same live product on the live origin (pay)", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
   it("applies no origin gate on another host, as the route does", async () => {
     requestHeaders.host = "preview.expanpress.vercel.app";
     providerMode.value = "live";
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://whop.com/checkout/plan_1") as never);
     expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
+  // PR 178 review (forwarded-host parity): a pay-test x-forwarded-host wins over a live Host, on the page as on the route. A live
+  // product there gets no form and is reported, so the page never offers a checkout the route would refuse.
+  it("treats a pay-test x-forwarded-host as pay-test when Host names the live origin, as the route does", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    requestHeaders.forwardedHost = "pay-test.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "live_product_on_sandbox_origin" }) }),
+    );
+  });
+
+  it("does not treat a lookalike x-forwarded-host as pay-test: the live origin keeps its form", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    requestHeaders.forwardedHost = "evil-pay-test.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 });

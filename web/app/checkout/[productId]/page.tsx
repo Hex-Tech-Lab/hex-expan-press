@@ -20,6 +20,7 @@ import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, paymentProviderDisplayName, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
 /**
@@ -78,11 +79,35 @@ export default async function CheckoutPage({
   // sandbox host (sandboxOriginProblem). The form counts only the rails that gate would pass, so it never offers a checkout that
   // always answers 403 (cubic P2, PR 174). On any other host the gate passes every rail, as it does in the route.
   const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
+  // Product-level refusal on pay-test (a live product there): the route answers 403 before any rail is read, so the page
+  // offers no form at all. This holds for every mode, not only bookable sandbox products (review F-01, PR 174).
+  const h = await headers();
+  const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
   let railsForView = usableRails;
-  if (sandboxBookable) {
-    const h = await headers();
-    const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
+  const productOriginProblem = sandboxOriginProblem(host, p.checkout_mode);
+  if (productOriginProblem !== null) {
+    railsForView = [];
+    // The route refuses this product on every request, so the form is suppressed here. A suppressed form that had usable rails would
+    // otherwise fail silently for the buyer, so it is reported as the route reports its refusal (PR 178 review). With no usable rail,
+    // the no-rail report below already covers it, so it is not reported twice.
+    if (usableRails.length > 0) {
+      reportPaymentFault(new Error(`checkout page suppressed: ${productOriginProblem} for product '${productId}'`), {
+        area: "billing.checkout",
+        level: "error",
+        tags: { path: productOriginProblem, surface: "checkout_page" },
+      });
+    }
+  } else if (sandboxBookable) {
     railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
+  }
+  // Every usable rail refused by the origin gate leaves an empty form. The route reports each such refusal, but the buyer sees only the
+  // empty page, so the page reports it too (cubic P2, PR 178). Not reported for a product-level refusal (above, already reported).
+  if (productOriginProblem === null && usableRails.length > 0 && railsForView.length === 0) {
+    reportPaymentFault(new Error(`checkout page: every usable rail refused by the sandbox origin gate for product '${productId}'`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "rails_refused_on_sandbox_origin", surface: "checkout_page" },
+    });
   }
   const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;
