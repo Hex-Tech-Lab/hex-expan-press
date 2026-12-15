@@ -100,8 +100,8 @@ export function loadPaddlePriceMap(
   }
 }
 
-/** The Paddle environment for this request. One provider-agnostic rule: the environment is chosen by the provider credential,
- *  never by the deployment (ADR-0078). VERCEL_ENV does not refuse sandbox here. */
+/** The Paddle environment, read from PADDLE_ENVIRONMENT. VERCEL_ENV does not refuse sandbox (ADR-0078). Deriving the mode from the
+ *  provider credential is not implemented yet; the mode is never inferred from the deployment. */
 export function paddleServerEnvironment(
   raw: string | undefined = process.env.PADDLE_ENVIRONMENT
 ): "sandbox" | "production" | null {
@@ -128,7 +128,7 @@ export class PaddleAdapter implements PaymentProviderPort {
 
     const serverEnv = paddleServerEnvironment();
     if (!serverEnv) {
-      return { isValid: false, error: "PADDLE_ENVIRONMENT missing, unknown, or sandbox in production", httpStatus: 500 };
+      return { isValid: false, error: "PADDLE_ENVIRONMENT missing or unknown", httpStatus: 500 };
     }
 
     const sigHeader = headers["paddle-signature"] as string;

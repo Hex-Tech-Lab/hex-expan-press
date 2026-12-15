@@ -304,7 +304,7 @@ describe("PaddleAdapter server environment & price map hardening", () => {
     const res = await parse(body, freshSig(body));
     expect(res.isValid).toBe(false);
     expect((res as { httpStatus?: number }).httpStatus).toBe(500);
-    expect((res as { error?: string }).error).toBe("PADDLE_ENVIRONMENT missing, unknown, or sandbox in production");
+    expect((res as { error?: string }).error).toBe("PADDLE_ENVIRONMENT missing or unknown");
   });
 
   it("PADDLE_ENVIRONMENT=sandbox is accepted on a production deployment (one universal rule, ADR-0078)", async () => {

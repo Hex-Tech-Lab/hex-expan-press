@@ -24,7 +24,7 @@ describe("paddleOverlayConfig (registry-named env vars, fail closed)", () => {
     expect(cfg).toEqual({ ok: true, client: { token: "test_tok_abc", environment: "sandbox" } });
   });
 
-  it("refuses sandbox in production and missing/invalid tokens or environments", () => {
+  it("refuses missing/invalid tokens or environments; sandbox is allowed on any deployment (ADR-0078)", () => {
     expect(paddleOverlayConfig({ [o.client_token_env]: "", [o.environment_env]: "production" }).ok).toBe(false);
     expect(paddleOverlayConfig({ [o.client_token_env]: "tok", [o.environment_env]: "staging" }).ok).toBe(false);
     expect(
@@ -34,7 +34,7 @@ describe("paddleOverlayConfig (registry-named env vars, fail closed)", () => {
         VERCEL_ENV: "production",
         NODE_ENV: "production",
       }).ok,
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 

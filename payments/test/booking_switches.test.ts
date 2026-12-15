@@ -100,7 +100,15 @@ describe("one universal rule: VERCEL_ENV does not decide sandbox (ADR-0078)", ()
   }
 
   it("the production ref is refused even when SUPABASE_URL matches it and I1 names it", () => {
+    vi.stubEnv("SUPABASE_URL", SUPABASE_FOR(PRODUCTION_SUPABASE_REF));
     expect(sandboxDatabaseMatches(PRODUCTION_SUPABASE_REF)).toBe(false);
+    expect(decide("sandbox", registry(true, false, PRODUCTION_SUPABASE_REF), SUPABASE_FOR(PRODUCTION_SUPABASE_REF))).toBe(false);
+  });
+
+  it("NODE_ENV=production with VERCEL_ENV unset still allows a sandbox sale when S2 and I1 match the test ref", () => {
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(true);
   });
 
   it("a live sale is unaffected by VERCEL_ENV and still needs only S3", () => {

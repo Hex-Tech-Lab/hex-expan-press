@@ -1261,14 +1261,17 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
   });
 
   // cubic P2 (PR 170): a sandbox refusal names the condition that refused, not always the S2 switch.
-  it("a sandbox product on a production deployment is not refused by the deployment (ADR-0078): no sandbox_refused_production report", async () => {
+  it("a sandbox product on a production deployment with no sandbox DB ref is refused by I1, named as sandbox_database_unset (ADR-0078)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
     registryOverride.sandboxCheckoutEnabled = true;
     nodeSentry.captureException.mockClear();
     adminModule.mockAdminClient = withMode("sandbox");
-    await GET(request());
-    expect(bookingOffCalls("sandbox_refused_production")).toHaveLength(0);
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
     expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    expect(bookingOffCalls("sandbox_database_unset")).toHaveLength(1);
   });
 
   it("an invalid S3 value on a refused sandbox checkout is reported once, not again when the refusal names its cause (cubic P2, PR 171)", async () => {
@@ -1435,11 +1438,13 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     registryOverride.sandboxCheckoutEnabled = true;
 
     vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
     adminModule.mockAdminClient = withMode("sandbox");
+    nodeSentry.captureException.mockClear();
     const vercelProdModeRes = await GET(request());
-    expect(vercelProdModeRes.status).not.toBe(302);
+    expect(vercelProdModeRes.status).toBe(403);
     expect(vercelProdModeRes.headers.get("location")).toBeNull();
-    expect(bookingOffCalls("sandbox_refused_production")).toHaveLength(0);
+    expect(bookingOffCalls("sandbox_database_unset")).toHaveLength(1);
 
     setLiveRail("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
     const vercelProdUrlRes = await GET(request());

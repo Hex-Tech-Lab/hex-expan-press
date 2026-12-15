@@ -265,6 +265,7 @@ async function handleCheckout(
             live_booking_off: "its live booking switch (S3) is off",
             sandbox_booking_off: "its sandbox booking switch (S2) is off",
             sandbox_database_unset: "no sandbox database ref is registered, so the sandbox database check (I1) refuses",
+            sandbox_database_production: "the sandbox database ref names the production database, which sandbox never uses (I1)",
             sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
           };
           reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {

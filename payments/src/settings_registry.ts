@@ -2614,16 +2614,17 @@ export function supabaseUrlInvalid(): boolean {
 
 /** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, no registered sandbox database ref, or an I1
  *  mismatch (including the production ref). Null when sandbox booking is allowed. Checked in bookingAllowed's order. */
-export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_database_unset" | "sandbox_database_mismatch";
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_database_unset" | "sandbox_database_production" | "sandbox_database_mismatch";
 export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
   if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
   if (switches.sandboxDatabaseRef.trim() === "") return "sandbox_database_unset";
+  if (switches.sandboxDatabaseRef.trim() === PRODUCTION_SUPABASE_REF) return "sandbox_database_production";
   if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
   return null;
 }
 
 /** The single booking rule (ADR-0078). Unknown or missing mode refuses. Sandbox needs S2 and I1 and a database that is not the
- *  production ref. Mode follows the provider credential, never the deployment. Live needs S3 only. */
+ *  production ref. Mode is never inferred from the deployment. Live needs S3 only. */
 export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
   // Pure: no event is sent from here. The refusal seam reports, once (absentBookingKey and reportAbsentBookingKey).
   if (mode === "sandbox") return switches.sandboxCheckoutEnabled && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
