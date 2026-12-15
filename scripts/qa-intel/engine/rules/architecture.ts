@@ -266,21 +266,69 @@ export const SchemaContractRule: Rule = {
     const ABSENT_MODIFIERS = new Set(['optional', 'nullish', 'default', 'catch']);
     // Constructors whose accepted values include undefined.
     const ABSENT_CONSTRUCTORS = new Set(['undefined', 'void', 'any', 'unknown']);
+    // `undefined` and `void 0` are the same value; both spellings must classify identically (verified: z.literal(void 0)
+    // and z.literal(undefined) both reach their refine with undefined on zod 4.6.6).
+    const isUndefinedExpr = (node: import("ts-morph").Node): boolean => {
+      const inner = Node.isParenthesizedExpression(node) ? node.getExpression() : node;
+      return inner.getText() === 'undefined' || (Node.isVoidExpression(inner) && inner.getExpression().getText() === '0');
+    };
+    // Resolves a schema expression to its z.<base>(...) call: an inline call directly, a local const alias through its initializer.
+    // Returns null for anything unresolvable (imports, parameters), which callers treat conservatively.
+    const resolveSchemaCall = (
+      expr: import("ts-morph").Node,
+      seen: Set<import("ts-morph").Node> = new Set(),
+    ): import("ts-morph").CallExpression | null => {
+      if (Node.isCallExpression(expr)) return expr;
+      if (!Node.isIdentifier(expr)) return null;
+      const declaration = expr.getSymbol()?.getValueDeclaration();
+      if (!declaration || seen.has(declaration) || !Node.isVariableDeclaration(declaration)) return null;
+      const initializer = declaration.getInitializer();
+      if (!initializer) return null;
+      seen.add(declaration);
+      return resolveSchemaCall(initializer, seen);
+    };
     // Whether a schema expression (an .or() branch, or a member of z.union([...])) can accept an absent value.
-    // Recurses into union members, so nested branches are classified by their accepted input, not by source text.
+    // Unresolvable branches are assumed to accept it: the rule must not clear a field it cannot prove strict.
     const acceptsAbsentSchema = (expr: import("ts-morph").Node, depth = 0): boolean => {
-      if (depth > 4 || !Node.isCallExpression(expr)) return false;
-      const calls = chainCalls(expr);
+      if (depth > 4) return true;
+      const resolved = resolveSchemaCall(expr);
+      if (!resolved) return true;
+      const calls = chainCalls(resolved);
       if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)))) return true;
       const root = calls[calls.length - 1];
       const rootName = methodName(root);
       if (ABSENT_CONSTRUCTORS.has(rootName)) return true;
-      if (rootName === 'literal') return root.getArguments().some((a) => a.getText() === 'undefined');
+      if (rootName === 'literal') return root.getArguments().some(isUndefinedExpr);
       if (rootName === 'union') {
         const members = root.getArguments()[0];
-        return Node.isArrayLiteralExpression(members) && members.getElements().some((el) => acceptsAbsentSchema(el, depth + 1));
+        if (!Node.isArrayLiteralExpression(members)) return true;
+        return members.getElements().some((el) => acceptsAbsentSchema(el, depth + 1));
       }
       return false;
+    };
+    // True only when the schema provably rejects an absent value before any refine: a strict base, a literal without
+    // undefined, a union whose every member rejects, or an .or() whose every branch rejects. Any absent-admitting
+    // modifier or prefault makes the refine reachable, so those return false.
+    const rejectsAbsentSchema = (expr: import("ts-morph").Node, depth = 0): boolean => {
+      if (depth > 4) return false;
+      const resolved = resolveSchemaCall(expr);
+      if (!resolved) return false;
+      const calls = chainCalls(resolved);
+      if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)) || methodName(c) === 'prefault')) return false;
+      for (const orCall of calls.filter((c) => methodName(c) === 'or')) {
+        if (!orCall.getArguments().every((arg) => rejectsAbsentSchema(arg, depth + 1))) return false;
+      }
+      const root = calls[calls.length - 1];
+      const rootName = methodName(root);
+      if (ABSENT_CONSTRUCTORS.has(rootName)) return false;
+      if (rootName === 'literal') return !root.getArguments().some(isUndefinedExpr);
+      if (rootName === 'union') {
+        const members = root.getArguments()[0];
+        return Node.isArrayLiteralExpression(members) &&
+          members.getElements().length > 0 &&
+          members.getElements().every((el) => rejectsAbsentSchema(el, depth + 1));
+      }
+      return STRICT_REQUIRED_BASES.has(rootName);
     };
     // A prefault fallback that its base schema rejects fails parsing before the refine runs, so the refine never sees it
     // (verified on zod 4.6.6: z.number().prefault(Number.NaN).refine(fn) rejects without calling fn). Only literal fallbacks
@@ -344,8 +392,14 @@ export const SchemaContractRule: Rule = {
             return ABSENT_MODIFIERS.has(name);
           });
           const root = rootZCall(node);
-          const literalAcceptsUndefined = base === 'literal' && (root?.getArguments() ?? []).some((a) => a.getText() === 'undefined');
-          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent && !literalAcceptsUndefined;
+          const literalAcceptsUndefined = base === 'literal' && (root?.getArguments() ?? []).some(isUndefinedExpr);
+          // A root union is strict when every member rejects absent input (verified: z.union([z.string(), z.number()]).refine
+          // never runs for an omitted field). Its base name is 'union', which is not in STRICT_REQUIRED_BASES, so it is checked here.
+          const rootUnionIsStrict = base === 'union' && root !== null && rejectsAbsentSchema(root);
+          const strictRequired =
+            ((base !== null && STRICT_REQUIRED_BASES.has(base)) || rootUnionIsStrict) &&
+            !acceptsAbsent &&
+            !literalAcceptsUndefined;
           if (!hasGuarantee && !strictRequired) {
             findings.push({
               file: filePath,

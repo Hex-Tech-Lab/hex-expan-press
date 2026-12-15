@@ -63,4 +63,57 @@ describe('zod 4 absent-input behavior that SchemaContractRule depends on', () =>
     expect(result.success).toBe(false);
     expect(called).toBe(false);
   });
+
+  // Review F1 (PR 177): a root union of strict branches never reaches its refine for an omitted field.
+  test('a root union of strict branches rejects an omitted field before refine', () => {
+    let called = false;
+    const result = z.object({
+      x: z.union([z.string(), z.number()]).refine(() => { called = true; return true; }),
+    }).safeParse({});
+    expect(result.success).toBe(false);
+    expect(called).toBe(false);
+  });
+
+  // Review F2 (PR 177): a constraint that rejects the prefault fallback does NOT stop the refine. The refine receives the
+  // fallback, so the classifier's flag for this shape is correct. Only a base TYPE failure stops the refine (next test).
+  test('a prefault fallback that fails an inner constraint still reaches refine with the fallback', () => {
+    let received: unknown = 'not-called';
+    const result = z.object({
+      x: z.string().min(5).prefault('x').refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBe('x');
+    expect(result.success).toBe(false);
+  });
+
+  test('a prefault fallback of the wrong base type stops before refine', () => {
+    let called = false;
+    const result = z.object({
+      // The cast is deliberate: a wrong-type fallback is the behavior under test, not a typing mistake.
+      x: z.string().prefault(5 as unknown as string).refine(() => { called = true; return true; }),
+    }).safeParse({});
+    expect(result.success).toBe(false);
+    expect(called).toBe(false);
+  });
+
+  // Review F3 (PR 177): void 0 and undefined are the same value, and the refine receives undefined for both.
+  // The omitted key is rejected by the object layer (nonoptional), so success is false; the refine still runs.
+  test('z.literal(void 0) passes undefined to refine, the same as z.literal(undefined)', () => {
+    let received: unknown = 'not-called';
+    const result = z.object({
+      x: z.literal(void 0).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBeUndefined();
+    expect(result.success).toBe(false);
+  });
+
+  // Review F4 (PR 177): an identifier .or() branch that is optional admits the omitted value, so refine receives undefined.
+  test('an optional schema variable used as an or branch passes undefined to refine', () => {
+    let received: unknown = 'not-called';
+    const maybe = z.string().optional();
+    const result = z.object({
+      x: z.string().or(maybe).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBeUndefined();
+    expect(result.success).toBe(true);
+  });
 });

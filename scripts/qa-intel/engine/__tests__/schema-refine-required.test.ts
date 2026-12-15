@@ -199,4 +199,75 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.number().prefault(1).refine((n) => n > 5, { message: 'big' })"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
+
+  // Review F1 (PR 177): a root union whose every member rejects absent input never runs its refine.
+  test('does not flag a root union whose branches both reject omitted input', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.number()]).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a root union whose identifier members are strict (resolved through const aliases)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const n = z.number();',
+      "export const S = z.object({ amount: z.union([z.string(), n]).refine(() => true, { message: 'valid' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a root union with a member that accepts undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.undefined()]).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F2 (PR 177): the refine receives a prefault fallback that fails an inner constraint, so the flag stays.
+  test('flags a refine after a prefault whose fallback fails an inner string constraint (refine still runs)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().min(5).prefault('x').refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F3 (PR 177): void 0 and undefined classify identically.
+  test('flags z.literal(void 0), which passes undefined to refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(void 0).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags z.literal(undefined), which passes undefined to refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(undefined).refine(() => true, { message: 'valid' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Review F4 (PR 177): an identifier or-branch is resolved to its initializer.
+  test('flags an optional schema variable used as an or branch', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const maybe = z.string().optional();',
+      "export const S = z.object({ amount: z.string().or(maybe).refine((v) => v !== undefined, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a strict or-branch variable (resolved, rejects absent input)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'const n = z.number();',
+      "export const S = z.object({ amount: z.string().or(n).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // Unresolvable branches (imports, parameters) cannot be proven strict, so they stay flagged.
+  test('flags an or-branch whose schema cannot be resolved (conservative)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "import { imported } from './schemas';",
+      "export const S = z.object({ amount: z.string().or(imported).refine((v) => v !== '', { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
 });
