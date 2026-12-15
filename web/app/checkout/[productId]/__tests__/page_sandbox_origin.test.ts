@@ -12,9 +12,13 @@ vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFaul
 vi.mock("../../../../src/components/storefront/buyer-email-step", () => ({ BuyerEmailStep: "BuyerEmailStep" }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }) }));
 
-const requestHeaders = vi.hoisted(() => ({ host: "pay-test.expanpress.com" as string | null }));
+const requestHeaders = vi.hoisted(() => ({ host: "pay-test.expanpress.com" as string | null, forwardedHost: null as string | null }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers(requestHeaders.host ? { host: requestHeaders.host } : {}),
+  headers: async () =>
+    new Headers({
+      ...(requestHeaders.host ? { host: requestHeaders.host } : {}),
+      ...(requestHeaders.forwardedHost ? { "x-forwarded-host": requestHeaders.forwardedHost } : {}),
+    }),
 }));
 
 const providerMode = vi.hoisted(() => ({ value: "sandbox" as string | undefined }));
@@ -62,6 +66,7 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_URL", `https://${SANDBOX_REF}.supabase.co`);
   vi.stubEnv("VERCEL_ENV", "preview");
   requestHeaders.host = "pay-test.expanpress.com";
+  requestHeaders.forwardedHost = null;
   providerMode.value = "sandbox";
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -138,5 +143,30 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     providerMode.value = "live";
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://whop.com/checkout/plan_1") as never);
     expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
+  // PR 178 review (forwarded-host parity): a pay-test x-forwarded-host wins over a live Host, on the page as on the route. A live
+  // product there gets no form and is reported, so the page never offers a checkout the route would refuse.
+  it("treats a pay-test x-forwarded-host as pay-test when Host names the live origin, as the route does", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    requestHeaders.forwardedHost = "pay-test.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "live_product_on_sandbox_origin" }) }),
+    );
+  });
+
+  it("does not treat a lookalike x-forwarded-host as pay-test: the live origin keeps its form", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    requestHeaders.forwardedHost = "evil-pay-test.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 });
