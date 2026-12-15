@@ -393,8 +393,15 @@ export const SchemaContractRule: Rule = {
         }
       }
       if (inner.getKind() === SyntaxKind.TrueKeyword || inner.getKind() === SyntaxKind.FalseKeyword) return 'boolean';
-      const text = inner.getText();
-      if (text === 'NaN' || text === 'Number.NaN') return 'nan';
+      // NaN and Number.NaN count only when they resolve to the globals. A local binding of either name (for example
+      // `const Number = { NaN: 1 }`) is a number, so it is left unclassified and the finding stands.
+      const boundLocally = (ident: import("ts-morph").Node): boolean =>
+        (ident.getSymbol()?.getDeclarations() ?? []).some((decl) => !decl.getSourceFile().isDeclarationFile());
+      if (Node.isIdentifier(inner) && inner.getText() === 'NaN' && !boundLocally(inner)) return 'nan';
+      if (Node.isPropertyAccessExpression(inner) && inner.getName() === 'NaN') {
+        const receiver = inner.getExpression();
+        if (Node.isIdentifier(receiver) && receiver.getText() === 'Number' && !boundLocally(receiver)) return 'nan';
+      }
       return null;
     };
     // The one fallback kind each base accepts. A base rejects every other kind before any refine runs.

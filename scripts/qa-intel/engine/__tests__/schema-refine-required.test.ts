@@ -194,6 +194,27 @@ describe('SchemaContractRule: refinement on required fields', () => {
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
 
+  // CodeRabbit (PR 178, 4932950990): a local `Number` that shadows the global must not be read as the global Number.NaN.
+  // The fallback then parses (it is the number 1), so the refine can receive an omitted value and the finding stands.
+  test('flags a refine when a local Number shadows the global Number.NaN fallback', () => {
+    const shadowed = [
+      "const Number = { NaN: 1 };",
+      "export const S = z.object({ amount: z.number().prefault((Number.NaN)).refine(() => false, { message: 'never' }) });",
+    ].join('\n');
+    const findings = check(SchemaContractRule, 'payments/src/shadow.ts', ["import { z } from 'zod';", shadowed].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine when a local NaN shadows the global bare NaN fallback', () => {
+    const shadowed = [
+      "import { z } from 'zod';",
+      "const NaN = 1;",
+      "export const S = z.object({ amount: z.number().prefault(NaN).refine(() => false, { message: 'never' }) });",
+    ].join('\n');
+    const findings = check(SchemaContractRule, 'payments/src/shadow-bare.ts', shadowed);
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
   test('flags a refine after a prefault whose fallback parses (z.number().prefault(1))', () => {
     const findings = check(SchemaContractRule, 'payments/src/x.ts',
       schema("z.number().prefault(1).refine((n) => n > 5, { message: 'big' })"));
