@@ -7,6 +7,8 @@ overrides:
   "undici@>=7.0.0 <7.30.1": "7.30.1"
   "undici@>=8.0.0 <8.12.2": "8.12.2"
   "zod@>=4.0.0 <4.6.6": "4.6.6"
+  "brace-expansion@<1.1.21": "1.1.21"
+  "undici@>=6.0.0 <6.29.1": "6.29.1"
 allowBuilds:
   esbuild: true
   "@rolldown/binding-linux-x64-gnu": true
