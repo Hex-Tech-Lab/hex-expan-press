@@ -18,7 +18,7 @@ import { buyerConsentText } from "../../../src/lib/buyer-email";
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
-import { GLOBAL, paymentProviderDisplayName } from "../../../../payments/src/settings_registry";
+import { GLOBAL, bookingAllowed, paymentProviderDisplayName, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 
 /**
  * Checkout page on pay.expanpress.com (ADR 0061). The only origin that starts a
@@ -70,7 +70,10 @@ export default async function CheckoutPage({
   const live = p.checkout_mode === "live";
   // The one buyer rule (checkoutRailView, shared with the route's rails): the buy form needs at least one usable rail, and the
   // merchant of record (and so the overlay) only with exactly one. No selection logic lives on this page.
-  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, usableRails);
+  // A sandbox product gets the form only where the route would book it: the same rule (S2, a non-production deployment, I1),
+  // which holds on the pay-test deployment alone (ADR 0061 amendment, PR 172).
+  const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
+  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, usableRails, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;
   if (usableRails.length === 0) {
     console.error("[checkout] no active enabled rail for product; no provider is named on the page", { productId });
@@ -168,7 +171,7 @@ export default async function CheckoutPage({
       </main>
 
       {/* Buyer legal links always show when storefront.always_show_buyer_legal is enabled (KYC requirement). */}
-      <StorefrontFooter showBuyerLegal={GLOBAL.storefront.always_show_buyer_legal || live} />
+      <StorefrontFooter showBuyerLegal={GLOBAL.storefront.always_show_buyer_legal || live || purchasable} />
     </BrandFrame>
   );
 }

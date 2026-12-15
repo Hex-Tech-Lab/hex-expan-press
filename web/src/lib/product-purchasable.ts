@@ -31,10 +31,16 @@ export function productPriceUsd(raw: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Buy form only for a live, priced product with at least one usable active rail (0 rails is "Coming soon"). */
+/** Buy form only for a live, priced product with at least one usable active rail (0 rails is "Coming soon"). A sandbox product
+ *  is purchasable only when the caller passes sandboxBookable, the result of the route's own sandbox rule (S2, a non-production
+ *  deployment and I1), so the pay-test checkout page shows the form exactly where the route would book the sale (ADR 0061
+ *  amendment, PR 172). Every other surface leaves it false, so a sandbox product stays "Coming soon" there. */
 export function isPurchasableProduct(
   product: { checkout_mode?: string | null; price_usd?: unknown },
   usableRailCount: number,
+  sandboxBookable = false,
 ): boolean {
-  return product.checkout_mode === "live" && productPriceUsd(product.price_usd) !== null && usableRailCount >= 1;
+  const mode = product.checkout_mode;
+  const bookableMode = mode === "live" || (mode === "sandbox" && sandboxBookable);
+  return bookableMode && productPriceUsd(product.price_usd) !== null && usableRailCount >= 1;
 }
