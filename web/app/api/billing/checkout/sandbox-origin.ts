@@ -33,9 +33,17 @@ function normalisedHost(value: string | null | undefined): string {
  * gate stricter, never let a live checkout through on pay-test.
  */
 export function checkoutRequestHost(request: NextRequest): string {
-  const parsed = normalisedHost(request.nextUrl.hostname);
-  const claimed = [request.headers.get("host"), request.headers.get("x-forwarded-host")].map(normalisedHost);
-  return [parsed, ...claimed].includes(SANDBOX_CHECKOUT_HOST) ? SANDBOX_CHECKOUT_HOST : parsed;
+  return hostFromValues(request.nextUrl.hostname, request.headers.get("host"), request.headers.get("x-forwarded-host"));
+}
+
+/** The same host rule for a page, which has its request headers but no parsed URL: Host first, then x-forwarded-host. */
+export function pageRequestHost(host: string | null, forwardedHost: string | null): string {
+  return hostFromValues(host, host, forwardedHost);
+}
+
+function hostFromValues(primary: string | null | undefined, ...claims: Array<string | null | undefined>): string {
+  const parsed = normalisedHost(primary);
+  return [parsed, ...claims.map(normalisedHost)].includes(SANDBOX_CHECKOUT_HOST) ? SANDBOX_CHECKOUT_HOST : parsed;
 }
 
 /**

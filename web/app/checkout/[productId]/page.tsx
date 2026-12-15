@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import * as Sentry from "@sentry/nextjs";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import { BuyerEmailStep } from "../../../src/components/storefront/buyer-email-step";
@@ -19,6 +20,7 @@ import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, paymentProviderDisplayName, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
 /**
  * Checkout page on pay.expanpress.com (ADR 0061). The only origin that starts a
@@ -72,8 +74,17 @@ export default async function CheckoutPage({
   // merchant of record (and so the overlay) only with exactly one. No selection logic lives on this page.
   // A sandbox product gets the form only where the route would book it: the same rule (S2, a non-production deployment, I1),
   // which holds on the pay-test deployment alone (ADR 0061 amendment, PR 172).
+  // On pay-test the route also refuses any rail whose provider is not in sandbox mode or whose URL is not on that provider's own
+  // sandbox host (sandboxOriginProblem). The form counts only the rails that gate would pass, so it never offers a checkout that
+  // always answers 403 (cubic P2, PR 174). On any other host the gate passes every rail, as it does in the route.
   const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
-  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, usableRails, sandboxBookable);
+  let railsForView = usableRails;
+  if (sandboxBookable) {
+    const h = await headers();
+    const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
+    railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
+  }
+  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;
   if (usableRails.length === 0) {
     console.error("[checkout] no active enabled rail for product; no provider is named on the page", { productId });
