@@ -1,0 +1,110 @@
+import { describe, expect, test } from "vitest";
+import { Project } from "ts-morph";
+import * as legacyRules from "../index";
+import {
+  CatchReturnsEmptyRule,
+  HttpSchemeAcceptRule,
+  RegExpCtorUnguardedRule,
+} from "../lessons-20261130";
+import type { Rule } from "../../domain/Rule";
+
+function run(rule: Rule, code: string, filePath = "scripts/example.ts") {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const ast = project.createSourceFile(filePath, code);
+  return rule.check({ filePath, ast });
+}
+
+describe("lessons-20261130 rules: production registration", () => {
+  test("all three rules are in the registration set and use the file scope", () => {
+    const registered = Object.values(legacyRules);
+    for (const rule of [RegExpCtorUnguardedRule, HttpSchemeAcceptRule, CatchReturnsEmptyRule]) {
+      expect(registered).toContain(rule);
+      expect((rule as { scope?: string }).scope).toBe("file");
+    }
+  });
+});
+
+describe("RegExpCtorUnguardedRule (PR #129)", () => {
+  test("flags a config-sourced property argument outside try", () => {
+    const f = run(RegExpCtorUnguardedRule, `export function m(s: { storeSignalRegex: string }) { return new RegExp(s.storeSignalRegex); }`);
+    expect(f).toHaveLength(1);
+  });
+
+  test("passes a plain identifier argument (noise guard)", () => {
+    expect(run(RegExpCtorUnguardedRule, `export function m(p: string) { return new RegExp(p); }`)).toHaveLength(0);
+  });
+
+  test("flags a .source read from a config object: only a RegExp receiver is known-valid (audit F6)", () => {
+    expect(run(RegExpCtorUnguardedRule, `export function m(cfg: { x: string }) { return new RegExp(cfg.x.source); }`)).toHaveLength(1);
+  });
+
+  test("passes a RegExp.source argument (always a valid pattern)", () => {
+    expect(run(RegExpCtorUnguardedRule, `const re = /a/; export const r = new RegExp(re.source, "gi");`)).toHaveLength(0);
+  });
+
+  test("passes a regex literal argument", () => {
+    expect(run(RegExpCtorUnguardedRule, `export const r = new RegExp("^a$");`)).toHaveLength(0);
+  });
+
+  test("passes when the constructor sits inside the try block", () => {
+    const code = `export function m(s: { x: string }) {
+      try { return new RegExp(s.x); } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
+  });
+});
+
+describe("HttpSchemeAcceptRule (PR #130)", () => {
+  test("flags an allowlist that accepts http:", () => {
+    const code = `export function ok(p: string) { return p === "http:" || p === "https:"; }`;
+    const f = run(HttpSchemeAcceptRule, code);
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe("high");
+  });
+
+  test("flags includes() with http: in an allowlist", () => {
+    const f = run(HttpSchemeAcceptRule, `export const ok = ["http:", "https:"].includes(p);`);
+    expect(f).toHaveLength(1);
+  });
+
+  test("flags a loopback-guarded http: check: the dev exception is recorded in the baseline with a reason, not exempted by text", () => {
+    const code = `export function ok(u: URL) { const isLoopback = u.hostname === "localhost"; return u.protocol !== "https:" && !(u.protocol === "http:" && isLoopback); }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("passes a rejection of http: (fail closed)", () => {
+    const code = `export function ok(p: string) { if (p !== "https:") throw new Error("https only"); return true; }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("flags a bypass: the opt-in flag inside a parenthesised || does not exempt the http: accept", () => {
+    const code = `export function ok(p: string, x: boolean) { return p === "http:" && (x || R2_ALLOW_INSECURE_HTTP); }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("passes an http: accept only when the opt-in flag is a direct conjunct", () => {
+    const code = `export function ok(p: string) { return p === "http:" && R2_ALLOW_INSECURE_HTTP; }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("flags an http: accept gated by a negated flag (the flag being off must not exempt)", () => {
+    const code = `export function ok(p: string) { return p === "http:" && !R2_ALLOW_INSECURE_HTTP; }`;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+});
+
+describe("CatchReturnsEmptyRule (PR #129)", () => {
+  test("flags a catch whose only statement returns an empty array", () => {
+    const code = `export function rows() { try { return load(); } catch (e) { return []; } }`;
+    const f = run(CatchReturnsEmptyRule, code);
+    expect(f).toHaveLength(1);
+    expect(f[0].title).toContain("swallows the error");
+  });
+
+  test("passes a catch that records the failure before returning", () => {
+    const code = `export function rows() {
+      try { return load(); } catch (e) { console.error(e); return []; }
+    }`;
+    expect(run(CatchReturnsEmptyRule, code)).toHaveLength(0);
+  });
+});

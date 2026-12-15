@@ -92,3 +92,24 @@ Portable lessons from running CI, cloud deploys, review bots and agent-driven wo
 - **Why.** The watch waits until checks finish, which can exceed the shell's tool time limit.
 - **Rule.** Run any long-running watch in the background, with a timeout. Poll its result rather than waiting in the foreground.
 - **Origin.** hex-expan. No command log was found. **UNVERIFIED.**
+
+## E13. A gate that cannot identify its target must fail closed
+
+- **What happened.** A commit-guard hook could not read the repository identity. It printed nothing and exited 0, so the commit passed without the guard.
+- **Why.** An empty value fails a comparison, and a successful exit then reads as a pass. The gate reports success on the path where it learned nothing.
+- **Rule.** Exit nonzero when the gate cannot identify its target. Name the reason on stderr. Test the failure path with a marker file that proves the guarded step did not run.
+- **Origin.** hex-expan, `scripts/install_commit_guard.sh`, PR #165 (**CONFIRMED** by reading the merged file on 2026-12-01).
+
+## E14. Generated code must escape values and must not let a commit weaken its own gate
+
+- **What happened.** Install-time paths were pasted into single-quoted shell. An apostrophe in a path would break the generated hook. The same hook ran the guard from the working tree, so a staged edit could weaken it.
+- **Why.** Generated code is code. Values need the escaping that the target language requires, and a gate must not be editable by the change it judges.
+- **Rule.** Escape values for the target shell, or resolve them at run time. Run the gate from a copy that the commit under test cannot change, and say which copy in the header.
+- **Origin.** hex-expan, PR #165 and its follow-up review, 2026-12-01 (**CONFIRMED** from the reviews; the follow-up is still open).
+
+## E15. Personal data ships with its end date
+
+- **What happened.** A table of buyer email addresses was added with no purge job, no erasure path and no retention window. Its own comment said the policy was still open.
+- **Why.** Stored personal data has no lawful end date unless one is written down. Storage limitation and erasure requests both need a mechanism in code, not a comment.
+- **Rule.** Add the retention rule and the erasure path in the same change that stores the data. Keep analytics on records with the identity removed. Confirm the retention period with counsel before production.
+- **Origin.** hex-expan, `supabase/migrations/20261128120000_sale_contacts.sql`, PR #167 (**CONFIRMED** by reading the migration header; the legal period is the 3-year minimum from IRS Publication 583).

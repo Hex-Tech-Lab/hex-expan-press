@@ -174,3 +174,51 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **What happened.** The backfill rows at `docs/agent_ledger.jsonl` lines 855-861 put the PR review time in `ts`. Ledger order then no longer shows when each entry was written, and the latest action is ambiguous.
 - **Origin.** Cubic P2 `PRRT_kwDOUrokqs6yyS82` on `docs/agent_ledger.jsonl` line 855 (open at triage). Fixed by appending a corrective row with `ts` set to the append time and `ts_claimed` set to the historical time. Existing lines are not edited.
 - **Lesson or rule.** Set `ts` with `date -u` at the moment of the append. Put any historical or claimed time in `ts_claimed` only. Never edit a ledger line to correct it; append a row that says what changed.
+
+## P24. A hook that cannot identify its repo must fail closed (PR #165 F1)
+
+- **What happened.** The commit-guard hook ran `RUNTIME_COMMON="$(git rev-parse ... 2>/dev/null || true)"` and then `[ ... ] || exit 0`. When the lookup failed, the value was empty, the comparison failed, and the hook exited 0 without running the guard. The PR merged on 2026-11-24.
+- **Origin.** Cubic review of PR #165, pasted 2026-12-01, finding F1 (P1). Bot comment IDs were not available in the paste.
+- **Lesson or rule.** A check that cannot identify its target must exit nonzero. Test the failure path with a marker file that proves the guarded step did not run. Qa-intel rule `lessons-20261201-shell-substitution-fail-open` flags the pattern.
+
+## P25. Never put an install-time path inside single quotes in generated shell (PR #165 F2)
+
+- **What happened.** The generated hook pasted `'$INSTALL_COMMON'` and `'$FALLBACK_REPO'` between single quotes. A path with an apostrophe ends the literal, and the rest of the path is parsed as shell.
+- **Origin.** Cubic P1 on PR #165 (F2, pasted 2026-12-01).
+- **Lesson or rule.** Escape values for POSIX sh (replace each `'` with `'\''`), or resolve the value at run time. Test an install path containing an apostrophe and a space. Qa-intel rule `lessons-20261201-generated-shell-single-quote-interpolation` flags the pattern.
+
+## P26. The parent of git's common dir is not the checkout root (PR #165 F3)
+
+- **What happened.** The installer and `scripts/jev.py` both took `dirname` or `.parent` of the git common dir as the main checkout. With an external git dir (`git init --separate-git-dir`) that parent is not the checkout, so the fallback `.env` and guard paths point at the wrong place.
+- **Origin.** Cubic P2 on PR #165 (F3, pasted 2026-12-01).
+- **Lesson or rule.** Take the main worktree from the first entry of `git worktree list --porcelain`. Test an external git dir. Qa-intel rule `lessons-20261201-common-dir-parent-as-checkout` flags the pattern.
+
+## P27. A hook that runs the working-tree guard can be weakened by the commit it checks (PR #165 follow-up)
+
+- **What happened.** The installed hook runs `scripts/commit_guard.py` from the working tree. A staged change to the guard can therefore change the rules that judge that same commit.
+- **Origin.** Review of the follow-up fix for PR #165, 2026-12-01. Found by the fix agent. The fix is a design decision and is tracked as open.
+- **Lesson or rule.** A gate must not be editable by the change it judges. Run the guard from a copy the commit cannot change (HEAD or the installed copy), and say which one in the hook header.
+
+## P28. A personal-data column needs its retention and erasure path in the same change (PR #167 F2)
+
+- **What happened.** The sale-contact migration stored plaintext buyer email. Its own comment said privacy had to be settled before production. The migration had no purge, no erasure path and no retention window.
+- **Origin.** Cubic P1 on PR #167 (F2, pasted 2026-12-01). Decision: keep the transaction record for the IRS minimum of 3 years (IRS Publication 583 default), erase contact data on request within 30 days (GDPR Art. 12(3)), and keep analytics on disassociated records only.
+- **Lesson or rule.** A table that holds personal data ships with its end date in the same migration: a purge mechanism and an erasure path. Qa-intel rule `lessons-20261201-pii-column-without-retention` flags a PII column with no delete, purge or erasure code. A retention comment does not count.
+
+## P29. A shape check does not prove the relation between two stored values (PR #167 F1)
+
+- **What happened.** The sale-contact write checked that `email_hash` was 64 characters. The documented rule is that it equals the order's `email_hash`. The duplicate-sale path upserted the incoming hash without comparing it. The test used `"a".repeat(64)` for a real email, so it proved length, not the relation.
+- **Origin.** Cubic P1 on PR #167 (F1, pasted 2026-12-01).
+- **Lesson or rule.** When a stored value must agree with another row, check the relation at the write boundary on both the first and the duplicate path. Test a mismatch and a replay with changed data.
+
+## P30. Persist the parent record before the child, and make the child retryable (PR #167 F4)
+
+- **What happened.** The contact row was written before the sale. If the sale write failed, the contact stayed behind with no order: orphan personal data, and a retry repeated the partial write.
+- **Origin.** Cubic P2 on PR #167 (F4, pasted 2026-12-01).
+- **Lesson or rule.** Write the record that must exist first, then the derived row. A failure on the derived row returns a retryable error, so the provider retries an idempotent write. Test a failure at each step.
+
+## P31. A catch that returns an empty value hides the failure a test is meant to show (PR #167 tests)
+
+- **What happened.** Two test helpers wrapped `readFileSync` in `try { ... } catch { return [] }`. Any read error, such as a permission error, became an empty ledger. The test then passed for the wrong reason.
+- **Origin.** Qa-intel rule `catch-returns-empty` (PR #129 cubic P2, applied to test helpers on 2026-12-01).
+- **Lesson or rule.** Catch only the expected error code (`ENOENT` for a missing file). Rethrow everything else, normalised to an `Error`. Check the workflow trigger contract with a test, not only with the diff hunk (PR #166: the verified full `on:` block showed `workflow_dispatch` and no `schedule`).

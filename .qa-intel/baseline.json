@@ -2996,5 +2996,29 @@
     "title": "Data Quality: String truncation without ellipsis indicator",
     "why": "Accepted 12 Dec 2026: the truncated value is a Sentry tag identifier (64 chars, restricted charset), not display text; an ellipsis would break the tag charset.",
     "fix": "None: intentional."
+  },
+  {
+    "file": ".claude/hooks/skill-gates.sh",
+    "severity": "high",
+    "title": "Shell: git lookup failure suppressed, then exit 0",
+    "why": "Reviewed 2026-12-01: the flagged exits are the hook's non-hex and no-repo branches. A hex PR command from an unrecognised checkout is denied (fail closed) in the same case statement.",
+    "fix": "Keep. Revisit if the hook gains a shared code path for non-hex repos.",
+    "reason": "Intentional branch with an explicit deny for hex PR commands; reviewed, not a fail-open gap for the protected repo."
+  },
+  {
+    "file": "payments/sync_book_identity.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv default lets an existing process environment variable win over .env.",
+    "fix": "Decision recorded: keep the dotenv default. The process environment wins, which matches 12-factor configuration. Revisit if a stale shell variable is ever found.",
+    "reason": "Deliberate decision, not an omission: the process environment wins by design (open item 'sync_book_identity dotenv precedence')."
+  },
+  {
+    "file": "src/infrastructure/redis/redis.client.ts",
+    "severity": "high",
+    "title": "Plaintext http: accepted by a protocol check",
+    "why": "The check accepts http: when the host is localhost or 127.0.0.1.",
+    "fix": "Keep the loopback exception for local development only. Production hosts must be https.",
+    "reason": "Reviewed loopback dev exception: the http: accept applies only when the URL host is localhost or 127.0.0.1, so a request never leaves the machine in plaintext. The rule no longer exempts loopback by text (audit F1), so the exception is recorded here instead."
   }
 ]
