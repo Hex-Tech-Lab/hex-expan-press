@@ -12,12 +12,14 @@ export const SANDBOX_CHECKOUT_HOST = PAY_TEST_HOST;
 
 export type SandboxOriginProblem = "live_product_on_sandbox_origin" | "live_provider_on_sandbox_origin" | "live_checkout_url_on_sandbox_origin";
 
-/** Each provider's own sandbox checkout hosts. On pay-test a rail's checkout_url must be on one of these: the generic sandbox
- *  test in checkoutUrlProblem reads words in the URL ("sandbox", "test", "stage"), and a live store can carry such a word in
- *  its own subdomain or path. A provider not listed here takes no checkout on pay-test (fail closed). */
+/** Each provider's own sandbox checkout hosts, only where the provider documents a fixed one. On pay-test a rail's checkout_url
+ *  must be on one of these: the generic sandbox test in checkoutUrlProblem reads words in the URL ("sandbox", "test", "stage"),
+ *  and a live store can carry such a word in its own subdomain or path. A provider not listed here takes no checkout on pay-test
+ *  (fail closed). Paddle is deliberately absent: its checkout URL is the merchant's own default payment link with `?_ptxn=`
+ *  appended (developer.paddle.com, default-payment-link), and sandbox accepts any https domain, so no fixed host exists to
+ *  allowlist. The earlier `sandbox-buy.paddle.com` entry was unverified and matched no URL the Paddle adapter emits. */
 export const SANDBOX_CHECKOUT_HOSTS: Readonly<Record<string, readonly string[]>> = {
   whop: ["sandbox.whop.com"],
-  paddle: ["sandbox-buy.paddle.com"],
 };
 
 /** A host value as a comparable name: first entry of a list, port removed, lowercased, trailing dot removed. */
@@ -65,14 +67,18 @@ export function sandboxOriginProblem(
   return null;
 }
 
+/** The rail URL must be https on the provider's default port with an allowlisted hostname. The hostname alone is not the
+ *  origin: `https://sandbox.whop.com:444/` shares the hostname but is a different endpoint. WHATWG URL drops the default
+ *  port, so an explicit `:443` still parses to an empty port and passes. */
 function onProviderSandboxHost(provider: string, checkoutUrl: string): boolean {
-  let host: string;
+  let url: URL;
   try {
-    host = normalisedHost(new URL(checkoutUrl).hostname);
+    url = new URL(checkoutUrl);
   } catch {
     return false;
   }
-  return (SANDBOX_CHECKOUT_HOSTS[provider] ?? []).includes(host);
+  if (url.protocol !== "https:" || url.port !== "") return false;
+  return (SANDBOX_CHECKOUT_HOSTS[provider] ?? []).includes(normalisedHost(url.hostname));
 }
 
 /** 403 for a sandbox-origin refusal, reported once at error level (reportPaymentFault writes the console line too): a live path reaching pay-test is a misconfiguration. */

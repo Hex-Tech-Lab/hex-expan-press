@@ -80,6 +80,22 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     expect(formCount((await render()) as unknown as Node)).toBe(0);
   });
 
+  // Review F-01 (PR 174): a live product on pay-test was purchasable, so the form rendered, and the route then answered 403.
+  it("shows no form for a live product on pay-test (the route refuses it before any rail)", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+  });
+
+  it("still shows the form for the same live product on the live origin (pay)", async () => {
+    requestHeaders.host = "pay.expanpress.com";
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
   it("applies no origin gate on another host, as the route does", async () => {
     requestHeaders.host = "preview.expanpress.vercel.app";
     providerMode.value = "live";

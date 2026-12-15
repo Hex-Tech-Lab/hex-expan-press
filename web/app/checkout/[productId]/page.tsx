@@ -78,10 +78,14 @@ export default async function CheckoutPage({
   // sandbox host (sandboxOriginProblem). The form counts only the rails that gate would pass, so it never offers a checkout that
   // always answers 403 (cubic P2, PR 174). On any other host the gate passes every rail, as it does in the route.
   const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
+  // Product-level refusal on pay-test (a live product there): the route answers 403 before any rail is read, so the page
+  // offers no form at all. This holds for every mode, not only bookable sandbox products (review F-01, PR 174).
+  const h = await headers();
+  const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
   let railsForView = usableRails;
-  if (sandboxBookable) {
-    const h = await headers();
-    const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
+  if (sandboxOriginProblem(host, p.checkout_mode) !== null) {
+    railsForView = [];
+  } else if (sandboxBookable) {
     railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
   }
   const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);

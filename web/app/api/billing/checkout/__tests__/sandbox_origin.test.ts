@@ -187,6 +187,16 @@ describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only
     }
   });
 
+  // Review (PR 174): the host-only allowlist accepted these. The route must refuse them whole: 403, no redirect, no order.
+  it.each([
+    { label: "HTTP", url: "http://sandbox.whop.com/checkout/plan_x" },
+    { label: "nonstandard port", url: "https://sandbox.whop.com:444/checkout/plan_x" },
+  ])("refuses a $label sandbox checkout URL on pay-test", async ({ url }) => {
+    adminModule.mockAdminClient = adminClient("sandbox", url);
+    const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
+    expectSandboxRefusal(res, "live_checkout_url_on_sandbox_origin");
+  });
+
   it("serves a sandbox product on a sandbox-mode provider with a sandbox rail (302 to the sandbox checkout)", async () => {
     adminModule.mockAdminClient = adminClient("sandbox", SANDBOX_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
@@ -232,6 +242,24 @@ describe("sandboxOriginProblem", () => {
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://whop.com/checkout/plan_x")).toBe("live_checkout_url_on_sandbox_origin");
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "not a url")).toBe("live_checkout_url_on_sandbox_origin");
     expect(sandboxOriginProblem("pay.expanpress.com", "live", "whop", "https://whop.com/checkout/plan_x")).toBeNull();
+  });
+
+  it("requires https on the default port: insecure scheme, a nonstandard port and userinfo tricks are refused", () => {
+    providerMode.whop = "sandbox";
+    for (const url of [
+      "http://sandbox.whop.com/checkout/plan_x",
+      "https://sandbox.whop.com:444/checkout/plan_x",
+      "https://sandbox.whop.com.evil.example/checkout/plan_x",
+      "https://sandbox-books.whop.com/checkout/plan_x",
+      "https://sandbox.whop.com@evil.example/checkout/plan_x",
+    ]) {
+      expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", url), url).toBe("live_checkout_url_on_sandbox_origin");
+    }
+  });
+
+  it("accepts an explicit default port, since WHATWG URL normalises :443 to the default", () => {
+    providerMode.whop = "sandbox";
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://sandbox.whop.com:443/checkout/plan_x")).toBeNull();
   });
 });
 

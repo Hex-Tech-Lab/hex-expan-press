@@ -10,6 +10,11 @@ import CheckoutPage from "../page";
 // "server-only" throws outside the react-server condition; stub it so this file loads under any runner (as the sibling page tests do).
 vi.mock("server-only", () => ({}));
 
+// The page reads the request host for every product (the pay-test origin gate, PR 174). These cases run on the live origin.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "pay.expanpress.com" }),
+}));
+
 // No active rail, or only switched-off rails, is the designed "Coming soon" state and is not reported to Sentry. An active enabled rail that is not usable is an outage and is reported.
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
