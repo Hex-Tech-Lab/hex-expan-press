@@ -1,0 +1,202 @@
+// SchemaContractRule: a .refine() on a field is flagged only when the field's base schema can accept an absent value.
+// A strict required base (z.number(), z.string(), ...) already rejects a missing value before any refine runs.
+import { describe, test, expect } from 'vitest';
+import { Project } from 'ts-morph';
+import type { Rule, RuleContext } from '../domain/Rule';
+import { SchemaContractRule } from '../rules/architecture';
+
+const project = new Project({ useInMemoryFileSystem: true, skipLoadingLibFiles: true });
+
+function check(rule: Rule, filePath: string, code: string) {
+  const sf = project.createSourceFile(filePath, code, { overwrite: true });
+  const ctx: RuleContext = { filePath, ast: sf, allFiles: [filePath] };
+  return rule.check(ctx);
+}
+
+const REFINE_TITLE = 'Schema: Refinement on required field may reject valid requests';
+
+function schema(field: string): string {
+  return ["import { z } from 'zod';", `export const S = z.object({ amount: ${field} });`].join('\n');
+}
+
+describe('SchemaContractRule: refinement on required fields', () => {
+  test('does not flag a refine on a strict required number (the cent-exact money check)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/ledger.ts',
+      schema("z.number().finite().min(0).max(99999999.99).refine((n) => Number.isInteger(n * 100), { message: 'cent' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine on a strict required string', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().min(1).email().refine((v) => v.endsWith('@example.com'), { message: 'domain' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('still flags a refine on z.any(), which accepts a missing value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.any().refine((v) => v !== null, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still flags a refine on z.unknown()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.unknown().refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still flags a refine on a union that can be undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.union([z.string(), z.undefined()]).refine((v) => v !== 'x', { message: 'not x' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine that is already guarded by .optional()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().refine((n) => n > 0, { message: 'pos' }).optional()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine that is already guarded by .default()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().refine((n) => n > 0, { message: 'pos' }).default(1)"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // A nullish chain accepts an absent value, so the refine can see null or undefined: it must still be flagged.
+  test('still flags a refine on a strict base made nullable with .nullish()', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().nullish().refine((v) => v !== undefined && v !== null, { message: 'required' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // nullable() admits null, not undefined: zod rejects an omitted value before the refine runs (verified against zod 4.6.6).
+  test('does not flag a refine on a strict base made nullable with .nullable() (zod rejects an omitted value first)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().nullable().refine((n) => n === null || n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine after an or(z.null()) (null is not an absent value)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.null()).refine((v) => v === null || v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a refine after a prefault() (zod runs the refine with the fallback on absent input)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().prefault('x').refine((v) => v.length > 3, { message: 'long' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after an or(z.any()) branch (zod runs the refine with undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.any()).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after an or() whose branch is optional() (the branch admits undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().or(z.string().optional()).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine on z.literal(undefined) (the only value is undefined, which reaches the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.literal(undefined).refine(() => true, { message: 'never' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine on a strict tuple, record or strictObject (each rejects an omitted value first)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      'export const S = z.object({',
+      "  pair: z.tuple([z.string(), z.string()]).refine((t) => t[0] !== t[1], { message: 'distinct' }),",
+      "  tags: z.record(z.string(), z.string()).refine((r) => Object.keys(r).length > 0, { message: 'tags' }),",
+      "  meta: z.strictObject({ a: z.string() }).refine((m) => m.a.length > 0, { message: 'a' }),",
+      '});',
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // Zod short-circuits: a nullish wrapper AFTER the refine never lets an absent value reach it, so these stay clean.
+  test('does not flag a refine followed by .nullish() (zod short-circuits; refine never sees an absent value)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().refine((v) => v.length > 0, { message: 'set' }).nullish()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('does not flag a refine after a transform on a strict required base', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().transform((v) => v.trim()).refine((v) => v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a refine after a catch on a strict required base (zod runs the refine with the fallback on absent input)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().catch('').refine((v) => v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine after an or() of two non-absent types (zod rejects absent input before the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().or(z.string()).refine((v) => typeof v === 'number' || v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a refine after an or(undefined) on a strict required base (zod runs the refine with undefined)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.undefined()).refine((v) => v === undefined || v.length > 0, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // A pre-refine .optional() or .default() does not guarantee anything: the refine receives undefined or the default and can reject it.
+  test('flags a refine after a pre-refine .optional() (the refine receives undefined and can reject it)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().optional().refine((n) => n !== undefined && n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after a pre-refine .default() (the refine receives the default and can reject it)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().default(0).refine((n) => n > 0, { message: 'pos' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('still does not flag a refine followed by .optional() when a pre-refine default is also present (wrapper after refine guarantees)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().default(1).refine((n) => n > 0, { message: 'pos' }).optional()"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // F2: a branch that is literally undefined admits an omitted field, so the refine can receive undefined.
+  test('flags a refine after an or(z.literal(undefined)) branch (zod passes undefined to the refine)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.literal(undefined)).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags a refine after an or() whose union member accepts undefined (nested branch, not source text)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.union([z.number(), z.undefined()])).refine((v) => v !== undefined, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('does not flag a refine after an or() whose union members all reject undefined', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.string().or(z.union([z.number(), z.boolean()])).refine((v) => v !== 'x', { message: 'not x' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // F3: an invalid prefault fallback fails the base parse before the refine runs, so the refine cannot be the rejection path.
+  test('does not flag a refine after a prefault whose fallback the base rejects (z.number().prefault(Number.NaN))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().prefault(Number.NaN).refine(() => false, { message: 'never' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  test('flags a refine after a prefault whose fallback parses (z.number().prefault(1))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.number().prefault(1).refine((n) => n > 5, { message: 'big' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+});

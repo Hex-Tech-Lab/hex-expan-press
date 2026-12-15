@@ -195,15 +195,14 @@ export const SchemaContractRule: Rule = {
       return findings;
     }
 
-    // Walk the full method chain from a .refine() call to collect all method names
-    // in both directions: wrapping calls like .optional() that surround .refine(),
-    // and inner calls like .string() that precede .refine() in the chain.
-    function collectMethodChain(callExpr: import("ts-morph").CallExpression): string[] {
+    // Collect the wrapping calls that surround a .refine() call, e.g. .optional() or .default() in
+    // z.number().refine(fn).optional(). Zod short-circuits these, so the refine never sees an absent value.
+    // Calls BEFORE .refine() are not collected here: they decide what the refine receives (see preRefineMethods).
+    function collectWrapperMethods(callExpr: import("ts-morph").CallExpression): string[] {
       const methods: string[] = [];
       const MAX_DEPTH = 15;
 
       // Walk UP through ancestor PropertyAccessExpression → CallExpression chains
-      // to capture wrapping calls like .optional() that surround .refine()
       let current: import("ts-morph").Node = callExpr;
       let depth = 0;
       while (current.getParent() && depth < MAX_DEPTH) {
@@ -220,23 +219,100 @@ export const SchemaContractRule: Rule = {
         break;
       }
 
-      // Walk DOWN the expression chain to capture inner calls before .refine()
-      // e.g. .string(), .min(1), .email() in z.string().min(1).refine(...).optional()
-      let expr = callExpr.getExpression();
-      depth = 0;
-      while (Node.isPropertyAccessExpression(expr) && depth < MAX_DEPTH) {
-        methods.push(expr.getName());
+      return methods;
+    }
+
+    // Strict required bases (z.number(), z.string(), z.tuple(), z.record(), ...) reject a missing value before any
+    // .refine() runs, so a refinement on them adds no new rejection path for absent input. Verified against zod 4.6.6.
+    // z.literal(undefined) is the exception: its refine does run on absent input (see literalAcceptsUndefined).
+    const STRICT_REQUIRED_BASES = new Set([
+      'number', 'string', 'boolean', 'bigint', 'date', 'literal', 'enum', 'nativeEnum', 'array', 'object',
+      'tuple', 'record', 'map', 'set', 'strictObject',
+    ]);
+    // The z.<base>(...) call at the root of a chain, so its arguments can be read (e.g. the undefined in z.literal(undefined)).
+    const rootZCall = (callExpr: import("ts-morph").CallExpression): import("ts-morph").CallExpression | null => {
+      let current: import("ts-morph").CallExpression = callExpr;
+      for (let depth = 0; depth < 15; depth++) {
+        const expr = current.getExpression();
+        if (!Node.isPropertyAccessExpression(expr)) return null;
+        const obj = expr.getExpression();
+        if (Node.isCallExpression(obj)) {
+          current = obj;
+          continue;
+        }
+        return Node.isIdentifier(obj) && obj.getText() === 'z' ? current : null;
+      }
+      return null;
+    };
+    // The schema constructor at the root of a chain, e.g. 'number' for z.number().finite().refine(...).
+    // Every call in a method chain, outermost first: z.string().optional().refine(fn) gives [refine, optional, string].
+    const chainCalls = (callExpr: import("ts-morph").CallExpression): import("ts-morph").CallExpression[] => {
+      const calls: import("ts-morph").CallExpression[] = [];
+      let current: import("ts-morph").CallExpression | undefined = callExpr;
+      for (let depth = 0; current && depth < 15; depth++) {
+        calls.push(current);
+        const expr = current.getExpression();
+        if (!Node.isPropertyAccessExpression(expr)) break;
+        const obj = expr.getExpression();
+        current = Node.isCallExpression(obj) ? obj : undefined;
+      }
+      return calls;
+    };
+    const methodName = (call: import("ts-morph").CallExpression): string => {
+      const expr = call.getExpression();
+      return Node.isPropertyAccessExpression(expr) ? expr.getName() : '';
+    };
+    // Modifiers that let the refine receive an absent value (undefined, or a fallback/default the refine then judges).
+    const ABSENT_MODIFIERS = new Set(['optional', 'nullish', 'default', 'catch']);
+    // Constructors whose accepted values include undefined.
+    const ABSENT_CONSTRUCTORS = new Set(['undefined', 'void', 'any', 'unknown']);
+    // Whether a schema expression (an .or() branch, or a member of z.union([...])) can accept an absent value.
+    // Recurses into union members, so nested branches are classified by their accepted input, not by source text.
+    const acceptsAbsentSchema = (expr: import("ts-morph").Node, depth = 0): boolean => {
+      if (depth > 4 || !Node.isCallExpression(expr)) return false;
+      const calls = chainCalls(expr);
+      if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)))) return true;
+      const root = calls[calls.length - 1];
+      const rootName = methodName(root);
+      if (ABSENT_CONSTRUCTORS.has(rootName)) return true;
+      if (rootName === 'literal') return root.getArguments().some((a) => a.getText() === 'undefined');
+      if (rootName === 'union') {
+        const members = root.getArguments()[0];
+        return Node.isArrayLiteralExpression(members) && members.getElements().some((el) => acceptsAbsentSchema(el, depth + 1));
+      }
+      return false;
+    };
+    // A prefault fallback that its base schema rejects fails parsing before the refine runs, so the refine never sees it
+    // (verified on zod 4.6.6: z.number().prefault(Number.NaN).refine(fn) rejects without calling fn). Only literal fallbacks
+    // are judged; any other expression is assumed to parse, which keeps the finding.
+    const prefaultFallbackParses = (base: string | null, fallback: import("ts-morph").Node | undefined): boolean => {
+      if (!fallback) return true;
+      const text = fallback.getText();
+      const isNaNLiteral = /^(Number\.NaN|NaN)$/.test(text);
+      const isString = /^['"`]/.test(text);
+      const isNumber = isNaNLiteral || /^-?(\d|\.\d)/.test(text);
+      const isBoolean = /^(true|false)$/.test(text);
+      if (base === 'number') return !(isNaNLiteral || isString || isBoolean);
+      if (base === 'string') return !(isNumber || isBoolean);
+      if (base === 'boolean') return !(isNumber || isString);
+      return true;
+    };
+
+    const chainBaseName = (callExpr: import("ts-morph").CallExpression): string | null => {
+      const MAX_CHAIN_DEPTH = 15;
+      let expr: import("ts-morph").Node = callExpr.getExpression();
+      let depth = 0;
+      while (Node.isPropertyAccessExpression(expr) && depth < MAX_CHAIN_DEPTH) {
         const obj = expr.getExpression();
         if (Node.isCallExpression(obj)) {
           expr = obj.getExpression();
           depth++;
-        } else {
-          break;
+          continue;
         }
+        return Node.isIdentifier(obj) && obj.getText() === 'z' ? expr.getName() : null;
       }
-
-      return methods;
-    }
+      return null;
+    };
 
     source.forEachDescendant((node) => {
       if (Node.isCallExpression(node)) {
@@ -249,11 +325,28 @@ export const SchemaContractRule: Rule = {
           );
           if (!inObjectProperty) return;
 
-          const chainMethods = collectMethodChain(node);
-          // .default() provides the same protection as .optional() — if a field
-          // has a default, missing input is handled without rejecting the request.
-          const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
-          if (!hasGuarantee) {
+          // .optional() or .default() AFTER .refine() guarantees the refine never runs on a missing value (zod short-circuits),
+          // so the request is not rejected for a missing field. The same methods BEFORE .refine() do not: the refine receives
+          // undefined (optional) or the default and may reject or throw on it (see acceptsAbsent below).
+          const hasGuarantee = collectWrapperMethods(node).some((m) => m === 'optional' || m === 'default');
+          const base = chainBaseName(node);
+          // Calls BEFORE .refine() decide what the refine receives. Verified against zod 4.6.6 on an omitted field:
+          // - optional / nullish: the refine runs with undefined. A boolean false does not reject, but a refine that
+          //   dereferences its input throws, so the path is kept.
+          // - default / catch: the refine runs with the default or fallback and judges it.
+          // - prefault: the refine runs with the parsed fallback, unless the base rejects the fallback first (see prefaultFallbackParses).
+          // - or: the refine runs when a branch accepts undefined (see acceptsAbsentSchema). z.or(z.null()) does not.
+          // Wrappers after .refine() (zod short-circuits) and transform or pipe keep the exemption.
+          const acceptsAbsent = chainCalls(node).slice(1).some((call) => {
+            const name = methodName(call);
+            if (name === 'prefault') return prefaultFallbackParses(base, call.getArguments()[0]);
+            if (name === 'or') return call.getArguments().some((arg) => acceptsAbsentSchema(arg));
+            return ABSENT_MODIFIERS.has(name);
+          });
+          const root = rootZCall(node);
+          const literalAcceptsUndefined = base === 'literal' && (root?.getArguments() ?? []).some((a) => a.getText() === 'undefined');
+          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent && !literalAcceptsUndefined;
+          if (!hasGuarantee && !strictRequired) {
             findings.push({
               file: filePath,
               severity: "critical",
