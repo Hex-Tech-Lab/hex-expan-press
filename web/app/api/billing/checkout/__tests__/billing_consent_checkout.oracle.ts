@@ -49,6 +49,8 @@ export const RELEASE_SHA = "a".repeat(64);
 export const OLD_SHA = "b".repeat(64);
 export const LIVE_RAIL_URL = "https://buy.paddle.com/live-rail";
 export const SANDBOX_RAIL_URL = "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect";
+/** The purchase URL the test world's Whop consent checkout answers (a checkout configuration that carries the consent). */
+export const WHOP_CONSENT_CHECKOUT_URL = "https://whop.com/checkout/ch_pairwise_consent";
 
 /** Parses the PICT TSV. The header must match the model columns exactly, and every value must be in its column's set. */
 export function parseRows(tsv: string): PairwiseRow[] {
@@ -127,6 +129,13 @@ export function expectedOutcome(row: PairwiseRow): Outcome {
 
   // 9. Routed: Paddle overlay returns 200 JSON payload; redirect path returns 302 to the matching rail URL.
   if (row.provider_path === "overlay") return { status: 200, kind: "paddle_overlay" };
+
+  // 10. A consent the buyer gave reaches the provider or the checkout is refused (F-1). Creem's link carries it; Whop carries it in
+  //     a checkout configuration, whose purchase URL replaces the rail; any other redirect (Paddle's) cannot carry it: 409.
+  if (row.buyer_consent === "checked" && row.provider === "whop") {
+    return { status: 302, kind: "redirect", railUrl: WHOP_CONSENT_CHECKOUT_URL };
+  }
+  if (row.buyer_consent === "checked" && row.provider !== "creem") return { status: 409, code: "consent_not_carried" };
   return { status: 302, kind: "redirect", railUrl: railSandbox ? SANDBOX_RAIL_URL : LIVE_RAIL_URL };
 }
 

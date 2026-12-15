@@ -20,12 +20,12 @@ import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
   buyerCountryError,
   checkoutUrlProblem,
-  consentCarriedByRail,
   creatorHandleOf,
   isHouseProduct,
   jsonError,
@@ -195,6 +195,8 @@ async function handleCheckout(
   request: NextRequest,
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
+  // A HEAD probe sends no buyer and follows no redirect, so it creates nothing at a provider (no Whop configuration).
+  probe = false,
 ): Promise<NextResponse> {
   // Reporting policy for refusals (CLAUDE rule 11: nothing fails silently). The consent, launch, price and rail gates are reported
   // to Sentry. The geo 403 (country_not_supported) and the malformed 400s are client errors and are not reported. The 404
@@ -447,29 +449,31 @@ async function handleCheckout(
   const overlayPayload = overlayRequested
     ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
     : null;
-  // The overlay sends consent as custom_data; a redirect link does so only when its provider's link has the metadata flag.
-  // Otherwise a consent given here is lost before the sale, so the sale records NULL (not captured). Reported as an error.
-  if (buyer.value.consent && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
-    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); the sale records buyer_email_consent as NULL`), {
-      area: CHECKOUT_AREA,
-      level: "error",
-      tags: { path: "consent_not_carried" },
-    });
-  }
+  // F-1 (PR 171 review): a consent the buyer gave reaches the provider (overlay custom_data, link metadata, or a Whop checkout
+  // configuration), or the checkout is refused here, before any redirect. It is never dropped on the way to the sale.
+  const carried = await carryConsent({
+    rail: selectedRail,
+    productId: resolvedProduct.id,
+    redirectUrl,
+    overlayCarries: overlayPayload !== null,
+    consent: buyer.value.consent,
+    probe,
+  });
+  if (!carried.ok) return carried.response;
   if (overlayRequested) {
     const body = overlayPayload
       ? { ok: true, kind: "paddle_overlay" as const, payload: overlayPayload }
-      : { ok: true, kind: "redirect" as const, redirectUrl };
+      : { ok: true, kind: "redirect" as const, redirectUrl: carried.redirectUrl };
     const res = NextResponse.json(body, { status: 200 });
     res.headers.set("Cache-Control", "no-store");
     return res;
   }
-  const res = NextResponse.redirect(redirectUrl, redirectStatus);
+  const res = NextResponse.redirect(carried.redirectUrl, redirectStatus);
   res.headers.set("Cache-Control", "no-store");
   return res;
 }
 
-export function GET(request: NextRequest): Promise<NextResponse> {
+function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
   return handleCheckout(
     request,
@@ -480,7 +484,13 @@ export function GET(request: NextRequest): Promise<NextResponse> {
       expectedRail: sp.get("rail")?.trim() || null,
     },
     302,
+    probe,
   );
+}
+
+// Next passes a context object as the second argument, so GET takes only the request.
+export function GET(request: NextRequest): Promise<NextResponse> {
+  return getCheckout(request, false);
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -492,6 +502,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {
-  const res = await GET(request);
+  const res = await getCheckout(request, true);
   return new NextResponse(null, { status: res.status, headers: res.headers });
 }

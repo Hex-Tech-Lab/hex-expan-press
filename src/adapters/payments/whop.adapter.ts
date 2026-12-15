@@ -36,6 +36,7 @@
 import { WhopClient } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
+import { parseBuyerConsent } from "./buyer_consent.ts";
 import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
 import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
@@ -181,6 +182,8 @@ const WhopPaymentSucceededSchema = z.object({
       .nullish(),
     paid_at: z.unknown().optional(),
     quote_id: z.string().nullish(),
+    // Copied by Whop from the checkout configuration our checkout created (whop_checkout.ts). Read for buyer consent only.
+    metadata: z.record(z.string(), z.unknown()).nullish(),
   }),
 });
 
@@ -708,6 +711,12 @@ export class WhopAdapter implements PaymentProviderPort {
         currency: "USD",
         buyerEmailHash: hashEmail(data.customer_email),
         buyerEmail: data.customer_email,
+        // F-1 (PR 171): consent rides on the checkout configuration's metadata, which Whop copies onto the payment. Same rules as
+        // Paddle and Creem (buyer_consent.ts): absent or malformed is undefined, which the order stores as NULL.
+        buyerEmailConsent: parseBuyerConsent(data.metadata?.[GLOBAL.delivery.buyer_consent_metadata_key], {
+          key: GLOBAL.delivery.buyer_consent_metadata_key,
+          transactionId: data.id,
+        }),
         occurredAt,
         saleSnapshot: {
           occurred_at: occurredAt,

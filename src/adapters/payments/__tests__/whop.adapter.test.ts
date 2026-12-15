@@ -152,6 +152,18 @@ describe("WhopAdapter", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("[whop.time] Error: data.paid_at missing or unparseable"));
   });
 
+  it("reads the buyer's consent from the payment metadata the consent checkout set (F-1), and stores NULL without it", async () => {
+    const key = (await import("../../../../payments/src/settings_registry.ts")).GLOBAL.delivery.buyer_consent_metadata_key;
+    const cases: Array<[unknown, boolean | undefined]> = [["true", true], ["false", false], [undefined, undefined]];
+    for (const [value, expected] of cases) {
+      const metadata = value === undefined ? undefined : { [key]: value, product_id: "57596c19-c550-4bde-b17a-e87b86d005c5" };
+      const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, metadata } });
+      const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+      expect(res.isValid).toBe(true);
+      if (!res.isValid) throw new Error(res.error);
+      expect((res.event as SaleCompletedEvent).buyerEmailConsent).toBe(expected);
+    }
+  });
   it("returns 500, not 400, when the USD settlement currency gate is closed, so Whop retries instead of quarantining", async () => {
     usdGateClosed = true;
     const { raw, headers } = signed(SALE);
