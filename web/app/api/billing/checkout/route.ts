@@ -7,6 +7,7 @@ import {
   GLOBAL,
   PAYMENT_PROVIDERS,
   absentBookingKey,
+  bookingAllowed,
   invalidBookingEnv,
   isEnabledPaymentProvider,
   reportAbsentBookingKey,
@@ -31,7 +32,6 @@ import {
   creatorHandleOf,
   isHouseProduct,
   jsonError,
-  liveAllowed,
   liveRailReadinessProblem,
   noActiveRailResponse,
   parseBuyerQuery,
@@ -39,7 +39,6 @@ import {
   productNotFound,
   resolvePaddleOverlay,
   retryAfterUnavailable,
-  sandboxAllowed,
   transientLookupUnavailable,
   wantsCheckoutOverlayJson,
   type CheckoutRail,
@@ -197,7 +196,9 @@ async function handleCheckout(
   request: NextRequest,
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
-  // A HEAD probe sends no buyer and follows no redirect, so it creates nothing at a provider (no Whop configuration).
+  // A HEAD probe carries the query's buyer but follows no redirect, so it creates nothing at a provider (no Whop configuration).
+  // It therefore answers 302 for a consented Whop checkout even when the GET would answer 503 because Whop could not create the
+  // configuration: HEAD mirrors GET on every check this route makes itself, but not on the provider call it skips.
   probe = false,
 ): Promise<NextResponse> {
   // Reporting policy for refusals (CLAUDE rule 11: nothing fails silently). The consent, launch, price and rail gates are reported
@@ -231,7 +232,10 @@ async function handleCheckout(
     resolvedProduct = lookup.product;
 
     const mode = resolvedProduct.checkout_mode;
-    const bookable = mode === "live" ? liveAllowed() : mode === "sandbox" && sandboxAllowed();
+    // The switches are resolved once per request and reused for the refusal's cause, because resolving them reports an invalid
+    // switch value: a second read would send that event twice (cubic P2, PR 171).
+    const switches = mode === "live" || mode === "sandbox" ? resolveBookingSwitches(GLOBAL.payments) : null;
+    const bookable = switches !== null && bookingAllowed(mode, switches);
     if (!bookable) {
       // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
       if (mode === "live" || mode === "sandbox") {
@@ -253,11 +257,12 @@ async function handleCheckout(
         } else {
           // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, a production deployment, or
           // an I1 database mismatch, so an operator is pointed at the right fix.
-          const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(resolveBookingSwitches(GLOBAL.payments)) ?? "sandbox_booking_off");
+          const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(switches ?? undefined) ?? "sandbox_booking_off");
           const reason: Record<string, string> = {
             live_booking_off: "its live booking switch (S3) is off",
             sandbox_booking_off: "its sandbox booking switch (S2) is off",
             sandbox_refused_production: "sandbox booking is refused on a production deployment",
+            sandbox_database_unset: "no sandbox database ref is registered, so the sandbox database check (I1) refuses",
             sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
           };
           reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {
