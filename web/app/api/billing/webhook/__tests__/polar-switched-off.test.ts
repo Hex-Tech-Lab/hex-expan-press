@@ -3,7 +3,8 @@
 // off a delivery that would otherwise verify is refused and never reaches the ledger.
 import { describe, it, expect, afterEach, vi } from "vitest";
 import type { NextRequest } from "next/server";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 import { standardWebhookHeaders } from "./support/webhook_signer";
 
 // Hermetic: a local data/settings/providers.json must not change the switch, and the sales ledger must never be
@@ -48,10 +49,13 @@ describe("Polar switched off (launch switch)", () => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
     vi.stubEnv("NODE_ENV", "production");
+    // Both booking switches are set explicitly off, so the booking gate reads a value and no absent-key report fires.
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
     vi.stubEnv("POLAR_WEBHOOK_SECRET", KEY);
     const res = await billingPost(asNextRequest(new Request(URL_, { method: "POST", headers: signed(PAYLOAD), body: PAYLOAD })));
-    expect(res.status).toBe(400); // refused by the switch, not by payload validation (the payload is a complete paid order)
-    expect(await res.json()).toEqual({ ok: false, error: "Bad Request" });
+    expect(res.status).toBe(200); // refused by the switch, recorded for review, then 2xx (spec D4); the payload is a complete paid order
+    expect(await res.json()).toEqual({ ok: false, error: "Bad Request", recorded: true });
     const ledger = await import("../../../../../../payments/src/ledger");
     expect(vi.mocked(ledger.appendSale)).not.toHaveBeenCalled();
   });

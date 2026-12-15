@@ -40,6 +40,13 @@ vi.mock("undici", async (importOriginal) => {
 import { WebhookValidationError } from "../../../../src/domain/webhook/webhook_errors";
 import type { Mock } from "vitest";
 
+// The fault reporter sends to @sentry/node. The spy lets the e-sign fault tests assert the Sentry event (area and path tag), not only a console line.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
+
 // The adapter's default resolver is the platform DNS; these tests use fake
 // hosts (.test TLD) that must not touch a real resolver. Mock at the module
 // level so the FACTORY-built adapter (createEsignAdapter) resolves every
@@ -500,10 +507,15 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
       body: payload,
       headers: { "x-firma-signature": "0".repeat(64) }, // present but wrong → 401
     });
+    nodeSentry.captureException.mockClear();
     const res = await POST(req as never);
     expect(processEsignWebhookUseCaseMock).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(401);
     expect(inserts).toHaveLength(0); // unauthenticated senders must not force service-role audit writes
+    // A 401 is an unverified sender, not a terminal reject Firma has stopped retrying: it stays at warning level.
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0][1] as { level: string }).level).toBe("warning");
   });
 
   it("a missing FIRMA_WEBHOOK_SECRET is a server fault: 500 (retryable), logged as one, no terminal reject row", async () => {
@@ -535,12 +547,10 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         headers: { "x-firma-signature": "0".repeat(64) },
       });
       const res = await POST(req as never);
-      // The 500 comes from the missing-secret branch, not from an unrelated exception.
-      const causes = errorSpy.mock.calls.flat().filter((a): a is Error => a instanceof Error);
-      expect(causes.some((e) => e.message.includes("FIRMA_WEBHOOK_SECRET not configured"))).toBe(true);
       expect(res.status).toBe(500);
       expect(inserts).toHaveLength(0); // a retryable fault is not a terminal reject
-      expect(errorSpy.mock.calls.some((c) => String(c[0]).includes("server fault (status 500)"))).toBe(true);
+      // The 500 comes from the missing-secret branch, and the fault reporter (area esign.webhook) writes that cause to the console with its tag.
+      expect(errorSpy.mock.calls.some((c) => String(c[0]).startsWith("[esign.webhook]") && String(c[0]).includes("FIRMA_WEBHOOK_SECRET not configured"))).toBe(true);
     } finally {
       errorSpy.mockRestore();
     }
@@ -685,5 +695,221 @@ describe("FirmaAdapter.fetchCompletedDocument — live-shape contract", () => {
     }));
     const { FirmaAdapter } = await import("../../../../src/adapters/esign/firma.adapter");
     await expect(new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload).fetchCompletedDocument("env_junk")).rejects.toThrow(/did not yield PDF bytes within the 20 MiB cap/);
+  });
+});
+
+// PR1 gate fixes C1, H1, H2 (silent-failure-hunter, 2026-12-12). An unrecorded terminal reject is answered 503 so Firma
+// redelivers (the route comment: a post-authentication 4xx is final, so the event must be durably recorded; billing answers
+// 503 for the same case). Every fault goes to the fault reporter, not the console alone.
+describe("esign webhook route — unrecorded reject and fault reporting (PR1 gate C1, H1, H2)", () => {
+  type InsertMode = "ok" | "error" | "stall" | "throw";
+
+  function captureLines(): string[] {
+    const lines: string[] = [];
+    const sink = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+    vi.spyOn(console, "error").mockImplementation(sink);
+    vi.spyOn(console, "warn").mockImplementation(sink);
+    nodeSentry.captureException.mockClear();
+    return lines;
+  }
+
+  /** The tags of every Sentry event captured during the request (the fault reporter's area and path). */
+  function sentryTags(): Array<Record<string, string>> {
+    return nodeSentry.captureException.mock.calls.map((c) => (c[1] as { tags: Record<string, string> }).tags);
+  }
+
+  async function postValidationReject(
+    mode: InsertMode,
+    opts: { supabaseUrl?: string; timeoutMs?: number; settingsThrows?: boolean } = {},
+  ): Promise<{ status: number; lines: string[]; inserts: number }> {
+    vi.resetModules();
+    const { WebhookValidationError: FreshValidationError } = await import("../../../../src/domain/webhook/webhook_errors");
+    const processMock = vi.fn(() => {
+      throw new FreshValidationError("Webhook validation failed: completed envelope env_c1 has a missing or invalid document_sha256");
+    });
+    vi.doMock("../../../../src/use_cases/process_esign_webhook", () => ({ processEsignWebhookUseCase: processMock }));
+    let inserts = 0;
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: () => ({
+          insert: () => {
+            inserts += 1;
+            if (mode === "throw") throw new Error("audit client threw synchronously");
+            const outcome: Promise<{ error: { message: string } | null }> =
+              mode === "ok" ? Promise.resolve({ error: null })
+              : mode === "error" ? Promise.resolve({ error: { message: "insert rejected by test" } })
+              : new Promise(() => {});
+            return Object.assign(outcome, { abortSignal: () => outcome });
+          },
+        }),
+      }),
+    }));
+    if (opts.timeoutMs !== undefined || opts.settingsThrows) {
+      // Test-only budget through the settings port, so a stalled audit resolves in milliseconds, not in the registry's 5000 ms.
+      // A budget of 0, NaN or any non-integer is an invalid setting; settingsThrows makes the settings read itself fail.
+      const timeoutMs = opts.timeoutMs as number;
+      const throws = opts.settingsThrows === true;
+      vi.doMock("../../../../src/adapters/settings/env_settings.adapter", () => ({
+        EnvSettingsAdapter: class {
+          async getPortalSettings() {
+            if (throws) throw new Error("settings store unreadable");
+            return { esign: { strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "x.pdf", terminalRejectAuditTimeoutMs: timeoutMs } };
+          }
+        },
+      }));
+    }
+    vi.stubEnv("SUPABASE_URL", opts.supabaseUrl ?? "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
+    const lines = captureLines();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_c1" } } });
+    const signature = crypto.createHmac("sha256", "route-secret").update(payload).digest("hex");
+    const req = new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: { "x-firma-signature": signature } });
+    const res = await POST(req as never);
+    expect(processMock).toHaveBeenCalledTimes(1);
+    return { status: res.status, lines, inserts };
+  }
+
+  afterEach(() => {
+    vi.doUnmock("../../../../src/adapters/settings/env_settings.adapter");
+    vi.restoreAllMocks();
+  });
+
+  it("C1: a missing SUPABASE_URL at audit time answers 503 (not 400) and the skipped quarantine is reported to Sentry", async () => {
+    const { status, lines } = await postValidationReject("ok", { supabaseUrl: "" });
+    expect(status).toBe(503);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "quarantine_env_unset" }));
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "terminal_reject_unrecorded", status: "400" }));
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("H1: an audit insert that returns an error answers 503 (not 400) and the insert failure is reported to Sentry", async () => {
+    const { status, lines, inserts } = await postValidationReject("error");
+    expect(inserts).toBe(1);
+    expect(status).toBe(503);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "quarantine_insert_failed" }));
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "terminal_reject_unrecorded", status: "400" }));
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("H1: an audit that stalls past the registry budget answers 503 (not 400) and the unrecorded reject is reported to Sentry", async () => {
+    const { status, lines } = await postValidationReject("stall", { timeoutMs: 20 });
+    expect(status).toBe(503);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "terminal_reject_unrecorded", status: "400" }));
+    expect(lines.some((l) => l.includes("[esign.webhook]"))).toBe(true);
+  });
+
+  it("an invalid terminal-reject budget of 0 answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: 0 });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
+  it("an invalid terminal-reject budget of NaN answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: Number.NaN });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
+  it("an invalid terminal-reject budget of -1 answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: -1 });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
+  it("an invalid terminal-reject budget of Infinity answers 503 without attempting the audit write, and is reported to Sentry (settings_invalid)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { timeoutMs: Number.POSITIVE_INFINITY });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_invalid" }));
+  });
+
+  it("a settings read that throws answers 503 without attempting the audit write, and is reported to Sentry (settings_read_failed)", async () => {
+    const { status, inserts } = await postValidationReject("ok", { settingsThrows: true });
+    expect(status).toBe(503);
+    expect(inserts).toBe(0);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "settings_read_failed" }));
+  });
+
+  it("H1: a recorded reject still answers 400 (the existing contract is unchanged)", async () => {
+    const { status } = await postValidationReject("ok");
+    expect(status).toBe(400);
+  });
+
+  it("a terminal 4xx reject (400, quarantined; Firma stops retrying) is reported to Sentry at error level, with the rejected_delivery path and the status tag", async () => {
+    const { status } = await postValidationReject("ok");
+    expect(status).toBe(400);
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    const [reported, options] = rejected[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "error", tags: { area: "esign.webhook", path: "rejected_delivery", status: "400" } });
+  });
+
+  it("a quarantine write that throws is reported to Sentry at error level, with the quarantine_exception path, and answers 503 (not 400)", async () => {
+    const { status, inserts } = await postValidationReject("throw");
+    expect(inserts).toBe(1);
+    expect(status).toBe(503);
+    const thrown = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "quarantine_exception");
+    expect(thrown).toHaveLength(1);
+    const [reported, options] = thrown[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported.message).toBe("audit client threw synchronously");
+    expect(options).toMatchObject({ level: "error", tags: { area: "esign.webhook", path: "quarantine_exception" } });
+  });
+
+  it("H2: an unexpected server fault is reported through the fault reporter, not only the console", async () => {
+    vi.resetModules();
+    vi.doUnmock("../../../../src/use_cases/process_esign_webhook");
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    vi.stubEnv("FIRMA_WEBHOOK_SECRET", "");
+    const lines = captureLines();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_h2" } } });
+    const res = await POST(new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: {} }) as never);
+    expect(res.status).toBe(500);
+    expect(lines.some((l) => l.startsWith("[esign.webhook]"))).toBe(true);
+    expect(sentryTags()).toContainEqual(expect.objectContaining({ area: "esign.webhook", path: "server_fault", status: "500" }));
+  });
+
+  it("an empty adapter map (no e-sign provider) answers an unverified delivery 401: never quarantined, and reported as a rejected delivery", async () => {
+    vi.resetModules();
+    vi.doUnmock("../../../../src/use_cases/process_esign_webhook");
+    // The real use case and route run; only the factory is replaced, by a composite that has no adapter registered.
+    vi.doMock("../../../../src/adapters/esign/esign.factory", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("../../../../src/adapters/esign/esign.factory")>();
+      return {
+        ...actual,
+        createEsignAdapter: () => new actual.CompositeEsignAdapter({ distribution: [], fallbacks: [] } as never, new Map()),
+      };
+    });
+    const inserts: Array<{ event?: string }> = [];
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: (table: string) => ({
+          insert: (row: unknown) => {
+            if (table === "audit_log") inserts.push(row as { event?: string });
+            const insertResult = Promise.resolve({ error: null });
+            return Object.assign(insertResult, { abortSignal: () => insertResult });
+          },
+        }),
+      }),
+    }));
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+    nodeSentry.captureException.mockClear();
+    const { POST } = await import("../../../app/api/esign/webhook/route");
+    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_empty" } } });
+    const res = await POST(new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: {} }) as never);
+    expect(res.status).toBe(401);
+    expect(inserts).toHaveLength(0);
+    const rejected = nodeSentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags.path === "rejected_delivery");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0][1] as { level: string; tags: Record<string, string> })).toMatchObject({ level: "warning", tags: { status: "401" } });
   });
 });

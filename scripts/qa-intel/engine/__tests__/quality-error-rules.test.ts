@@ -185,6 +185,17 @@ describe('ErrorObservabilityRule', () => {
     expect(unlogged).toHaveLength(1);
   });
 
+  test('counts only the shared reportPaymentFault helper, not a call whose name merely ends with it (cubic, PR 170)', () => {
+    const body = (call: string) => [
+      'export async function sync(run: () => Promise<void>) {',
+      `  try { await run(); } catch { ${call}(new Error("sync failed"), { area: "x" }); }`,
+      '}',
+    ];
+    expect(unlogged(body('reportPaymentFault'))).toHaveLength(0);
+    expect(unlogged(body('notReportPaymentFault'))).toHaveLength(1);
+    expect(unlogged(body('service.reportPaymentFault'))).toHaveLength(1);
+  });
+
   test('flags a catch whose only mention of Sentry is a status-label string', () => {
     const findings = scan(ErrorObservabilityRule, 'web/lib/sync.ts', [
       'export async function sync(run: () => Promise<void>) {',

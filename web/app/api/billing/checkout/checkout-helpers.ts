@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  bookingAllowed,
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
   paymentProviderSetting,
+  resolveBookingSwitches,
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
@@ -80,16 +82,29 @@ export function creatorHandleOf(product: ProductRow, productRef: string): string
   return undefined;
 }
 
-function isNonProductionRuntime(): boolean {
-  const v = process.env.VERCEL_ENV;
-  if (v === "preview" || v === "development") return true;
-  if (v) return false;
-  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+/** Checkout half of the booking rule (spec section 3): sandbox checkout needs S2 and the I1 identity check, through the same
+ *  function the Whop webhook uses. Reads the registry payments section, so a registry override reaches checkout too. */
+export function sandboxAllowed(): boolean {
+  return bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
 }
 
-export function sandboxAllowed(): boolean {
-  if (!isNonProductionRuntime()) return false;
-  return GLOBAL.payments?.sandbox_checkout_enabled === true;
+/** Live checkout needs S3, the live switch (spec section 3). Off until launch, so no buyer is charged into a flow the webhook
+ *  would refuse: the gate is at checkout, and the webhook checks again. */
+export function liveAllowed(): boolean {
+  return bookingAllowed("live", resolveBookingSwitches(GLOBAL.payments));
+}
+
+/** Live gate (Items 1 & 2): returns readiness details when a live checkout's routed provider is not in live mode with kyc_passed=true. */
+export function liveRailReadinessProblem(
+  checkoutMode: string | null | undefined,
+  provider: string,
+  kycPassedMap: Record<string, boolean | undefined>,
+): { providerMode: string; kycPassed: boolean } | null {
+  if (checkoutMode !== "live") return null;
+  const providerMode = paymentProviderSetting(provider)?.provider_mode;
+  const kycPassed = kycPassedMap[provider] === true;
+  if (providerMode === "live" && kycPassed) return null;
+  return { providerMode: providerMode ?? "unset", kycPassed };
 }
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {

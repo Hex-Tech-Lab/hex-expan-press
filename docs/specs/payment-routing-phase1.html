@@ -1,0 +1,125 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment routing, phase 1</title><style>body{font:15px/1.55 system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#1f1f1f}pre,code{background:#f4f1ec;border-radius:4px}pre{padding:10px;overflow:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px;vertical-align:top}@media (prefers-color-scheme:dark){body{background:#151413;color:#eee}pre,code{background:#262420}td,th{border-color:#444}}</style></head><body>
+<h1>Payment routing, phase 1 (spec, revision 2)</h1>
+<p>Status: draft for founder review. Scope: B2C payment checkout only. Recorded 2026-12-10 (Cairo).</p>
+<p>Revision 2 replaces revision 1. Revision 1 proposed a second router and three modes. That was wrong: <code>MatrixRouter</code> already is the router. This revision removes the duplicate.</p>
+<h2>1. Phase 1 limits (the contract)</h2>
+<ul>
+<li>At most two providers in phase 1: <code>whop</code> (primary) and <code>paddle</code> (second).</li>
+<li>Paddle takes no live sales until its KYC passes. Whop takes live sales only after its KYC passes.</li>
+<li>A fallback (<code>paddle</code> behind <code>whop</code>) is enabled only after both KYCs pass. Until then the fallback route is absent.</li>
+<li>A launch with one provider live is valid. That provider is the only route.</li>
+<li>No other provider appears in routing config, code defaults or tests. Other providers stay as explicit <code>enabled: false</code> entries in the catalogue, and nothing routes to them.</li>
+</ul>
+<h2>2. The router: <code>MatrixRouter</code> (no new router)</h2>
+<p><code>src/infrastructure/matrix_router/matrix_router.ts</code> already does what the buyer flow needs. It is the single decision point for "which provider gets this turn".</p>
+<ul>
+<li>Distribution: a Redis counter (<code>INCR</code>) gives each incoming request the next position. Positions map onto the routes by weight. Over time each provider receives turns in proportion to its weight.</li>
+<li>Cascade: a route with weight <code>0</code> is used only when every route with a positive weight is marked down. This is the failover tier.</li>
+<li>Health: <code>markProviderDown(namespace, id, provider, durationMs)</code> takes a provider out of rotation for a window. When the window passes, the provider returns to rotation automatically.</li>
+<li>If every route is down, the router throws <code>MatrixRouterUnavailableError</code>, and checkout answers 503.</li>
+</ul>
+<p>So the 2D behaviour (distribute and cascade at once) is already the router's design. Phase 1 uses it with one positive route and no weight-0 route.</p>
+<p><code>payments/src/provider_router.ts</code> is a second, unused wrapper around the same router. Decision: delete it. Two routers for one decision is the defect the founder identified. The industry pattern for this is a single upstream balancer with priority tiers (failover) and weights (distribution), such as Envoy's priority levels and weighted clusters. <code>MatrixRouter</code> already has both.</p>
+<p>Options considered:</p>
+<ul>
+<li>A. Use <code>MatrixRouter</code> as the only router, fed by config. Recommended. Pro: already tested (<code>matrix_router.test.ts</code>), already concurrency-safe. Con: the weight-0 cascade has no test yet, and must get one.</li>
+<li>B. A new <code>selectRail</code> router, as in revision 1. Rejected: a duplicate decision point.</li>
+<li>C. An external load balancer. Rejected for phase 1: a new paid service and a new failure point for two providers.</li>
+</ul>
+<h2>3. Checkout is a pipeline</h2>
+<p>Checkout does not decide the provider. Its steps, in order:</p>
+<ol>
+<li>Load the product's active rails from the database (each row has a <code>checkout_url</code>).</li>
+<li>Build candidate routes: the rails whose provider is in the routing config, with the config's weight.</li>
+<li>Ask <code>MatrixRouter</code> for the provider for this request.</li>
+<li>Redirect to the rail for that provider.</li>
+</ol>
+<p>Checkout holds no weights, no order and no provider names. All of that is in the routing config.</p>
+<h2>4. Where the values live</h2>
+<ul>
+<li>Source of truth: a typed TypeScript module in a tracked directory, <code>payments/config/routing.ts</code>. It is not gitignored, and it is part of the build, so every deploy has it. No runtime file read, no second copy.</li>
+<li>It holds the provider switches, the routing weights and the breaker window. Each provider in the catalogue has an explicit <code>enabled: true</code> or <code>enabled: false</code>. No default exists anywhere.</li>
+<li>A missing or invalid value is a build failure (the type checker) or, if it reaches runtime, a named configuration error reported to Sentry, with checkout answering 503.</li>
+</ul>
+<p>The current <code>data/settings/*.json</code> files are a separate problem. <code>data/</code> is gitignored, so a Git-based deploy does not contain them, and the registry falls back to inline values. The founder's point stands: settings must sit in a tracked, deployed location. Moving the other registry files out of <code>data/</code> is a separate item (section 9), not part of this change. Not yet verified in production logs.</p>
+<h2>5. Health signal</h2>
+<ul>
+<li>A provider leaves rotation only through <code>markProviderDown</code>. Nothing else writes the breaker.</li>
+<li>A health check (a scheduled probe of each provider's status) calls <code>markProviderDown</code> when a provider is unhealthy. When a provider is healthy again, the probe clears its down state so it re-enters rotation. Each transition is logged and reported to Sentry, and recorded so the state is auditable.</li>
+<li>Phase 1 has no fallback, so the probe is not required to launch with one provider. It is required before a fallback route is added. It is scheduled work, not built in this change.</li>
+</ul>
+<h2>6. E-sign is separate</h2>
+<ul>
+<li>E-sign (B2B onboarding documents) has its own config block, read only by the e-sign code.</li>
+<li>The portal settings port returns e-sign and payment data as separate objects. Payment code never reads e-sign values, and e-sign code never reads payment values.</li>
+<li>The hard-coded e-sign values in <code>src/adapters/settings/env_settings.adapter.ts</code> (<code>mode: '2d'</code>, the <code>'firma'</code> default, <code>ESIGN_FALLBACKS</code> parsing) move into the e-sign block with explicit values.</li>
+</ul>
+<h2>7. Hard-coding removed by this change</h2>
+<ul>
+<li><code>lemonsqueezy</code> and <code>fastspring</code> fallback defaults in the payment routing defaults.</li>
+<li>The <code>2d</code> mode name in the payment routing defaults and in the e-sign adapter. The concept stays; it is the router's behaviour, not a mode setting.</li>
+<li>The 15-minute breaker window: <code>DEFAULT_DOWN_MS</code> in <code>matrix_router.ts</code> and the literal in <code>provider_router.ts</code>. Both move to the routing config.</li>
+<li>The <code>paddle</code> weight <code>100</code> default.</li>
+</ul>
+<h2>8. Completion check</h2>
+<ul>
+<li>A test that a weight-0 route is used only when all positive routes are down (cascade). Added to <code>matrix_router.test.ts</code>.</li>
+<li>A test that distribution by weight holds under concurrency (the existing test, kept).</li>
+<li>Config tests: a missing or invalid <code>enabled</code> fails with a named error; the routing config has an explicit switch for every catalogue entry.</li>
+<li>Checkout route test: the route does not import <code>MatrixRouter</code> directly; it passes config-derived routes and redirects to the returned rail.</li>
+<li><code>provider_router.ts</code> deleted, and no import of it remains.</li>
+<li>PICT model updated for the routing factors; rows regenerated with <code>/usr/local/bin/pict</code>.</li>
+<li>The existing 13 failing checkout tests remain the only failures (pre-existing, not introduced here).</li>
+</ul>
+<h2>9. Scheduled (not in this change)</h2>
+<ul>
+<li>Move the remaining registry files out of gitignored <code>data/</code> into tracked, deployed config, and confirm in production logs which values currently fall back to inline defaults.</li>
+<li>Health probe job, required before any fallback route is added.</li>
+<li>E-sign block (section 6), if it is not in this change.</li>
+</ul>
+<h2>10. Revision 3 status (2026-12-10, Cairo)</h2>
+<p>Done on branch <code>refactor/b2b-b2c-separation</code>:</p>
+<ul>
+<li>The payment routing block is removed from the global registry, with its hard-coded <code>lemonsqueezy</code>/<code>fastspring</code> fallbacks and <code>2d</code> mode (section 7).</li>
+<li><code>payments/src/provider_router.ts</code> and its test are deleted. <code>MatrixRouter</code> is the only router.</li>
+<li>The portal settings port serves B2B (e-sign) only. Payment fields were removed from <code>PortalSettings</code>.</li>
+<li>E-sign values live in <code>src/config/esign.ts</code> (tracked, B2B only). The adapter reads them, and env vars still override at deploy time. The <code>2d</code> mode is gone from e-sign.</li>
+<li>The e-sign webhook times its audit insert from <code>ESIGN_CONFIG.terminal_reject_audit_timeout_ms</code> (5000 ms, the same value as before), not from the payment webhook budget.</li>
+<li>The weight-0 cascade rule has tests in <code>matrix_router.test.ts</code> (primary healthy, primary down, recovery, both down, no fallback).</li>
+</ul>
+<p>Not done yet (next work, in order):</p>
+<ol>
+<li>Whop-only single mode in checkout. Checkout still ranks DB rails with <code>MatrixRouter</code> (weights from the database). Phase 1 needs the routes to come from the config: primary <code>whop</code> at weight 100, fallback absent. The payments test world (paddle-based rails and the PICT <code>provider</code> factor) must be reworked for <code>whop</code> first, then for <code>paddle</code> with the same single-mode tests, then the 2D work.</li>
+<li>Move <code>payments/config/routing.ts</code> in as the single source of the provider switches and the routing config, with explicit <code>enabled</code> for every provider (section 4).</li>
+<li>Health probe: required only before a fallback is enabled. Per the founder, it is built after KYC.</li>
+</ol>
+<h2>11. B2B / B2C audit (2026-12-10)</h2>
+<p>Tenet: B2B (e-sign, creator onboarding) and B2C (buyer checkout, payments) stay separate. See the memory <code>b2b-b2c-separation</code>.</p>
+<table><tr><th>Finding</th><th>Where</th><th>Status</th></tr>
+<tr><td>Portal settings returned payment routing to e-sign paths</td><td><code>src/adapters/settings/env_settings.adapter.ts</code>, <code>src/domain/settings/settings.port.ts</code></td><td>Fixed</td></tr>
+<tr><td>E-sign webhook timed its audit insert with the B2C webhook budget</td><td><code>web/app/api/esign/webhook/route.ts</code></td><td>Fixed</td></tr>
+<tr><td>E-sign values hard-coded in the adapter (<code>'2d'</code>, <code>'firma'</code>)</td><td><code>env_settings.adapter.ts</code></td><td>Fixed (moved to <code>src/config/esign.ts</code>)</td></tr>
+<tr><td>Second router duplicating <code>MatrixRouter</code></td><td><code>payments/src/provider_router.ts</code></td><td>Fixed (deleted)</td></tr>
+<tr><td>Creator consent texts and the consent evidence path live in the payments registry, and B2B code reads them</td><td><code>payments/src/settings_registry.ts</code> (<code>consentTextVersion</code>, <code>CONSENT_EVIDENCE_SEGMENT_CONTRACT</code>), used by <code>src/use_cases/create_esign_envelope.ts</code>, <code>src/use_cases/process_esign_webhook.ts</code>, creator pages</td><td>Open: move to a B2B config. Scheduled.</td></tr>
+<tr><td>Creator pages and the e-sign webhook read the shared registry for the support address, auth redirect hosts, and the Supabase admin client</td><td><code>web/app/creator/*</code>, <code>web/app/api/esign/webhook/route.ts</code>, <code>payments/src/supabase_admin.ts</code></td><td>Shared infrastructure, named here. Keep shared, do not add payment keys to them.</td></tr>
+<tr><td>Checkout gates on creator consents C1 to C3 (B2B state decides whether a B2C sale is allowed)</td><td><code>web/app/api/billing/checkout/route.ts</code> (<code>checkCreatorConsents</code>)</td><td>Intentional business rule. Confirm with the founder, and keep it named.</td></tr>
+</table>
+<p>No B2C module imports e-sign code. Checked with <code>rg</code> on <code>payments/src</code>, <code>src/adapters/payments</code>, <code>src/use_cases/billing</code>, <code>web/app/checkout</code>, <code>web/app/books</code>, <code>web/app/api/billing</code>, and <code>web/src/components/storefront</code>.</p>
+<h2>12. Revision 4 status (2026-12-10, Cairo): checkout reads the single-provider setting</h2>
+<p>The side-agent finding (checkout ranked database rows by weight, and no setting told it to use Whop only) is closed in the working tree:</p>
+<ul>
+<li><code>payments/config/routing.ts</code> is the single source of provider switches and the phase 1 routing (single, primary <code>whop</code>, no fallback, KYC flags). The registry's on/off values come from it on every parsed or default path. A providers.json value that disagrees is reported, and the config wins.</li>
+<li><code>payments/src/checkout_routes.ts</code> builds the routes checkout may offer: the primary at weight 100 when its rail exists, and a weight-0 fallback only when set and both KYCs have passed. Rails for other providers are ignored, so a Paddle row cannot take a buyer.</li>
+<li>Checkout validates the config on each request. A violation answers 503 <code>routing_config_invalid</code> and is reported to Sentry. A missing primary rail is refused as <code>no_routed_rail</code>.</li>
+<li><code>payments/test/checkout_routes.test.ts</code>: 46 tests with <code>matrix_router</code> pass, covering the shipped config, explicit switches, the paddle-row exclusion, the fallback rule and the contract violations.</li>
+</ul>
+<p>Not closed, and why the branch is not committed: 88 tests in 10 files still fail. They are built on paddle rails and the old provider precedence (86 in the checkout suites, 2 in <code>providers_loader.test.ts</code>). Those suites must move to Whop first, then to Paddle, as the founder set the order. Until they pass, no commit, no push, and no Paddle rail.</p>
+<p>E-sign fixes from the altitude review (applied, tests green, <code>tsc</code> clean):</p>
+<ul>
+<li>The fallback loop never ran after a failed primary. The router now picks over all routes. A provider that failed in this request is excluded, so the cascade does not depend on Redis. The aggregate error keeps its <code>AggregateError</code> cause.</li>
+<li>The dead <code>mode</code> field is removed from the e-sign strategy type and adapter.</li>
+<li>An unregistered e-sign provider name fails when the adapter is built, not when a creator is sent a document.</li>
+</ul>
+<p>Open items from the review, placed on the list: consent texts still in the payments registry (B2B reads them); the e-sign webhook route builds its own service-role client instead of <code>getSupabaseAdmin()</code>; the e-sign path reports router errors to the console only. The spec's section 4 is now true (the config module exists).</p>
+<p>Health probe: after KYC, as the founder set. Required only before a fallback route.</p>
+</body></html>

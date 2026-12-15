@@ -11,6 +11,7 @@ export const MODEL_COLUMNS = [
   "provider_path",
   "checkout_mode",
   "sandbox_flag",
+  "sandbox_identity",
   "vercel_env",
   "product_state",
   "rail_mode",
@@ -28,6 +29,7 @@ export const COLUMN_VALUES = {
   provider_path: ["overlay", "redirect"],
   checkout_mode: ["live", "sandbox", "gated"],
   sandbox_flag: ["false", "true"],
+  sandbox_identity: ["matches", "mismatch", "unset"],
   vercel_env: ["production", "preview", "development", "unset_node_prod", "unset_node_test"],
   product_state: ["active_rail", "no_rails", "release_hash_mismatch", "bare_slug_ambiguous", "bare_slug_single"],
   rail_mode: ["live", "sandbox"],
@@ -82,10 +84,11 @@ export interface Outcome {
   code?: string;
 }
 
-/** True when the request runs where sandbox checkout may open: a preview or development deploy, or no VERCEL_ENV outside production. */
+/** Sandbox checkout opens only when S2 is on, the I1 identity matches, and the deployment is not production. No runtime name
+ *  grants it (spec section 3); production is refused as a guard. Mirrors bookingAllowed("sandbox") in payments/src/settings_registry.ts. */
 function sandboxOpen(row: PairwiseRow): boolean {
-  const nonProd = row.vercel_env === "preview" || row.vercel_env === "development" || row.vercel_env === "unset_node_test";
-  return nonProd && row.sandbox_flag === "true";
+  const production = row.vercel_env === "production" || row.vercel_env === "unset_node_prod";
+  return row.sandbox_flag === "true" && row.sandbox_identity === "matches" && !production;
 }
 
 /** Expected HTTP outcome for one row, in the order the checkout route evaluates its gates. */

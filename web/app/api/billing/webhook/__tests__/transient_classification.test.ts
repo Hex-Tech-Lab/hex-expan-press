@@ -1,6 +1,6 @@
 // Error classification is typed, never by message text. A transient failure whose message happens to contain
 // "validation failed" must stay retryable (500): a 400 is terminal and the provider would stop retrying.
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
 import { DeliveryBlockedError } from "../../../../../../payments/src/delivery_errors";
@@ -48,6 +48,18 @@ const headers = {
 const call = (POST: ReturnType<typeof createWebhookHandler>) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body: "{}", headers }) as unknown as NextRequest);
 
+// Audit store (spec D4, C5): a terminal reject is recorded before the 2xx answer, so the audit write must succeed here.
+const auditStore = vi.hoisted(() => ({ writes: [] as Array<{ table: string; row: unknown }> }));
+vi.mock("@supabase/supabase-js", async () => (await import("./support/audit_store")).auditOnlySupabaseModule(auditStore));
+beforeEach(() => {
+  auditStore.writes.length = 0;
+  vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("billing webhook: error classification is typed, not by message text", () => {
   it("a transient error whose message contains 'validation failed' is retryable (500), not terminal 400", async () => {
     const res = await call(handlerThrowing(new Error("Webhook validation failed: supabase lookup timed out")));
@@ -61,12 +73,12 @@ describe("billing webhook: error classification is typed, not by message text", 
 
   it("a typed WebhookValidationError stays a terminal 400", async () => {
     const res = await call(handlerThrowing(new WebhookValidationError("bad payload shape")));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
   });
 
   it("a delivery blocked for a missing buyer email answers terminal 422", async () => {
     const res = await call(handlerThrowing(new DeliveryBlockedError("no_email", "s-1")));
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
   });
 
   it("a delivery blocked for a missing release file answers retryable 503 with Retry-After", async () => {
