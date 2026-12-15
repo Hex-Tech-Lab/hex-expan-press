@@ -47,19 +47,21 @@ Payment providers review the URL they approve. Paddle (and any other rail) asks 
 
 ### Acceptance gate before pay-test takes KYC or sandbox traffic
 
-Nobody points DNS or a provider's KYC review at `pay-test.expanpress.com` until every check below passes and is ticked here with the date and who checked it. Owner: the founder, unless named otherwise.
+Nobody points a provider's sandbox or KYC review at `pay-test.expanpress.com` until every check below passes and is ticked here with the date and who checked it. Owner: the founder, unless named otherwise.
+
+Order: checks 1 to 6 first. Then attach the domain to `hex-pay-sandbox` and point DNS at it, which checks 7 to 10 need; the hostname is not given to any provider or KYC reviewer while those run. Only when all ten pass does provider traffic start.
 
 | # | Check | How it is verified |
 |---|-------|--------------------|
 | 1 | PR #173 (host confinement, trailing-dot and trailing-slash rules) is merged and deployed to `hex-pay-sandbox`. | PR state; deployment commit. |
 | 2 | PR #171 and then PR #174 (sandbox-only gate) are merged and deployed to `hex-pay-sandbox`. | PR state; deployment commit. |
 | 3 | `hex-pay-sandbox` serves a non-production `VERCEL_ENV` (custom environment or branch domain). | Vercel project settings. |
-| 4 | On `hex-pay-sandbox`: `SUPABASE_URL` is the `hex-expan-test` project, `PAYMENTS_SANDBOX_DATABASE_REF` names the same ref, `PAYMENTS_SANDBOX_CHECKOUT_ENABLED=true`, live booking unset or `false`. | Vercel env list (names and targets, no values pasted). |
-| 5 | On `hex-expan-press` Production and Preview: `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` and `PAYMENTS_SANDBOX_DATABASE_REF` are unset. | Vercel env list. |
+| 4 | On `hex-pay-sandbox`: `SUPABASE_URL` is the `hex-expan-test` project, `PAYMENTS_SANDBOX_DATABASE_REF` names the same ref, `PAYMENTS_SANDBOX_CHECKOUT_ENABLED=true`, live booking unset or `false`, no live provider webhook secret, and no live provider environment (for example no `PADDLE_ENVIRONMENT=production`). | Vercel env list (names and targets, no values pasted). |
+| 5 | On `hex-expan-press` Production and Preview: `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` and `PAYMENTS_SANDBOX_DATABASE_REF` are unset, and the registry those deployments read has `payments.sandbox_checkout_enabled` off and `payments.sandbox_database_ref` empty, since an unset env falls back to the registry. | Vercel env list; registry file on main. |
 | 6 | The sandbox provider's registry mode is `sandbox` and its rail URL is a sandbox URL. | Registry file on the test deployment; `checkoutUrlProblem` passes. |
 | 7 | DNS resolves `pay-test.expanpress.com` to `hex-pay-sandbox` and TLS is valid. | `curl -I https://pay-test.expanpress.com/`. |
-| 8 | `https://pay-test.expanpress.com/robots.txt` returns `Disallow: /`; `/c/x`, `/c/x/` and `/d/x` return 404 with no `Location`. | `curl -sI` per path. |
-| 9 | A live product on `pay-test` returns 403 (`live_product_on_sandbox_origin`); a sandbox product returns 302 to the provider's sandbox host. | `curl -sI "https://pay-test.expanpress.com/api/billing/checkout?product=<id>"`. |
+| 8 | `https://pay-test.expanpress.com/robots.txt` returns `Disallow: /`; `/c/x`, `/c/x/` and `/d/x` return 404 with no `Location`. | `curl -s` for the robots.txt body; `curl -sI` for each redirect path. |
+| 9 | A live product on `pay-test` returns 403 with JSON `code` `live_product_on_sandbox_origin` (another 403, such as the country or consent gate, does not pass); a sandbox product returns 302 to the provider's sandbox host. | GET, not HEAD, since HEAD drops the body: `curl -s -w ' %{http_code} %{redirect_url}' "https://pay-test.expanpress.com/api/billing/checkout?product=<id>"`. |
 | 10 | One sandbox sale end to end writes its order row to `hex-expan-test`, and none to production `public.orders`. | Row count in both databases before and after. |
 
 **Consequences.** A provider sees two hostnames: `pay-test` for sandbox review and `pay` for live approval. The industry norm (separate sandbox and live endpoints on separate data, for example a provider's own sandbox API host) is followed. The cost is one more host to keep in step with `pay.` (legal pages, footer, robots).
