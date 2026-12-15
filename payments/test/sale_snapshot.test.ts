@@ -48,8 +48,8 @@ vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
   return { ...actual, reportPaymentFault: vi.fn(actual.reportPaymentFault) };
 });
 
-import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
-import { NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX } from "../src/provider.ts";
+import { buildSaleSnapshotRow, currencyMinorUnits, decimalPlaces, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { NUMERIC_12_2_MAX, NUMERIC_14_4_MAX, NUMERIC_15_3_MAX } from "../src/provider.ts";
 import { reportPaymentFault } from "../src/fault_reporter.ts";
 
 const FULL_WHOP_SNAPSHOT: SaleSnapshotInput = {
@@ -228,6 +228,8 @@ describe("payments/src/sale_snapshot row validation", () => {
   // the migration, and the schema must accept that maximum and refuse one unit above it. A drift fails here.
   it("the schema bounds match the numeric precisions of the migration", () => {
     const MIGRATION = fileURLToPath(new URL("../../supabase/migrations/20261203153130_payment_sale_snapshots.sql", import.meta.url));
+    // Later migrations that change a column's type win over the create statement. Only statement lines count, not rollback comments.
+    const WIDENING = fileURLToPath(new URL("../../supabase/migrations/20261213120000_payment_sale_snapshots_minor_units.sql", import.meta.url));
     const BOUNDED_COLUMNS = [
       "subtotal_usd",
       "tax_usd",
@@ -238,19 +240,23 @@ describe("payments/src/sale_snapshot row validation", () => {
       "presentment_total",
       "fx_rate_presentment_per_usd",
     ];
-    const expectedByPrecision: Record<string, number> = { "12,2": NUMERIC_12_2_MAX, "14,2": NUMERIC_14_2_MAX, "14,4": NUMERIC_14_4_MAX };
+    const expectedByPrecision: Record<string, number> = { "12,2": NUMERIC_12_2_MAX, "15,3": NUMERIC_15_3_MAX, "14,4": NUMERIC_14_4_MAX };
     const sql = readFileSync(MIGRATION, "utf8");
+    const widening = readFileSync(WIDENING, "utf8");
     for (const column of BOUNDED_COLUMNS) {
-      const match = new RegExp(`^\\s+${column}\\s+numeric\\((\\d+),(\\d+)\\)`, "m").exec(sql);
+      const match =
+        new RegExp(`^\\s*alter column ${column} type numeric\\((\\d+),(\\d+)\\)`, "m").exec(widening) ??
+        new RegExp(`^\\s+${column}\\s+numeric\\((\\d+),(\\d+)\\)`, "m").exec(sql);
       expect(match, `${column} is a numeric column in the migration`).not.toBeNull();
       const [, digits, scaleText] = match!;
       const scale = Number(scaleText);
       const precision = `${digits},${scaleText}`;
       const derivedMax = Number((10 ** (Number(digits) - scale) - 10 ** -scale).toFixed(scale));
       expect(derivedMax, `${column} ${precision} maximum`).toBe(expectedByPrecision[precision]);
-      expect(() => buildSaleSnapshotRow("whop", "pay_parity", { ...FULL_WHOP_SNAPSHOT, [column]: derivedMax }), column).not.toThrow();
+      const base: SaleSnapshotInput = column.startsWith("presentment_") ? { ...FULL_WHOP_SNAPSHOT, presentment_currency: "KWD" } : FULL_WHOP_SNAPSHOT;
+      expect(() => buildSaleSnapshotRow("whop", "pay_parity", { ...base, [column]: derivedMax }), column).not.toThrow();
       expect(
-        () => buildSaleSnapshotRow("whop", "pay_parity", { ...FULL_WHOP_SNAPSHOT, [column]: Number((derivedMax + 10 ** -scale).toFixed(scale)) }),
+        () => buildSaleSnapshotRow("whop", "pay_parity", { ...base, [column]: Number((derivedMax + 10 ** -scale).toFixed(scale)) }),
         column,
       ).toThrow();
     }
@@ -482,5 +488,78 @@ describe("payments/src/sale_snapshot fault reporting (seven report sites)", () =
     expect(calls[0]![0]).toBeInstanceOf(Error);
     expect(calls[0]![1]).toEqual({ area: "sale_snapshot.confirm", extra: { provider: "whop", saleId: "pay_confirm_fail" } });
     expect(calls[0]![1].level ?? "error").toBe("error");
+  });
+});
+
+describe("payments/src/sale_snapshot minor units and signs (decision 13 Dec 2026)", () => {
+  it("counts decimals the way the value is written", () => {
+    expect(decimalPlaces(19.99)).toBe(2);
+    expect(decimalPlaces(565)).toBe(0);
+    expect(decimalPlaces(1e-7)).toBe(7);
+    expect(decimalPlaces(0.1 + 0.2)).toBe(17);
+    expect(decimalPlaces(-12.345)).toBe(3);
+  });
+
+  it("knows the ISO 4217 minor unit and refuses non-codes", () => {
+    expect(currencyMinorUnits("USD")).toBe(2);
+    expect(currencyMinorUnits("JPY")).toBe(0);
+    expect(currencyMinorUnits("KWD")).toBe(3);
+    expect(currencyMinorUnits("usd")).toBeUndefined();
+    expect(currencyMinorUnits("EU")).toBeUndefined();
+    // Well-formed codes that are not currencies a sale is priced in (cubic, PR 175): Intl would format these with 2 digits.
+    expect(currencyMinorUnits("XYZ")).toBeUndefined();
+    expect(currencyMinorUnits("XXX")).toBeUndefined();
+  });
+
+  it("refuses a USD amount with more than two decimals instead of letting the column round it", () => {
+    for (const field of ["subtotal_usd", "tax_usd", "total_usd", "usd_total"]) {
+      expect(() => buildSaleSnapshotRow("whop", "pay_usd_dp", { ...FULL_WHOP_SNAPSHOT, [field]: 10.255 }), field).toThrow(new RegExp(field));
+    }
+    expect(() => buildSaleSnapshotRow("whop", "pay_usd_float", { ...FULL_WHOP_SNAPSHOT, total_usd: 0.1 + 0.2 })).toThrow(/total_usd/);
+  });
+
+  it("refuses a presentment amount with more decimals than its currency allows", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_egp_dp", { ...FULL_WHOP_SNAPSHOT, presentment_total: 565.225 })).toThrow(/presentment_total.*EGP/);
+    expect(() =>
+      buildSaleSnapshotRow("whop", "pay_jpy_dp", { ...FULL_WHOP_SNAPSHOT, presentment_currency: "JPY", presentment_subtotal: 1500, presentment_tax: 210, presentment_total: 1710.5 }),
+    ).toThrow(/presentment_total.*JPY/);
+  });
+
+  it("keeps a three-decimal currency's third decimal (KWD)", () => {
+    const row = buildSaleSnapshotRow("whop", "pay_kwd", {
+      ...FULL_WHOP_SNAPSHOT,
+      presentment_currency: "KWD",
+      presentment_subtotal: 2.765,
+      presentment_tax: 0.387,
+      presentment_total: 3.152,
+    });
+    expect(row.presentment_total).toBe(3.152);
+    expect(row.presentment_subtotal).toBe(2.765);
+  });
+
+  it("refuses a currency whose minor unit is above the column scale (CLF has four)", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_clf", { ...FULL_WHOP_SNAPSHOT, presentment_currency: "CLF", presentment_total: 0.2501 })).toThrow(
+      /presentment_total/,
+    );
+  });
+
+  it("refuses a presentment currency that is not an ISO 4217 code", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_bad_ccy", { ...FULL_WHOP_SNAPSHOT, presentment_currency: "egp" })).toThrow(/presentment_currency/);
+  });
+
+  it("refuses a negative usd_total: refunds and credits have their own path", () => {
+    expect(() => buildSaleSnapshotRow("whop", "pay_neg", { ...FULL_WHOP_SNAPSHOT, usd_total: -10.26 })).toThrow(/usd_total/);
+  });
+
+  it("the migration adds the non-negative checks the schema enforces", () => {
+    const sql = readFileSync(
+      fileURLToPath(new URL("../../supabase/migrations/20261213120000_payment_sale_snapshots_minor_units.sql", import.meta.url)),
+      "utf8",
+    );
+    expect(sql).toMatch(/check \(usd_total is null or usd_total >= 0\)/);
+    for (const column of ["presentment_subtotal", "presentment_tax", "presentment_total"]) {
+      expect(sql).toContain(`(${column} is null or ${column} >= 0)`);
+    }
+    expect(sql.trim().endsWith("notify pgrst, 'reload schema';")).toBe(true);
   });
 });

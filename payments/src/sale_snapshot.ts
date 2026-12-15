@@ -3,7 +3,7 @@ import { reportPaymentFault } from "./fault_reporter.ts";
 import { isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { bounded } from "./webhook_budget.ts";
-import { NUMERIC_12_2_MAX, NUMERIC_14_2_MAX, NUMERIC_14_4_MAX } from "./provider.ts";
+import { NUMERIC_12_2_MAX, NUMERIC_14_4_MAX, NUMERIC_15_3_MAX } from "./provider.ts";
 
 export type SaleSnapshotInput = Readonly<Record<string, string | number | boolean | null>>;
 
@@ -30,6 +30,37 @@ export interface PaymentSaleSnapshotRow {
   snapshot: Record<string, string | number | boolean | null>;
 }
 
+/** Settlement is USD, whose minor unit is the cent. */
+const USD_MINOR_UNITS = 2;
+/** Scale of the presentment columns (numeric(15,3)). */
+const PRESENTMENT_COLUMN_SCALE = 3;
+const USD_AMOUNT_FIELDS = ["subtotal_usd", "tax_usd", "total_usd", "usd_total"] as const;
+const PRESENTMENT_AMOUNT_FIELDS = ["presentment_subtotal", "presentment_tax", "presentment_total"] as const;
+
+/**
+ * Decimal places of a number as JavaScript writes it (the shortest text that reads back as the same value), so 19.99 has 2 and
+ * 0.1 + 0.2 has 17. Exponent forms are counted too: 1e-7 has 7.
+ */
+export function decimalPlaces(value: number): number {
+  const [mantissa, exponent] = String(Math.abs(value)).split("e");
+  const fraction = mantissa?.split(".")[1] ?? "";
+  return Math.max(0, fraction.length - Number(exponent ?? 0));
+}
+
+// Intl.NumberFormat formats any well-formed three-letter code (XYZ resolves to 2 digits), so only codes the runtime lists as
+// currencies count. The list leaves out the X-codes for no currency, metals and testing (XXX, XAU, XTS), which a sale never uses.
+const ISO_CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+
+/** ISO 4217 minor units for a currency code (USD 2, JPY 0, KWD 3), or undefined when the code is not a currency code. */
+export function currencyMinorUnits(code: string): number | undefined {
+  if (!ISO_CURRENCIES.has(code)) return undefined;
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
+  } catch {
+    return undefined;
+  }
+}
+
 const SaleSnapshotRowSchema = z.strictObject({
   provider: z.string().min(1),
   sale_id: z.string().min(1),
@@ -44,19 +75,45 @@ const SaleSnapshotRowSchema = z.strictObject({
   subtotal_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
   tax_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
   total_usd: z.number().finite().min(0).max(NUMERIC_12_2_MAX),
-  usd_total: z.number().finite().min(-NUMERIC_12_2_MAX).max(NUMERIC_12_2_MAX).nullable(),
+  // Negative totals are refused: a refund or credit has its own path and never arrives as a negative sale (decision 13 Dec 2026).
+  usd_total: z.number().finite().min(0).max(NUMERIC_12_2_MAX).nullable(),
   tax_rate_pct: z.number().finite().min(0).max(100),
   tax_behavior: z.string().nullable(),
   presentment_currency: z.string().nullable(),
-  presentment_subtotal: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
-  presentment_tax: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
-  presentment_total: z.number().finite().min(0).max(NUMERIC_14_2_MAX).nullable(),
+  presentment_subtotal: z.number().finite().min(0).max(NUMERIC_15_3_MAX).nullable(),
+  presentment_tax: z.number().finite().min(0).max(NUMERIC_15_3_MAX).nullable(),
+  presentment_total: z.number().finite().min(0).max(NUMERIC_15_3_MAX).nullable(),
   // The column is numeric(14,4): a positive rate below 0.0001 rounds to zero and violates the table check, so the floor is 0.0001.
   fx_rate_presentment_per_usd: z.number().finite().min(0.0001).max(NUMERIC_14_4_MAX).nullable(),
   fx_rate_source: z.string().nullable(),
   quote_id: z.string().nullable(),
   billing_country: z.string().regex(/^[A-Z]{2}$/).nullable(),
   snapshot: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+}).superRefine((row, ctx) => {
+  // An amount with more decimals than its currency's minor unit is refused, never rounded: Postgres would round it silently to
+  // the column scale, and the stored sale would differ from what the provider charged (decision 13 Dec 2026, cubic P2 on PR 170).
+  for (const field of USD_AMOUNT_FIELDS) {
+    const value = row[field];
+    if (value !== null && decimalPlaces(value) > USD_MINOR_UNITS) {
+      ctx.addIssue({ code: "custom", path: [field], message: `${field} has more decimals than the USD minor unit (${USD_MINOR_UNITS})` });
+    }
+  }
+  const minor = row.presentment_currency === null ? undefined : currencyMinorUnits(row.presentment_currency);
+  if (row.presentment_currency !== null && minor === undefined) {
+    ctx.addIssue({ code: "custom", path: ["presentment_currency"], message: "presentment_currency is not an ISO 4217 code" });
+  }
+  // With no known currency the column scale is the only limit; a currency whose minor unit is above it (CLF, UYW) is refused.
+  const allowed = Math.min(minor ?? PRESENTMENT_COLUMN_SCALE, PRESENTMENT_COLUMN_SCALE);
+  for (const field of PRESENTMENT_AMOUNT_FIELDS) {
+    const value = row[field];
+    if (value !== null && decimalPlaces(value) > allowed) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: `${field} has more decimals than ${row.presentment_currency ?? "the column"} allows (${allowed})`,
+      });
+    }
+  }
 });
 
 const orNull = <T>(val: T | undefined): T | null => (val === undefined ? null : val);

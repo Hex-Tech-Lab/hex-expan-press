@@ -113,21 +113,22 @@ function decimalStringGreater(aStr: string, bStr: string): boolean | null {
   return BigInt(aMatch[1] + aFrac.padEnd(dp, "0")) > BigInt(bMatch[1] + bFrac.padEnd(dp, "0"));
 }
 
-/** Subtract two non-negative decimal strings using integer minor units, rounded to 2 decimal places. */
-function subtractDecimalsTo2Dp(aStr: string, bStr: string): number | null {
+/**
+ * Subtract two non-negative decimal strings exactly, in integer minor units. No rounding: the result keeps the larger scale of the
+ * two, so a three-decimal currency (KWD) keeps its third decimal. The snapshot schema refuses a scale its currency does not allow.
+ */
+function subtractDecimals(aStr: string, bStr: string): number | null {
   const aMatch = STRICT_DECIMAL_RE.exec(aStr);
   const bMatch = STRICT_DECIMAL_RE.exec(bStr);
   if (!aMatch || !bMatch) return null;
   const aFrac = aMatch[2] ?? "";
   const bFrac = bMatch[2] ?? "";
-  const dp = Math.max(aFrac.length, bFrac.length, 2);
+  const dp = Math.max(aFrac.length, bFrac.length);
   if (dp > MAX_MONEY_DECIMALS) return null;
   const aUnits = toFiniteNumber(aMatch[1] + aFrac.padEnd(dp, "0"));
   const bUnits = toFiniteNumber(bMatch[1] + bFrac.padEnd(dp, "0"));
   if (aUnits === undefined || bUnits === undefined || !Number.isSafeInteger(aUnits) || !Number.isSafeInteger(bUnits)) return null;
-  const diffUnits = aUnits - bUnits;
-  if (dp === 2) return diffUnits / 100;
-  return Math.round((diffUnits * 100) / 10 ** dp) / 100;
+  return Number(`${aUnits - bUnits}e-${dp}`);
 }
 
 // --- SSOT Schemas (Zod) ---
@@ -445,15 +446,8 @@ export class WhopAdapter implements PaymentProviderPort {
     if (!sigHeader || sigHeader.trim() === "") return false;
     if (typeof body !== "string" || body.length === 0) return false;
 
-    const saleEvent = registrySaleEvent(paymentProviderSetting(this.providerName));
-    if (saleEvent === null) {
-      // Claimed anyway, so parseAndValidateWebhook answers 500 for the configuration fault and the provider retries.
-      reportPaymentFault(new Error("provider not configured: sale_event missing from the settings registry"), {
-        area: "whop.claim",
-        level: "error",
-        tags: { path: "config_sale_event" },
-      });
-    }
+    // A missing sale_event is still claimed, so parseAndValidateWebhook answers 500 and the provider retries. That method reports
+    // the configuration fault once, after verification; nothing is reported here, before authentication (cubic P2, PR 170).
     try {
       const parsed: unknown = JSON.parse(body);
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
@@ -477,13 +471,13 @@ export class WhopAdapter implements PaymentProviderPort {
     if (!secretEnv) {
       const error = `provider not configured: secret_env for ${this.providerName} is missing from the settings registry`;
       reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_secret_env" } });
-      return { isValid: false, error, httpStatus: 500 };
+      return { isValid: false, error, httpStatus: 500, reported: true };
     }
     const secret = process.env[secretEnv];
     if (!secret) {
       const error = `provider not configured: missing ${secretEnv}`;
       reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_secret_missing" } });
-      return { isValid: false, error, httpStatus: 500 };
+      return { isValid: false, error, httpStatus: 500, reported: true };
     }
 
     const verifyHeaders = standardWebhookHeaders(headers);
@@ -492,18 +486,20 @@ export class WhopAdapter implements PaymentProviderPort {
       verified = unwrapWebhook<unknown>(body, { headers: verifyHeaders, key: secret });
     } catch (err) {
       if (err instanceof WebhookVerificationError) {
-        reportPaymentFault(err, { area: "whop.verify", level: "warning" });
+        // Not reported here: a bad signature is unauthenticated traffic, and the route reports 401s through its per-process
+        // dedupe so public traffic cannot flood Sentry. Reporting here too sent a second, undeduped event (cubic P2, PR 175).
+        console.warn("[whop.verify] webhook signature refused (401)");
         return { isValid: false, error: "Invalid Whop webhook signature", httpStatus: 401 };
       }
       if (err instanceof SyntaxError) {
         // Fixed diagnostic: V8 quotes a slice of the signed body in the parser message, and that must not reach Sentry.
         reportPaymentFault(new Error("invalid_webhook_json"), { area: "whop.adapter", level: "warning", tags: { path: "invalid_json" } });
-        return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400 };
+        return { isValid: false, error: "Schema validation failed: body is not valid JSON", httpStatus: 400, reported: true };
       }
       // Only WebhookVerificationError (401) and SyntaxError (400) are client faults. Anything else is an internal fault,
       // so it returns 500 and the provider retries. A 400 would quarantine a valid sale as a terminal rejection.
       reportPaymentFault(err, { area: "whop.verify" });
-      return { isValid: false, error: "Whop webhook verification failed internally", httpStatus: 500 };
+      return { isValid: false, error: "Whop webhook verification failed internally", httpStatus: 500, reported: true };
     }
 
     try {
@@ -520,6 +516,7 @@ export class WhopAdapter implements PaymentProviderPort {
           isValid: false,
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
           httpStatus: 422,
+          reported: true,
         };
       }
       // The mode gates run after verification and the refund refusal. An unverified request keeps its 401 and a verified refund
@@ -528,7 +525,7 @@ export class WhopAdapter implements PaymentProviderPort {
       if (providerMode === null) {
         const error = `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`;
         reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
-        return { isValid: false, error, httpStatus: 500 };
+        return { isValid: false, error, httpStatus: 500, reported: true };
       }
       // The booking switches (S2, S3, I1) are NOT checked here. They are enforced once, in the shared billing engine
       // (src/use_cases/billing/process_billing_webhook.ts, the booking gate), so Whop, Paddle and Creem all pass the same seam.
@@ -537,7 +534,7 @@ export class WhopAdapter implements PaymentProviderPort {
         // Refunds were refused above; a sale cannot be classified without the registry sale_event. 500 so the provider retries.
         const error = `provider not configured: sale_event for ${this.providerName} is missing from the settings registry`;
         reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_sale_event" } });
-        return { isValid: false, error, httpStatus: 500 };
+        return { isValid: false, error, httpStatus: 500, reported: true };
       }
       if (minimal.success && minimal.data.type !== saleEvent) {
         // A verified, non-sale event is answered 200 "ignored" (not a fault), but it is reported so it is visible. The reporter
@@ -564,7 +561,7 @@ export class WhopAdapter implements PaymentProviderPort {
         // A closed gate is a configuration fault, not a bad payload: 500 so the provider retries once the gate is open.
         const error = "USD not allowed by the currency gate";
         reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_usd_gate" } });
-        return { isValid: false, error, httpStatus: 500 };
+        return { isValid: false, error, httpStatus: 500, reported: true };
       }
 
       // The Zod refine on each USD Money amount is the one check. These calls only convert the validated strings to cents.
@@ -580,13 +577,13 @@ export class WhopAdapter implements PaymentProviderPort {
       // Tax above the net amount means a tax rate above 100, which the table refuses after the order is written. Refuse it here.
       if (taxCents > netCents) {
         reportPaymentFault(new Error("refused: tax_amount exceeds pre-tax amount"), { area: "whop.refused", level: "warning" });
-        return { isValid: false, error: "Whop tax_amount exceeds the pre-tax amount", httpStatus: 400 };
+        return { isValid: false, error: "Whop tax_amount exceeds the pre-tax amount", httpStatus: 400, reported: true };
       }
       // A discount only lowers the price, so the net amount cannot exceed the pre-discount subtotal. A payload where it does is
       // inconsistent, and it would be booked at a figure above the price, so it is refused.
       if (netCents > subtotalCents) {
         reportPaymentFault(new Error("refused: total less tax exceeds subtotal"), { area: "whop.refused", level: "warning" });
-        return { isValid: false, error: "Whop total less tax exceeds the subtotal", httpStatus: 400 };
+        return { isValid: false, error: "Whop total less tax exceeds the subtotal", httpStatus: 400, reported: true };
       }
 
       const paidAtText = typeof data.paid_at === "string" ? data.paid_at : null;
@@ -614,6 +611,8 @@ export class WhopAdapter implements PaymentProviderPort {
           isValid: false,
           error: "no usable time: data.paid_at and webhook-timestamp are both missing",
           httpStatus: 400,
+          // Reported just above: marked so the handler does not send a second event for the same refusal (cubic P2, PR 175).
+          reported: true,
         };
       }
 
@@ -634,7 +633,7 @@ export class WhopAdapter implements PaymentProviderPort {
         : undefined;
       let presentmentSubtotal: number | null = null;
       if (data.presentment_total && data.presentment_tax_amount && data.tax_behavior === "exclusive") {
-        presentmentSubtotal = subtractDecimalsTo2Dp(data.presentment_total.amount, data.presentment_tax_amount.amount);
+        presentmentSubtotal = subtractDecimals(data.presentment_total.amount, data.presentment_tax_amount.amount);
         if (presentmentSubtotal === null) {
           reportPaymentFault(new Error("presentment subtotal could not be computed exactly; recorded as not recorded"), { area: "whop.fx", level: "warning", extra: { saleId: data.id } });
         }
@@ -648,7 +647,7 @@ export class WhopAdapter implements PaymentProviderPort {
         data.presentment_tax_amount.currency.trim().toUpperCase() !== data.presentment_total.currency.trim().toUpperCase()
       ) {
         reportPaymentFault(new Error("refused: presentment tax currency differs from presentment total currency"), { area: "whop.refused", level: "warning" });
-        return { isValid: false, error: "Whop presentment tax currency differs from the presentment total currency", httpStatus: 400 };
+        return { isValid: false, error: "Whop presentment tax currency differs from the presentment total currency", httpStatus: 400, reported: true };
       }
       // Exact comparison of the decimal strings. Doubles cannot tell apart two eight-decimal amounts of similar size.
       // A null result means an amount was not a strict decimal string. It is refused and reported, never skipped.
@@ -658,11 +657,11 @@ export class WhopAdapter implements PaymentProviderPort {
           : false;
       if (taxOverTotal === null) {
         reportPaymentFault(new Error("refused: presentment amounts are not strict decimal strings"), { area: "whop.refused", level: "warning" });
-        return { isValid: false, error: "Whop presentment amounts are not strict decimal strings", httpStatus: 400 };
+        return { isValid: false, error: "Whop presentment amounts are not strict decimal strings", httpStatus: 400, reported: true };
       }
       if (taxOverTotal) {
         reportPaymentFault(new Error("refused: presentment_tax_amount exceeds presentment_total"), { area: "whop.refused", level: "warning" });
-        return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400 };
+        return { isValid: false, error: "Whop presentment_tax_amount exceeds the presentment total", httpStatus: 400, reported: true };
       }
 
       const quoteId = typeof data.quote_id === "string" && data.quote_id.length > 0 ? data.quote_id : null;
@@ -743,10 +742,10 @@ export class WhopAdapter implements PaymentProviderPort {
         // Sentry gets a fixed message and the failing field name (a path, never a value). The caller still gets the Zod text.
         const field = err.issues[0]?.path.map(String).join(".") || "unknown";
         reportPaymentFault(new Error("schema_validation_failed"), { area: "whop.adapter", level: "warning", tags: { path: "schema", field } });
-        return { isValid: false, error: `Schema validation failed: ${err.message}`, httpStatus: 400 };
+        return { isValid: false, error: `Schema validation failed: ${err.message}`, httpStatus: 400, reported: true };
       }
       reportPaymentFault(err, { area: "whop.parse" });
-      return { isValid: false, error: "Internal Whop adapter error", httpStatus: 500 };
+      return { isValid: false, error: "Internal Whop adapter error", httpStatus: 500, reported: true };
     }
   }
 

@@ -39,6 +39,18 @@ describe("storefront.browse_books_enabled (storefront flag)", () => {
 });
 
 describe("loadStorefrontSection (settings_registry)", () => {
+  it("validates a malformed b2c_landing_url once, so it is reported once (cubic P2, PR 170)", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const urlSpy = vi.spyOn(globalThis, "URL");
+    const out = loadStorefrontSection({ b2c_landing_url: "https://exa mple.com/books" });
+    expect(out.b2c_landing_url).toBe(DEFAULT_GLOBAL.storefront.b2c_landing_url);
+    expect(urlSpy.mock.calls.filter(([input]) => input === "https://exa mple.com/books")).toHaveLength(1);
+    urlSpy.mockRestore();
+    err.mockRestore();
+    warn.mockRestore();
+  });
+
   it("returns defaults when section is omitted (including non-live sample launch flags and LV-02/03/05 keys)", () => {
     const out = loadStorefrontSection(undefined);
     expect(out).toEqual(DEFAULT_GLOBAL.storefront);

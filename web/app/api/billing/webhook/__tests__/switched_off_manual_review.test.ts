@@ -6,8 +6,15 @@ import type { NextRequest } from "next/server";
 import { POST as routePost } from "../[route]/route";
 const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "polar" }) });
 import { standardWebhookHeaders } from "./support/webhook_signer";
+import { resetUnknownRouteReportsForTest } from "../unknown_route_dedupe";
 
 const inserts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+// The fault reporter sends to @sentry/node; this spy shows which faults reach Sentry.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
+}));
 const insertFails = vi.hoisted(() => ({ on: false }));
 
 // Capture audit_log inserts without a database. The route only reaches Supabase on the quarantine path.
@@ -100,6 +107,28 @@ describe("switched-off rail: signed delivery is recorded for manual review", () 
     const res = await post(headers, PAYLOAD);
     expect(res.status).toBe(400);
     expect(inserts).toHaveLength(0);
+  });
+
+  // cubic P2 (PR 175): the adapters only log their 401s, so the switched-off path must report the unverified reject itself,
+  // once per process per rail and status, so public traffic cannot flood Sentry.
+  it("a badly signed delivery for the off rail reaches Sentry once, and a repeat is deduped", async () => {
+    resetUnknownRouteReportsForTest();
+    nodeSentry.captureException.mockClear();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const headers = { ...standardWebhookHeaders(KEY, "whid_off_mr_0009", PAYLOAD), "webhook-signature": "v1,AAAA" };
+      expect((await post(headers, PAYLOAD)).status).toBe(400);
+      expect((await post(headers, PAYLOAD)).status).toBe(400);
+      const unverified = nodeSentry.captureException.mock.calls.filter(
+        ([, ctx]) => (ctx as { tags?: Record<string, string> } | undefined)?.tags?.path === "unverified_reject",
+      );
+      expect(unverified).toHaveLength(1);
+      expect(unverified[0][1]).toMatchObject({ tags: { provider: "polar", status: "401" } });
+      expect(String((unverified[0][0] as Error).message)).not.toContain("buyer@example.com");
+      expect(inserts).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("a delivery with a stale timestamp for the off rail: 400, and NO row", async () => {

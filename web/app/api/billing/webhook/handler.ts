@@ -203,7 +203,8 @@ async function handleWebhook(
     // audit_log inserts per request (external review PR #78). 503s are already
     // audited via auditBounded above.
     if (status < 500 && status !== 401 && (err as { senderVerified?: boolean }).senderVerified !== false) {
-      return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt);
+      const alreadyReported = (err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported === true;
+      return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt, alreadyReported);
     }
     // Every fault that is not quarantined is reported here, never only logged (terminalAck reports the quarantined rejects itself).
     // A booking refused at the engine seam is already reported there (BookingSwitchOffError.alreadyReported): not reported again here.
@@ -213,7 +214,7 @@ async function handleWebhook(
       if (isUnauth && !claimUnknownRouteReport(`unauth:${endpointProvider ?? "unknown"}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
         console.warn(`[${WEBHOOK_GENERIC_AREA}] unauthenticated reject (${status}, Sentry deduped/capped in this process)`);
       } else {
-        reportPaymentFault(err, {
+        reportPaymentFault(withheldMessageFault(err, status), {
           area: WEBHOOK_GENERIC_AREA,
           level: status >= 500 ? "error" : "warning",
           tags: { path: status >= 500 ? "server_fault" : "unquarantined_reject", status: String(status) },
@@ -222,6 +223,38 @@ async function handleWebhook(
     }
     return NextResponse.json({ ok: false, error }, { status, headers: status === 503 ? retryAfterHeaders() : undefined });
   }
+}
+
+/** The webhook failure as Sentry and the log see it: the error's class and the HTTP status, never its message, which can carry
+ *  buyer data from the provider payload or a downstream response (cubic P2, PR 170). The stack frames are kept for triage; the
+ *  stack's first line, which repeats the message, is replaced. */
+export function withheldMessageFault(err: unknown, status: number): Error {
+  const name = err instanceof Error ? err.name : "non-Error";
+  const fault = withheldError(err, `webhook delivery failed with ${status} (${name}); message withheld because it may carry buyer data`);
+  // The cause chain (for example a ledger dual-write error wrapping the database error) keeps each cause's class and frames,
+  // with its message withheld too, so Sentry still shows the root cause (cubic P2, PR 175). The depth is bounded.
+  let source: unknown = err instanceof Error ? err.cause : undefined;
+  let tail: Error = fault;
+  for (let depth = 0; depth < WITHHELD_CAUSE_DEPTH && source !== undefined && source !== null; depth += 1) {
+    const sourceName = source instanceof Error ? source.name : "non-Error";
+    const link = withheldError(source, `caused by ${sourceName}; message withheld`);
+    tail.cause = link;
+    tail = link;
+    source = source instanceof Error ? source.cause : undefined;
+  }
+  return fault;
+}
+
+const WITHHELD_CAUSE_DEPTH = 5;
+
+/** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
+function withheldError(err: unknown, message: string): Error {
+  const name = err instanceof Error ? err.name : "non-Error";
+  const copy = new Error(message);
+  copy.name = name;
+  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
+  copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  return copy;
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
@@ -261,7 +294,22 @@ async function refuseSwitchedOffDelivery(
       return unavailable();
     }
     if (result.httpStatus === 422) refusalStatus = 422;
-    else if (result.httpStatus !== 400) return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    else if (result.httpStatus !== 400) {
+      // Unverified (bad signature, stale timestamp, unclassified). No adapter reports its 401s (Whop logs them, Paddle, Polar and
+      // Creem return them silently), so this report is the only signal for this path. It goes
+      // through the same per-process dedupe as the main path, so public traffic cannot flood Sentry (cubic P2, PR 175).
+      const status = String(result.httpStatus ?? "unknown");
+      if (claimUnknownRouteReport(`unauth:switched_off:${rail.providerName}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+        reportPaymentFault(new Error(`switched-off rail ${rail.providerName} refused an unverified delivery (httpStatus=${status}); nothing recorded`), {
+          area: WEBHOOK_SWITCHED_OFF_AREA,
+          level: "warning",
+          tags: { path: "unverified_reject", provider: rail.providerName, status },
+        });
+      } else {
+        console.warn(`[${WEBHOOK_SWITCHED_OFF_AREA}] unverified delivery on ${rail.providerName} (${status}, Sentry deduped/capped in this process)`);
+      }
+      return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    }
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", rail.providerName, `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
@@ -287,6 +335,7 @@ async function terminalAck(
   error: string,
   endpointProvider: string | undefined,
   deadlineAt: number,
+  alreadyReported = false,
 ): Promise<NextResponse> {
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
   const recorded = await auditTerminalBounded(
@@ -301,11 +350,14 @@ async function terminalAck(
     await audit503({ ...auditContext(headers, bodyBuffer.toString("utf8"), endpointProvider), reason: "terminal_reject_unrecorded" }, deadlineAt);
     return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   }
-  reportPaymentFault(new Error(`verified terminal reject recorded: ${reason}`), {
-    area: "webhook.terminal_reject",
-    level: "warning",
-    tags: { path: "terminal_reject", provider: endpointProvider ?? "unknown" },
-  });
+  // A refusal already reported where it was decided is recorded here but not reported again: one refusal, one Sentry event.
+  if (!alreadyReported) {
+    reportPaymentFault(new Error(`verified terminal reject recorded: ${reason}`), {
+      area: "webhook.terminal_reject",
+      level: "warning",
+      tags: { path: "terminal_reject", provider: endpointProvider ?? "unknown" },
+    });
+  }
   return NextResponse.json({ ok: false, error, recorded: true }, { status: 200 });
 }
 

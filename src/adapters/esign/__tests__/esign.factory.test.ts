@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CompositeEsignAdapter, createEsignAdapter, isProviderOutage, type EsignAdapter } from "../esign.factory.ts";
+import { CompositeEsignAdapter, createEsignAdapter, isProviderOutage, normalizedRoutes, type EsignAdapter } from "../esign.factory.ts";
 import type { EsignSettings } from "../../../domain/settings/settings.port.ts";
 import type { CreateEnvelopeCommand } from "../../../domain/esign/esign.port.ts";
 import type { ProviderStrategy } from "../../../domain/settings/settings.port.ts";
 import { MatrixRouter } from "../../../infrastructure/matrix_router/matrix_router.ts";
 import { MatrixRouterUnavailableError } from "../../../infrastructure/matrix_router/matrix_router_errors.ts";
 import { reportPaymentFault } from "../../../infrastructure/fault_reporter.ts";
+import { ESIGN_CONFIG } from "../../../config/esign.ts";
 
 // Test world only: the e-sign router reports through the shared fault reporter. The tests assert the report tags.
 vi.mock("../../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
@@ -113,6 +114,71 @@ describe("CompositeEsignAdapter", () => {
     expect(result.envelopeId).toBe("env_docusign");
     expect(primary.createEnvelope).toHaveBeenCalledWith(dummyCommand);
     expect(fallback.createEnvelope).toHaveBeenCalledWith(dummyCommand);
+  });
+
+  it("marks a failed provider down for the tracked e-sign breaker window, not MatrixRouter's built-in default (cubic, PR 170)", async () => {
+    const outage = Object.assign(new Error("Firma primary down (503)"), { status: 503 });
+    const markSpy = vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValue({ degraded: false });
+    const adapterMap = new Map<string, EsignAdapter>([
+      ["firma", createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(outage) })],
+      ["docusign", createMockAdapter("docusign")],
+    ]);
+    const strategy: ProviderStrategy = { distribution: [{ provider: "firma", weight: 100 }], fallbacks: ["docusign"] };
+    await new CompositeEsignAdapter(strategy, adapterMap).createEnvelope(dummyCommand);
+    expect(markSpy).toHaveBeenCalledWith("esign", "global_esign", "firma", ESIGN_CONFIG.breaker_down_ms);
+    markSpy.mockClear();
+    adapterMap.get("firma")!.createEnvelope = vi.fn().mockRejectedValue(outage);
+    await new CompositeEsignAdapter(strategy, adapterMap, 60_000).createEnvelope(dummyCommand);
+    expect(markSpy).toHaveBeenCalledWith("esign", "global_esign", "firma", 60_000);
+  });
+
+  it("normalises provider names: a fallback spelled 'Firma' behind a failed primary 'firma' is not tried again (cubic P1, PR 170)", async () => {
+    const outage = Object.assign(new Error("Firma primary down (503)"), { status: 503 });
+    const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(outage) });
+    const adapterMap = new Map<string, EsignAdapter>([["firma", primary]]);
+    const strategy: ProviderStrategy = {
+      distribution: [{ provider: "firma", weight: 100 }],
+      fallbacks: [" Firma ", "FIRMA"],
+    };
+
+    const composite = new CompositeEsignAdapter(strategy, adapterMap);
+    await expect(composite.createEnvelope(dummyCommand)).rejects.toThrow(/All configured esign providers failed/);
+    expect(primary.createEnvelope).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizedRoutes sums the weights of a primary listed twice under different spellings (Sourcery, PR 175)", () => {
+    expect(
+      normalizedRoutes({
+        distribution: [{ provider: "firma", weight: 60 }, { provider: "DocuSign", weight: 20 }, { provider: " Firma ", weight: 20 }],
+        fallbacks: ["docusign"],
+      }),
+    ).toEqual([
+      { provider: "firma", weight: 80 },
+      { provider: "docusign", weight: 20 },
+    ]);
+  });
+
+  it("createEsignAdapter ignores a blank fallback name, as normalizedRoutes does (cubic, PR 175)", () => {
+    vi.mocked(reportPaymentFault).mockClear();
+    expect(() =>
+      createEsignAdapter({ strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: ["firma", "", "  "] } } as unknown as EsignSettings),
+    ).not.toThrow();
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("normalizedRoutes trims and lowercases names, drops blanks and repeats, and keeps the first (primary) weight", () => {
+    expect(
+      normalizedRoutes({ distribution: [{ provider: " Firma", weight: 100 }, { provider: "", weight: 5 }], fallbacks: ["firma", "DocuSign", "docusign "] }),
+    ).toEqual([
+      { provider: "firma", weight: 100 },
+      { provider: "docusign", weight: 0 },
+    ]);
+  });
+
+  it("createEsignAdapter accepts a configured name with stray spaces or capitals", () => {
+    expect(() =>
+      createEsignAdapter({ strategy: { distribution: [{ provider: " FIRMA ", weight: 100 }], fallbacks: [] } } as unknown as EsignSettings),
+    ).not.toThrow();
   });
 
   it("accumulates all errors in AggregateError cause when primary and fallbacks fail (Cubic P2)", async () => {

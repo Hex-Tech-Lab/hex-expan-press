@@ -324,6 +324,20 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it("a malformed enabled value is reported once, not again as a routing disagreement", async () => {
+    // whop is on in the routing config; a non-boolean enabled makes the entry malformed and OFF, which must not also count as a disagreement.
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: "yes", route: "whop" } } }) };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.isEnabledPaymentProvider("whop")).toBe(false);
+    const whopPaths = vi
+      .mocked(fr.reportPaymentFault)
+      .mock.calls.filter(([, ctx]) => (ctx as { tags?: { provider?: string } }).tags?.provider === "whop")
+      .map(([, ctx]) => (ctx as { tags?: { path?: string } }).tags?.path);
+    expect(whopPaths).toContain("enabled_not_boolean");
+    expect(whopPaths).not.toContain("switch_disagrees");
+  });
+
   it("a file that disagrees with the routing config on enabled is reported to Sentry, and the provider stays OFF", async () => {
     fsState.files = { "providers.json": JSON.stringify({ payments: { paddle: { enabled: true, route: "paddle" } } }) };
     const m = await import("../src/settings_registry");

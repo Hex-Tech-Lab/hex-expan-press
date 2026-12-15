@@ -111,8 +111,14 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
 
 function faultFallback(file: string, why: string): void {
   // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
-  // by section. A key the file omits takes its inline default with no report.
-  registryFault(`${file} ${why} — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`, "error", "fallback_in_effect");
+  // by section. A key the file omits takes its inline default with no report. An env var source names itself (file
+  // "env ADMIN_USER_IDS"), so the directories searched for files are not listed for it.
+  const where = file.startsWith("env ") ? "" : ` (looked in: ${CANDIDATE_DIRS.join(", ")})`;
+  reportPaymentFault(new Error(`${file} ${why} — inline fallbacks in effect${where}`), {
+    area: "settings_registry.providers",
+    level: "error",
+    tags: { path: "fallback_in_effect", file },
+  });
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
@@ -245,7 +251,7 @@ export interface GlobalSettings {
     /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. No value is set in
      *  code: DEFAULT_GLOBAL omits this key. A key absent from the settings source (and not set in env) reads as OFF, refuses the
      *  booking, and is reported to Sentry at error level, naming the key (bookingAllowed). An invalid value is warned to the console
-     *  (warnFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
+     *  (faultFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
      *  needs the I1 identity check. */
     sandbox_checkout_enabled?: boolean;
     /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). No value is set
@@ -1059,13 +1065,14 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
   "PHP", "THB", "TWD", "UAH", "RUB",
 ] as const);
 
+/** Not reported here: every caller pushes a refused value into its section's fallbacks, and faultFallback reports that once, so
+ *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
   try {
     new URL(value);
     return true;
-  } catch (err) {
-    reportPaymentFault(err, { area: "settings_registry.url", level: "warning", tags: { path: "https_url_invalid" } });
+  } catch {
     return false;
   }
 }
@@ -1374,8 +1381,11 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
       fallbacks.push("allowed_non_live_sample_modes");
     }
   }
-  const b2cLanding = isHttpsUrl(raw.b2c_landing_url) ? raw.b2c_landing_url : defaults.b2c_landing_url;
-  if (raw.b2c_landing_url !== undefined && !isHttpsUrl(raw.b2c_landing_url)) fallbacks.push("b2c_landing_url");
+  // Validated once, so the refused value lands in fallbacks once and faultFallback reports it once (cubic P2, PR 170).
+  const rawLanding = raw.b2c_landing_url;
+  const b2cLandingValid = typeof rawLanding === "string" && isHttpsUrl(rawLanding);
+  const b2cLanding = b2cLandingValid ? rawLanding : defaults.b2c_landing_url;
+  if (raw.b2c_landing_url !== undefined && !b2cLandingValid) fallbacks.push("b2c_landing_url");
   const brandName =
     typeof raw.brand_name === "string" && raw.brand_name.trim() !== ""
       ? raw.brand_name.trim()
@@ -1520,8 +1530,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     intInRange(raw.button_border_radius_px, 0, 100)
       ? raw.button_border_radius_px
       : (raw.button_border_radius_px !== undefined && fallbacks.push("button_border_radius_px"), defaults.button_border_radius_px);
-  if (fallbacks.length > 0) faultFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
-  return {
+  // Built before the report: str, httpsVal and hex push into fallbacks as they run, so faultFallback must come after them.
+  const branding: BrandCheckoutSettings = {
     version: str(raw.version, defaults.version, "version"),
     theme_mode: themeMode,
     font_family: str(raw.font_family, defaults.font_family, "font_family"),
@@ -1543,6 +1553,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     },
     button_border_radius_px: radius,
   };
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
+  return branding;
 }
 
 export const VOICE_CREATOR_ALLOWED_ORIGINS = ["https://api.vcp.name"] as const;
@@ -1582,10 +1594,13 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
+  // Resolved before the report, so a refused OpenRouter endpoint is in fallbacks when faultFallback runs.
+  const openrouterChat = httpsEndpoint("openrouter_chat");
+  const openrouterStt = httpsEndpoint("openrouter_stt");
   if (fallbacks.length > 0) faultFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
-    openrouter_chat: httpsEndpoint("openrouter_chat"),
-    openrouter_stt: httpsEndpoint("openrouter_stt"),
+    openrouter_chat: openrouterChat,
+    openrouter_stt: openrouterStt,
     voicecreator_api: voicecreatorApi,
   };
 }
@@ -1755,7 +1770,9 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
   const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // Each refused value is reported against its real source: the env var that set it, or global.json (cubic P3, PR 175).
   const fallbacks: string[] = [];
+  const envFallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).
   // An empty / commas-only ADMIN_USER_IDS counts as unset, so it can't silently blank a file allowlist.
@@ -1768,18 +1785,24 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
       && rawIds.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
     ) {
       userIds = rawIds.map((id) => id.toLowerCase()); // Supabase auth ids are lowercase
+    } else if (rawIds === envIds) {
+      envFallbacks.push("ADMIN_USER_IDS");
     } else {
       fallbacks.push("admin_user_ids");
     }
   }
   let pageSize = defaults.audit_log_page_size;
-  const rawSize = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
+  const sizeFromEnv = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined;
+  const rawSize = sizeFromEnv ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
   if (intInRange(rawSize, ADMIN_LIMITS.audit_log_page_size.min, ADMIN_LIMITS.audit_log_page_size.max)) {
     pageSize = rawSize;
+  } else if (sizeFromEnv) {
+    envFallbacks.push("ADMIN_AUDIT_LOG_PAGE_SIZE");
   } else if (rawSize !== undefined) {
     fallbacks.push("audit_log_page_size");
   }
   if (fallbacks.length > 0) faultFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (envFallbacks.length > 0) faultFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
 }
 
@@ -2525,6 +2548,19 @@ export function absentBookingKey(mode: string | null | undefined, payments: Pick
   return payments[key] === undefined ? key : null;
 }
 
+/**
+ * The env var behind a booking mode's switch when it holds a value other than exactly "true" or "false". Null when it is unset,
+ * valid, or for a mode with no switch. resolveBookingSwitches has already reported that value (booking_env_invalid, error level),
+ * so the refusal seam calls this to send no second event for the same refused checkout (cubic P2, PR 170).
+ */
+export function invalidBookingEnv(mode: string | null | undefined): string | null {
+  if (mode !== "sandbox" && mode !== "live") return null;
+  const envName = mode === "sandbox" ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const raw = process.env[envName];
+  if (raw === undefined || raw === "" || raw === "true" || raw === "false") return null;
+  return envName;
+}
+
 /** The one Sentry event for a refused booking whose switch key is absent: error level, naming the key. Call it only at the seam
  *  that refuses the booking, and only when absentBookingKey returned the key, so one refusal is one event. */
 export function reportAbsentBookingKey(key: BookingKey): void {
@@ -2547,9 +2583,18 @@ export function sandboxDatabaseMatches(ref: string): boolean {
     const u = new URL(supabaseUrl);
     return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
   } catch (err) {
-    reportPaymentFault(err, { area: "settings_registry.booking", level: "error", tags: { path: "supabase_url_invalid" } });
+    // Not reported here: the refused booking is reported once at the seam that refuses it, so one refusal is one Sentry event
+    // (cubic P2, PR 170). That seam names this cause through supabaseUrlInvalid (cubic P2, PR 175).
+    console.warn(`[settings_registry.booking] SUPABASE_URL is not a valid URL; the sandbox database check refuses (${err instanceof Error ? err.name : "unknown"})`);
     return false;
   }
+}
+
+/** True when SUPABASE_URL is set but is not a parseable URL. The refusal seams use it to report that cause by name, at error
+ *  level, in place of the generic switch-off event, so an operator is pointed at the URL and not at the switch. */
+export function supabaseUrlInvalid(): boolean {
+  const v = process.env.SUPABASE_URL;
+  return typeof v === "string" && v !== "" && !URL.canParse(v);
 }
 
 /** True only for a deployment that is production by its own declaration. Used as a refusal, never as a grant: a sandbox sale is
@@ -3073,9 +3118,10 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
       delete out[name];
       continue;
     }
-    if (fileEntry && fileEntry.enabled !== sw.enabled) {
+    // A malformed entry was already reported and is OFF below; its enabled value is not compared again (cubic P2, PR 170).
+    if (fileEntry && !malformedProviders.has(name) && fileEntry.enabled !== sw.enabled) {
       registryFault(
-        `providers.json '${providerLabel(name)}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF${malformedProviders.has(name) ? " (the malformed entry forces it OFF)" : ""}`,
+        `providers.json '${providerLabel(name)}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF`,
         "error",
         "switch_disagrees",
         providerLabel(name),

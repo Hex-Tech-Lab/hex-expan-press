@@ -110,6 +110,8 @@ export const MAX_MONEY_DECIMALS = 8;
 export const NUMERIC_12_2_MAX = 9_999_999_999.99;
 export const NUMERIC_14_2_MAX = 999_999_999_999.99;
 export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
+// Presentment amounts are numeric(15,3) since 20261213120000: three decimals hold every common minor unit (KWD, BHD, OMR, JOD).
+export const NUMERIC_15_3_MAX = 999_999_999_999.999;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");

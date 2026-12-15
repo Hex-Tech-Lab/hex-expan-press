@@ -1992,6 +1992,32 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(booked()).toEqual([]);
   });
 
+  // cubic P3 (PR 175): an invalid switch value is reported where it is read (booking_env_invalid); the seam sends no second event.
+  it("a sandbox sale refused by an invalid switch value sends exactly one event, booking_env_invalid", async () => {
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "TRUE");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_s2_invalid", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    const paths = sentry.captureException.mock.calls.map((c) => (c[1] as { tags?: Record<string, string> }).tags?.path);
+    expect(paths.filter((p) => p === "booking_env_invalid")).toHaveLength(1);
+    expect(paths).not.toContain("booking_off_sandbox");
+  });
+
+  // cubic P2 (PR 175): the one event names an invalid SUPABASE_URL instead of the switch.
+  it("a sandbox sale refused because SUPABASE_URL is not a valid URL sends one error event naming SUPABASE_URL", async () => {
+    vi.stubEnv("SUPABASE_URL", "not a url");
+    sentry.captureException.mockClear();
+    const err = (await run({ ...SALE, saleId: "sale_i1_badurl", productId: "p_sandbox", providerMode: "sandbox" }).catch((e: unknown) => e)) as Error;
+    expect(err.name).toBe("BOOKING_SWITCH_OFF");
+    expect(booked()).toEqual([]);
+    const calls = sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "supabase_url_invalid");
+    expect(calls).toHaveLength(1);
+    expect((calls[0][0] as Error).message).toContain("SUPABASE_URL");
+    expect(calls[0][1]).toMatchObject({ level: "error" });
+    expect(sentry.captureException.mock.calls.filter((c) => (c[1] as { tags: Record<string, string> }).tags?.path === "booking_off_sandbox")).toHaveLength(0);
+  });
+
   it("a live sale on a live product is booked and delivered", async () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });
     expect(booked()).toEqual(["sale_mode_ok"]);

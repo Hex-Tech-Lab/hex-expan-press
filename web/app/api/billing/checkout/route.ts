@@ -7,8 +7,10 @@ import {
   GLOBAL,
   PAYMENT_PROVIDERS,
   absentBookingKey,
+  invalidBookingEnv,
   isEnabledPaymentProvider,
   reportAbsentBookingKey,
+  supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
@@ -230,10 +232,20 @@ async function handleCheckout(
       // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
       if (mode === "live" || mode === "sandbox") {
         // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
-        // otherwise the switch-off warning. The predicates in checkout-helpers.ts are pure and send nothing.
+        // an invalid SUPABASE_URL (error, naming it) for a sandbox product, otherwise the switch-off warning. The predicates in
+        // checkout-helpers.ts send nothing of their own, but resolveBookingSwitches, which they call, reports an invalid switch value
+        // where it reads it (booking_env_invalid), so that report is then the one event.
         const absentKey = absentBookingKey(mode, GLOBAL.payments);
-        if (absentKey) {
+        if (invalidBookingEnv(mode) !== null) {
+          // Already reported by resolveBookingSwitches; nothing more to send.
+        } else if (absentKey) {
           reportAbsentBookingKey(absentKey);
+        } else if (mode === "sandbox" && supabaseUrlInvalid()) {
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is sandbox and SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+            area: CHECKOUT_AREA,
+            level: "error",
+            tags: { path: "supabase_url_invalid" },
+          });
         } else {
           reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
             area: CHECKOUT_AREA,
