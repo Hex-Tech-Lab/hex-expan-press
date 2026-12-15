@@ -354,4 +354,33 @@ describe('SchemaContractRule: refinement on required fields', () => {
       schema("z.number().or(z.string().or(z.undefined())).refine((v) => v !== undefined, { message: 'set' })"));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
   });
+
+  // PR 178 cubic review: a BigInt literal is a defined value, so it never reaches the refine with undefined.
+  test('does not flag z.literal(1n) and z.literal(-1n), which reject an omitted value before the refine', () => {
+    for (const literal of ['z.literal(1n)', 'z.literal(-1n)']) {
+      const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+        "import { z } from 'zod';",
+        `export const S = z.object({ amount: z.union([${literal}, z.number()]).refine(() => true, { message: 'set' }) });`,
+      ].join('\n'));
+      expect(findings.filter((f) => f.title === REFINE_TITLE), literal).toHaveLength(0);
+    }
+  });
+
+  // PR 178 cubic review: a prefault whose fallback fails the base parse rejects the omitted value before the refine.
+  test('does not flag a root union whose member is a prefault that the base rejects (z.number().prefault(Number.NaN))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault(Number.NaN), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
+
+  // PR 178 cubic review: z.null() and z.never() reject every omitted value, so a union of them is strict.
+  test('does not flag a root union of z.null() and z.never(), which reject an omitted value before the refine', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.null(), z.never()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
 });

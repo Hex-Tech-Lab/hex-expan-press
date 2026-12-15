@@ -144,4 +144,26 @@ describe('zod 4 absent-input behavior that SchemaContractRule depends on', () =>
     }).safeParse({});
     expect(received).toBe('x');
   });
+
+  // PR 178 cubic review: these schemas reject an omitted value before any refine runs, so the classifier treats them as strict.
+  test('z.null(), z.never() and a BigInt literal reject an omitted field before the refine runs', () => {
+    const schemas: z.ZodType[] = [z.null(), z.never(), z.literal(1n)];
+    for (const schema of schemas) {
+      let called = false;
+      const result = z.object({
+        x: schema.refine(() => { called = true; return true; }),
+      }).safeParse({});
+      expect(result.success).toBe(false);
+      expect(called).toBe(false);
+    }
+  });
+
+  test('a prefault whose fallback the base rejects fails before the refine runs (inside a union)', () => {
+    let called = false;
+    const result = z.object({
+      x: z.union([z.number().prefault(Number.NaN), z.number()]).refine(() => { called = true; return true; }),
+    }).safeParse({});
+    expect(result.success).toBe(false);
+    expect(called).toBe(false);
+  });
 });

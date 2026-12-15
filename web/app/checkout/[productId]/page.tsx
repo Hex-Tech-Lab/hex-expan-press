@@ -100,6 +100,15 @@ export default async function CheckoutPage({
   } else if (sandboxBookable) {
     railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
   }
+  // Every usable rail refused by the origin gate leaves an empty form. The route reports each such refusal, but the buyer sees only the
+  // empty page, so the page reports it too (cubic P2, PR 178). Not reported for a product-level refusal (above, already reported).
+  if (productOriginProblem === null && usableRails.length > 0 && railsForView.length === 0) {
+    reportPaymentFault(new Error(`checkout page: every usable rail refused by the sandbox origin gate for product '${productId}'`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "rails_refused_on_sandbox_origin", surface: "checkout_page" },
+    });
+  }
   const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;
   if (usableRails.length === 0) {

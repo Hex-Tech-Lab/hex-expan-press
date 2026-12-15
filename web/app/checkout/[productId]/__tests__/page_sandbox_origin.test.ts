@@ -105,6 +105,17 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     );
   });
 
+  // PR 178 cubic review: when the origin gate drops every usable rail, the empty form must still be reported.
+  it("reports when the origin gate refuses every usable rail on pay-test (the form is empty)", async () => {
+    providerMode.value = "live";
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://sandbox.whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "billing.checkout", tags: expect.objectContaining({ path: "rails_refused_on_sandbox_origin" }) }),
+    );
+  });
+
   it("does not report the suppression when there is no usable rail (the no-rail report covers it)", async () => {
     const live = sandboxProduct("https://whop.com/checkout/plan_live");
     live.product = { ...live.product, checkout_mode: "live" };

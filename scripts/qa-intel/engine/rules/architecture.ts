@@ -227,7 +227,7 @@ export const SchemaContractRule: Rule = {
     // z.literal(undefined) is the exception: its refine does run on absent input (see literalAcceptsUndefined).
     const STRICT_REQUIRED_BASES = new Set([
       'number', 'string', 'boolean', 'bigint', 'date', 'literal', 'enum', 'nativeEnum', 'array', 'object',
-      'tuple', 'record', 'map', 'set', 'strictObject',
+      'tuple', 'record', 'map', 'set', 'strictObject', 'null', 'never',
     ]);
     // The z.<base>(...) call at the root of a chain, so its arguments can be read (e.g. the undefined in z.literal(undefined)).
     const rootZCall = (callExpr: import("ts-morph").CallExpression): import("ts-morph").CallExpression | null => {
@@ -289,7 +289,9 @@ export const SchemaContractRule: Rule = {
         Node.isStringLiteral(inner) ||
         Node.isNoSubstitutionTemplateLiteral(inner) ||
         Node.isNumericLiteral(inner) ||
-        (Node.isPrefixUnaryExpression(inner) && Node.isNumericLiteral(inner.getOperand())) ||
+        inner.getKind() === SyntaxKind.BigIntLiteral ||
+        (Node.isPrefixUnaryExpression(inner) &&
+          (Node.isNumericLiteral(inner.getOperand()) || inner.getOperand().getKind() === SyntaxKind.BigIntLiteral)) ||
         inner.getKind() === SyntaxKind.TrueKeyword ||
         inner.getKind() === SyntaxKind.FalseKeyword ||
         inner.getKind() === SyntaxKind.NullKeyword
@@ -349,13 +351,17 @@ export const SchemaContractRule: Rule = {
       const resolved = resolveSchemaCall(expr);
       if (!resolved) return false;
       const calls = chainCalls(resolved);
-      if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)) || methodName(c) === 'prefault')) return false;
+      if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)))) return false;
+      const root = calls[calls.length - 1];
+      const rootName = zConstructorName(root);
+      if (rootName === null) return false;
+      // A prefault whose fallback parses is substituted for the absent value, so the branch admits it. One whose fallback fails the
+      // base parse rejects it before the refine (verified: z.number().prefault(Number.NaN) never reaches the refine).
+      if (calls.some((c) => methodName(c) === 'prefault' && prefaultFallbackParses(rootName, c.getArguments()[0]))) return false;
       for (const orCall of calls.filter((c) => methodName(c) === 'or')) {
         if (!orCall.getArguments().every((arg) => rejectsAbsentSchema(arg, depth + 1))) return false;
       }
-      const root = calls[calls.length - 1];
-      const rootName = zConstructorName(root);
-      if (rootName === null || ABSENT_CONSTRUCTORS.has(rootName)) return false;
+      if (ABSENT_CONSTRUCTORS.has(rootName)) return false;
       if (rootName === 'literal') return !root.getArguments().some((arg) => literalMayBeUndefined(arg));
       if (rootName === 'union') {
         const members = root.getArguments()[0];
