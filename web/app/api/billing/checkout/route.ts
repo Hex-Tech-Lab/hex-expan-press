@@ -46,6 +46,7 @@ import {
   type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
+import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
 
@@ -230,6 +231,8 @@ async function handleCheckout(
     const lookup = await lookupProduct(supabase, product);
     if ("response" in lookup) return lookup.response;
     resolvedProduct = lookup.product;
+    const originProblem = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode);
+    if (originProblem) return sandboxOriginRefusal(product, originProblem);
 
     const mode = resolvedProduct.checkout_mode;
     // The switches are resolved once per request and reused for the refusal's cause, because resolving them reports an invalid
@@ -323,6 +326,12 @@ async function handleCheckout(
       checkoutMode: resolvedProduct.checkout_mode,
       checkoutUrlProblem: checkoutUrlProblem,
     });
+    // On pay-test a rail whose checkout_url fails the sandbox URL test is a live URL on the sandbox origin: answer the same
+    // specific 403 the later rail-host gate gives, not the generic 500 for a malformed rail (cubic, PR 174).
+    // The product's own mode was already checked against this origin above, so only the URL is left to name.
+    if (resolution.kind === "malformed" && resolution.reason === "invalid_checkout_url" && checkoutRequestHost(request) === SANDBOX_CHECKOUT_HOST) {
+      return sandboxOriginRefusal(product, "live_checkout_url_on_sandbox_origin");
+    }
     if (resolution.kind === "malformed") {
       const detail =
         resolution.reason === "non_object_row"
@@ -435,6 +444,8 @@ async function handleCheckout(
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
   }
 
+  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider, selectedRail.checkout_url);
+  if (railOrigin) return sandboxOriginRefusal(product, railOrigin, selectedRail.provider);
   const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
   if (liveProblem) {
     console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
