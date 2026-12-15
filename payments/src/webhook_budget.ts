@@ -34,10 +34,32 @@ export function settleByDeadline<T>(work: Promise<T>, deadlineAt: number, onExpi
  * at the budget and cannot hold the response or the sale lock. Undefined when the caller set no deadline.
  */
 export function requestSignal(deadlineAt: number | undefined): AbortSignal | undefined {
-  return deadlineAt === undefined ? undefined : AbortSignal.timeout(budgetLeftMs(deadlineAt));
+  if (deadlineAt === undefined) return undefined;
+  // Callers map an abort to "budget spent" by reading budgetLeftMs after it fires (deliverSale's pre-send steps), so the signal
+  // must never fire before the deadline it stands for. The timer runs on the monotonic clock and the budget on the wall clock
+  // (Date.now(), whole milliseconds, and it can step). So the timer is only a wake-up: when it fires with budget still left, it
+  // re-arms for what is left instead of aborting (cubic P2, PR 175). The abort reason matches AbortSignal.timeout's.
+  const controller = new AbortController();
+  const check = (): void => {
+    const left = budgetLeftMs(deadlineAt);
+    if (left > 0) {
+      setTimeout(check, left + 1).unref?.();
+      return;
+    }
+    controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+  };
+  setTimeout(check, budgetLeftMs(deadlineAt) + 1).unref?.();
+  return controller.signal;
 }
 
 /** Applies the request signal to a Supabase query builder (postgrest `abortSignal`) when there is one. */
 export function bounded<B extends { abortSignal(signal: AbortSignal): B }>(query: B, signal: AbortSignal | undefined): B {
   return signal === undefined ? query : query.abortSignal(signal);
 }
+
+/**
+ * Budget left for an optional lookup (the Whop exact-rate quote), after the reserve held back for the sale's own reads and
+ * writes. Owned here because the deadline is owned here. Never negative: zero means the optional lookup is skipped.
+ */
+export const budgetLeftAfterReserveMs = (deadlineAt: number, reserveMs: number, now: number = Date.now()): number =>
+  Math.max(0, budgetLeftMs(deadlineAt, now) - reserveMs);

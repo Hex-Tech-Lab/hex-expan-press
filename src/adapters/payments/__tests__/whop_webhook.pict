@@ -1,0 +1,13 @@
+# Whop webhook pairwise model (order 3). Factors drive WhopAdapter.parseAndValidateWebhook refusals.
+# Regenerate: pict src/adapters/payments/__tests__/whop_webhook.pict /o:3
+verification: valid, bad_signature, internal_fault
+tax_behavior: exclusive, inclusive
+usd_tax_vs_subtotal: within, over
+presentment: none, within, tax_over_total
+presentment_currency: egp, usd
+time_precision: milliseconds, seconds
+usd_gate: open, closed
+
+# time_precision needs no constraint: the adapter derives it from the paid_at text alone.
+# usd_gate is not constrained against verification. The mode gates and the USD gate run after verification, so a bad signature
+# answers 401 whatever the gate says; the pairwise oracle checks that precedence on every generated combination.

@@ -7,15 +7,26 @@
  * ADR: ADR-0049, ADR-0050
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
-import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
+import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
-import { allowsDeferredBuyerEmail, GLOBAL } from "../../../payments/src/settings_registry.ts";
+import {
+  absentBookingKey,
+  allowsDeferredBuyerEmail,
+  bookingAllowed,
+  GLOBAL,
+  invalidBookingEnv,
+  reportAbsentBookingKey,
+  resolveBookingSwitches,
+  supabaseUrlInvalid,
+} from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
 
@@ -232,7 +243,8 @@ export async function processBillingWebhookUseCase(
   req: ProcessWebhookRequest,
   adapters: PaymentProviderPort[]
 ): Promise<ConflictPendingOutcome | void> {
-  // 1. Signature-based routing — identity established from cryptographic evidence, never URL
+  // 1. The adapter for this endpoint (ADR 0069). The route chose it and its own secret must verify the delivery in step 2.
+  //    The claim below is a shape check on that one adapter; it does not pick a provider, so no other provider can take the delivery.
   let matchedAdapter: PaymentProviderPort | undefined;
   for (const adapter of adapters) {
     if (adapter.canHandleWebhook(req.headers, req.body)) {
@@ -257,10 +269,12 @@ export async function processBillingWebhookUseCase(
   if (!validation.isValid) {
     // The adapter's httpStatus hint (401 bad signature, 500 missing secret,
     // 503 recoverable state) travels with the typed error; undefined → 400.
-    throw new WebhookValidationError(
+    const refusal = new WebhookValidationError(
       `Webhook validation failed for ${matchedAdapter.providerName}: ${validation.error}`,
       validation.httpStatus,
     );
+    if (validation.reported === true) refusal.alreadyReported = true;
+    throw refusal;
   }
 
   // A delivery may carry several events (FastSpring). Every event runs, even after a sibling fails:
@@ -715,7 +729,11 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
       async () =>
         withBudgetRead(deadlineAt, saleEvent.saleId, async () =>
           Boolean(await findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal)) &&
-          (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)),
+          (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)) &&
+          // A sale that carries a snapshot is acknowledged only when its snapshot row exists. Otherwise a failed snapshot
+          // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
+          (!saleEvent.saleSnapshot ||
+            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
         ),
       async (fenceToken) => {
         // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:
@@ -727,6 +745,29 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             422,
           );
         }
+        // Validate the sale snapshot before anything is written. A snapshot the table would refuse is a permanent fault of this
+        // payload. Refusing it here (422, quarantined) books no order and sends no link. Otherwise the order is booked, the
+        // snapshot write fails on every retry, and the download link is sent on the duplicate path while the sale is never healed.
+        if (saleEvent.saleSnapshot) {
+          try {
+            buildSaleSnapshotRow(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+          } catch (err) {
+            console.error(`[billing-webhook] sale ${saleEvent.saleId} from ${saleEvent.providerName}: snapshot refused before write`);
+            reportPaymentFault(new Error("sale snapshot refused before write"), {
+              area: "billing.snapshot",
+              level: "warning",
+              tags: { path: "snapshot_refused_before_write", provider: saleEvent.providerName },
+              extra: { errorName: err instanceof Error ? err.name : "unknown" },
+            });
+            const refusal = new WebhookValidationError(
+              `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has a sale snapshot the table would refuse; refused before any write`,
+              422,
+            );
+            // Reported just above with the snapshot path; the route's terminal reject records it without a second event.
+            refusal.alreadyReported = true;
+            throw refusal;
+          }
+        }
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have
         // failed after the ledger write, so re-attempt delivery; it is idempotent per sale, and a
         // failure rethrows (500) so the provider retries.
@@ -734,7 +775,12 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal),
         );
         if (existing) {
-          // Deliver first: a local-file fault must never block the buyer's email. Delivery is idempotent per sale.
+          // Heal any missed sale snapshot from a prior attempt that failed after persistSale. This runs before delivery, the same
+          // order as the first-sale path. A terminal delivery refusal (422) must never leave the booked sale without its snapshot.
+          if (saleEvent.saleSnapshot) {
+            await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+          }
+          // Then deliver. Delivery is idempotent per sale.
           await deliverWithinBudget({
             provider: saleEvent.providerName,
             saleId: saleEvent.saleId,
@@ -768,6 +814,33 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             "SALE_MODE_MISMATCH",
             `sale ${saleEvent.saleId} from ${saleEvent.providerName} mode ${saleEvent.providerMode} != product checkout_mode ${cfg.checkoutMode ?? "null"}; refused`,
           );
+        }
+        // Booking switches (docs/specs/payment-environment-switches.md, section 3): the one seam every provider passes. Live
+        // needs S3; sandbox needs S2 and I1 and is refused on production. A closed switch is a configuration state, so it is a
+        // plain 500: the provider retries after the switch is fixed. It is reported at once, never silent (rule 11). This seam reports the
+        // refusal exactly once: the absent key when the switch key is absent, else the switch-off error. The route does not report it again
+        // (BookingSwitchOffError.alreadyReported), so one refusal is one Sentry event.
+        if (!bookingAllowed(saleEvent.providerMode, resolveBookingSwitches(GLOBAL.payments))) {
+          const err = new BookingSwitchOffError(
+            `sale ${saleEvent.saleId} from ${saleEvent.providerName}: ${saleEvent.providerMode} booking is switched off (S3 for live, S2 with I1 for sandbox); refused`,
+          );
+          const absentKey = absentBookingKey(saleEvent.providerMode, GLOBAL.payments);
+          if (absentKey) {
+            reportAbsentBookingKey(absentKey);
+          } else if (invalidBookingEnv(saleEvent.providerMode) !== null) {
+            // resolveBookingSwitches already reported the invalid switch value (booking_env_invalid, error level), so that report
+            // is this refusal's one event (cubic P3, PR 175).
+          } else if (saleEvent.providerMode === "sandbox" && supabaseUrlInvalid()) {
+            // The cause is the database URL, not the switch: name it, so the event points at what to fix (cubic P2, PR 175).
+            reportPaymentFault(new Error(`sale ${saleEvent.saleId}: SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+              area: "billing.booking",
+              level: "error",
+              tags: { path: "supabase_url_invalid", provider: saleEvent.providerName },
+            });
+          } else {
+            reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
+          }
+          throw err;
         }
 
         // Never book a foreign-currency total as the product's currency (audit F4).
@@ -803,6 +876,9 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           ...(saleEvent.attributionId ? { attribution_id: saleEvent.attributionId } : {}),
           ...(saleEvent.buyerEmailConsent !== undefined ? { buyer_email_consent: saleEvent.buyerEmailConsent } : {}),
         }, fenceToken);
+        if (saleEvent.saleSnapshot) {
+          await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+        }
         // Receipt and download link, after the durable write. A delivery failure rethrows: the handler answers the error's own
         // status (503 for DeliveryPendingError, 422 or 503 for DeliveryBlockedError, 500 otherwise). The provider retries the
         // 503 and 500 answers, which re-attempt delivery on the duplicate path above.

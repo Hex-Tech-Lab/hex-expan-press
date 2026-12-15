@@ -1,0 +1,12 @@
+{
+  "payments": {
+    "whop": { "enabled": true, "route": "whop" },
+    "paddle": { "enabled": false, "route": "paddle" },
+    "polar": { "enabled": false, "route": "polar" },
+    "creem": { "enabled": false, "route": "creem" },
+    "fungies": { "enabled": false, "route": "fungies" },
+    "lemonsqueezy": { "enabled": false, "route": "lemonsqueezy" },
+    "fastspring": { "enabled": false, "route": "fastspring" },
+    "payhip": { "enabled": false, "route": "payhip" }
+  }
+}
