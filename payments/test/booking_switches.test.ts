@@ -2,7 +2,7 @@
 // no-inference rule, the identity check (I1), and per-environment env overrides. Every case clears the PAYMENTS_* and
 // SUPABASE_URL env first, so no case depends on a developer's local global.json or .env.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRODUCTION_SUPABASE_REF, absentBookingKey, bookingAllowed, reportAbsentBookingKey, resolveBookingSwitches, sandboxDatabaseMatches } from "../src/settings_registry";
+import { PRODUCTION_SUPABASE_REF, absentBookingKey, bookingAllowed, reportAbsentBookingKey, resolveBookingSwitches, sandboxDatabaseMatches, sandboxRefusalCause } from "../src/settings_registry";
 
 // The fault reporter sends to @sentry/node. The spy lets the absent-key cases assert the Sentry event itself.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -103,6 +103,12 @@ describe("one universal rule: VERCEL_ENV does not decide sandbox (ADR-0078)", ()
     vi.stubEnv("SUPABASE_URL", SUPABASE_FOR(PRODUCTION_SUPABASE_REF));
     expect(sandboxDatabaseMatches(PRODUCTION_SUPABASE_REF)).toBe(false);
     expect(decide("sandbox", registry(true, false, PRODUCTION_SUPABASE_REF), SUPABASE_FOR(PRODUCTION_SUPABASE_REF))).toBe(false);
+  });
+
+  it("a registry ref equal to the production ref is named sandbox_database_production, not a generic mismatch", () => {
+    vi.stubEnv("SUPABASE_URL", SUPABASE_FOR(PRODUCTION_SUPABASE_REF));
+    const sw = resolveBookingSwitches(registry(true, false, PRODUCTION_SUPABASE_REF));
+    expect(sandboxRefusalCause(sw)).toBe("sandbox_database_production");
   });
 
   it("NODE_ENV=production with VERCEL_ENV unset still allows a sandbox sale when S2 and I1 match the test ref", () => {

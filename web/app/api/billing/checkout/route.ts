@@ -258,8 +258,8 @@ async function handleCheckout(
             tags: { path: "supabase_url_invalid" },
           });
         } else {
-          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, a production deployment, or
-          // an I1 database mismatch, so an operator is pointed at the right fix.
+          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, no sandbox database ref, the
+          // production database ref, or an I1 mismatch, so an operator is pointed at the right fix.
           const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(switches ?? undefined) ?? "sandbox_booking_off");
           const reason: Record<string, string> = {
             live_booking_off: "its live booking switch (S3) is off",

@@ -100,7 +100,7 @@ export function loadPaddlePriceMap(
   }
 }
 
-/** The Paddle environment, read from PADDLE_ENVIRONMENT. VERCEL_ENV does not refuse sandbox (ADR-0078). Deriving the mode from the
+/** The Paddle environment, read from PADDLE_ENVIRONMENT. VERCEL_ENV does not refuse sandbox (ADR-0078, PR #180). Deriving the mode from the
  *  provider credential is not implemented yet; the mode is never inferred from the deployment. */
 export function paddleServerEnvironment(
   raw: string | undefined = process.env.PADDLE_ENVIRONMENT

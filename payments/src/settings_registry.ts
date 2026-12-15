@@ -2583,7 +2583,7 @@ export function reportAbsentBookingKey(key: BookingKey): void {
 /** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
  *  invalid URL refuses. Same exact-host shape as the Creem test-database check (creem_test_database_ref). */
 /** The production Supabase project ref. Sandbox never books against it, whatever I1 is configured to. This is the one universal
- *  refusal that replaces the deployment-level guard (ADR-0078 Decision 5b). It is a constant, so a misconfigured I1 cannot open it. */
+ *  refusal that replaces the deployment-level guard (ADR-0078 Decision 5b (PR #180)). It is a constant, so a misconfigured I1 cannot open it. */
 export const PRODUCTION_SUPABASE_REF = "hywqftbcjhfjegypzpzd";
 
 export function sandboxDatabaseMatches(ref: string): boolean {
