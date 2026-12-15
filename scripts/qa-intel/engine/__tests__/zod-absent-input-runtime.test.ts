@@ -166,4 +166,32 @@ describe('zod 4 absent-input behavior that SchemaContractRule depends on', () =>
     expect(result.success).toBe(false);
     expect(called).toBe(false);
   });
+
+  // PR 178 CodeRabbit review: the fallback is parsed by the whole schema the prefault wraps, so an .or() branch that accepts it lets the refine run.
+  test('a prefault fallback accepted by the .or() before it reaches the refine (z.number().or(z.string()).prefault("x"))', () => {
+    let received: unknown = 'not-called';
+    z.object({
+      x: z.union([z.number().or(z.string()).prefault('x'), z.number()]).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBe('x');
+  });
+
+  // A fallback that is a number expression (not a literal) is parsed as the number it evaluates to.
+  test("a prefault fallback written as 'x'.length is the number 1 and reaches the refine", () => {
+    let received: unknown = 'not-called';
+    z.object({
+      x: z.union([z.number().prefault('x'.length), z.number()]).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBe(1);
+  });
+
+  // z.custom() and z.lazy() can accept an omitted value, so the refine runs with undefined.
+  test('z.null().or(z.custom()) and z.never().or(z.lazy(() => z.undefined())) reach the refine with an omitted value', () => {
+    const seen: unknown[] = [];
+    z.object({
+      a: z.null().or(z.custom()).refine((v) => { seen.push(v); return true; }),
+      b: z.never().or(z.lazy(() => z.undefined())).refine((v) => { seen.push(v); return true; }),
+    }).safeParse({});
+    expect(seen).toEqual([undefined, undefined]);
+  });
 });

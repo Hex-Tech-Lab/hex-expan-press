@@ -331,7 +331,7 @@ export const SchemaContractRule: Rule = {
       if (calls.some((c) => ABSENT_MODIFIERS.has(methodName(c)))) return true;
       // A prefault whose fallback parses is substituted for the absent value, so the branch accepts it (the fallback rule is shared
       // with the refine path below).
-      if (calls.some((c) => methodName(c) === 'prefault' && prefaultFallbackParses(rootName, c.getArguments()[0]))) return true;
+      if (calls.some((c) => methodName(c) === 'prefault' && prefaultFallbackParses(c))) return true;
       // A chained .or() accepts absent input when one of its branches does: z.string().or(z.undefined()) accepts it.
       if (calls.some((c) => methodName(c) === 'or' && c.getArguments().some((arg) => acceptsAbsentSchema(arg, depth + 1)))) return true;
       if (ABSENT_CONSTRUCTORS.has(rootName)) return true;
@@ -341,7 +341,9 @@ export const SchemaContractRule: Rule = {
         if (!Node.isArrayLiteralExpression(members)) return true;
         return members.getElements().some((el) => acceptsAbsentSchema(el, depth + 1));
       }
-      return false;
+      // Only a base the classifier knows rejects an omitted value is strict. Any other constructor (z.custom(), z.lazy(), z.email())
+      // may accept it, so it keeps the finding (verified: z.null().or(z.custom()) reaches its refine with undefined).
+      return !STRICT_REQUIRED_BASES.has(rootName);
     };
     // True only when the schema provably rejects an absent value before any refine: a strict base, a literal without
     // undefined, a union whose every member rejects, or an .or() whose every branch rejects. Any absent-admitting
@@ -357,7 +359,7 @@ export const SchemaContractRule: Rule = {
       if (rootName === null) return false;
       // A prefault whose fallback parses is substituted for the absent value, so the branch admits it. One whose fallback fails the
       // base parse rejects it before the refine (verified: z.number().prefault(Number.NaN) never reaches the refine).
-      if (calls.some((c) => methodName(c) === 'prefault' && prefaultFallbackParses(rootName, c.getArguments()[0]))) return false;
+      if (calls.some((c) => methodName(c) === 'prefault' && prefaultFallbackParses(c))) return false;
       for (const orCall of calls.filter((c) => methodName(c) === 'or')) {
         if (!orCall.getArguments().every((arg) => rejectsAbsentSchema(arg, depth + 1))) return false;
       }
@@ -371,20 +373,70 @@ export const SchemaContractRule: Rule = {
       }
       return STRICT_REQUIRED_BASES.has(rootName);
     };
-    // A prefault fallback that its base schema rejects fails parsing before the refine runs, so the refine never sees it
-    // (verified on zod 4.6.6: z.number().prefault(Number.NaN).refine(fn) rejects without calling fn). Only literal fallbacks
-    // are judged; any other expression is assumed to parse, which keeps the finding.
-    const prefaultFallbackParses = (base: string | null, fallback: import("ts-morph").Node | undefined): boolean => {
+    // The kind of a literal prefault fallback, read from its AST and never its text: 'x'.length is a number and 1 + 'x' is not a
+    // string. 'nan' is separate from 'number' because z.number() rejects NaN. Parentheses and type assertions are unwrapped.
+    // Any other expression is unclassified (null), and the caller keeps the finding.
+    type FallbackKind = 'string' | 'number' | 'nan' | 'boolean';
+    const fallbackKind = (node: import("ts-morph").Node): FallbackKind | null => {
+      let inner = node;
+      for (let i = 0; i < 8; i++) {
+        if (!(Node.isParenthesizedExpression(inner) || Node.isAsExpression(inner) ||
+          Node.isSatisfiesExpression(inner) || Node.isNonNullExpression(inner))) break;
+        inner = inner.getExpression();
+      }
+      if (Node.isStringLiteral(inner) || Node.isNoSubstitutionTemplateLiteral(inner)) return 'string';
+      if (Node.isNumericLiteral(inner)) return 'number';
+      if (Node.isPrefixUnaryExpression(inner)) {
+        const operator = inner.getOperatorToken();
+        if ((operator === SyntaxKind.MinusToken || operator === SyntaxKind.PlusToken) && Node.isNumericLiteral(inner.getOperand())) {
+          return 'number';
+        }
+      }
+      if (inner.getKind() === SyntaxKind.TrueKeyword || inner.getKind() === SyntaxKind.FalseKeyword) return 'boolean';
+      const text = inner.getText();
+      if (text === 'NaN' || text === 'Number.NaN') return 'nan';
+      return null;
+    };
+    // The one fallback kind each base accepts. A base rejects every other kind before any refine runs.
+    const BASE_ACCEPTED_KIND = new Map<string, FallbackKind>([['number', 'number'], ['string', 'string'], ['boolean', 'boolean']]);
+    // Whether a schema definitely rejects a fallback of this kind: its root base (or every member of its root union) rejects the kind,
+    // and every .or() branch rejects it too. A .catch() turns a rejection into a fallback, so it leaves the schema undecided.
+    const definitelyRejectsKind = (expr: import("ts-morph").Node, kind: FallbackKind, depth = 0): boolean => {
+      if (depth > 4) return false;
+      const resolved = resolveSchemaCall(expr);
+      if (!resolved) return false;
+      const calls = chainCalls(resolved);
+      if (calls.some((c) => methodName(c) === 'catch')) return false;
+      const root = calls[calls.length - 1];
+      const rootName = zConstructorName(root);
+      if (rootName === null) return false;
+      let rootRejects: boolean;
+      if (rootName === 'union') {
+        const members = root.getArguments()[0];
+        rootRejects = Node.isArrayLiteralExpression(members) &&
+          members.getElements().length > 0 &&
+          members.getElements().every((el) => definitelyRejectsKind(el, kind, depth + 1));
+      } else {
+        const accepted = BASE_ACCEPTED_KIND.get(rootName);
+        rootRejects = accepted !== undefined && accepted !== kind;
+      }
+      if (!rootRejects) return false;
+      return calls
+        .filter((c) => methodName(c) === 'or')
+        .every((orCall) => orCall.getArguments().every((arg) => definitelyRejectsKind(arg, kind, depth + 1)));
+    };
+    // Whether a prefault's fallback is parsed, given the schema it wraps (the expression before .prefault(), .or() branches included).
+    // A prefault fallback that the wrapped schema definitely rejects fails before the refine runs, so the refine never sees it
+    // (verified on zod 4.6.6: z.number().prefault(Number.NaN).refine(fn) and z.union([z.number().or(z.string()).prefault('x'), ...])
+    // behave as this rule states). Anything the rule cannot prove rejected is assumed to parse, which keeps the finding.
+    const prefaultFallbackParses = (prefault: import("ts-morph").CallExpression): boolean => {
+      const fallback = prefault.getArguments()[0];
       if (!fallback) return true;
-      const text = fallback.getText();
-      const isNaNLiteral = /^(Number\.NaN|NaN)$/.test(text);
-      const isString = /^['"`]/.test(text);
-      const isNumber = isNaNLiteral || /^-?(\d|\.\d)/.test(text);
-      const isBoolean = /^(true|false)$/.test(text);
-      if (base === 'number') return !(isNaNLiteral || isString || isBoolean);
-      if (base === 'string') return !(isNumber || isBoolean);
-      if (base === 'boolean') return !(isNumber || isString);
-      return true;
+      const kind = fallbackKind(fallback);
+      if (kind === null) return true;
+      const target = prefault.getExpression();
+      if (!Node.isPropertyAccessExpression(target)) return true;
+      return !definitelyRejectsKind(target.getExpression(), kind);
     };
 
     const chainBaseName = (callExpr: import("ts-morph").CallExpression): string | null => {
@@ -428,7 +480,7 @@ export const SchemaContractRule: Rule = {
           // Wrappers after .refine() (zod short-circuits) and transform or pipe keep the exemption.
           const acceptsAbsent = chainCalls(node).slice(1).some((call) => {
             const name = methodName(call);
-            if (name === 'prefault') return prefaultFallbackParses(base, call.getArguments()[0]);
+            if (name === 'prefault') return prefaultFallbackParses(call);
             if (name === 'or') return call.getArguments().some((arg) => acceptsAbsentSchema(arg));
             return ABSENT_MODIFIERS.has(name);
           });

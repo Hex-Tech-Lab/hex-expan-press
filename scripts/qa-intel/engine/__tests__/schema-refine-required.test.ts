@@ -383,4 +383,44 @@ describe('SchemaContractRule: refinement on required fields', () => {
     ].join('\n'));
     expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
   });
+
+  // PR 178 CodeRabbit review: the prefault fallback is parsed by the whole schema it wraps, including .or() branches, not only the root.
+  test('flags a root union whose prefault wraps an .or() that accepts the fallback (z.number().or(z.string()).prefault("x"))', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().or(z.string()).prefault('x'), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // PR 178 CodeRabbit review: the fallback is classified from its AST, not its text. 'x'.length is a number, not a string.
+  test('flags a root union whose prefault fallback is a number expression that starts with a quote (\'x\'.length)', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault('x'.length), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // PR 178 CodeRabbit review: z.custom() and z.lazy() can accept an omitted value, so an .or() holding them is not strict.
+  test('flags z.null().or(z.custom()), since z.custom() may accept the omitted value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.null().or(z.custom()).refine(() => true, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  test('flags z.never().or(z.lazy(() => z.undefined())), since the lazy branch accepts the omitted value', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts',
+      schema("z.never().or(z.lazy(() => z.undefined())).refine(() => true, { message: 'set' })"));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(1);
+  });
+
+  // Control: the prefault is applied to z.number() before .or(), so 'x' is rejected by the base and the union stays strict.
+  test('does not flag a root union whose prefault fallback the wrapped base rejects, with .or() applied after the prefault', () => {
+    const findings = check(SchemaContractRule, 'payments/src/x.ts', [
+      "import { z } from 'zod';",
+      "export const S = z.object({ amount: z.union([z.number().prefault('x').or(z.string()), z.number()]).refine(() => true, { message: 'set' }) });",
+    ].join('\n'));
+    expect(findings.filter((f) => f.title === REFINE_TITLE)).toHaveLength(0);
+  });
 });
