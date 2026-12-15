@@ -5,6 +5,11 @@ import { getSupabaseAdmin } from "../src/supabase_admin";
 import { resolveProductByAlias } from "../src/webhook_core";
 
 vi.mock("../src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn() }));
+// Paddle is switched off in the phase-one defaults. These suites test checkout_mode resolution for Paddle sales, so Paddle is enabled here as a fixture.
+vi.mock("../src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/settings_registry")>();
+  return { ...actual, isEnabledPaymentProvider: (name: string) => name === "paddle" || actual.isEnabledPaymentProvider(name) };
+});
 
 type Row = Record<string, unknown>;
 

@@ -1,6 +1,7 @@
 // The rail a buyer is shown (the merchant of record label) must be the rail the route charges. The page sends the rail it labelled
 // as `rail`; the route answers 409 rail_changed, with no redirect and no order, when the router would pick a different rail.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
 import { parsePostBody } from "../checkout-helpers";
@@ -18,9 +19,32 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
-vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+// The fault reporter sends to @sentry/node. The spy lets the test assert the Sentry event for a refused buyer.
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
 }));
+
+vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
+}));
+
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true } } };
+});
+
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  return {
+    ...actual,
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+    },
+  };
+});
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
@@ -29,7 +53,7 @@ const PADDLE_URL = "https://buy.paddle.com/live-rail";
 const CREEM_URL = "https://buy.creem.io/live-rail-2";
 
 const PRODUCT = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" };
-const paddleRail = { provider: "paddle", weight: 100, checkout_url: PADDLE_URL, active: true };
+const paddleRail = { provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true };
 const creemRail = { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true };
 
 function givenConsents() {
@@ -73,8 +97,10 @@ beforeEach(() => {
   adminModule.mockAdminClient = null;
   touched = [];
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
-  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+  vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
 });
+
+launchedLiveSwitch();
 
 describe("checkout route: the charged rail must be the rail the buyer was shown", () => {
   it("two usable rails, router picks paddle, page labelled creem: 409 rail_changed, no redirect, no order", async () => {
@@ -93,6 +119,17 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "rail_changed" });
     expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("reports the rail_changed refusal to Sentry at warning level, with the billing.checkout area and the rail_changed path", async () => {
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
+    const res = await GET(checkoutRequest("creem"));
+    expect(res.status).toBe(409);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported).toBeInstanceOf(Error);
+    expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "rail_changed" } });
   });
 
   it("logs a buyer-supplied rail label JSON-encoded and capped: no raw CR/LF, no forged line, bounded length", async () => {
@@ -150,12 +187,15 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     }
   });
 
-  it("a switched-off rail (active=false) refuses with 503 and is NOT reported to Sentry", async () => {
+  it("a switched-off rail (active=false) refuses with 503 and is reported as no_rail_for_product", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = adminClient([{ ...paddleRail, active: false }]);
     const res = await GET(checkoutRequest("paddle"));
     expect(res.status).toBe(503);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
   it("an active rail that is malformed (non-string checkout_url) fails closed with 500 and is reported exactly once", async () => {
@@ -324,12 +364,15 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it("zero configured rail rows is a designed state: 503 with no Sentry report", async () => {
+  it("zero configured rail rows refuse with 503 and are reported as no_rail_for_product", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = adminClient([]);
     const res = await GET(checkoutRequest());
     expect(res.status).toBe(503);
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ reason: "no_rail_for_product" }) }),
+    );
   });
 
   // The buyer's real request is a POST (BuyerEmailStep sends the labelled rail in the body), so the pin must hold over POST too.
@@ -351,14 +394,14 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
 
   it("POST control: the labelled rail is the one the router picks: redirect to that rail", async () => {
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await POST(checkoutPost("paddle"));
+    const res = await POST(checkoutPost("whop"));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain("buy.paddle.com");
   });
 
-  it("control: page labelled paddle and router picks paddle: redirect to the paddle rail", async () => {
+  it("control: page labelled whop and router picks whop: redirect to the whop rail", async () => {
     adminModule.mockAdminClient = adminClient([paddleRail, creemRail]);
-    const res = await GET(checkoutRequest("paddle"));
+    const res = await GET(checkoutRequest("whop"));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(PADDLE_URL);
   });

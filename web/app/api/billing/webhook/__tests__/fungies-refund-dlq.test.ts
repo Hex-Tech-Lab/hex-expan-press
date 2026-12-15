@@ -8,7 +8,8 @@ import { fungiesSignatureHeader } from "./support/webhook_signer";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { appendSale, SaleRecord } from "../../../../../../payments/src/ledger.ts";
-import { POST as billingPost } from "../route";
+import { POST as routePost } from "../[route]/route";
+const billingPost = (req: Parameters<typeof routePost>[0]) => routePost(req, { params: Promise.resolve({ route: "fungies" }) });
 
 const asNextRequest = (req: Request): NextRequest => req as unknown as NextRequest;
 
@@ -36,10 +37,11 @@ vi.mock("@supabase/supabase-js", () => ({
             const insertResult = Promise.resolve({ error: supa.auditInsertError });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
           },
-          // flagRefundForManualReview upserts on idempotency_key (20261004001000)
-          upsert: async (row: Record<string, unknown>) => {
+          // flagRefundForManualReview + writeTerminalAudit upsert on idempotency_key (20261004001000)
+          upsert: (row: Record<string, unknown>) => {
             supa.auditInserts.push(row);
-            return { error: supa.auditInsertError };
+            const upsertResult = Promise.resolve({ error: supa.auditInsertError });
+            return Object.assign(upsertResult, { abortSignal: () => upsertResult });
           },
         };
       }
@@ -144,7 +146,7 @@ describe("fungies refund via real webhook route (amount_unverifiable → manual 
     const res = await billingPost(
       asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: payload })),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
 
     // Row 1: the manual-review flag; row 2: the terminal-reject quarantine the
     // 400 now writes (post-auth terminal 4xx must live outside the provider's

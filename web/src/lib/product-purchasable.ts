@@ -1,11 +1,12 @@
 /**
  * Price and purchasability rules for buyer surfaces.
  *
- * isPurchasableProduct is the single buy-form rule: live AND priced AND at least one usable active rail. A product with
+ * isPurchasableProduct is the single buy-form rule: live (or sandbox, where the caller passes sandboxBookable because the route
+ * would book it there) AND priced AND at least one usable active rail. A product with
  * no usable rail is "Coming soon" on the product page, the checkout page and the storefront cards, never an error page.
  * The usable rail count comes from resolveCheckoutRails (web/src/lib/checkout-rails.ts), which the checkout route also
  * uses, so the buyer and the route always agree. The checkout route also shares productPriceUsd: it fails closed with
- * 409 on a null price. Its own launch gate (live, or sandbox when allowed) still decides the rest.
+ * 409 on a null price. Its own launch gate (S3 for live; S2, a non-production deployment and I1 for sandbox) still decides the rest.
  * A null (or blank, or non-numeric) price_usd means "not for sale yet".
  * Pure function, no imports, so server routes and React components can both use it.
  */
@@ -31,10 +32,16 @@ export function productPriceUsd(raw: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Buy form only for a live, priced product with at least one usable active rail (0 rails is "Coming soon"). */
+/** Buy form only for a live, priced product with at least one usable active rail (0 rails is "Coming soon"). A sandbox product
+ *  is purchasable only when the caller passes sandboxBookable, the result of the route's own sandbox rule (S2, a non-production
+ *  deployment and I1), so the pay-test checkout page shows the form exactly where the route would book the sale (ADR 0061
+ *  amendment, PR 172). Every other surface leaves it false, so a sandbox product stays "Coming soon" there. */
 export function isPurchasableProduct(
   product: { checkout_mode?: string | null; price_usd?: unknown },
   usableRailCount: number,
+  sandboxBookable = false,
 ): boolean {
-  return product.checkout_mode === "live" && productPriceUsd(product.price_usd) !== null && usableRailCount >= 1;
+  const mode = product.checkout_mode;
+  const bookableMode = mode === "live" || (mode === "sandbox" && sandboxBookable);
+  return bookableMode && productPriceUsd(product.price_usd) !== null && usableRailCount >= 1;
 }

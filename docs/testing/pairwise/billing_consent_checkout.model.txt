@@ -1,5 +1,7 @@
 # PICT pairwise model for billing / consent / checkout parameters of /api/billing/checkout and webhook consent persistence.
 # Rev 3 (paddle-option-a): adds provider_path (overlay vs redirect) and asserts buyer_consent true/false reaching the webhook.
+# Rev 5 (sandbox-identity, 2026-12-09): adds sandbox_identity (I1, the sandbox database identity check). Sandbox checkout opens only when
+#   sandbox_flag (S2) is true AND sandbox_identity is matches AND the deployment is not production (docs/specs/payment-environment-switches.md).
 # Rev 4 (house-title-consent-exemption, 2026-11-19): adds creator_kind (creator vs house). A house title skips the creator consents
 #   C1-C3 (decision and consent_kind have no effect on it) and must still match its pinned release hash (house_release_pins).
 # Run: /usr/local/bin/pict docs/testing/pairwise/billing_consent_checkout.model.txt > docs/testing/pairwise/billing_consent_checkout.rows.tsv
@@ -7,25 +9,27 @@
 # Parameters:
 #   consent_kind  : consent kind under evaluation (the other two gate kinds remain "given" in row setup)
 #   decision      : head state of consent_kind ("forked" = given + refused heads; "resolved_by_set" = fork retired via supersedes_ids)
-#   provider      : product_rails.provider. paddle and creem are routable in the test world (creem is switched off in production
-#                   settings_registry and is enabled here by a test-only override); polar, fungies, lemonsqueezy are switched off
+#   provider      : product_rails.provider. whop (phase 1 primary, redirect path) is routable as configured; paddle and creem are routable in the test world (paddle and creem are switched off in the routing
+#                   config, payments/config/routing.ts, in every environment; creem is enabled here by a test-only override); polar, fungies, lemonsqueezy are switched off
 #   provider_path : checkout delivery path (overlay = POST Accept: application/json opening Paddle.js overlay; redirect = GET 302)
 #   checkout_mode : products.checkout_mode
-#   sandbox_flag  : GLOBAL.payments.sandbox_checkout_enabled (default false; true is an opt-in)
+#   sandbox_flag  : GLOBAL.payments.sandbox_checkout_enabled, S2 (no default in code; false and an absent key both refuse the booking, and an absent key is reported at error level; true is an opt-in)
+#   sandbox_identity: I1, SUPABASE_URL's project ref vs payments.sandbox_database_ref (matches; mismatch = another database; unset = no ref registered). Sandbox products only.
 #   vercel_env    : process.env.VERCEL_ENV (unset_node_prod / unset_node_test: VERCEL_ENV unset, NODE_ENV production / test)
 #   product_state : product lookup, C2 release hash, and rail presence (active_rail = one active rail row)
 #   rail_mode     : host class of the active rail's checkout_url (live host, or sandbox host)
 #   buyer_email   : buyer_email parameter (absent; valid; invalid shape; typo_suggested = valid shape with a likely domain typo)
-#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on overlay/creem and persisted by webhook)
+#   buyer_consent : buyer_consent parameter (checked = "true", unchecked = "false"; carried on the checkout request. Persisted by the webhook for the Paddle overlay (custom_data) and for Creem (checkout metadata). Not carried by the Paddle redirect link or by Whop: the checkout route reports a consent_not_carried error when checked on those paths, and the sale records NULL. The overlay path is Paddle-only, see the constraint on provider_path)
 #   buyer_country : x-vercel-ip-country header (us = US; us_territory = PR, VI, GU, AS, MP; non_us = outside the allow list)
 #   creator_kind  : owner of the product (creator = external creator, C1-C3 gate applies; house = creators.is_house, consent gate skipped)
 
 consent_kind: C1_data_accuracy, C2_release_approval, C3_revenue_split
 decision: given, refused, forked, resolved_by_set
-provider: paddle, polar, creem, fungies, lemonsqueezy
+provider: whop, paddle, polar, creem, fungies, lemonsqueezy
 provider_path: overlay, redirect
 checkout_mode: live, sandbox, gated
 sandbox_flag: false, true
+sandbox_identity: matches, mismatch, unset
 vercel_env: production, preview, development, unset_node_prod, unset_node_test
 product_state: active_rail, no_rails, release_hash_mismatch, bare_slug_ambiguous, bare_slug_single
 rail_mode: live, sandbox
@@ -34,7 +38,17 @@ buyer_consent: checked, unchecked
 buyer_country: us, us_territory, non_us
 creator_kind: creator, house
 
+# I1 is checked only for sandbox products; live and gated products have no sandbox identity to check.
+IF [checkout_mode] <> "sandbox" THEN [sandbox_identity] = "unset";
 # Only Paddle supports the overlay path; other providers keep their redirect path.
 IF [provider] <> "paddle" THEN [provider_path] = "redirect";
 # States that never reach a rail: the rail's provider, path and host class cannot change the outcome, so they are pinned.
 IF [product_state] IN {"no_rails", "release_hash_mismatch", "bare_slug_ambiguous", "bare_slug_single"} THEN [rail_mode] = "live" AND [provider] = "paddle" AND [provider_path] = "redirect";
+# Rev 6 (whop-redirect-302, 2026-12-12): whop rows reach the redirect branch (302) and no earlier gate, so the Whop redirect Location
+#   and the consent_not_carried report (buyer_consent=checked on a rail whose checkout link does not carry consent) are pairwise-covered.
+#   Earlier Whop rows all answered 403 or 500 before the redirect and covered no redirect behaviour. The gating rows stay covered by the other providers.
+#   Whop sandbox rows need the sandbox switch on, the I1 identity match, and a non-production deployment (sandbox_open); live rows use the live host.
+IF [provider] = "whop" THEN [provider_path] = "redirect" AND [buyer_country] <> "non_us" AND [buyer_email] <> "invalid" AND [product_state] = "active_rail" AND [checkout_mode] <> "gated";
+IF [provider] = "whop" AND [creator_kind] = "creator" THEN [decision] IN {"given", "resolved_by_set"};
+IF [provider] = "whop" AND [checkout_mode] = "sandbox" THEN [sandbox_flag] = "true" AND [sandbox_identity] = "matches" AND [vercel_env] IN {"preview", "development", "unset_node_test"} AND [rail_mode] = "sandbox";
+IF [provider] = "whop" AND [checkout_mode] = "live" THEN [rail_mode] = "live";

@@ -82,7 +82,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
   for (const m of MIGRATIONS) await db.exec(m);
-}, 30_000);
+});
 
 describe("house title launch: consents skipped, pinned release required", () => {
   beforeEach(reset);

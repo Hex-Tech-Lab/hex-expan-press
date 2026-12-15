@@ -365,7 +365,10 @@ export const ErrorObservabilityRule: IRule = {
           // such as "Sentry. unavailable" silence the rule on a catch that swallows the error.
           const hasObservability = block.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
             const callee = call.getExpression().getText();
-            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.');
+            // reportPaymentFault is the project's fault reporter: it writes the console line and sends the error to Sentry
+            // (payments/src/fault_reporter.ts), so a catch that calls it is observed. Only the bare imported name counts: a
+            // suffix test let notReportPaymentFault() or service.reportPaymentFault() silence the rule (cubic, PR 170).
+            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.') || callee === 'reportPaymentFault';
           });
 
           if (

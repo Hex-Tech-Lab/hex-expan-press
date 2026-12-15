@@ -176,3 +176,40 @@ describe("delivery under the webhook budget", () => {
     expect(links).toHaveLength(0);
   });
 });
+
+// CI flake on PR 175 (job 151072582354): the request signal fired while budgetLeftMs still read 1, so a stalled pre-send lookup
+// surfaced as a plain abort instead of DeliveryPendingError. The signal now fires only once the deadline has passed.
+describe("requestSignal fires only after its deadline", () => {
+  it("budgetLeftMs reads 0 whenever the request signal has fired", async () => {
+    const { requestSignal, budgetLeftMs } = await import("../src/webhook_budget");
+    for (let i = 0; i < 40; i++) {
+      const deadlineAt = Date.now() + 2 + (i % 5);
+      const signal = requestSignal(deadlineAt)!;
+      const leftAtAbort = await new Promise<number>((resolve) => signal.addEventListener("abort", () => resolve(budgetLeftMs(deadlineAt)), { once: true }));
+      expect(leftAtAbort).toBe(0);
+    }
+  });
+
+  // cubic P2 (PR 175): the timer runs on the monotonic clock, the budget on the wall clock. If the wall clock steps back after the
+  // signal is armed, a fixed timer fires with budget still left. The signal must wait until budgetLeftMs reads 0.
+  it("a wall clock that steps back after arming does not fire the signal early", async () => {
+    const { requestSignal, budgetLeftMs } = await import("../src/webhook_budget");
+    const realNow = Date.now.bind(Date);
+    const deadlineAt = realNow() + 5;
+    const signal = requestSignal(deadlineAt)!;
+    const stepBackMs = 30;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() - stepBackMs);
+    try {
+      const leftAtAbort = await new Promise<number>((resolve) => signal.addEventListener("abort", () => resolve(budgetLeftMs(deadlineAt)), { once: true }));
+      expect(leftAtAbort).toBe(0);
+      expect((signal.reason as DOMException).name).toBe("TimeoutError");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("no deadline means no signal", async () => {
+    const { requestSignal } = await import("../src/webhook_budget");
+    expect(requestSignal(undefined)).toBeUndefined();
+  });
+});
