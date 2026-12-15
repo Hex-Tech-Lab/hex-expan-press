@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD } from "../route";
 import { checkoutUrlProblem } from "../checkout-helpers";
-import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem } from "../sandbox-origin";
+import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, pageRequestHost, sandboxOriginProblem } from "../sandbox-origin";
 import { routeTestProvider } from "./support/test_routing";
 
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
-const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null }));
+const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null, paddle: "sandbox" as "sandbox" | "live" | null }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
@@ -40,9 +40,9 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     isEnabledPaymentProvider: (name: string) => name === "whop" || actual.isEnabledPaymentProvider(name),
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      if (name !== "whop") return real;
-      const mode = providerMode.whop ?? undefined;
-      return real ? { ...real, provider_mode: mode } : { route: "whop", provider_mode: mode };
+      if (name !== "whop" && name !== "paddle") return real;
+      const mode = (name === "whop" ? providerMode.whop : providerMode.paddle) ?? undefined;
+      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
     },
   };
 });
@@ -187,6 +187,16 @@ describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only
     }
   });
 
+  // Review (PR 174): the host-only allowlist accepted these. The route must refuse them whole: 403, no redirect, no order.
+  it.each([
+    { label: "HTTP", url: "http://sandbox.whop.com/checkout/plan_x" },
+    { label: "nonstandard port", url: "https://sandbox.whop.com:444/checkout/plan_x" },
+  ])("refuses a $label sandbox checkout URL on pay-test", async ({ url }) => {
+    adminModule.mockAdminClient = adminClient("sandbox", url);
+    const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
+    expectSandboxRefusal(res, "live_checkout_url_on_sandbox_origin");
+  });
+
   it("serves a sandbox product on a sandbox-mode provider with a sandbox rail (302 to the sandbox checkout)", async () => {
     adminModule.mockAdminClient = adminClient("sandbox", SANDBOX_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
@@ -233,6 +243,24 @@ describe("sandboxOriginProblem", () => {
     expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "not a url")).toBe("live_checkout_url_on_sandbox_origin");
     expect(sandboxOriginProblem("pay.expanpress.com", "live", "whop", "https://whop.com/checkout/plan_x")).toBeNull();
   });
+
+  it("requires https on the default port: insecure scheme, a nonstandard port and userinfo tricks are refused", () => {
+    providerMode.whop = "sandbox";
+    for (const url of [
+      "http://sandbox.whop.com/checkout/plan_x",
+      "https://sandbox.whop.com:444/checkout/plan_x",
+      "https://sandbox.whop.com.evil.example/checkout/plan_x",
+      "https://sandbox-books.whop.com/checkout/plan_x",
+      "https://sandbox.whop.com@evil.example/checkout/plan_x",
+    ]) {
+      expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", url), url).toBe("live_checkout_url_on_sandbox_origin");
+    }
+  });
+
+  it("accepts an explicit default port, since WHATWG URL normalises :443 to the default", () => {
+    providerMode.whop = "sandbox";
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "whop", "https://sandbox.whop.com:443/checkout/plan_x")).toBeNull();
+  });
 });
 
 describe("checkoutRequestHost", () => {
@@ -246,5 +274,52 @@ describe("checkoutRequestHost", () => {
     expect(at("pay.expanpress.com", { "x-forwarded-host": "pay-test.expanpress.com, pay.expanpress.com" })).toBe(SANDBOX_CHECKOUT_HOST);
     expect(at(SANDBOX_CHECKOUT_HOST, { host: "pay.expanpress.com", "x-forwarded-host": "pay.expanpress.com" })).toBe(SANDBOX_CHECKOUT_HOST);
     expect(at("pay.expanpress.com", { host: "pay.expanpress.com", "x-forwarded-host": "evil-pay-test.expanpress.com" })).toBe("pay.expanpress.com");
+  });
+});
+
+// PR 178 review: the checkout page and the route must resolve the same host for the same headers, or the page can offer a form the
+// route refuses (or the reverse). In production the request URL's host is the Host header, so the page's header-only rule and the
+// route's URL-plus-headers rule agree on every case below. Each case is run through both resolvers.
+describe("forwarded-host parity: the page and the route resolve the same host", () => {
+  const cases: Array<[string, string, Record<string, string>]> = [
+    ["pay-test Host alone", SANDBOX_CHECKOUT_HOST, {}],
+    ["live Host, pay-test x-forwarded-host", "pay.expanpress.com", { "x-forwarded-host": SANDBOX_CHECKOUT_HOST }],
+    ["pay-test Host with explicit port, live x-forwarded-host", `${SANDBOX_CHECKOUT_HOST}:443`, { "x-forwarded-host": "pay.expanpress.com" }],
+    ["pay-test second in a forwarded list", "pay.expanpress.com", { "x-forwarded-host": `pay.expanpress.com, ${SANDBOX_CHECKOUT_HOST}` }],
+    ["live Host and live x-forwarded-host", "pay.expanpress.com", { "x-forwarded-host": "pay.expanpress.com" }],
+    ["lookalike x-forwarded-host", "pay.expanpress.com", { "x-forwarded-host": "evil-pay-test.expanpress.com" }],
+    ["upper case with trailing dot", "PAY-TEST.expanpress.com.", {}],
+    ["another host, no forwarded header", "preview.expanpress.vercel.app", {}],
+  ];
+  it.each(cases)("%s", (_name, host, headers) => {
+    const route = checkoutRequestHost(checkoutRequest(host, headers));
+    const page = pageRequestHost(host, headers["x-forwarded-host"] ?? null);
+    expect(page).toBe(route);
+  });
+
+  // The one asymmetry: the route also reads the parsed URL, and the page has only headers. When the URL names pay-test but Host does
+  // not, the route is stricter and refuses. The page cannot see the URL, so the route's answer is the authoritative one.
+  it("the route is stricter when only the parsed URL names pay-test", () => {
+    const urlOnly = new NextRequest(`https://${SANDBOX_CHECKOUT_HOST}/api/billing/checkout?product=${PID}`, {
+      headers: { host: "pay.expanpress.com" },
+    });
+    expect(checkoutRequestHost(urlOnly)).toBe(SANDBOX_CHECKOUT_HOST);
+    expect(pageRequestHost("pay.expanpress.com", null)).toBe("pay.expanpress.com");
+  });
+});
+
+// PR 178 review F-01 (P2): Paddle is absent from the sandbox host allowlist by decision, not by omission. Its checkout is the merchant's
+// own default payment link, so there is no fixed sandbox host to allowlist, and a merchant domain cannot prove sandbox. Fail closed.
+describe("Paddle on pay-test: no fixed sandbox host, so every Paddle URL is refused (fail closed)", () => {
+  it("refuses a Paddle merchant-domain link even when Paddle is in sandbox mode", () => {
+    providerMode.paddle = "sandbox";
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "paddle", "https://shop.example.com/buy/pri_1?_ptxn=txn_1"))
+      .toBe("live_checkout_url_on_sandbox_origin");
+  });
+
+  it("refuses a Paddle link on the sandbox-buy host that the earlier allowlist carried", () => {
+    providerMode.paddle = "sandbox";
+    expect(sandboxOriginProblem(SANDBOX_CHECKOUT_HOST, "sandbox", "paddle", "https://sandbox-buy.paddle.com/checkout/txn_1"))
+      .toBe("live_checkout_url_on_sandbox_origin");
   });
 });

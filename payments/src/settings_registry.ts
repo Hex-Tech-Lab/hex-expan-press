@@ -2582,14 +2582,20 @@ export function reportAbsentBookingKey(key: BookingKey): void {
 
 /** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
  *  invalid URL refuses. Same exact-host shape as the Creem test-database check (creem_test_database_ref). */
+/** The production Supabase project ref. Sandbox never books against it, whatever I1 is configured to. This is the one universal
+ *  refusal that replaces the deployment-level guard (ADR-0078 Decision 5b (PR #180)). It is a constant, so a misconfigured I1 cannot open it. */
+export const PRODUCTION_SUPABASE_REF = "hywqftbcjhfjegypzpzd";
+
 export function sandboxDatabaseMatches(ref: string): boolean {
   const expected = ref.trim();
   if (expected === "") return false;
+  if (expected === PRODUCTION_SUPABASE_REF) return false;
   const supabaseUrl = process.env.SUPABASE_URL;
   if (!supabaseUrl) return false;
   try {
     // https only, with no port and no userinfo: the service key must never travel in cleartext or to a look-alike authority.
     const u = new URL(supabaseUrl);
+    if (u.hostname === `${PRODUCTION_SUPABASE_REF}.supabase.co`) return false;
     return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
   } catch (err) {
     // Not reported here: the refused booking is reported once at the seam that refuses it, so one refusal is one Sentry event
@@ -2606,34 +2612,22 @@ export function supabaseUrlInvalid(): boolean {
   return typeof v === "string" && v !== "" && !URL.canParse(v);
 }
 
-/** True only for a deployment that is production by its own declaration. Used as a refusal, never as a grant: a sandbox sale is
- *  refused here even when S2 and I1 say yes. VERCEL_ENV=production, or NODE_ENV=production outside Vercel. */
-export function isProductionDeployment(): boolean {
-  // Fail closed: only the two names that are clearly not production (preview, development) count as non-production.
-  // Any other VERCEL_ENV value, including a casing typo such as "Production", is treated as production for this refusal.
-  const v = process.env.VERCEL_ENV;
-  if (v !== undefined && v !== "") return v !== "preview" && v !== "development";
-  return process.env.NODE_ENV === "production";
-}
-
-/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, a production deployment, no registered sandbox
- *  database ref, or an I1 mismatch. Null when sandbox booking is allowed. Checked in bookingAllowed's order, so the first failing
- *  condition is the one named. */
-export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_refused_production" | "sandbox_database_unset" | "sandbox_database_mismatch";
+/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, no registered sandbox database ref, or an I1
+ *  mismatch (including the production ref). Null when sandbox booking is allowed. Checked in bookingAllowed's order. */
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_database_unset" | "sandbox_database_production" | "sandbox_database_mismatch";
 export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
   if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
-  if (isProductionDeployment()) return "sandbox_refused_production";
   if (switches.sandboxDatabaseRef.trim() === "") return "sandbox_database_unset";
+  if (switches.sandboxDatabaseRef.trim() === PRODUCTION_SUPABASE_REF) return "sandbox_database_production";
   if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
   return null;
 }
 
-/** The single booking rule (spec section 3). Unknown or missing mode refuses. Sandbox needs S2 and I1, and is refused on any
- *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
- *  and S2 is sandbox-only. */
+/** The single booking rule (ADR-0078). Unknown or missing mode refuses. Sandbox needs S2 and I1 and a database that is not the
+ *  production ref. Mode is never inferred from the deployment. Live needs S3 only. */
 export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
   // Pure: no event is sent from here. The refusal seam reports, once (absentBookingKey and reportAbsentBookingKey).
-  if (mode === "sandbox") return switches.sandboxCheckoutEnabled && !isProductionDeployment() && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
+  if (mode === "sandbox") return switches.sandboxCheckoutEnabled && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
   if (mode === "live") return switches.liveBookingEnabled;
   return false;
 }

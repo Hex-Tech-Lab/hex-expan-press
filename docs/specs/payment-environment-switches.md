@@ -31,7 +31,7 @@ Three explicit registry switches, all default **off**, plus one identity check.
 
 How values reach each environment: an env var wins when set, because Vercel sets env per environment. Otherwise the `global.json` value, which production does not deploy. Otherwise off. The env names are `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` (S2), `PAYMENTS_LIVE_BOOKING_ENABLED` (S3) and `PAYMENTS_SANDBOX_DATABASE_REF` (I1), defined as `BOOKING_ENV_VARS` in `payments/src/settings_registry.ts`. A boolean env must be exactly `true` or `false`; any other value is off and is logged. The inline defaults are all off. A missing value is off. Nothing is inferred from `VERCEL_ENV`, `NODE_ENV` or the host name.
 
-Production guard (added during the build, a refusal only, never a grant): a sandbox sale is refused when `VERCEL_ENV=production`, or when `NODE_ENV=production` with `VERCEL_ENV` unset (`isProductionDeployment()`). It can only block a booking, so it cannot open one. It keeps the old protection that the switch design had dropped, and it is a decision the founder can reverse.
+Production guard: removed by ADR-0078. The deployment never refuses a sandbox sale. The production protection is the constant `PRODUCTION_SUPABASE_REF` in `payments/src/settings_registry.ts`, which refuses sandbox whatever I1 names, and I1 itself, which requires `SUPABASE_URL` to match the registered test ref exactly.
 
 Rules, in order, for booking a sale:
 
