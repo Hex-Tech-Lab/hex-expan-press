@@ -58,9 +58,6 @@ function missingSettingsLevel(): "error" | "warning" {
   return isProductionRuntime() ? "error" : "warning";
 }
 
-/** Reads a settings file across candidate directories. If any candidate exists but cannot be
- *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
- *  fall back to a secondary copy). */
 /** True when a directory entry exists at p, even if its target is gone (a dangling symlink). */
 function entryExists(candidatePath: string): boolean {
   // throwIfNoEntry: false returns undefined for an absent entry. Any other lstat error (for example EACCES on the parent) still throws,
@@ -68,6 +65,9 @@ function entryExists(candidatePath: string): boolean {
   return lstatSync(candidatePath, { throwIfNoEntry: false }) !== undefined;
 }
 
+/** Reads a settings file across candidate directories. If any candidate exists but cannot be
+ *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
+ *  fall back to a secondary copy). */
 function readRegistryResult(name: string): RegistryRead {
   const fromEnv = readRegistryEnv(name);
   if (fromEnv) return fromEnv;

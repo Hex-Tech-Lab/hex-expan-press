@@ -47,7 +47,7 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
     try {
       Sentry.captureException(asError, {
         level: "error",
-        tags: { area: "fault_reporter" },
+        tags: { area: "fault_reporter", original_area: context.area },
       });
     } catch {
       // Sentry failed too. The console line above is the last trace, so this path still does not throw.

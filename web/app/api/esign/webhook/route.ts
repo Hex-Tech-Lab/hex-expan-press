@@ -150,8 +150,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
     // A terminal reject is a 4xx other than 401: it is quarantined below and Firma stops retrying it, so it is an error. The
     // classification reads the status only. It relies on the e-sign adapter contract: an unverified sender is rejected with httpStatus
-    // 401 (firma.adapter.ts), and a 400 is returned only after the signature verified. The factory's no-adapter fallback has no
-    // httpStatus (esign.factory.ts), so it is answered 400 here. A 401 is an unverified sender, is not quarantined, and stays a warning.
+    // 401 (firma.adapter.ts), and a 400 is returned only after the signature verified. The factory's no-adapter fallback also answers
+    // 401 (esign.factory.ts). A 401 is an unverified sender, is not quarantined, and stays a warning.
     const terminal = status >= 400 && status < 500 && status !== 401;
     // Every fault is reported, never only logged. A 5xx is an incident (retryable: Firma retries it). A terminal 4xx is an
     // error (see above). A 401 is a warning.

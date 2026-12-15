@@ -57,7 +57,7 @@ mv "$TMP" "$ENV_FILE"
 trap - EXIT
 chmod 600 "$ENV_FILE"
 echo "Saved $API_VAR_NAME to $ENV_FILE (value not shown)."
-if [[ -n "$(rg -N "^${SIGNING_VAR_NAME}=" "$ENV_FILE" || true)" ]]; then
+if grep -q "^${SIGNING_VAR_NAME}=" "$ENV_FILE"; then
   echo "$SIGNING_VAR_NAME is set in $ENV_FILE (value not shown)."
 else
   echo "$SIGNING_VAR_NAME skipped: run this script again when the webhook exists to add it."
