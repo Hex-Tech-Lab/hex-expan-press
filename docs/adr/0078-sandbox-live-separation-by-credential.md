@@ -11,11 +11,13 @@ Pre-launch, pre-KYC. We will need to test live functionality while live sales ru
 
 ## Decision
 
-1. **Mode follows the provider credential.** A sale is `live` when it arrives through live provider credentials and endpoints, and `sandbox` when it arrives through sandbox credentials and endpoints. `providerMode` on the sale event is the record of that choice. Nothing else selects the mode.
+1. **Mode follows the provider credential.** A sale is `live` when it arrives through live provider credentials and endpoints, and `sandbox` when it arrives through sandbox credentials and endpoints. `providerMode` on the sale event is the record of that choice. Nothing else selects the mode. Each webhook derives its mode from the credential or endpoint that authenticated it, never from payload flags, registry settings or `PADDLE_ENVIRONMENT`.
 2. **Naming.** Credentials are named per provider and mode, for example `<PROVIDER>_LIVE_*` and `<PROVIDER>_SANDBOX_*`. The provider issues each key to us. We choose the names and the storage.
 3. **Two databases, one each.** Production deployments use the production database. Sandbox traffic is handled only by the sandbox deployment (`hex-pay-sandbox`), which uses the test database (`hex-expan-test`). A deployment has exactly one `SUPABASE_URL`. No deployment reads both.
 4. **The deployment guard is removed.** `isProductionDeployment()` stops being a refusal condition. It must not be used to decide the mode.
-5. **Guards that replace it.** (a) Sandbox books only when I1 matches the test ref exactly (fail-closed, unchanged). (b) A test must prove that a sandbox sale is refused when `SUPABASE_URL` is the production ref, with `VERCEL_ENV` unset, `preview` or `production`. (c) Production holds no sandbox provider credentials and no sandbox database ref; check 5 enforces this. (d) Each provider's sandbox webhook endpoint and secret are separate from live ones and point only at the sandbox deployment.
+5. **Guards that replace it.** (a) Sandbox books only when I1 matches the test ref exactly (fail-closed, unchanged). (b) The guard rejects the known production ref by a constant in code, independent of the configured sandbox ref. A test enables S2, sets I1 to the test ref, sets `SUPABASE_URL` to the production ref, and asserts refusal for each `VERCEL_ENV` value: unset, `preview`, `development` and `production`. (c) Production holds no sandbox provider credentials and no sandbox database ref; check 5 enforces this by variable name. (d) Each provider's sandbox webhook endpoint and secret are separate from live ones and point only at the sandbox deployment. (e) Sandbox provider credentials are scoped to the sandbox project and to trusted branches only. Preview deployments of untrusted or fork pull requests receive no sandbox credentials.
+
+**Implementation status:** not yet done in code. `bookingAllowed` and Paddle's sandbox environment check still refuse sandbox on production-labelled deployments (`payments/src/settings_registry.ts`, `isProductionDeployment()`). Removing them is the implementation task under this ADR.
 6. **Sandbox switch S2 stays per deployment.** S2 (`PAYMENTS_SANDBOX_CHECKOUT_ENABLED`) and I1 are set on the sandbox deployment only. Production leaves both unset.
 7. **Live switch S3 stays per deployment.** `PAYMENTS_LIVE_BOOKING_ENABLED` is set on production; it is off on the sandbox deployment.
 
@@ -26,6 +28,7 @@ Pre-launch, pre-KYC. We will need to test live functionality while live sales ru
 - **Sandbox** builds the same commit from `main` so the two stay in step, and points at the test database.
 - **Review deployments.** Every branch or pull request gets a Vercel preview deployment automatically. Test a change there, against the test database, through the sandbox project. Stable per-branch URLs are provided by Vercel's git branch aliases; the exact alias behaviour on this account is to be verified before relying on it.
 - **Promotion.** A tested deployment is promoted to production, or the merge to `main` builds production. Verify on this account whether promotion of an existing preview is available and seamless, before adopting it as the release path.
+- **Release gate.** A change reaches production only after its sandbox run passes. A merge to `main` must not build production ahead of that result. How this is enforced (branch protection, required check, or deployment gate) is to be chosen and verified before the first release under this ADR.
 - **Settings differ only in environment variables.** Code does not differ between the two projects.
 
 ## Consequences / Tradeoffs
