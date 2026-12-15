@@ -238,6 +238,46 @@ export const SchemaContractRule: Rule = {
       return methods;
     }
 
+    // Strict required bases (z.number(), z.string(), ...) reject a missing value at the type level, before any
+    // .refine() runs, so a refinement on them adds no new rejection path for absent input.
+    const STRICT_REQUIRED_BASES = new Set([
+      'number', 'string', 'boolean', 'bigint', 'date', 'literal', 'enum', 'nativeEnum', 'array', 'object',
+    ]);
+    // The schema constructor at the root of a chain, e.g. 'number' for z.number().finite().refine(...).
+    // Methods that run before .refine(): the inner chain only, e.g. ['refine', 'nullish', 'string'] for z.string().nullish().refine(...).
+    const preRefineMethods = (callExpr: import("ts-morph").CallExpression): { name: string; args: string[] }[] => {
+      const methods: { name: string; args: string[] }[] = [];
+      // `invoker` is the call whose callee is `expr`, so its arguments belong to that method (e.g. the z.undefined() in .or(z.undefined())).
+      let invoker: import("ts-morph").CallExpression = callExpr;
+      let expr = callExpr.getExpression();
+      let depth = 0;
+      while (Node.isPropertyAccessExpression(expr) && depth < 15) {
+        methods.push({ name: expr.getName(), args: invoker.getArguments().map((a) => a.getText()) });
+        const obj = expr.getExpression();
+        if (!Node.isCallExpression(obj)) break;
+        invoker = obj;
+        expr = obj.getExpression();
+        depth++;
+      }
+      return methods;
+    };
+
+    const chainBaseName = (callExpr: import("ts-morph").CallExpression): string | null => {
+      const MAX_CHAIN_DEPTH = 15;
+      let expr: import("ts-morph").Node = callExpr.getExpression();
+      let depth = 0;
+      while (Node.isPropertyAccessExpression(expr) && depth < MAX_CHAIN_DEPTH) {
+        const obj = expr.getExpression();
+        if (Node.isCallExpression(obj)) {
+          expr = obj.getExpression();
+          depth++;
+          continue;
+        }
+        return Node.isIdentifier(obj) && obj.getText() === 'z' ? expr.getName() : null;
+      }
+      return null;
+    };
+
     source.forEachDescendant((node) => {
       if (Node.isCallExpression(node)) {
         const expr = node.getExpression();
@@ -253,7 +293,19 @@ export const SchemaContractRule: Rule = {
           // .default() provides the same protection as .optional() — if a field
           // has a default, missing input is handled without rejecting the request.
           const hasGuarantee = chainMethods.includes('optional') || chainMethods.includes('default');
-          if (!hasGuarantee) {
+          const base = chainBaseName(node);
+          // Only the methods BEFORE .refine() decide what the refine receives. A step there that lets an absent value reach
+          // the refine voids the strict-base exemption: nullish/nullable (null or undefined pass through), catch (the fallback,
+          // e.g. '', reaches the refine) and or (z.undefined() branch lets undefined through). Verified against zod 4.6.6:
+          // z.string().catch('').refine(fn) runs fn with '' on absent input; z.string().or(z.undefined()).refine(fn) runs it with
+          // undefined. Wrappers after .refine() (zod short-circuits) and transform or pipe (the refine never sees an absent value
+          // through them) keep the exemption.
+          // .or() only admits absence when a branch is undefined, null or void; .or(z.string()) rejects absent input before refine.
+          const acceptsAbsent = preRefineMethods(node).some((m) =>
+            m.name === 'nullish' || m.name === 'nullable' || m.name === 'catch' ||
+            (m.name === 'or' && m.args.some((a) => /^z\.(undefined|null|void)\(\)$/.test(a))));
+          const strictRequired = base !== null && STRICT_REQUIRED_BASES.has(base) && !acceptsAbsent;
+          if (!hasGuarantee && !strictRequired) {
             findings.push({
               file: filePath,
               severity: "critical",
