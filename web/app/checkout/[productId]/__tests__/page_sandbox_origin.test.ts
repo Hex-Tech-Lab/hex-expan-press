@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchCheckoutProduct } from "../../../../src/components/storefront/storefront";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import CheckoutPage from "../page";
 
 // On pay-test the checkout route refuses a rail whose provider is not in sandbox mode or whose URL is not on that provider's own
@@ -7,6 +8,7 @@ import CheckoutPage from "../page";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 vi.mock("../../../../src/components/storefront/buyer-email-step", () => ({ BuyerEmailStep: "BuyerEmailStep" }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }) }));
 
@@ -54,6 +56,7 @@ const render = () => CheckoutPage({ params: Promise.resolve({ productId: "p1" })
 
 beforeEach(() => {
   vi.mocked(fetchCheckoutProduct).mockReset();
+  vi.mocked(reportPaymentFault).mockClear();
   vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", SANDBOX_REF);
   vi.stubEnv("SUPABASE_URL", `https://${SANDBOX_REF}.supabase.co`);
@@ -86,6 +89,29 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     live.product = { ...live.product, checkout_mode: "live" };
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
     expect(formCount((await render()) as unknown as Node)).toBe(0);
+  });
+
+  // PR 178 review (Sourcery): suppressing the form for a live product that has usable rails must be reported, as the route reports
+  // its refusal. Without this the buyer sees no form and no operator sees a fault.
+  it("reports the product-level refusal when it suppresses a live product that has usable rails on pay-test", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    await render();
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "billing.checkout", tags: expect.objectContaining({ path: "live_product_on_sandbox_origin" }) }),
+    );
+  });
+
+  it("does not report the suppression when there is no usable rail (the no-rail report covers it)", async () => {
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    live.usableRails = [];
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    await render();
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 
   it("still shows the form for the same live product on the live origin (pay)", async () => {

@@ -116,4 +116,32 @@ describe('zod 4 absent-input behavior that SchemaContractRule depends on', () =>
     expect(received).toBeUndefined();
     expect(result.success).toBe(true);
   });
+
+  // Sourcery (PR 178): z.coerce.* coerces the omitted value instead of rejecting it, so the root union's refine runs.
+  test('a z.coerce.string() union member accepts an omitted field, so the refine runs', () => {
+    let called = false;
+    z.object({
+      x: z.union([z.coerce.string(), z.number()]).refine(() => { called = true; return true; }),
+    }).safeParse({});
+    expect(called).toBe(true);
+  });
+
+  // Found while triaging PR 178: a chained or(undefined) makes the nested branch admit the omitted value.
+  test('a nested z.string().or(z.undefined()) branch admits the omitted field, so the refine runs', () => {
+    let received: unknown = 'not-called';
+    z.object({
+      x: z.number().or(z.string().or(z.undefined())).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBeUndefined();
+  });
+
+  // Sourcery (PR 178): a const prefault branch substitutes its parsing fallback for the omitted value.
+  test('a prefault or-branch substitutes its fallback for the omitted field, so the refine receives the fallback', () => {
+    let received: unknown = 'not-called';
+    const p = z.string().prefault('x');
+    z.object({
+      x: z.string().or(p).refine((v) => { received = v; return true; }),
+    }).safeParse({});
+    expect(received).toBe('x');
+  });
 });

@@ -20,6 +20,7 @@ import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, paymentProviderDisplayName, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
 /**
@@ -83,8 +84,19 @@ export default async function CheckoutPage({
   const h = await headers();
   const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
   let railsForView = usableRails;
-  if (sandboxOriginProblem(host, p.checkout_mode) !== null) {
+  const productOriginProblem = sandboxOriginProblem(host, p.checkout_mode);
+  if (productOriginProblem !== null) {
     railsForView = [];
+    // The route refuses this product on every request, so the form is suppressed here. A suppressed form that had usable rails would
+    // otherwise fail silently for the buyer, so it is reported as the route reports its refusal (PR 178 review). With no usable rail,
+    // the no-rail report below already covers it, so it is not reported twice.
+    if (usableRails.length > 0) {
+      reportPaymentFault(new Error(`checkout page suppressed: ${productOriginProblem} for product '${productId}'`), {
+        area: "billing.checkout",
+        level: "error",
+        tags: { path: productOriginProblem, surface: "checkout_page" },
+      });
+    }
   } else if (sandboxBookable) {
     railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
   }
