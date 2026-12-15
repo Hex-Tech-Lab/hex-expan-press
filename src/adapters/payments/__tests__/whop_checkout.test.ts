@@ -1,0 +1,133 @@
+// whop_checkout.ts: the Whop checkout configuration that carries the buyer's consent (F-1 on PR #171). No network: the Whop calls
+// are injected, and the fault reporter is spied on so each refusal is seen.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const reportFaultMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../payments/src/fault_reporter.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../../payments/src/fault_reporter.ts")>();
+  return { ...real, reportPaymentFault: reportFaultMock };
+});
+
+const { GLOBAL } = await import("../../../../payments/src/settings_registry.ts");
+const { createWhopConsentCheckout, isWhopPurchaseUrl, sdkWhopCheckoutApi, whopPlanIdFromUrl, whopRailRefFromUrl } = await import(
+  "../whop_checkout.ts"
+);
+type Api = import("../whop_checkout.ts").WhopCheckoutApi;
+
+const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
+const KEY = GLOBAL.delivery.buyer_consent_metadata_key;
+const BUDGET = GLOBAL.payments.whop_checkout_timeout_ms;
+// A frozen clock: with Date.now a millisecond can pass between the deadline and the call, so the budget would not be exact.
+const FROZEN = () => 1_000;
+
+function api(overrides: Partial<Api> = {}): Api & { create: ReturnType<typeof vi.fn>; retrieve: ReturnType<typeof vi.fn> } {
+  return {
+    create: vi.fn(async () => ({ purchase_url: "https://whop.com/checkout/ch_new1" })),
+    retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url: "https://expanpress.com/books/duane/thanks" })),
+    ...overrides,
+  } as never;
+}
+
+const refusals = () => reportFaultMock.mock.calls.filter(([, ctx]) => ctx?.tags?.path === "consent_checkout_refused");
+
+beforeEach(() => reportFaultMock.mockClear());
+
+describe("whopRailRefFromUrl / whopPlanIdFromUrl", () => {
+  it("reads a plan or a checkout configuration from the last path segment, and nothing else", () => {
+    expect(whopRailRefFromUrl("https://whop.com/checkout/plan_abc123")).toEqual({ kind: "plan", id: "plan_abc123" });
+    expect(whopRailRefFromUrl("https://whop.com/checkout/ch_XYZ9/")).toEqual({ kind: "configuration", id: "ch_XYZ9" });
+    expect(whopRailRefFromUrl("https://whop.com/checkout/prod_live")).toBeNull();
+    expect(whopRailRefFromUrl("not a url")).toBeNull();
+    expect(whopPlanIdFromUrl("https://whop.com/checkout/plan_abc123")).toBe("plan_abc123");
+    expect(whopPlanIdFromUrl("https://whop.com/checkout/ch_XYZ9")).toBeNull();
+  });
+});
+
+describe("isWhopPurchaseUrl", () => {
+  it("accepts https on whop.com or a subdomain only", () => {
+    expect(isWhopPurchaseUrl("https://whop.com/checkout/ch_1")).toBe(true);
+    expect(isWhopPurchaseUrl("https://sandbox.whop.com/checkout/ch_1")).toBe(true);
+    expect(isWhopPurchaseUrl("http://whop.com/checkout/ch_1")).toBe(false);
+    expect(isWhopPurchaseUrl("https://evilwhop.com/checkout/ch_1")).toBe(false);
+    expect(isWhopPurchaseUrl("https://whop.com.evil.io/x")).toBe(false);
+    expect(isWhopPurchaseUrl("https://user:pw@whop.com/x")).toBe(false);
+    expect(isWhopPurchaseUrl("")).toBe(false);
+    expect(isWhopPurchaseUrl(null)).toBe(false);
+  });
+});
+
+describe("createWhopConsentCheckout", () => {
+  it("creates a configuration on the plan with the consent and the product id as metadata", async () => {
+    const whop = api();
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", consent: true, productId: PID }, whop, FROZEN);
+    expect(out).toEqual({ ok: true, url: "https://whop.com/checkout/ch_new1", planId: "plan_abc" });
+    expect(whop.retrieve).not.toHaveBeenCalled();
+    expect(whop.create).toHaveBeenCalledWith({ variant_id: "plan_abc", metadata: { [KEY]: "true", product_id: PID } }, BUDGET);
+    expect(refusals()).toHaveLength(0);
+  });
+
+  it("reads a ch_ rail back from Whop and keeps its plan, account and https redirect", async () => {
+    const whop = api();
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop, FROZEN);
+    expect(out).toMatchObject({ ok: true, planId: "plan_abc" });
+    expect(whop.retrieve).toHaveBeenCalledWith("ch_rail1", BUDGET);
+    expect(whop.create).toHaveBeenCalledWith(
+      { variant_id: "plan_abc", account_id: "biz_1", redirect_url: "https://expanpress.com/books/duane/thanks", metadata: { [KEY]: "true", product_id: PID } },
+      BUDGET,
+    );
+  });
+
+  it("does not copy a non-https redirect from the rail's configuration", async () => {
+    const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: null, redirect_url: "http://example.com" })) });
+    await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
+    expect(whop.create.mock.calls[0]?.[0]).toEqual({ variant_id: "plan_abc", metadata: { [KEY]: "true", product_id: PID } });
+  });
+
+  it("shares one time budget between the read and the create, and refuses when the read used it all", async () => {
+    let t = 1_000;
+    const now = () => t;
+    const slowRead = api({ retrieve: vi.fn(async () => { t += 400; return { variant: { id: "plan_abc" } }; }) });
+    await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, slowRead, now);
+    expect(slowRead.create.mock.calls[0]?.[1]).toBe(BUDGET - 400);
+
+    t = 1_000;
+    const spentRead = api({ retrieve: vi.fn(async () => { t += BUDGET; return { variant: { id: "plan_abc" } }; }) });
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, spentRead, now);
+    expect(out).toMatchObject({ ok: false });
+    expect(spentRead.create).not.toHaveBeenCalled();
+    expect(refusals()).toHaveLength(1);
+  });
+
+  it.each([
+    ["a rail link that names no plan or configuration", "https://whop.com/checkout/prod_live", api()],
+    ["a configuration with no plan", "https://whop.com/checkout/ch_rail1", api({ retrieve: vi.fn(async () => ({ variant: null })) })],
+    ["a purchase_url on another host", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => ({ purchase_url: "https://evil.example/pay" })) })],
+    ["no purchase_url", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => ({})) })],
+    ["a create that throws (timeout)", "https://whop.com/checkout/plan_abc", api({ create: vi.fn(async () => { throw Object.assign(new Error("secret detail"), { name: "TimeoutError" }); }) })],
+    ["a read that throws", "https://whop.com/checkout/ch_rail1", api({ retrieve: vi.fn(async () => { throw new Error("boom"); }) })],
+  ])("refuses, reports and never throws on %s", async (_label, railUrl, whop) => {
+    const out = await createWhopConsentCheckout({ railUrl, consent: true, productId: PID }, whop);
+    expect(out.ok).toBe(false);
+    expect(refusals()).toHaveLength(1);
+    const [err, ctx] = refusals()[0] ?? [];
+    expect(ctx).toMatchObject({ area: "whop.checkout", level: "error" });
+    // The SDK error message can echo request details, so only the error name is reported.
+    expect((err as Error).message).not.toContain("secret detail");
+  });
+});
+
+describe("sdkWhopCheckoutApi", () => {
+  it("refuses when a registry value or the key is missing, and never falls back", () => {
+    expect(sdkWhopCheckoutApi(undefined)).toMatchObject({ ok: false });
+    const base = { api_key_env: "WHOP_UNIT_KEY_UNSET_123", provider_mode: "sandbox", base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1" } };
+    expect(sdkWhopCheckoutApi(base as never)).toEqual({ ok: false, reason: "missing WHOP_UNIT_KEY_UNSET_123" });
+    vi.stubEnv("WHOP_UNIT_KEY_UNSET_123", "unit-key");
+    try {
+      expect(sdkWhopCheckoutApi({ ...base, provider_mode: "other" } as never)).toMatchObject({ ok: false });
+      expect(sdkWhopCheckoutApi({ ...base, base_urls: {} } as never)).toMatchObject({ ok: false });
+      expect(sdkWhopCheckoutApi(base as never)).toMatchObject({ ok: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

@@ -17,7 +17,7 @@ create table if not exists public.payment_sale_snapshots (
   usd_total                   numeric(12,2),
   tax_rate_pct                numeric(6,2) not null default 0 check (tax_rate_pct >= 0 and tax_rate_pct <= 100),
   tax_behavior               text,
-  presentment_currency        text,                          -- the buyer's currency, any ISO 4217 code; null when settled in USD
+  presentment_currency        text,                          -- the buyer's currency, any ISO 4217 code; USD for a USD buyer, null when not sent
   presentment_subtotal        numeric(14,2),
   presentment_tax             numeric(14,2),
   presentment_total           numeric(14,2),
@@ -40,3 +40,7 @@ create policy "service_role full access on payment_sale_snapshots"
   for all
   using (auth.role() = 'service_role' or current_user = 'service_role')
   with check (auth.role() = 'service_role' or current_user = 'service_role');
+
+-- PostgREST serves this table: reload its schema cache now. Supabase projects also run the pgrst_ddl_watch event trigger
+-- (seen on the test project), which does the same; this line keeps the migration correct where it is absent (cubic P1, PR 170).
+notify pgrst, 'reload schema';

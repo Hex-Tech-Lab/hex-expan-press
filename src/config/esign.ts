@@ -18,4 +18,7 @@ export const ESIGN_CONFIG = {
   api_read_timeout_ms: 30_000,
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
+  // How long (ms) an e-sign provider that had a provider-wide outage stays out of rotation for every creator. The e-sign router
+  // passes it to MatrixRouter.markProviderDown; payment routing has its own window (PAYMENT_ROUTING.breaker_down_ms).
+  breaker_down_ms: 15 * 60 * 1000,
 } as const;

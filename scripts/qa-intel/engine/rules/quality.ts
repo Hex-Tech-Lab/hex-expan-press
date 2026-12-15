@@ -366,8 +366,9 @@ export const ErrorObservabilityRule: IRule = {
           const hasObservability = block.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
             const callee = call.getExpression().getText();
             // reportPaymentFault is the project's fault reporter: it writes the console line and sends the error to Sentry
-            // (payments/src/fault_reporter.ts), so a catch that calls it is observed.
-            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.') || callee.endsWith('reportPaymentFault');
+            // (payments/src/fault_reporter.ts), so a catch that calls it is observed. Only the bare imported name counts: a
+            // suffix test let notReportPaymentFault() or service.reportPaymentFault() silence the rule (cubic, PR 170).
+            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.') || callee === 'reportPaymentFault';
           });
 
           if (

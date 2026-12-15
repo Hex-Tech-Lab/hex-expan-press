@@ -22,8 +22,10 @@ import {
   allowsDeferredBuyerEmail,
   bookingAllowed,
   GLOBAL,
+  invalidBookingEnv,
   reportAbsentBookingKey,
   resolveBookingSwitches,
+  supabaseUrlInvalid,
 } from "../../../payments/src/settings_registry.ts";
 
 type DeliveryInput = Parameters<typeof deliverSaleForWebhook>[0];
@@ -267,10 +269,12 @@ export async function processBillingWebhookUseCase(
   if (!validation.isValid) {
     // The adapter's httpStatus hint (401 bad signature, 500 missing secret,
     // 503 recoverable state) travels with the typed error; undefined → 400.
-    throw new WebhookValidationError(
+    const refusal = new WebhookValidationError(
       `Webhook validation failed for ${matchedAdapter.providerName}: ${validation.error}`,
       validation.httpStatus,
     );
+    if (validation.reported === true) refusal.alreadyReported = true;
+    throw refusal;
   }
 
   // A delivery may carry several events (FastSpring). Every event runs, even after a sibling fails:
@@ -755,10 +759,13 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
               tags: { path: "snapshot_refused_before_write", provider: saleEvent.providerName },
               extra: { errorName: err instanceof Error ? err.name : "unknown" },
             });
-            throw new WebhookValidationError(
+            const refusal = new WebhookValidationError(
               `Webhook validation failed: sale ${saleEvent.saleId} from ${saleEvent.providerName} has a sale snapshot the table would refuse; refused before any write`,
               422,
             );
+            // Reported just above with the snapshot path; the route's terminal reject records it without a second event.
+            refusal.alreadyReported = true;
+            throw refusal;
           }
         }
         // Duplicate guard: if sale already recorded, do not duplicate splits. A prior attempt may have
@@ -820,6 +827,16 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           const absentKey = absentBookingKey(saleEvent.providerMode, GLOBAL.payments);
           if (absentKey) {
             reportAbsentBookingKey(absentKey);
+          } else if (invalidBookingEnv(saleEvent.providerMode) !== null) {
+            // resolveBookingSwitches already reported the invalid switch value (booking_env_invalid, error level), so that report
+            // is this refusal's one event (cubic P3, PR 175).
+          } else if (saleEvent.providerMode === "sandbox" && supabaseUrlInvalid()) {
+            // The cause is the database URL, not the switch: name it, so the event points at what to fix (cubic P2, PR 175).
+            reportPaymentFault(new Error(`sale ${saleEvent.saleId}: SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+              area: "billing.booking",
+              level: "error",
+              tags: { path: "supabase_url_invalid", provider: saleEvent.providerName },
+            });
           } else {
             reportPaymentFault(err, { area: "billing.booking", level: "error", tags: { path: `booking_off_${saleEvent.providerMode}`, provider: saleEvent.providerName } });
           }

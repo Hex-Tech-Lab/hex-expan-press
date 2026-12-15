@@ -35,7 +35,8 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
     }
     Sentry.captureException(err, {
       level,
-      tags: { area: context.area, ...context.tags },
+      // area goes last, so a caller tag named "area" cannot relabel the event (cubic P3, PR 170).
+      tags: { ...context.tags, area: context.area },
       extra: context.extra,
     });
   } catch (reportErr) {
@@ -46,7 +47,7 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
     try {
       Sentry.captureException(asError, {
         level: "error",
-        tags: { area: "fault_reporter" },
+        tags: { area: "fault_reporter", original_area: context.area },
       });
     } catch {
       // Sentry failed too. The console line above is the last trace, so this path still does not throw.

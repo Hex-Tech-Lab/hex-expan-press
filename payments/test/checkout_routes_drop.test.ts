@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
 
@@ -15,6 +15,8 @@ const distribute: PaymentRouting = {
 } as unknown as PaymentRouting;
 
 describe("checkout routes: a configured provider with no rail is reported, not silently dropped", () => {
+  beforeEach(() => vi.mocked(reportPaymentFault).mockClear());
+
   it("distribute 50/50 with no paddle rail reports the paddle drop at warning level", () => {
     const routes = checkoutRoutes([{ provider: "whop" }] as never, distribute);
     expect(routes.map((r) => r.provider)).toEqual(["whop"]);
@@ -52,5 +54,18 @@ describe("checkout routes: a configured provider with no rail is reported, not s
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ provider: "paddle", path: "route_dropped" }) }),
     );
+  });
+
+  // cubic P2 (PR 170): with no route left the checkout route reports no_routed_rail itself, so per-provider drops would double it.
+  it("reports nothing when every configured provider is missing, leaving the single refusal event to the route", () => {
+    const routes = checkoutRoutes([] as never, distribute);
+    expect(routes).toEqual([]);
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+  });
+
+  it("reports a provider that two_d names in both tiers once", () => {
+    const twoD = { mode: "two_d", single: { primary: "whop", fallback: null }, distribute: { weights: [] }, cascade: { order: [] }, two_d: { weights: [{ provider: "whop", weight: 50 }, { provider: "paddle", weight: 50 }], cascade: ["paddle"] } } as unknown as PaymentRouting;
+    checkoutRoutes([{ provider: "whop" }] as never, twoD);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
   });
 });

@@ -133,6 +133,10 @@ export interface SaleCompletedEvent {
    * Optional point-in-time snapshot of the sale (tax, buyer-currency figures, exchange rate and its interval, billing
    * country, time precision). When present, the use case persists it to payment_sale_snapshots next to the order.
    * Plain scalars only; the adapter fills it from the verified payload.
+   * The record is open on purpose (each provider adds its own raw fields), so TypeScript does not check its keys. The writer's
+   * schema does (SaleSnapshotRowSchema, payments/src/sale_snapshot.ts): it requires occurred_at, time_precision
+   * ("milliseconds" | "seconds"), subtotal_usd, tax_usd, total_usd and tax_rate_pct, and refuses a snapshot without them at
+   * runtime, before any order is written.
    */
   saleSnapshot?: Readonly<Record<string, string | number | boolean | null>>;
 
@@ -232,6 +236,8 @@ export interface WebhookParseFailure {
   isValid: false;
   error: string;
   httpStatus?: 400 | 401 | 422 | 500 | 503; // Hint to the controller for what to return
+  /** True when the adapter already sent this refusal's Sentry event, so the route records it without reporting it again. */
+  reported?: boolean;
 }
 
 export type WebhookParseResult = WebhookParseSuccess | WebhookParseFailure;

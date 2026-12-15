@@ -15,6 +15,9 @@ const VARIANT_CURRENCY = "usd";
 // The event name comes from the registry (sale_event), the same value the adapter claims, so setup and parser cannot drift.
 // Missing configuration fails loudly before any provisioning call.
 const WEBHOOK_EVENT: string = paymentProviderSetting("whop")?.sale_event ?? "";
+// Refund notices are subscribed too, so the sandbox exercises the path where the Whop route claims a refund and refuses it
+// for manual review (cubic P2, PR 170). They come from the same registry entry.
+const WEBHOOK_EVENTS: string[] = [WEBHOOK_EVENT, ...(paymentProviderSetting("whop")?.refund_events ?? [])].filter((e) => e !== "");
 if (WEBHOOK_EVENT === "") {
   reportPaymentFault(new Error("provider not configured: sale_event missing from the settings registry"), {
     area: "whop.sandbox_setup",
@@ -22,7 +25,8 @@ if (WEBHOOK_EVENT === "") {
     tags: { path: "config_sale_event" },
   });
   console.error("whop-sandbox-setup: sale_event is missing from the settings registry; nothing provisioned.");
-  // exitCode, not process.exit: process.exit would end the process before the Sentry event is sent.
+  // exitCode, not process.exit, so the script ends after its pending output. This script does not initialise Sentry: the fault is
+  // printed to the console only.
   process.exitCode = 1;
 }
 
@@ -66,7 +70,7 @@ export function loadEnvConfig(envPath: string = resolveEnvPath()): EnvConfig {
       throw new Error(`Unsupported protocol: ${parsed.protocol}`);
     }
   } catch (err) {
-    // Logged and sent to Sentry before the rethrow, so the bad URL is never a silent failure.
+    // Logged before the rethrow, so the bad URL is never a silent failure (this script does not initialise Sentry).
     reportPaymentFault(err, { area: "whop.sandbox_setup", extra: { variable: "WHOP_SANDBOX_WEBHOOK_URL" } });
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`Invalid WHOP_SANDBOX_WEBHOOK_URL: ${detail}`);
@@ -167,27 +171,29 @@ async function ensureCheckoutConfiguration(
   return { id: created.id, purchase_url: created.purchase_url };
 }
 
-async function ensureWebhook(
-  client: WhopClient,
+export async function ensureWebhook(
+  client: Pick<WhopClient, "webhooks">,
   accountId: string,
   webhookUrl: string,
+  events: string[] = WEBHOOK_EVENTS,
 ): Promise<Whop.WebhookListItem | Whop.Webhook> {
   const page = await client.webhooks.list({ account_id: accountId });
   for await (const item of page) {
     if (item.url === webhookUrl) {
-      if (item.enabled && item.events.includes(WEBHOOK_EVENT)) {
+      if (item.enabled && events.every((event) => (item.events as string[]).includes(event))) {
         return item;
       }
       return client.webhooks.update({
         id: item.id,
         enabled: true,
-        events: [WEBHOOK_EVENT],
+        // Widen the hook: keep every event it already has and add the missing ones, so no other subscription is dropped.
+        events: [...new Set([...(item.events as string[]), ...events])] as typeof item.events,
       });
     }
   }
   return client.webhooks.create({
     url: webhookUrl,
-    events: [WEBHOOK_EVENT],
+    events: events as Whop.WebhookCreateParams["events"],
   });
 }
 
@@ -220,6 +226,8 @@ export function persistOrVerifyWebhookSecret(
       typeof stored.webhook_secret === "string" &&
       stored.webhook_secret.length > 0
     ) {
+      // The kept file may have been loosened or created by hand: re-enforce owner-only access (cubic P2, PR 170).
+      chmodSync(secretFile, 0o600);
       return "webhook_secret=not returned for this existing webhook; the existing secret file is kept\n";
     }
     throw new Error(
@@ -259,7 +267,7 @@ async function main(): Promise<void> {
 
 const isDirectRun = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-// Provisioning runs only when invoked directly and the registry supplies sale_event. Errors set exitCode and let Node drain the Sentry queue.
+// Provisioning runs only when invoked directly and the registry supplies sale_event. Errors set exitCode so the process ends after its output.
 if (isDirectRun && WEBHOOK_EVENT !== "") {
   main().catch((err: unknown) => {
     reportPaymentFault(err, { area: "whop.sandbox_setup" });

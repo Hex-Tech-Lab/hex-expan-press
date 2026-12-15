@@ -98,7 +98,11 @@ export function hashEmail(email: string): string {
 
 /** Rounds to 4 decimal places: the precision of the sale snapshot's exchange-rate column (numeric(14,4)). */
 export function rate4(value: number): number {
-  return Math.round(value * 10000) / 10000;
+  // Shift by four decimal places on the number's own decimal text, so a half-way value such as 1.00005 rounds up (1.0001):
+  // value * 10000 in binary float gives 10000.499… and rounds down. A value printed in exponent form falls back to the multiply.
+  const shifted = Number(`${value}e4`);
+  const scaled = Number.isFinite(shifted) ? shifted : value * 10000;
+  return Math.round(scaled) / 10000;
 }
 
 /** The most fractional digits a presentment amount string may carry. Whop's schema refuses a longer amount as malformed (400).
@@ -110,6 +114,8 @@ export const MAX_MONEY_DECIMALS = 8;
 export const NUMERIC_12_2_MAX = 9_999_999_999.99;
 export const NUMERIC_14_2_MAX = 999_999_999_999.99;
 export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
+// Presentment amounts are numeric(15,3) since 20261213120000: three decimals hold every common minor unit (KWD, BHD, OMR, JOD).
+export const NUMERIC_15_3_MAX = 999_999_999_999.999;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");

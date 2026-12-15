@@ -2884,7 +2884,7 @@
     "title": "Schema: Refinement on required field may reject valid requests",
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "line 123, USD Money.amount. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 123: USD amount must be a non-negative decimal with at most 2 decimals."
+    "reason": "WhopUsdMoneySchema amount refine (USD Money.amount). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 123: USD amount must be a non-negative decimal with at most 2 decimals."
   },
   {
     "file": "src/adapters/payments/whop.adapter.ts",
@@ -2892,7 +2892,7 @@
     "title": "Schema: Refinement on required field may reject valid requests",
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "line 126, settlement currency. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 126: settlement currency must be USD after trim and uppercase."
+    "reason": "WhopUsdMoneySchema currency refine (settlement currency). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 126: settlement currency must be USD after trim and uppercase."
   },
   {
     "file": "src/adapters/payments/whop.adapter.ts",
@@ -2900,7 +2900,7 @@
     "title": "Schema: Refinement on required field may reject valid requests",
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "line 134, presentment Money.amount. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 134: presentment amount must be a non-negative decimal string when the presentment object is present."
+    "reason": "presentment Money schema amount refine (presentment Money.amount). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 134: presentment amount must be a non-negative decimal string when the presentment object is present."
   },
   {
     "file": "src/adapters/payments/whop.adapter.ts",
@@ -2908,7 +2908,7 @@
     "title": "Schema: Refinement on required field may reject valid requests",
     "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
     "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "line 156, customer_email (refine at whop.adapter.ts:156; the founder's list calls it line 151) must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
+    "reason": "customer_email refine (cited by field, not line, so an edit above it cannot stale the reason; the founder's list calls it line 151) must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
   },
   {
     "file": "payments/src/providers/whop_quote.ts",

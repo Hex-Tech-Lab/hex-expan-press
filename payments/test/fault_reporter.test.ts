@@ -27,6 +27,12 @@ describe("reportPaymentFault", () => {
     });
   });
 
+  it("keeps the canonical area tag when a caller also passes a tag named area (cubic P3, PR 170)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reportPaymentFault(new Error("x"), { area: "billing.checkout", tags: { area: "spoofed", path: "p" } });
+    expect(captureException.mock.lastCall?.[1]).toMatchObject({ tags: { area: "billing.checkout", path: "p" } });
+  });
+
   it("uses console.warn and level warning when asked", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -74,7 +80,7 @@ describe("reportPaymentFault", () => {
     });
 
     expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
-    expect(captureException).toHaveBeenLastCalledWith(sentryDown, { level: "error", tags: { area: "fault_reporter" } });
+    expect(captureException).toHaveBeenLastCalledWith(sentryDown, { level: "error", tags: { area: "fault_reporter", original_area: "a" } });
     expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] failed to report a payment fault", "RangeError");
   });
 
@@ -89,7 +95,7 @@ describe("reportPaymentFault", () => {
     const sent = captureException.mock.lastCall?.[0];
     expect(sent).toBeInstanceOf(Error);
     expect((sent as Error).message).toBe("sentry string failure");
-    expect(captureException).toHaveBeenLastCalledWith(sent, { level: "error", tags: { area: "fault_reporter" } });
+    expect(captureException).toHaveBeenLastCalledWith(sent, { level: "error", tags: { area: "fault_reporter", original_area: "a" } });
   });
 });
 

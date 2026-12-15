@@ -22,6 +22,7 @@ import {
   PID,
   RELEASE_SHA,
   SANDBOX_RAIL_URL,
+  WHOP_CONSENT_CHECKOUT_URL,
   expectedOutcome,
   expectedPortalKey,
   parseRows,
@@ -35,6 +36,12 @@ const adminModule = vi.hoisted(() => ({
 const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
 }));
+
+// The Whop consent checkout (F-1) would call Whop; here it answers a fixed purchase URL (the oracle's WHOP_CONSENT_CHECKOUT_URL).
+vi.mock("../../../../../../src/adapters/payments/whop_checkout", async () => {
+  const { WHOP_CONSENT_CHECKOUT_URL: url } = await import("./billing_consent_checkout.oracle");
+  return { createWhopConsentCheckout: vi.fn(async () => ({ ok: true, url, planId: "plan_pairwise" })) };
+});
 
 // Spy on the fault reporter so the consent_not_carried report (route: buyer consent given on a rail whose link cannot carry it) is observable.
 const faultReporter = vi.hoisted(() => ({ reportPaymentFault: vi.fn() }));
@@ -366,25 +373,25 @@ function assertRedirect(location: string | null, row: PairwiseRow, railUrl: stri
     );
   } else {
     // Whop's checkout link carries no capability parameter (no buyer email, no consent, no product metadata, no reference), so the
-    // Location is the rail URL exactly. A consent ticked here is not carried; expectConsentReport pins its report.
-    expect(location).toBe(railUrl);
+    // Location is the rail URL exactly; with a ticked consent it is the consent checkout's purchase URL, which carries it.
+    expect(location).toBe(row.buyer_consent === "checked" ? WHOP_CONSENT_CHECKOUT_URL : railUrl);
   }
 }
 
 /**
- * Pins the consent_not_carried report: the route reports when a 302 redirect gives a consent the rail's link cannot carry
- * (overlay answers 200 and carries it in custom_data; a rail with consent metadata carries it on the link). Applies to every row.
+ * Pins the consent_not_carried report: the route refuses (409) and reports when a redirect would drop a consent the rail cannot
+ * carry (the overlay carries it in custom_data, Creem on its link, Whop in a checkout configuration). Applies to every row.
  */
-// Literal expectations, not consentCarriedByRail: a wrong helper must not move the expected value with the actual one. Each value is the
-// catalogue's supports_consent_metadata in payments/src/settings_registry.ts (whop has no such field, so it does not carry consent).
-const CONSENT_CARRIED_BY_RAIL: Record<string, boolean> = { whop: false, paddle: false, creem: true, polar: false, lemonsqueezy: false, fungies: false };
+// Literal expectations, not consentCarriedByRail: a wrong helper must not move the expected value with the actual one. Each value is
+// whether the rail carries a ticked consent to the provider (creem: link metadata; whop: checkout-configuration metadata).
+const CONSENT_CARRIED_BY_RAIL: Record<string, boolean> = { whop: true, paddle: false, creem: true, polar: false, lemonsqueezy: false, fungies: false };
 
-function expectConsentReport(row: PairwiseRow, status: number): void {
+function expectConsentReport(row: PairwiseRow, status: number, code?: string): void {
   const reported = faultReporter.reportPaymentFault.mock.calls.some(
     ([, context]) => (context as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
   );
   expect(row.provider in CONSENT_CARRIED_BY_RAIL, row.provider).toBe(true);
-  const shouldReport = status === 302 && row.buyer_consent === "checked" && CONSENT_CARRIED_BY_RAIL[row.provider] !== true;
+  const shouldReport = status === 409 && code === "consent_not_carried" && row.buyer_consent === "checked" && CONSENT_CARRIED_BY_RAIL[row.provider] !== true;
   expect(reported).toBe(shouldReport);
 }
 
@@ -445,7 +452,7 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
       } else {
         expect(res.headers.get("location")).toBeNull();
       }
-      expectConsentReport(row, want.status);
+      expectConsentReport(row, want.status, want.code);
 
       // Portal parity check (F-15): portalConsentState must agree with the consent gate for this row's consent_kind.
       // A house title has no creator portal and no creator consents, so the parity applies to creator rows only.
@@ -637,7 +644,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it("paddle rail redirect path carries user_email and no consent parameter; the webhook built from the Location stores NULL", async () => {
+  it("paddle rail redirect path with a ticked consent is refused 409 consent_not_carried, so no sale can record the consent as NULL", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",
@@ -658,16 +665,41 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     applyRuntimeEnv(row);
     adminModule.mockAdminClient = buildAdminMock(row);
     const res = await sendCheckout(row, PID);
+    expect(res.status).toBe(409);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+    expectConsentReport(row, 409, "consent_not_carried");
+  });
+
+  it("paddle rail redirect path without consent carries user_email and no consent parameter; the webhook built from the Location stores NULL", async () => {
+    const row: PairwiseRow = {
+      rowNum: 108,
+      creator_kind: "creator",
+      consent_kind: "C3_revenue_split",
+      decision: "given",
+      provider: "paddle",
+      provider_path: "redirect",
+      checkout_mode: "live",
+      sandbox_flag: "false",
+      sandbox_identity: "matches",
+      vercel_env: "production",
+      product_state: "active_rail",
+      rail_mode: "live",
+      buyer_email: "valid",
+      buyer_consent: "unchecked",
+      buyer_country: "us",
+    };
+    applyRuntimeEnv(row);
+    adminModule.mockAdminClient = buildAdminMock(row);
+    const res = await sendCheckout(row, PID);
     expect(res.status).toBe(302);
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
     const location = new URL(res.headers.get("location")!);
     expect(location.searchParams.get("user_email")).toBe("buyer@example.com");
     expect(location.searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
-    // The buyer ticked consent, and the redirect cannot carry it: the route reports consent_not_carried.
     expectConsentReport(row, 302);
     // The webhook is built from what the Location carries (its metadata[<key>] parameters become custom_data), not from an empty
-    // object, so the NULL claim is tied to the redirect this test just read. The mapping is the test's assumption: Paddle documents
-    // user_email as the only buyer field on its link.
+    // object. No consent was given, and the Paddle link carries none: the sale stores NULL, which is the truth for this buyer.
     const customData = Object.fromEntries(
       [...location.searchParams]
         .filter(([key]) => key.startsWith("metadata["))

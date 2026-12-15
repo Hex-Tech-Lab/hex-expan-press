@@ -7,8 +7,12 @@ import {
   GLOBAL,
   PAYMENT_PROVIDERS,
   absentBookingKey,
+  invalidBookingEnv,
   isEnabledPaymentProvider,
   reportAbsentBookingKey,
+  resolveBookingSwitches,
+  sandboxRefusalCause,
+  supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
@@ -18,12 +22,12 @@ import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
   buyerCountryError,
   checkoutUrlProblem,
-  consentCarriedByRail,
   creatorHandleOf,
   isHouseProduct,
   jsonError,
@@ -194,6 +198,8 @@ async function handleCheckout(
   request: NextRequest,
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
+  // A HEAD probe sends no buyer and follows no redirect, so it creates nothing at a provider (no Whop configuration).
+  probe = false,
 ): Promise<NextResponse> {
   // Reporting policy for refusals (CLAUDE rule 11: nothing fails silently). The consent, launch, price and rail gates are reported
   // to Sentry. The geo 403 (country_not_supported) and the malformed 400s are client errors and are not reported. The 404
@@ -233,15 +239,34 @@ async function handleCheckout(
       // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
       if (mode === "live" || mode === "sandbox") {
         // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
-        // otherwise the switch-off warning. The predicates in checkout-helpers.ts are pure and send nothing.
+        // an invalid SUPABASE_URL (error, naming it) for a sandbox product, otherwise the switch-off warning. The predicates in
+        // checkout-helpers.ts send nothing of their own, but resolveBookingSwitches, which they call, reports an invalid switch value
+        // where it reads it (booking_env_invalid), so that report is then the one event.
         const absentKey = absentBookingKey(mode, GLOBAL.payments);
-        if (absentKey) {
+        if (invalidBookingEnv(mode) !== null) {
+          // Already reported by resolveBookingSwitches; nothing more to send.
+        } else if (absentKey) {
           reportAbsentBookingKey(absentKey);
+        } else if (mode === "sandbox" && supabaseUrlInvalid()) {
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is sandbox and SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+            area: CHECKOUT_AREA,
+            level: "error",
+            tags: { path: "supabase_url_invalid" },
+          });
         } else {
-          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and its booking switch is off (S3 for live, S2 with I1 for sandbox)`), {
+          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, a production deployment, or
+          // an I1 database mismatch, so an operator is pointed at the right fix.
+          const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(resolveBookingSwitches(GLOBAL.payments)) ?? "sandbox_booking_off");
+          const reason: Record<string, string> = {
+            live_booking_off: "its live booking switch (S3) is off",
+            sandbox_booking_off: "its sandbox booking switch (S2) is off",
+            sandbox_refused_production: "sandbox booking is refused on a production deployment",
+            sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
+          };
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {
             area: CHECKOUT_AREA,
             level: "warning",
-            tags: { path: mode === "live" ? "live_booking_off" : "sandbox_booking_off" },
+            tags: { path },
           });
         }
       } else {
@@ -446,29 +471,31 @@ async function handleCheckout(
   const overlayPayload = overlayRequested
     ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
     : null;
-  // The overlay sends consent as custom_data; a redirect link does so only when its provider's link has the metadata flag.
-  // Otherwise a consent given here is lost before the sale, so the sale records NULL (not captured). Reported as an error.
-  if (buyer.value.consent && overlayPayload === null && !consentCarriedByRail(selectedRail.provider)) {
-    reportPaymentFault(new Error(`buyer consent given on checkout but not carried to provider '${selectedRail.provider}' (no overlay and no consent metadata on its checkout link); the sale records buyer_email_consent as NULL`), {
-      area: CHECKOUT_AREA,
-      level: "error",
-      tags: { path: "consent_not_carried" },
-    });
-  }
+  // F-1 (PR 171 review): a consent the buyer gave reaches the provider (overlay custom_data, link metadata, or a Whop checkout
+  // configuration), or the checkout is refused here, before any redirect. It is never dropped on the way to the sale.
+  const carried = await carryConsent({
+    rail: selectedRail,
+    productId: resolvedProduct.id,
+    redirectUrl,
+    overlayCarries: overlayPayload !== null,
+    consent: buyer.value.consent,
+    probe,
+  });
+  if (!carried.ok) return carried.response;
   if (overlayRequested) {
     const body = overlayPayload
       ? { ok: true, kind: "paddle_overlay" as const, payload: overlayPayload }
-      : { ok: true, kind: "redirect" as const, redirectUrl };
+      : { ok: true, kind: "redirect" as const, redirectUrl: carried.redirectUrl };
     const res = NextResponse.json(body, { status: 200 });
     res.headers.set("Cache-Control", "no-store");
     return res;
   }
-  const res = NextResponse.redirect(redirectUrl, redirectStatus);
+  const res = NextResponse.redirect(carried.redirectUrl, redirectStatus);
   res.headers.set("Cache-Control", "no-store");
   return res;
 }
 
-export function GET(request: NextRequest): Promise<NextResponse> {
+function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
   return handleCheckout(
     request,
@@ -479,7 +506,13 @@ export function GET(request: NextRequest): Promise<NextResponse> {
       expectedRail: sp.get("rail")?.trim() || null,
     },
     302,
+    probe,
   );
+}
+
+// Next passes a context object as the second argument, so GET takes only the request.
+export function GET(request: NextRequest): Promise<NextResponse> {
+  return getCheckout(request, false);
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -491,6 +524,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {
-  const res = await GET(request);
+  const res = await getCheckout(request, true);
   return new NextResponse(null, { status: res.status, headers: res.headers });
 }
