@@ -100,14 +100,12 @@ export function loadPaddlePriceMap(
   }
 }
 
+/** The Paddle environment for this request. One provider-agnostic rule: the environment is chosen by the provider credential,
+ *  never by the deployment (ADR-0078). VERCEL_ENV does not refuse sandbox here. */
 export function paddleServerEnvironment(
-  raw: string | undefined = process.env.PADDLE_ENVIRONMENT,
-  vercelEnv: string | undefined = process.env.VERCEL_ENV
+  raw: string | undefined = process.env.PADDLE_ENVIRONMENT
 ): "sandbox" | "production" | null {
   if (raw !== "sandbox" && raw !== "production") {
-    return null;
-  }
-  if (vercelEnv === "production" && raw !== "production") {
     return null;
   }
   return raw;

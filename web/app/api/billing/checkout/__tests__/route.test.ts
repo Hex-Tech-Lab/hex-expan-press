@@ -1261,18 +1261,14 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
   });
 
   // cubic P2 (PR 170): a sandbox refusal names the condition that refused, not always the S2 switch.
-  it("a sandbox product refused on a production deployment with S2 on reports sandbox_refused_production, not sandbox_booking_off", async () => {
+  it("a sandbox product on a production deployment is not refused by the deployment (ADR-0078): no sandbox_refused_production report", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     registryOverride.sandboxCheckoutEnabled = true;
     nodeSentry.captureException.mockClear();
     adminModule.mockAdminClient = withMode("sandbox");
-    const res = await GET(request());
-    expect(res.status).toBe(403);
+    await GET(request());
+    expect(bookingOffCalls("sandbox_refused_production")).toHaveLength(0);
     expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
-    const calls = bookingOffCalls("sandbox_refused_production");
-    expect(calls).toHaveLength(1);
-    expect(calls[0][0].message).toContain("production deployment");
-    expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_refused_production" } });
   });
 
   it("an invalid S3 value on a refused sandbox checkout is reported once, not again when the refusal names its cause (cubic P2, PR 171)", async () => {
@@ -1435,14 +1431,15 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(urlRes.headers.get("location")).toBe("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
   });
 
-  it("rejects checkout_mode=sandbox and sandbox rail host in production even when setting is true", async () => {
+  it("on a production deployment, a sandbox sale with no sandbox DB ref is refused by I1, not by the deployment", async () => {
     registryOverride.sandboxCheckoutEnabled = true;
 
     vi.stubEnv("VERCEL_ENV", "production");
     adminModule.mockAdminClient = withMode("sandbox");
     const vercelProdModeRes = await GET(request());
-    expect(vercelProdModeRes.status).toBe(403);
+    expect(vercelProdModeRes.status).not.toBe(302);
     expect(vercelProdModeRes.headers.get("location")).toBeNull();
+    expect(bookingOffCalls("sandbox_refused_production")).toHaveLength(0);
 
     setLiveRail("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
     const vercelProdUrlRes = await GET(request());
@@ -1453,7 +1450,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     vi.stubEnv("NODE_ENV", "production");
     adminModule.mockAdminClient = withMode("sandbox");
     const nodeProdModeRes = await GET(request());
-    expect(nodeProdModeRes.status).toBe(403);
+    expect(nodeProdModeRes.status).not.toBe(302);
     expect(nodeProdModeRes.headers.get("location")).toBeNull();
 
     setLiveRail("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");

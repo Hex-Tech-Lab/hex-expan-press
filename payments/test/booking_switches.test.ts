@@ -2,7 +2,7 @@
 // no-inference rule, the identity check (I1), and per-environment env overrides. Every case clears the PAYMENTS_* and
 // SUPABASE_URL env first, so no case depends on a developer's local global.json or .env.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { absentBookingKey, bookingAllowed, reportAbsentBookingKey, resolveBookingSwitches, sandboxDatabaseMatches } from "../src/settings_registry";
+import { PRODUCTION_SUPABASE_REF, absentBookingKey, bookingAllowed, reportAbsentBookingKey, resolveBookingSwitches, sandboxDatabaseMatches } from "../src/settings_registry";
 
 // The fault reporter sends to @sentry/node. The spy lets the absent-key cases assert the Sentry event itself.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -82,25 +82,34 @@ describe("no inference from the runtime", () => {
   });
 });
 
-describe("production refusal (a guard, never a grant)", () => {
-  it("VERCEL_ENV=production refuses a sandbox sale even with S2 on and I1 matched", () => {
-    vi.stubEnv("VERCEL_ENV", "production");
-    expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(false);
+describe("one universal rule: VERCEL_ENV does not decide sandbox (ADR-0078)", () => {
+  for (const env of ["production", "preview", "development", "Production", "staging", ""]) {
+    it(`VERCEL_ENV=${JSON.stringify(env)} allows a sandbox sale with S2 on and I1 matched to the test ref`, () => {
+      vi.stubEnv("VERCEL_ENV", env);
+      expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(true);
+    });
+  }
+
+  for (const env of ["production", "preview", "development", "", undefined]) {
+    it(`refuses a sandbox sale against the production ref, whatever I1 says (VERCEL_ENV=${JSON.stringify(env)})`, () => {
+      vi.stubEnv("VERCEL_ENV", env as string);
+      vi.stubEnv("NODE_ENV", "test");
+      expect(decide("sandbox", registry(true, false, PRODUCTION_SUPABASE_REF), SUPABASE_FOR(PRODUCTION_SUPABASE_REF))).toBe(false);
+      expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(PRODUCTION_SUPABASE_REF))).toBe(false);
+    });
+  }
+
+  it("the production ref is refused even when SUPABASE_URL matches it and I1 names it", () => {
+    expect(sandboxDatabaseMatches(PRODUCTION_SUPABASE_REF)).toBe(false);
   });
 
-  it("NODE_ENV=production with VERCEL_ENV unset refuses a sandbox sale even with S2 on and I1 matched", () => {
-    vi.stubEnv("VERCEL_ENV", "");
-    vi.stubEnv("NODE_ENV", "production");
-    expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(false);
-  });
-
-  it("the production guard does not block a live sale that S3 allows", () => {
+  it("a live sale is unaffected by VERCEL_ENV and still needs only S3", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     expect(decide("live", registry(false, true, SANDBOX_REF), SUPABASE_FOR(OTHER_REF))).toBe(true);
   });
 });
 
-describe("strict parsing and fail-closed guard (audit findings, 2026-12-10)", () => {
+describe("strict parsing (audit findings, 2026-12-10)", () => {
   it("a padded or mis-cased boolean (' true', 'TRUE') is an invalid value: off, and reported", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", " true");
@@ -116,16 +125,6 @@ describe("strict parsing and fail-closed guard (audit findings, 2026-12-10)", ()
     vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "   ");
     expect(resolveBookingSwitches(registry(true, false, "")).sandboxCheckoutEnabled).toBe(false);
     err.mockRestore();
-  });
-
-  it("VERCEL_ENV with a casing typo ('Production') is refused as production", () => {
-    vi.stubEnv("VERCEL_ENV", "Production");
-    expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(false);
-  });
-
-  it("an unknown VERCEL_ENV name is refused as production (fail closed for a refusal-only guard)", () => {
-    vi.stubEnv("VERCEL_ENV", "staging");
-    expect(decide("sandbox", registry(true, false, SANDBOX_REF), SUPABASE_FOR(SANDBOX_REF))).toBe(false);
   });
 });
 

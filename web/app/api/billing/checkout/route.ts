@@ -264,7 +264,6 @@ async function handleCheckout(
           const reason: Record<string, string> = {
             live_booking_off: "its live booking switch (S3) is off",
             sandbox_booking_off: "its sandbox booking switch (S2) is off",
-            sandbox_refused_production: "sandbox booking is refused on a production deployment",
             sandbox_database_unset: "no sandbox database ref is registered, so the sandbox database check (I1) refuses",
             sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
           };

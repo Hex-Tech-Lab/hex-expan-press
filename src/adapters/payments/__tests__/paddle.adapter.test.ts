@@ -204,11 +204,9 @@ describe("PaddleAdapter server environment & price map hardening", () => {
   });
 
   it("paddleServerEnvironment validates sandbox and production rules", () => {
-    expect(paddleServerEnvironment("sandbox", undefined)).toBe("sandbox");
-    expect(paddleServerEnvironment("production", undefined)).toBe("production");
-    expect(paddleServerEnvironment("production", "production")).toBe("production");
-    expect(paddleServerEnvironment("sandbox", "production")).toBeNull();
-    expect(paddleServerEnvironment("other", undefined)).toBeNull();
+    expect(paddleServerEnvironment("sandbox")).toBe("sandbox");
+    expect(paddleServerEnvironment("production")).toBe("production");
+    expect(paddleServerEnvironment("other")).toBeNull();
     vi.stubEnv("PADDLE_ENVIRONMENT", "");
     expect(paddleServerEnvironment()).toBeNull();
   });
@@ -309,14 +307,13 @@ describe("PaddleAdapter server environment & price map hardening", () => {
     expect((res as { error?: string }).error).toBe("PADDLE_ENVIRONMENT missing, unknown, or sandbox in production");
   });
 
-  it("PADDLE_ENVIRONMENT=sandbox with VERCEL_ENV=production → 500", async () => {
+  it("PADDLE_ENVIRONMENT=sandbox is accepted on a production deployment (one universal rule, ADR-0078)", async () => {
     vi.stubEnv("PADDLE_ENVIRONMENT", "sandbox");
     vi.stubEnv("VERCEL_ENV", "production");
     const body = validBody();
     const res = await parse(body, freshSig(body));
-    expect(res.isValid).toBe(false);
-    expect((res as { httpStatus?: number }).httpStatus).toBe(500);
-    expect((res as { error?: string }).error).toBe("PADDLE_ENVIRONMENT missing, unknown, or sandbox in production");
+    expect(res.isValid).toBe(true);
+    expect((res as { event: SaleCompletedEvent }).event.providerMode).toBe("sandbox");
   });
 
   it('sets providerMode to "live" when serverEnv is production and "sandbox" otherwise', async () => {
