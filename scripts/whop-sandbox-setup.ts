@@ -25,7 +25,8 @@ if (WEBHOOK_EVENT === "") {
     tags: { path: "config_sale_event" },
   });
   console.error("whop-sandbox-setup: sale_event is missing from the settings registry; nothing provisioned.");
-  // exitCode, not process.exit: process.exit would end the process before the Sentry event is sent.
+  // exitCode, not process.exit, so the script ends after its pending output. This script does not initialise Sentry: the fault is
+  // printed to the console only.
   process.exitCode = 1;
 }
 
@@ -69,7 +70,7 @@ export function loadEnvConfig(envPath: string = resolveEnvPath()): EnvConfig {
       throw new Error(`Unsupported protocol: ${parsed.protocol}`);
     }
   } catch (err) {
-    // Logged and sent to Sentry before the rethrow, so the bad URL is never a silent failure.
+    // Logged before the rethrow, so the bad URL is never a silent failure (this script does not initialise Sentry).
     reportPaymentFault(err, { area: "whop.sandbox_setup", extra: { variable: "WHOP_SANDBOX_WEBHOOK_URL" } });
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`Invalid WHOP_SANDBOX_WEBHOOK_URL: ${detail}`);
@@ -266,7 +267,7 @@ async function main(): Promise<void> {
 
 const isDirectRun = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-// Provisioning runs only when invoked directly and the registry supplies sale_event. Errors set exitCode and let Node drain the Sentry queue.
+// Provisioning runs only when invoked directly and the registry supplies sale_event. Errors set exitCode so the process ends after its output.
 if (isDirectRun && WEBHOOK_EVENT !== "") {
   main().catch((err: unknown) => {
     reportPaymentFault(err, { area: "whop.sandbox_setup" });

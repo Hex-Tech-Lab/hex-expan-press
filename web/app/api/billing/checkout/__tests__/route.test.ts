@@ -1,4 +1,3 @@
-// PR 1 skips the buyer-parameter cases below; PR 2 (feat/checkout-buyer-params) fixes the catalogue capability lookup and unskips them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD, POST } from "../route";
@@ -26,6 +25,7 @@ const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | null | undefined,
   polarEnabled: false,
   creemEnabled: false,
+  whopOff: false,
   allProvidersOff: false,
   routingInvalid: false,
   // undefined = test-world routed provider defaults to live; "sandbox" / null override for live-gate tests.
@@ -67,6 +67,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     ...actual,
     isEnabledPaymentProvider: (name: string) =>
       registryOverride.allProvidersOff ? false :
+      (name === "whop" && registryOverride.whopOff) ? false :
       testRouting.provider === name ||
       (name === "polar" && registryOverride.polarEnabled) ||
       (name === "creem" && registryOverride.creemEnabled) ||
@@ -108,6 +109,16 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   MatrixRouter: {
     getNextProvider: vi.fn(async (_scope: string, _productId: string, rails: Array<{ provider: string }>) => rails[0]?.provider),
   },
+}));
+
+// The Whop consent checkout (F-1) calls Whop; here it answers what each test sets, and records its input.
+const whopCheckout = vi.hoisted(() => ({
+  create: vi.fn<(input: { railUrl: string; consent: true; productId: string }) => Promise<
+    { ok: true; url: string; planId: string } | { ok: false; reason: string }
+  >>(async () => ({ ok: true, url: "https://whop.com/checkout/ch_consent_1", planId: "plan_live" })),
+}));
+vi.mock("../../../../../../src/adapters/payments/whop_checkout", () => ({
+  createWhopConsentCheckout: whopCheckout.create,
 }));
 
 // The product id, the form the checkout page sends. A bare slug is never resolved (ADR 0065), so the default URL uses the id.
@@ -170,11 +181,13 @@ function consentsTableMock(consents: DbResult) {
 }
 
 // A rail is routable in the test world when its provider is phase 1 (whop, paddle), or when the case switched Polar or Creem on
-// through its registry flag. A Polar or Creem rail with its flag off is not routed, as in production.
+// through its registry flag. A Polar or Creem rail with its flag off is not routed, as in production. A whop rail the case switched
+// OFF in the registry (whopOff) is not routed either.
 function routableLabel(provider: string): boolean {
   if (provider === "polar") return registryOverride.polarEnabled;
   if (provider === "creem") return registryOverride.creemEnabled;
-  return provider === "whop" || provider === "paddle";
+  if (provider === "whop") return !registryOverride.whopOff;
+  return provider === "paddle";
 }
 
 function railsTableMock(rails: DbResult) {
@@ -238,6 +251,7 @@ beforeEach(() => {
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
   registryOverride.creemEnabled = false;
+  registryOverride.whopOff = false;
   registryOverride.providerMode = undefined;
   // I1 (docs/specs/payment-environment-switches.md): sandbox checkout needs the registered sandbox ref to match SUPABASE_URL.
   // This fixture is the matching database; a test that needs a mismatch overrides SUPABASE_URL itself.
@@ -366,6 +380,19 @@ describe("billing/checkout unified checkout_url policy", () => {
 
   // The launch switch decides which rails can take a buyer. A switched-off provider's active row is
   // dropped, so a product whose only active rail is switched off is refused with no redirect.
+  // whop is the phase-1 rail and is ON only when providers.json and routing.ts both say ON. The route must check the registry, not only the
+  // routing config: a whop rail the registry switches OFF is not offered, so the buyer gets no redirect.
+  it("an active whop rail is not offered when the registry switches whop OFF", async () => {
+    registryOverride.whopOff = true;
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://example.com/buy", active: true }],
+      error: null,
+    });
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("an active rail for a switched-off provider (lemonsqueezy) is not offered to the buyer", async () => {
     adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
       data: [{ provider: "lemonsqueezy", weight: 100, checkout_url: "https://example.com/buy", active: true }],
@@ -1229,8 +1256,64 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(calls).toHaveLength(1);
     const [reported, options] = calls[0];
     expect(reported).toBeInstanceOf(Error);
-    expect(reported.message).toContain("booking switch is off");
+    expect(reported.message).toContain("sandbox booking switch (S2) is off");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_booking_off" } });
+  });
+
+  // cubic P2 (PR 170): a sandbox refusal names the condition that refused, not always the S2 switch.
+  it("a sandbox product refused on a production deployment with S2 on reports sandbox_refused_production, not sandbox_booking_off", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    const calls = bookingOffCalls("sandbox_refused_production");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("production deployment");
+    expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_refused_production" } });
+  });
+
+  it("an invalid S3 value on a refused sandbox checkout is reported once, not again when the refusal names its cause (cubic P2, PR 171)", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "yes");
+    registryOverride.sandboxCheckoutEnabled = false;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("booking_env_invalid")).toHaveLength(1);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(1);
+  });
+
+  it("a sandbox product refused because no sandbox database ref is registered reports sandbox_database_unset (cubic P3, PR 171)", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
+    vi.stubEnv("SUPABASE_URL", "https://someotherref.supabase.co");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    const calls = bookingOffCalls("sandbox_database_unset");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("no sandbox database ref");
+  });
+
+  it("a sandbox product refused because SUPABASE_URL is a valid URL for another database reports sandbox_database_mismatch", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", "https://someotherref.supabase.co");
+    registryOverride.sandboxCheckoutEnabled = true;
+    nodeSentry.captureException.mockClear();
+    adminModule.mockAdminClient = withMode("sandbox");
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(bookingOffCalls("sandbox_booking_off")).toHaveLength(0);
+    const calls = bookingOffCalls("sandbox_database_mismatch");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].message).toContain("(I1)");
+    expect(calls[0][1]).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "sandbox_database_mismatch" } });
   });
 
   // cubic P2 (PR 175): an invalid SUPABASE_URL is named in the one event, at error level, not hidden behind the switch-off warning.
@@ -1273,7 +1356,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(calls).toHaveLength(1);
     const [reported, options] = calls[0];
     expect(reported).toBeInstanceOf(Error);
-    expect(reported.message).toContain("S3 for live");
+    expect(reported.message).toContain("live booking switch (S3) is off");
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "live_booking_off" } });
   });
 
@@ -1651,7 +1734,7 @@ describe("billing/checkout HEAD handler", () => {
     expect(await downRes.text()).toBe("");
   });
 
-  it.skip("forwards buyer params on HEAD for Polar and Creem rails with empty body (F-11)", async () => {
+  it("forwards buyer params on HEAD for Polar and Creem rails with empty body (F-11)", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1659,7 +1742,7 @@ describe("billing/checkout HEAD handler", () => {
       data: [{ provider: "polar", weight: 100, checkout_url: "https://buy.polar.sh/live-polar", active: true }],
       error: null,
     });
-    const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`, { method: "HEAD" }));
+    const polarHead = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`, { method: "HEAD" }));
     expect(polarHead.status).toBe(302);
     expect(new URL(polarHead.headers.get("location")!).searchParams.get("customer_email")).toBe("ann@example.com");
     expect(await polarHead.text()).toBe("");
@@ -1809,7 +1892,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     expect(res.headers.get("retry-after")).toBeNull();
   });
 
-  it.skip("appends reference_id when a Polar rail is enabled in settings and selected", async () => {
+  it("appends reference_id when a Polar rail is enabled in settings and selected", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1837,6 +1920,108 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     adminModule.mockAdminClient = gateAdminClient();
   });
 
+  // A consent the buyer gave reaches the provider or the checkout is refused (F-1): Whop carries it as checkout-configuration
+  // metadata, Creem in its link metadata, and a rail that cannot carry it (the Paddle redirect) answers 409 before any redirect.
+  const consentFaults = () =>
+    nodeSentry.captureException.mock.calls.filter(([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried");
+  const whopRail = () => gateAdminClient(undefined, undefined, {
+    data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan_live", active: true }],
+    error: null,
+  });
+
+  it("sends a consented Whop buyer to a checkout configuration that carries the consent", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = whopRail();
+    whopCheckout.create.mockClear();
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://whop.com/checkout/ch_consent_1");
+    expect(whopCheckout.create).toHaveBeenCalledTimes(1);
+    expect(whopCheckout.create).toHaveBeenCalledWith({ railUrl: "https://whop.com/checkout/plan_live", consent: true, productId: PID });
+    expect(consentFaults()).toHaveLength(0);
+  });
+
+  it("answers 503 consent_checkout_unavailable with Retry-After and no redirect when Whop cannot make the consent checkout", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = whopRail();
+    whopCheckout.create.mockResolvedValueOnce({ ok: false, reason: "timeout" });
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_no_rail_retry_after_seconds));
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_checkout_unavailable" });
+  });
+
+  it("does not call Whop when the buyer gave no consent (buyer_consent=false) and redirects to the rail as configured", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = whopRail();
+    whopCheckout.create.mockClear();
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/checkout/plan_live");
+    expect(whopCheckout.create).not.toHaveBeenCalled();
+    expect(consentFaults()).toHaveLength(0);
+  });
+
+  it("a HEAD probe of a consented Whop checkout creates nothing at Whop", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = whopRail();
+    whopCheckout.create.mockClear();
+    const res = await HEAD(new NextRequest(`${CHECKOUT_URL}&${BUYER}`, { method: "HEAD" }));
+    expect(res.status).toBe(302);
+    expect(whopCheckout.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a consented Paddle redirect with 409 consent_not_carried and no redirect (the link documents no consent parameter)", async () => {
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(409);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+    expect(consentFaults()).toHaveLength(1);
+    expect(nodeSentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "consent_not_carried" }) }),
+    );
+  });
+
+  it("a HEAD probe of a consented Paddle redirect answers 409 like the GET", async () => {
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }],
+      error: null,
+    });
+    const res = await HEAD(new NextRequest(`${CHECKOUT_URL}&${BUYER}`, { method: "HEAD" }));
+    expect(res.status).toBe(409);
+  });
+
+  it("does not report consent_not_carried for a consented Creem checkout (its link carries the consent metadata)", async () => {
+    registryOverride.creemEnabled = true;
+    testRouting.provider = "creem";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    expect(res.status).toBe(302);
+    expect(consentFaults()).toHaveLength(0);
+  });
+
   it("answers 400 for a malformed buyer email before any product lookup", async () => {
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=not-an-email`));
     expect(res.status).toBe(400);
@@ -1850,7 +2035,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(await res.json()).toEqual({ ok: false, error: "Invalid buyer consent", code: "buyer_consent_invalid" });
   });
 
-  it.skip("prefills customer_email on a Polar checkout link", async () => {
+  it("prefills customer_email on a Polar checkout link", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -1858,7 +2043,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
       data: [{ provider: "polar", weight: 100, checkout_url: "https://buy.polar.sh/live-polar", active: true }],
       error: null,
     });
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
     expect(parsed.origin + parsed.pathname).toBe("https://buy.polar.sh/live-polar");
@@ -1879,7 +2064,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it.skip("records consent as checkout metadata on a Creem link and sends no email there", async () => {
+  it("records consent as checkout metadata on a Creem link and sends no email there", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -1895,8 +2080,8 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(parsed.searchParams.get("reference_id")).toBeNull();
   });
 
-  it.skip("prefills user_email on the Paddle hosted checkout link and adds no other buyer parameter", async () => {
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
+  it("prefills user_email on the Paddle hosted checkout link and adds no other buyer parameter", async () => {
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=false`));
     expect(res.status).toBe(302);
     const parsed = new URL(res.headers.get("location")!);
     expect(parsed.origin + parsed.pathname).toBe("https://buy.paddle.com/live-rail");
@@ -1905,12 +2090,12 @@ describe("billing/checkout buyer email and consent (product page email step)", (
   });
 
   it("leaves the Paddle redirect exactly as configured when the buyer gave no email", async () => {
-    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_consent=true`));
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_consent=false`));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
   });
 
-  it.skip("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
+  it("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
@@ -1958,12 +2143,12 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     });
   }
 
-  it.skip("returns 303 See Other with Cache-Control: no-store on valid form POST", async () => {
+  it("returns 303 See Other with Cache-Control: no-store on valid form POST", async () => {
     const res = await POST(postForm({
       product: PID,
       buyer_email: "ann@example.com",
       buyer_email_confirm: "ann@example.com",
-      buyer_consent: "true",
+      buyer_consent: "false",
       src: "ig",
     }));
     expect(res.status).toBe(303);
@@ -1973,7 +2158,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(location.searchParams.get("user_email")).toBe("ann@example.com");
   });
 
-  it.skip("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
+  it("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -1996,7 +2181,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(loc.searchParams.get("success_url")).toBe(`${GLOBAL.delivery.download_origin}/books/duane/thanks`);
   });
 
-  it.skip("supports JSON POST bodies and returns 303", async () => {
+  it("supports JSON POST bodies and returns 303", async () => {
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -2011,7 +2196,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
         product: PID,
         buyer_email: "ann@example.com",
         buyer_email_confirm: "ann@example.com",
-        buyer_consent: true,
+        buyer_consent: false,
         src: "ig",
       }),
     }));
@@ -2038,6 +2223,198 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     }));
     expect(invalidRes.status).toBe(400);
     expect(await invalidRes.json()).toMatchObject({ ok: false, code: "buyer_email_invalid" });
+  });
+
+  // Each Paddle overlay fallback is reported with its reason, and the buyer still gets the plain redirect.
+  const faultPaths = () =>
+    nodeSentry.captureException.mock.calls
+      .map(([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path)
+      .filter((p): p is string => typeof p === "string" && p.startsWith("overlay_"));
+
+  it("reports overlay_environment_mismatch and answers the redirect when the Paddle environment does not match the product checkout_mode", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    // A sandbox Paddle environment (a non-production signal) on a live product: the overlay's environment does not match.
+    vi.stubEnv(o.environment_env, "sandbox");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NODE_ENV", "development");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_environment_mismatch"]);
+  });
+
+  it("reports overlay_product_unusable and answers the redirect when the Paddle product has no price id", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: null, creators: { handle: "duane" } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_product_unusable"]);
+  });
+
+  it("answers a JSON POST for a Paddle rail with the plain redirect and reports overlay_config_unusable when the client token is unset", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    const unusable = nodeSentry.captureException.mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "overlay_config_unusable",
+    );
+    expect(unusable).toHaveLength(1);
+    const [firstFault] = unusable;
+    expect(firstFault).toBeDefined();
+    expect((firstFault?.[0] as Error | undefined)?.message).toContain("paddle overlay not used");
+  });
+
+  it("refuses a consented Paddle JSON POST with 409 consent_not_carried when it would fall back to the redirect", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: "duane" } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
+    }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+    expect(faultPaths()).toEqual(["overlay_config_unusable"]);
+    const consentReports = nodeSentry.captureException.mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+    );
+    expect(consentReports).toHaveLength(1);
+  });
+
+  it("reports overlay_product_unusable when the creator has no handle, and answers the redirect", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", paddle_price_id: "pri_live_99", creators: { handle: null } }, error: null },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://pay.paddle.com/checkout/prod_live", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(faultPaths()).toEqual(["overlay_product_unusable"]);
+  });
+
+  it("answers a JSON POST for a consented Whop rail with the consent checkout as the redirect body (no overlay on Whop)", async () => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = gateAdminClient(undefined, undefined, {
+      data: [{ provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan_live", active: true }],
+      error: null,
+    });
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect", redirectUrl: "https://whop.com/checkout/ch_consent_1" });
+    const consentReports = nodeSentry.captureException.mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+    );
+    expect(consentReports).toHaveLength(0);
+  });
+
+  it("returns the paddle_overlay with consent and reports no consent_not_carried (the overlay carries consent as custom_data)", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_route");
+    vi.stubEnv(o.environment_env, "production");
+    testRouting.provider = "paddle";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("paddle");
+    adminModule.mockAdminClient = gateAdminClient(
+      {
+        data: {
+          id: PID,
+          store_product_id: "store_book_1",
+          creator_id: OWNER_ID,
+          release_sha256: RELEASE_SHA, price_usd: PRICE_USD,
+          checkout_mode: "live",
+          paddle_price_id: "pri_live_99",
+          creators: { handle: "duane" },
+        },
+        error: null,
+      },
+      undefined,
+      { data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null },
+    );
+    nodeSentry.captureException.mockClear();
+    const res = await POST(new NextRequest("http://localhost:3000/api/billing/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        product: PID,
+        buyer_email: "ann@example.com",
+        buyer_email_confirm: "ann@example.com",
+        buyer_consent: true,
+        src: "ig",
+      }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, kind: "paddle_overlay" });
+    const consentReports = nodeSentry.captureException.mock.calls.filter(
+      ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+    );
+    expect(consentReports).toHaveLength(0);
   });
 
   it("returns 200 paddle_overlay JSON when Accept: application/json is sent for a Paddle rail with paddle_price_id", async () => {
@@ -2095,7 +2472,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     });
   });
 
-  it.skip("returns 200 redirect JSON when Accept: application/json is sent for a non-Paddle rail (other providers keep redirect)", async () => {
+  it("returns 200 redirect JSON when Accept: application/json is sent for a non-Paddle rail (other providers keep redirect)", async () => {
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -2218,7 +2595,7 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     }
   });
 
-  it.skip("reads supports_reference_id and theme_param capabilities from PAYMENT_PROVIDERS (B-05 + checkout branding)", async () => {
+  it("reads supports_reference_id and theme_param capabilities from PAYMENT_PROVIDERS (B-05 + checkout branding)", async () => {
     const { PAYMENT_PROVIDERS } = await import("../../../../../../payments/src/settings_registry");
     const origCreemRef = PAYMENT_PROVIDERS.creem.supports_reference_id;
     const origPolarTheme = PAYMENT_PROVIDERS.polar.theme_param;

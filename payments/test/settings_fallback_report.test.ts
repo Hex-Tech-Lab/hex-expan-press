@@ -5,16 +5,16 @@ vi.mock("../src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 import { reportPaymentFault } from "../src/fault_reporter";
 import { loadAdminSection, loadBrandingSection, loadEndpointsSection, loadStorefrontSection } from "../src/settings_registry";
 
-// cubic P2 (PR 170): a refused global.json value used to stop at console.error. It now also reaches Sentry, once per refused section.
+// cubic P2 (PR 170): a refused global.json value used to stop at console.error. It now reaches Sentry, once per refused section,
+// as an error-level fallback_in_effect report tagged with its source file (PR 171's registry fault model).
 describe("settings registry: a refused global.json value is reported, not only logged", () => {
-  it("an invalid storefront value sends one warning-level settings_fallback report", () => {
+  it("an invalid storefront value sends one error-level fallback_in_effect report", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(reportPaymentFault).mockClear();
     expect(loadStorefrontSection({ browse_books_enabled: "true" }).browse_books_enabled).toBe(false);
-    const calls = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => ctx?.tags?.path === "settings_fallback");
+    const calls = vi.mocked(reportPaymentFault).mock.calls.filter(([, ctx]) => ctx?.tags?.path === "fallback_in_effect");
     expect(calls).toHaveLength(1);
-    expect(calls[0][1]).toMatchObject({ area: "settings_registry", level: "warning", tags: { file: "global.json" } });
-    expect(err).toHaveBeenCalled();
+    expect(calls[0][1]).toMatchObject({ area: "settings_registry.providers", level: "error", tags: { file: "global.json" } });
     err.mockRestore();
   });
 
@@ -24,13 +24,13 @@ describe("settings registry: a refused global.json value is reported, not only l
     expect(vi.mocked(reportPaymentFault)).not.toHaveBeenCalled();
   });
 
-  // cubic P2 (PR 175): isHttpsUrl no longer reports, so a malformed https:// value is one event (warnFallback), not two.
+  // cubic P2 (PR 175): isHttpsUrl no longer reports, so a malformed https:// value is one event (faultFallback), not two.
   it("a malformed https:// storefront URL sends exactly one report", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(reportPaymentFault).mockClear();
     loadStorefrontSection({ b2c_landing_url: "https://[not-a-host" });
     expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { path: "settings_fallback" } });
+    expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { path: "fallback_in_effect" } });
     err.mockRestore();
   });
 
@@ -66,7 +66,7 @@ describe("settings registry: a refused global.json value is reported, not only l
     loadAdminSection({});
     expect(vi.mocked(reportPaymentFault)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(reportPaymentFault).mock.calls[0][1]).toMatchObject({ tags: { file: "env ADMIN_USER_IDS, ADMIN_AUDIT_LOG_PAGE_SIZE" } });
-    expect(String(err.mock.calls[0][0])).not.toContain("looked in");
+    expect((vi.mocked(reportPaymentFault).mock.calls[0][0] as Error).message).not.toContain("looked in");
     vi.unstubAllEnvs();
     err.mockRestore();
   });

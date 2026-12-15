@@ -2,8 +2,8 @@
 // (audit: data/intel/settings_registry_audit_2026-09-14.md; standing rule: nothing
 // hard-coded, settings files only). Every accessor mirrors the committed registry file
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
-// missing registry). A missing providers.json falls back to the catalogue with the routing
-// config's switches; an unusable one turns every provider OFF (fail closed).
+// missing registry). A missing providers.json turns every provider OFF in every environment (fail closed).
+// An unusable providers.json turns every provider OFF. The on/off rule is in applyLaunchSwitches.
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,9 +18,46 @@ const CANDIDATE_DIRS = [
 
 type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; data: Record<string, unknown> };
 
-/** Reads a settings file across candidate directories. If any candidate exists but cannot be
- *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
- *  fall back to a secondary copy). */
+// A settings file may be delivered whole as an environment variable, EXPAN_SETTINGS_<NAME> (for example EXPAN_SETTINGS_GLOBAL for
+// global.json). A deployment can supply a settings file this way without committing it to git. Parser error text is never
+// reported, because it can echo part of the settings into Sentry.
+function readRegistryEnv(name: string): RegistryRead | undefined {
+  const envName = `EXPAN_SETTINGS_${name.replace(/\.json$/, "").toUpperCase()}`;
+  const raw = process.env[envName];
+  if (raw === undefined) return undefined;
+  if (raw.trim() === "") {
+    // A blank source the operator set is dropped, so it is an error in production (missingSettingsLevel), not a quiet warning.
+    registryFault(`${envName} is set but blank — ignored; the disk file applies, and with no disk file every provider is OFF`, missingSettingsLevel(), "env_blank");
+    return undefined;
+  }
+  registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    // The error's name is reported (for example SyntaxError); its message is not, because it can echo part of the settings.
+    const errName = err instanceof Error ? err.name : "unknown error";
+    registryFault(`${envName} is not valid JSON (${errName}) — not applied`, "error", "env_invalid_json");
+    return { kind: "invalid" };
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    return { kind: "ok", data: parsed as Record<string, unknown> };
+  }
+  registryFault(`${envName} is not a JSON object — not applied`, "error", "env_not_object");
+  return { kind: "invalid" };
+}
+
+/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides only whether a missing or blank settings source is reported as an
+ *  error or a warning. A missing providers.json turns every provider OFF in every environment (see loadPaymentProviders). */
+function isProductionRuntime(): boolean {
+  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+}
+
+// In production a missing settings source is an error: the system must not run on inline defaults without a report.
+function missingSettingsLevel(): "error" | "warning" {
+  return isProductionRuntime() ? "error" : "warning";
+}
+
 /** True when a directory entry exists at p, even if its target is gone (a dangling symlink). */
 function entryExists(candidatePath: string): boolean {
   // throwIfNoEntry: false returns undefined for an absent entry. Any other lstat error (for example EACCES on the parent) still throws,
@@ -28,7 +65,12 @@ function entryExists(candidatePath: string): boolean {
   return lstatSync(candidatePath, { throwIfNoEntry: false }) !== undefined;
 }
 
+/** Reads a settings file across candidate directories. If any candidate exists but cannot be
+ *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
+ *  fall back to a secondary copy). */
 function readRegistryResult(name: string): RegistryRead {
+  const fromEnv = readRegistryEnv(name);
+  if (fromEnv) return fromEnv;
   let sawInvalid = false;
   let firstOk: Record<string, unknown> | null = null;
   for (const dir of CANDIDATE_DIRS) {
@@ -42,7 +84,7 @@ function readRegistryResult(name: string): RegistryRead {
         }
         continue;
       }
-      console.error(`[settings-registry] ${candidatePath} is not a JSON object — skipped`);
+      registryFault(`${candidatePath} is not a JSON object — skipped`, "error", "file_not_object");
       sawInvalid = true;
     } catch (err) {
       // A missing file (ENOENT) or a path through a non-directory (ENOTDIR) is not a fault: the next candidate is tried.
@@ -50,7 +92,10 @@ function readRegistryResult(name: string): RegistryRead {
       const code = typeof err === "object" && err !== null ? (err as NodeJS.ErrnoException).code : undefined;
       // A dangling symlink also reports ENOENT, and its entry exists: that is an unusable file, not a missing one.
       if (code === "ENOTDIR" || (code === "ENOENT" && !entryExists(candidatePath))) continue;
-      console.error(`[settings-registry] ${candidatePath} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
+      // Report the error name and the path only: a parser message can echo part of the file, and the file holds route tokens.
+      // The error code (EACCES, EISDIR, ...) names the real cause; a parse failure has no code, so its name is used.
+      const cause = err instanceof Error ? (code ?? err.name) : "non-Error";
+      registryFault(`${candidatePath} unreadable/invalid JSON — skipped (${cause})`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }
@@ -64,22 +109,16 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
-/** A settings value was refused and its inline fallback is in effect. Logged, and reported to Sentry (cubic P2, PR 170), because a
- *  corrupt or invalid settings file is a fault. A file that is simply absent is logged only (fallbackMissing): production deploys
- *  no global.json, so reporting it would send an event on every cold start. */
-function warnFallback(file: string, why: string): void {
-  // An env var source names itself (file "env ADMIN_USER_IDS"), so the directories searched for files are not listed for it.
+function faultFallback(file: string, why: string): void {
+  // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
+  // by section. A key the file omits takes its inline default with no report. An env var source names itself (file
+  // "env ADMIN_USER_IDS"), so the directories searched for files are not listed for it.
   const where = file.startsWith("env ") ? "" : ` (looked in: ${CANDIDATE_DIRS.join(", ")})`;
-  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect${where}`);
-  reportPaymentFault(new Error(`settings registry: ${file} ${why}; inline fallbacks in effect`), {
-    area: "settings_registry",
-    level: "warning",
-    tags: { path: "settings_fallback", file },
+  reportPaymentFault(new Error(`${file} ${why} — inline fallbacks in effect${where}`), {
+    area: "settings_registry.providers",
+    level: "error",
+    tags: { path: "fallback_in_effect", file },
   });
-}
-
-function fallbackMissing(file: string): void {
-  console.error(`[settings-registry] ${file} missing — inline fallbacks in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`);
 }
 
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
@@ -174,6 +213,10 @@ export interface GlobalSettings {
     /** Webhook budget held back for the sale's own reads and writes (lock check, lookups, persist) before the Whop quote
      *  lookup may run. The lookup gets budget left minus this reserve. A tunable starting point; set from measured read times. */
     whop_quote_budget_reserve_ms: number;
+    /** Upper bound, in ms, on the Whop calls that make a consent checkout: the read of the rail's plan or checkout configuration
+     *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
+     *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
+    whop_checkout_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
@@ -212,7 +255,7 @@ export interface GlobalSettings {
     /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. No value is set in
      *  code: DEFAULT_GLOBAL omits this key. A key absent from the settings source (and not set in env) reads as OFF, refuses the
      *  booking, and is reported to Sentry at error level, naming the key (bookingAllowed). An invalid value is warned to the console
-     *  (warnFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
+     *  (faultFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
      *  needs the I1 identity check. */
     sandbox_checkout_enabled?: boolean;
     /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). No value is set
@@ -599,6 +642,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_max_retries: 0,
     whop_quote_timeout_ms: 1000,
     whop_quote_budget_reserve_ms: 1000,
+    whop_checkout_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
     review_queue_page_size: 200,
@@ -980,6 +1024,8 @@ export const PAYMENTS_LIMITS = {
   whop_quote_timeout_ms: { min: 500, max: 2000 },
   // Up to the whole webhook budget: a reserve at or above the budget simply skips the quote lookup.
   whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
+  // A buyer waits on this call before the redirect, so it stays short; a failure refuses with Retry-After.
+  whop_checkout_timeout_ms: { min: 500, max: 8000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
@@ -1026,7 +1072,7 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
   "PHP", "THB", "TWD", "UAH", "RUB",
 ] as const);
 
-/** Not reported here: every caller pushes a refused value into its section's fallbacks, and warnFallback reports that once, so
+/** Not reported here: every caller pushes a refused value into its section's fallbacks, and faultFallback reports that once, so
  *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
@@ -1103,6 +1149,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteMaxRetries = num("whop_quote_max_retries");
   const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
+  const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
   const reviewQueuePageSize = num("review_queue_page_size");
@@ -1176,7 +1223,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_buyer_countries");
     }
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
@@ -1190,6 +1237,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_max_retries: whopQuoteMaxRetries,
     whop_quote_timeout_ms: whopQuoteTimeoutMs,
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
+    whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
     retry_after_seconds: retryAfterSeconds,
@@ -1342,7 +1390,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
       fallbacks.push("allowed_non_live_sample_modes");
     }
   }
-  // Validated once, so the refused value lands in fallbacks once and warnFallback reports it once (cubic P2, PR 170).
+  // Validated once, so the refused value lands in fallbacks once and faultFallback reports it once (cubic P2, PR 170).
   const rawLanding = raw.b2c_landing_url;
   const b2cLandingValid = typeof rawLanding === "string" && isHttpsUrl(rawLanding);
   const b2cLanding = b2cLandingValid ? rawLanding : defaults.b2c_landing_url;
@@ -1402,7 +1450,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   }
   const houseNote = strField("house_title_note");
   const productLayout = loadStorefrontProductLayout(raw.product_layout, fallbacks);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
   return {
     b2c_landing_url: b2cLanding,
     brand_name: brandName,
@@ -1449,7 +1497,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
   const tokens = hasStrings ? new Set((candidate as string[]).join(" ").toLowerCase().match(/\b[a-z]+\b/g) ?? []) : null;
   const usable = Boolean(tokens && required.every((term) => tokens.has(term.toLowerCase())));
   if (candidate !== undefined && !usable) {
-    warnFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
+    faultFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
   }
   return {
     fallbacks: (raw?.fallbacks as GlobalSettings["landing"]["fallbacks"] | undefined) ?? defaults.fallbacks,
@@ -1491,7 +1539,7 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     intInRange(raw.button_border_radius_px, 0, 100)
       ? raw.button_border_radius_px
       : (raw.button_border_radius_px !== undefined && fallbacks.push("button_border_radius_px"), defaults.button_border_radius_px);
-  // Built before the report: str, httpsVal and hex push into fallbacks as they run, so warnFallback must come after them.
+  // Built before the report: str, httpsVal and hex push into fallbacks as they run, so faultFallback must come after them.
   const branding: BrandCheckoutSettings = {
     version: str(raw.version, defaults.version, "version"),
     theme_mode: themeMode,
@@ -1514,7 +1562,7 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     },
     button_border_radius_px: radius,
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
   return branding;
 }
 
@@ -1538,7 +1586,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
   const defaults = DEFAULT_GLOBAL.endpoints;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid endpoints section (expected object)");
+    faultFallback("global.json", "invalid endpoints section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -1555,10 +1603,10 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
-  // Resolved before the report, so a refused OpenRouter endpoint is in fallbacks when warnFallback runs.
+  // Resolved before the report, so a refused OpenRouter endpoint is in fallbacks when faultFallback runs.
   const openrouterChat = httpsEndpoint("openrouter_chat");
   const openrouterStt = httpsEndpoint("openrouter_stt");
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
     openrouter_chat: openrouterChat,
     openrouter_stt: openrouterStt,
@@ -1567,12 +1615,12 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 }
 
 function loadGlobal(): GlobalSettings {
-  const read = readRegistryResult("global.json");
-  const raw = read.kind === "ok" ? read.data : undefined;
+  const raw = readRegistryFile("global.json");
   if (!raw) {
-    if (read.kind === "invalid") warnFallback("global.json", "unreadable or not a JSON object");
-    else fallbackMissing("global.json");
-    // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
+    // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is
+    // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
+    // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
+    registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
       payments: loadPaymentsSection(undefined),
@@ -1699,7 +1747,7 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
       memory_bytes: pick(u.memory_bytes, defaults.upstash.memory_bytes, "upstash.memory_bytes", positive),
     },
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1762,8 +1810,8 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
   } else if (rawSize !== undefined) {
     fallbacks.push("audit_log_page_size");
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
-  if (envFallbacks.length > 0) warnFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (envFallbacks.length > 0) faultFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
 }
 
@@ -1857,7 +1905,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1870,7 +1918,7 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
     Array.isArray(domains) &&
     domains.length > 0 &&
     domains.every((d) => typeof d === "string" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d));
-  if (raw.typo_domains !== undefined && !valid) warnFallback("global.json", "invalid email_address values for typo_domains");
+  if (raw.typo_domains !== undefined && !valid) faultFallback("global.json", "invalid email_address values for typo_domains");
   return { ...base, ...raw, typo_domains: valid ? (domains as string[]) : base.typo_domains };
 }
 
@@ -1883,7 +1931,7 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
     if (!isAddr(merged[roleKey])) {
-      warnFallback("global.json", `invalid email values for ${roleKey}`);
+      faultFallback("global.json", `invalid email values for ${roleKey}`);
       merged[roleKey] = defaults[roleKey];
     } else {
       merged[roleKey] = merged[roleKey].trim();
@@ -1893,11 +1941,11 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const rawSender = rawEmail.sender;
   const rawFrom = rawEmail.from;
   if (rawSender !== undefined && !isAddr(rawSender)) {
-    warnFallback("global.json", "invalid email values for sender");
+    faultFallback("global.json", "invalid email values for sender");
     merged.sender = defaults.sender;
   }
   if (rawFrom !== undefined && !isAddr(rawFrom)) {
-    warnFallback("global.json", "invalid email values for from");
+    faultFallback("global.json", "invalid email values for from");
     merged.from = defaults.from;
   }
   if (rawSender !== undefined && rawFrom === undefined && isAddr(merged.sender)) {
@@ -1907,20 +1955,20 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   }
   const names = rawEmail.retryable_error_names;
   if (names !== undefined && !(Array.isArray(names) && names.length > 0 && names.every((entry) => typeof entry === "string" && entry !== "" && entry === entry.trim()))) {
-    warnFallback("global.json", "invalid email values for retryable_error_names");
+    faultFallback("global.json", "invalid email values for retryable_error_names");
     merged.retryable_error_names = DEFAULT_GLOBAL.email.retryable_error_names;
   }
   // The concurrent-request status must be a 4xx; anything else would silently never match and reclassify the outcome.
   if (!intInRange(merged.concurrent_request_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for concurrent_request_status");
+    faultFallback("global.json", "invalid email values for concurrent_request_status");
     merged.concurrent_request_status = DEFAULT_GLOBAL.email.concurrent_request_status;
   }
   if (typeof merged.concurrent_request_error_name !== "string" || merged.concurrent_request_error_name.trim() === "") {
-    warnFallback("global.json", "invalid email values for concurrent_request_error_name");
+    faultFallback("global.json", "invalid email values for concurrent_request_error_name");
     merged.concurrent_request_error_name = DEFAULT_GLOBAL.email.concurrent_request_error_name;
   }
   if (!intInRange(merged.address_rejected_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for address_rejected_status");
+    faultFallback("global.json", "invalid email values for address_rejected_status");
     merged.address_rejected_status = DEFAULT_GLOBAL.email.address_rejected_status;
   }
   return merged;
@@ -2393,7 +2441,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     }
   }
 
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
   return {
     pdf_worker_src: pdfWorkerSrc,
     render_scale: floatField("render_scale"),
@@ -2568,6 +2616,18 @@ export function isProductionDeployment(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
+/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, a production deployment, no registered sandbox
+ *  database ref, or an I1 mismatch. Null when sandbox booking is allowed. Checked in bookingAllowed's order, so the first failing
+ *  condition is the one named. */
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_refused_production" | "sandbox_database_unset" | "sandbox_database_mismatch";
+export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
+  if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
+  if (isProductionDeployment()) return "sandbox_refused_production";
+  if (switches.sandboxDatabaseRef.trim() === "") return "sandbox_database_unset";
+  if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
+  return null;
+}
+
 /** The single booking rule (spec section 3). Unknown or missing mode refuses. Sandbox needs S2 and I1, and is refused on any
  *  production deployment (a refusal-only guard, see isProductionDeployment). Live needs S3 only, because S3 is the live switch
  *  and S2 is sandbox-only. */
@@ -2691,7 +2751,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    // Off until its own KYC clears (WAP first). Its route is "paddle" and it takes no buyer while off.
+    // Off until its own KYC clears (WAP first). Its route is "paddle". Its redirect link prefills the buyer email (user_email, below); it
+    // documents no consent parameter, so a consent given on a Paddle redirect is not carried.
     enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
@@ -2832,7 +2893,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   creem: {
     display_name: "Creem",
     // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (routing.ts sets it off).
-    // The on/off switch is payments/config/routing.ts: applyLaunchSwitches overrides `enabled` here, so flip it there.
+    // ON only when this entry says enabled true in providers.json AND payments/config/routing.ts switches it on. Change both.
     enabled: false,
     route: "creem",
     signature_header: "creem-signature",
@@ -2891,30 +2952,37 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
 } satisfies Record<string, PaymentProviderSetting>;
 
-/** Every provider in the inline defaults, switched off. Used when providers.json exists but cannot be used. */
+/** Every provider in the inline defaults, switched off. Used when providers.json is missing or cannot be used. */
 export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-// Providers whose providers.json entry is malformed. applyLaunchSwitches forces them OFF whatever the routing config says
-// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of loadPaymentProviders.
+// Providers whose providers.json entry is malformed. They are forced OFF by applyLaunchSwitches, whatever the routing config says
+// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of loadPaymentProviders, not by
+// parsePaymentProviders, so direct calls to the exported parser accumulate into the same set.
 const malformedProviders = new Set<string>();
 
-/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF and reported at error
- *  level, and a non-object entry is dropped. This function adds no provider the file lacks: applyLaunchSwitches takes an
- *  absent catalogue provider from the catalogue, with its on or off state from the routing config. */
+/** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
+ *  non-boolean `enabled` is reported, and the entry is forced OFF (see malformedProviders); applyLaunchSwitches then decides
+ *  the catalogue result. This function adds no provider the file lacks: applyLaunchSwitches forces an absent catalogue
+ *  provider OFF (entry_absent).
+ */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
+    if (name === "__proto__") {
+      registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", providerLabel(name));
+      continue;
+    }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       malformedProviders.add(name);
-      reportPaymentFault(new Error(`providers.json '${name}' is not an object — dropped (off)`), { area: "settings_registry.providers", level: "error", tags: { path: "entry_not_object", provider: name } });
+      registryFault(`providers.json '${providerLabel(name)}' is not an object — it is OFF (fail closed)`, "error", "entry_not_object", providerLabel(name));
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
       malformedProviders.add(name);
-      reportPaymentFault(new Error(`providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "enabled_not_boolean", provider: name } });
+      registryFault(`providers.json '${providerLabel(name)}.enabled' is missing or not a boolean — it is OFF (fail closed)`, "error", "enabled_not_boolean", providerLabel(name));
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2923,29 +2991,177 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   return out;
 }
 
-// The tracked routing config (payments/config/routing.ts) is the single source of every provider's on/off switch. A
-// providers.json value that disagrees is reported, and the routing config wins. A provider with no switch is OFF, and reported.
+const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** A provider name taken from providers.json is file content. A name that is not a safe identifier is reported by length only,
+ *  so a secret written as a key never reaches a message or a Sentry tag. */
+function providerLabel(name: string): string {
+  return SAFE_COLUMN_RE.test(name) ? name : `(non-identifier provider name, length ${name.length})`;
+}
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// Own-property lookup: a provider name such as "constructor" must not read Object.prototype.
+function ownOf<T>(obj: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+const kindOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+
+// Overlays a providers.json entry on its catalogue descriptor, merging nested objects key by key. These rules are the
+// registry's own; they deliberately differ from JSON Merge Patch (RFC 7396), where null deletes a member. Here:
+// - a key the file omits, or sets to null, keeps the catalogue value; when the catalogue value is non-null it is collected as inherited;
+// - a value whose kind (string, number, boolean, array, object) differs from a non-null catalogue value is rejected;
+// - a value for a catalogue-null field must be a string;
+// - a key the catalogue does not define is rejected, so a typo is never a silent no-op.
+// Rejected and inherited keys are collected so the caller reports them.
+function overlayDescriptor(
+  base: Record<string, unknown>,
+  file: Record<string, unknown>,
+  path: string,
+  inherited: string[],
+  rejected: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const key of Object.keys(base)) {
+    const at = path ? `${path}.${key}` : key;
+    const v = file[key];
+    // A catalogue null inherited by a missing file key is not a lost setting (the catalogue has no value there), so it is not
+    // reported. Without this, every providers.json entry that omits a catalogue-null field would warn on that field.
+    if ((v === undefined || v === null) && base[key] !== null && base[key] !== undefined) inherited.push(at);
+  }
+  for (const [key, v] of Object.entries(file)) {
+    const at = path ? `${path}.${key}` : key;
+    if (!Object.prototype.hasOwnProperty.call(base, key)) {
+      // A key that is not a safe identifier is reported by length only: a key is file content, so a secret written as a key is not echoed.
+      const label = SAFE_COLUMN_RE.test(key) ? at : `${path ? `${path}.` : ""}(non-identifier key, length ${key.length})`;
+      rejected.push(`${label} (not a field the catalogue defines)`);
+      continue;
+    }
+    if (v === undefined || v === null) continue;
+    const b = base[key];
+    if (isPlainObject(v) && isPlainObject(b)) {
+      out[key] = overlayDescriptor(b, v, at, inherited, rejected);
+      continue;
+    }
+    // A non-null catalogue value fixes the kind (string, number, boolean, array, object). A catalogue-null field accepts only a
+    // string. Objects merge key by key, and a key the catalogue does not define is rejected.
+    // A base URL is a URL: a non-HTTPS or malformed value is rejected, so a cleartext base URL is rejected.
+    if ((at === "base_urls" || at.startsWith("base_urls.")) && !isHttpsUrl(v)) {
+      rejected.push(at);
+      continue;
+    }
+    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    if (!accepted) {
+      rejected.push(at);
+      continue;
+    }
+    out[key] = v;
+  }
+  return out;
+}
+
+// Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
+function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
+  reportPaymentFault(new Error(message), {
+    area: "settings_registry.providers",
+    level,
+    tags: { path, ...(provider ? { provider } : {}) },
+  });
+}
+
+// A provider is ON only when BOTH providers.json and the tracked routing config (payments/config/routing.ts) say ON (fail closed).
+// A providers.json enabled:false keeps a routing-on provider OFF, and a routing-off provider stays OFF whatever the file says. A
+// disagreement is reported (switch_disagrees) and the result is OFF. A malformed entry is OFF (see malformedProviders). A provider
+// with no providers.json entry is OFF, because the file does not say ON (reported as entry_absent). A provider with no switch is OFF, and reported.
 function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
   const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const out: Record<string, PaymentProviderSetting> = { ...map };
-  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES)]))) {
-    const sw = PAYMENT_PROVIDER_SWITCHES[name];
-    const base = map[name] ?? catalogue[name];
+  // Catalogue providers the file leaves out. Reported once, after the loop, as a single fault.
+  const absent: string[] = [];
+  // Every catalogue provider is visited too, so a catalogue provider with no switch is reported (switch_missing). A file-only entry
+  // with no descriptor is deleted (not applied) and reported (descriptor_missing).
+  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
+    const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
+    // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
+    // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and
+    // reported. The on/off value is ON only when the providers.json enabled flag and the routing switch are both true (see the rule above).
+    const fileEntry = ownOf(map, name);
+    const catalogueEntry = ownOf(catalogue, name);
+    const inherited: string[] = [];
+    const rejected: string[] = [];
+    let base: PaymentProviderSetting | undefined;
+    if (fileEntry && catalogueEntry) {
+      base = overlayDescriptor(
+        catalogueEntry as unknown as Record<string, unknown>,
+        fileEntry as unknown as Record<string, unknown>,
+        "",
+        inherited,
+        rejected,
+      ) as unknown as PaymentProviderSetting;
+    } else if (fileEntry) {
+      // Without a catalogue descriptor no field can be checked, so the entry is not applied at all (fail closed).
+      registryFault(`providers.json '${providerLabel(name)}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", providerLabel(name));
+      delete out[name];
+      base = undefined;
+    } else {
+      // The file is present but leaves this provider out: its descriptor comes from the catalogue. Reported, not silent.
+      // A malformed entry is reported as such (entry_not_object or enabled_not_boolean), not as absent.
+      if (catalogueEntry && !malformedProviders.has(name)) absent.push(name);
+      base = catalogueEntry ? { ...catalogueEntry } : undefined;
+    }
+    if (base) {
+      const pc = base.product_id_column;
+      if (typeof pc === "string" && !SAFE_COLUMN_RE.test(pc)) {
+        registryFault(`providers.json '${providerLabel(name)}.product_id_column' is not a safe column name (length ${pc.length}) — catalogue value kept`, "error", "product_id_column_invalid", providerLabel(name));
+        base = { ...base, product_id_column: catalogueEntry?.product_id_column ?? null };
+      }
+      const extra = base.extra_product_id_columns ?? [];
+      const badExtra = extra.filter((c) => !(typeof c === "string" && SAFE_COLUMN_RE.test(c)));
+      if (badExtra.length > 0) {
+        registryFault(`providers.json '${providerLabel(name)}.extra_product_id_columns' has ${badExtra.length} unsafe name(s) (dropped; values not reported)`, "error", "extra_column_invalid", providerLabel(name));
+        base = { ...base, extra_product_id_columns: extra.filter((c) => typeof c === "string" && SAFE_COLUMN_RE.test(c)) };
+      }
+      if (typeof base.display_name === "string" && base.display_name.trim() === "") {
+        registryFault(`providers.json '${providerLabel(name)}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", providerLabel(name));
+        base = { ...base, display_name: catalogueEntry?.display_name };
+      }
+    }
+    if (rejected.length > 0) {
+      registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
+    }
     if (!sw) {
-      reportPaymentFault(new Error(`provider '${name}' has no switch in payments/config/routing.ts — OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "switch_missing", provider: name } });
+      registryFault(`provider '${providerLabel(name)}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", providerLabel(name));
       if (base) out[name] = { ...base, enabled: false };
+      else delete out[name];
       continue;
     }
     if (!base) {
-      reportPaymentFault(new Error(`provider '${name}' has a switch but no descriptor — OFF (fail closed)`), { area: "settings_registry.providers", level: "error", tags: { path: "descriptor_missing", provider: name } });
+      registryFault(`provider '${providerLabel(name)}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", providerLabel(name));
+      delete out[name];
       continue;
     }
     // A malformed entry was already reported and is OFF below; its enabled value is not compared again (cubic P2, PR 170).
-    if (map[name] && !malformedProviders.has(name) && map[name].enabled !== sw.enabled) {
-      reportPaymentFault(new Error(`providers.json '${name}.enabled' (${String(map[name].enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — the routing config wins`), { area: "settings_registry.providers", level: "error", tags: { path: "switch_disagrees", provider: name } });
+    if (fileEntry && !malformedProviders.has(name) && fileEntry.enabled !== sw.enabled) {
+      registryFault(
+        `providers.json '${providerLabel(name)}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF`,
+        "error",
+        "switch_disagrees",
+        providerLabel(name),
+      );
     }
-    // A malformed entry is OFF whatever the routing config says (fail closed).
-    out[name] = { ...base, enabled: malformedProviders.has(name) ? false : sw.enabled };
+    // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
+    // OFF (fail closed). A malformed entry is OFF whatever the routing config says.
+    const fileSaysOn = fileEntry !== undefined && fileEntry.enabled === true;
+    // The malformed check is defence in depth: parsePaymentProviders already makes a malformed entry's enabled flag false.
+    const on = !malformedProviders.has(name) && fileSaysOn && sw.enabled === true;
+    out[name] = { ...base, enabled: on };
+    // Reported only for an ON provider: an inherited catalogue field matters where a rail takes money. Reporting every OFF provider's
+    // omitted fields on every cold start was noise, and it buried the reports that need action.
+    if (on && inherited.length > 0) {
+      registryFault(`providers.json '${providerLabel(name)}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", providerLabel(name));
+    }
+  }
+  if (absent.length > 0) {
+    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used, and they are OFF (no file entry)`, missingSettingsLevel(), "entry_absent");
   }
   return out;
 }
@@ -2954,16 +3170,18 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
   malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    reportPaymentFault(new Error(`providers.json is missing — inline provider defaults in effect (looked in: ${CANDIDATE_DIRS.join(", ")})`), { area: "settings_registry.providers", level: "warning", tags: { path: "file_missing" } });
-    return applyLaunchSwitches(DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>);
+    // A missing providers.json turns every provider OFF in every environment (fail closed). The catalogue is not a stand-in for the
+    // file: no provider is ON without an entry that says ON. The fault is an error in production and a warning elsewhere.
+    registryFault("providers.json is missing: ALL providers OFF (fail closed)", missingSettingsLevel(), "file_missing");
+    return allProvidersOff();
   }
   if (read.kind === "invalid") {
-    reportPaymentFault(new Error("providers.json exists but cannot be used — ALL providers OFF (fail closed)"), { area: "settings_registry.providers", level: "error", tags: { path: "file_unusable" } });
+    registryFault("providers.json exists but cannot be used — ALL providers OFF (fail closed)", "error", "file_invalid");
     return allProvidersOff();
   }
   const payments = read.data["payments"];
   if (!payments || typeof payments !== "object" || Array.isArray(payments)) {
-    reportPaymentFault(new Error("providers.json has no usable 'payments' section — ALL providers OFF (fail closed)"), { area: "settings_registry.providers", level: "error", tags: { path: "payments_section_missing" } });
+    registryFault("providers.json has no usable 'payments' section — ALL providers OFF (fail closed)", "error", "payments_section_missing");
     return allProvidersOff();
   }
   return applyLaunchSwitches(parsePaymentProviders(payments as Record<string, unknown>));
@@ -2972,7 +3190,7 @@ function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
 export const PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> = loadPaymentProviders();
 
 export function paymentProviderSetting(name: string): PaymentProviderSetting | undefined {
-  return PAYMENT_PROVIDERS[name];
+  return ownOf(PAYMENT_PROVIDERS, name);
 }
 
 /** Buyer-facing processor name for the Merchant of Record line on checkout (registry display_name, falling back to default or key). */
@@ -2981,8 +3199,6 @@ export function paymentProviderDisplayName(name: string): string {
   const raw = paymentProviderSetting(name)?.display_name ?? defaults[name]?.display_name;
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : name;
 }
-
-const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */
 export function paymentProviderProductIdColumn(name: string): string | null {
@@ -3025,7 +3241,7 @@ export function readProviderField(payload: unknown, provider: string, fieldKey: 
 
 /** True only for a provider that is defined AND switched on. Use this for anything that takes or routes a sale. */
 export function isEnabledPaymentProvider(name: string): boolean {
-  return isRegisteredPaymentProvider(name) && PAYMENT_PROVIDERS[name]?.enabled === true;
+  return isRegisteredPaymentProvider(name) && ownOf(PAYMENT_PROVIDERS, name)?.enabled === true;
 }
 
 export function isRegisteredPaymentProvider(name: string): boolean {
@@ -3155,7 +3371,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
   const defaults = DEFAULT_GLOBAL.voice_narration;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid voice_narration section (expected object)");
+    faultFallback("global.json", "invalid voice_narration section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -3251,7 +3467,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     max_poll_attempts: numField("max_poll_attempts", true),
     request_timeout_ms: numField("request_timeout_ms", true),
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
   return out;
 }
 

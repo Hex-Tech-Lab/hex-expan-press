@@ -8,6 +8,7 @@ import {
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
 import { isHouse } from "../../../../src/lib/house";
@@ -57,8 +58,39 @@ export interface ParsedCheckoutRequest {
   expectedRail: string | null;
 }
 
+export type ProductLookup = { product: ProductRow } | { response: NextResponse };
+
 export function jsonError(status: number, error: string, code?: string): NextResponse {
   return NextResponse.json({ ok: false, error, code }, { status });
+}
+
+/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
+export function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
+  const res = jsonError(503, error, code);
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
+export function transientLookupUnavailable(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. Please try again shortly.",
+    "lookup_unavailable",
+    GLOBAL.payments.checkout_db_retry_after_seconds,
+  );
+}
+
+/** No active payment rail, so the buyer is never sent to a default provider. */
+export function noActiveRailResponse(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. No payment rail is accepting orders.",
+    "no_active_rail",
+    GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+  );
+}
+
+export function productNotFound(product: string): ProductLookup {
+  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
+  return { response: jsonError(404, "Product not found", "product_not_found") };
 }
 
 export function buyerCountryError(request: NextRequest): NextResponse | null {
@@ -88,12 +120,6 @@ export function sandboxAllowed(): boolean {
   return bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
 }
 
-/** Live checkout needs S3, the live switch (spec section 3). Off until launch, so no buyer is charged into a flow the webhook
- *  would refuse: the gate is at checkout, and the webhook checks again. */
-export function liveAllowed(): boolean {
-  return bookingAllowed("live", resolveBookingSwitches(GLOBAL.payments));
-}
-
 /** Live gate (Items 1 & 2): returns readiness details when a live checkout's routed provider is not in live mode with kyc_passed=true. */
 export function liveRailReadinessProblem(
   checkoutMode: string | null | undefined,
@@ -109,7 +135,18 @@ export function liveRailReadinessProblem(
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
-  return paymentProviderSetting(provider) ?? defaults[provider];
+  // Own properties only: a name such as "constructor" must not resolve to Object.prototype.
+  const ownDefault = Object.prototype.hasOwnProperty.call(defaults, provider) ? defaults[provider] : undefined;
+  return paymentProviderSetting(provider) ?? ownDefault;
+}
+
+/**
+ * True when this provider's checkout link carries the buyer consent flag (`metadata[<buyer_consent_metadata_key>]`).
+ * The Paddle overlay also carries consent (custom_data), but that is decided per request in the route, not per provider:
+ * the Paddle redirect link does not carry it.
+ */
+export function consentCarriedByRail(provider: string): boolean {
+  return providerCapabilities(provider)?.supports_consent_metadata === true;
 }
 
 function withReference(checkoutUrl: string, provider: string, ref: string): string {
@@ -237,9 +274,34 @@ export function resolvePaddleOverlay(
 ): PaddleOverlayPayload | null {
   if (rail.provider !== "paddle") return null;
   const priceId = typeof product.paddle_price_id === "string" ? product.paddle_price_id.trim() : "";
-  if (!priceId || !creatorHandle) return null;
+  // A null here sends the buyer to the plain redirect. Each null on a Paddle rail is reported with its reason, because it is a
+  // configuration fault (token, environment) or a product data gap (no price id, no creator handle). The buyer is not refused,
+  // but the fallback is never silent.
+  if (!priceId || !creatorHandle) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${!priceId ? "paddle_price_id is missing on the product" : "creator handle is missing"}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_product_unusable" },
+    });
+    return null;
+  }
   const cfg = paddleOverlayConfig();
-  if (!cfg.ok || !paddleOverlayUsable(cfg.client, product.checkout_mode)) return null;
+  if (!cfg.ok) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${cfg.reason}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_config_unusable" },
+    });
+    return null;
+  }
+  if (!paddleOverlayUsable(cfg.client, product.checkout_mode)) {
+    reportPaymentFault(new Error(`paddle overlay not used: environment ${cfg.client.environment} does not match the product checkout_mode`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_environment_mismatch" },
+    });
+    return null;
+  }
   return buildPaddleOverlayPayload({
     priceId,
     creatorHandle,

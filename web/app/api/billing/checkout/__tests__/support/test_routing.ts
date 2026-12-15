@@ -6,8 +6,10 @@
 // ends with the case.
 //
 // Wiring, in each suite: vi.mock(payments/config/routing.ts) returns testRoutingConfig(actual). The registry lookup is
-// overridden with testRouting.provider as well. In the pairwise suite only paddle and creem are routable
-// (ROUTABLE_IN_TEST_WORLD in billing_consent_checkout.pairwise.test.ts).
+// overridden with testRouting.provider as well. In the pairwise suite only whop, paddle and creem are routable
+// (ROUTABLE_IN_TEST_WORLD in billing_consent_checkout.pairwise.test.ts). The PICT model
+// (docs/testing/pairwise/billing_consent_checkout.model.txt) lists all six providers. route.test.ts routes polar through
+// registryOverride, so this set describes the pairwise suite only.
 import { afterEach, beforeEach } from "vitest";
 
 export const testRouting: { provider: string | null; kycPassed: boolean | null } = { provider: null, kycPassed: null };

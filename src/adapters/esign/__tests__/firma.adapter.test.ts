@@ -938,6 +938,23 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a space", "key with-space"],
+    ["a tab", "key\twith-tab"],
+    ["a leading space", " keyvalue"],
+    ["a trailing line feed (a pasted key)", "keyvalue\n"],
+    ["a carriage return", "key\rvalue"],
+    ["a DEL character", "key\x7fvalue"],
+  ])("gives a FIRMA_API_KEY with %s no status and sends no request (the check is stricter than the header grammar on purpose)", async (_label, key) => {
+    vi.stubEnv("FIRMA_API_KEY", key);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("FIRMA_API_KEY contains a character that is not printable ASCII (configuration fault)");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("sends the create-and-send with a deadline signal from ESIGN_CONFIG, and a transport failure on it is a 503 outage", async () => {
     process.env.FIRMA_API_KEY = "test_key";
     const fetchMock = vi.fn((_input: unknown, _init?: RequestInit) => Promise.reject(new TypeError("fetch failed")));

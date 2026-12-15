@@ -31,5 +31,12 @@ alter table public.payment_sale_snapshots
     and (presentment_total is null or presentment_total >= 0)
   );
 
+-- Column documentation (cubic on PR #171). total_usd is the gross the adapter computed from subtotal and tax; usd_total is the
+-- provider's own USD total field, copied as sent. They come from different sources, so both are kept.
+comment on column public.payment_sale_snapshots.usd_total is
+  'The provider''s own USD total field, copied as sent (Whop usd_total); null when the provider sent none. total_usd is the gross the adapter computed.';
+comment on column public.payment_sale_snapshots.presentment_currency is
+  'The buyer''s currency, any ISO 4217 code. USD when the buyer paid in USD; null when the provider sent no buyer currency.';
+
 -- PostgREST serves this table: reload its schema cache now.
 notify pgrst, 'reload schema';

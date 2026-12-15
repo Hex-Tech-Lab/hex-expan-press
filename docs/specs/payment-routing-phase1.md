@@ -121,7 +121,7 @@ No B2C module imports e-sign code. Checked with `rg` on `payments/src`, `src/ada
 
 The side-agent finding (checkout ranked database rows by weight, and no setting told it to use Whop only) is closed in the working tree:
 
-- `payments/config/routing.ts` is the single source of provider switches and the phase 1 routing (single, primary `whop`, no fallback, KYC flags). The registry's on/off values come from it on every parsed or default path. A providers.json value that disagrees is reported, and the config wins.
+- `payments/config/routing.ts` is one of two inputs to provider switches (the other is providers.json) and the phase 1 routing (single, primary `whop`, no fallback, KYC flags). Routing alone never switches a provider on. A provider is ON only when `providers.json` has an entry with `enabled` true and the config switches it on. An absent entry is OFF (reported as `entry_absent`). A disagreement in either direction is reported (`switch_disagrees`) and the provider is OFF. A missing `providers.json` turns every provider OFF in every environment: an error in production, a warning elsewhere (amended 2026-12-12).
 - `payments/src/checkout_routes.ts` builds the routes checkout may offer: the primary at weight 100 when its rail exists, and a weight-0 fallback only when set and both KYCs have passed. Rails for other providers are ignored, so a Paddle row cannot take a buyer.
 - Checkout validates the config on each request. A violation answers 503 `routing_config_invalid` and is reported to Sentry. A missing primary rail is refused as `no_routed_rail`.
 - `payments/test/checkout_routes.test.ts`: 46 tests with `matrix_router` pass, covering the shipped config, explicit switches, the paddle-row exclusion, the fallback rule and the contract violations.
