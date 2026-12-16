@@ -14,6 +14,8 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0058](0058-zero-trust-esign-evidence-pipeline.md) | Zero-trust e-sign evidence pipeline (DNS-pinned SSRF defense) |
 | [0059](0059-idempotent-ssr-retries.md) | Idempotent-only skew retries in Supabase SSR clients |
 | [0059](0059-idempotent-ssr-retries.md) | Idempotent-only skew retries in Supabase SSR clients |
+| [0061](0061-payment-domain-pay-subdomain.md) | Dedicated payment domain: pay.expanpress.com, pay-test sandbox origin |
 | [0062](0062-payment-rail-launch-switch.md) | Payment rail launch switch (rails stay defined, enabled by settings) |
 | [0063](0063-r2-sync-freshness-contract.md) | R2 sync freshness and overwrite contract (source-ETag marker, conditional writes) |
 | [0064](0064-remove-immutable-cover-cache.md) | Remove the immutable cover cache rule (reinstatement conditions recorded) |
+| [0078](0078-sandbox-live-separation-by-credential.md) | Sandbox and live separation by provider credential and database |
