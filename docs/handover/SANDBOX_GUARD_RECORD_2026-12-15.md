@@ -127,3 +127,19 @@ Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. 
 - The fix is to add the test project's service-role key to `hex-pay-sandbox` for Production and Preview. The value has to come from the test project's Supabase dashboard, and nothing may print it.
 - Blocked until someone supplies that value through the hidden-prompt route. The waiver does not cover secret values.
 - After it is in place: rerun check 6 on `pay-test`, then check 9 once a live product exists on the test database.
+
+## 10. Options for check 6 without the service-role key
+
+**Repo state (verified in `AGENTS.md`, `CLAUDE.md`, ADRs):** no decision to remove the service-role key was found. The codebase is built around `getSupabaseAdmin()`, which reads `SUPABASE_SECRET_KEY` (`web/src/lib/admin.ts`, `payments/src/supabase_admin.ts`). The `consents` table denies client access explicitly (`deny_client_access_explicit`, `product_authority_revoke_*`). The consent read in checkout therefore cannot run on the anon key under RLS.
+
+**Options:**
+
+| Option | What it takes | Trade-off |
+|---|---|---|
+| A. Add the test project's service-role key to `hex-pay-sandbox` (Production and Preview) | Dashboard copy by the founder, through the hidden-prompt route | Smallest change. Matches the existing design. Needs the secret outside chat. |
+| B. Move the consent read to a narrower, non-service-role path (for example a `SECURITY DEFINER` RPC that returns only the rows checkout needs, callable by the server with the publishable key) | A migration, an RPC, and a route change, with its own review | Removes the service key from the checkout path. Real design work and a new ADR. Not a config change. |
+| C. Leave check 6 blocked | Nothing | Pay-test checks 6 and 9 stay open, so the KYC milestone waits. |
+
+**What I can do without the key, now:** all of the analysis above, and the migration draft for option B on a branch, with no deployment. What I cannot do: prove check 6 or run the sandbox smoke tests, since each needs a working consent read on `pay-test`.
+
+**Recommendation:** option A now, to unblock the KYC milestone. Track option B as a separate ADR, so the service-role key is removed on purpose, not by accident.
