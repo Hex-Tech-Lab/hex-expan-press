@@ -1,6 +1,10 @@
 import { request as apiRequest, test, expect } from "@playwright/test";
 import { APP_URL, E2E, MOCK_HTTP_URL } from "./constants";
 
+// The buyer-country gate is a settings switch, default off (Founder 2026-12-17). The German refusal checks hold only where the
+// deployment under test has it on. Set E2E_BUYER_COUNTRY_GATE=on to run them.
+const BUYER_COUNTRY_GATE_ON = process.env.E2E_BUYER_COUNTRY_GATE === "on";
+
 test.beforeAll(async () => {
   await fetch(`${MOCK_HTTP_URL}/__reset`, { method: "POST" });
 });
@@ -115,19 +119,22 @@ for (const viewport of [
       await expect(page.locator(`a[href="https://expanpress.com/books"]`).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
-      // Checkout 403 Forbidden (non-US geo-gate) via browser navigation with x-vercel-ip-country: DE
-      await page.setExtraHTTPHeaders({ "x-vercel-ip-country": "DE" });
-      const coRes = await page.goto(`/checkout/${E2E.liveProductId}`);
-      expect(coRes?.status()).toBe(403);
-      await expect(page.locator("header .wordmark")).toHaveText("{expanpress}");
-      await expect(page.getByText(/403 Forbidden/i)).toBeVisible();
-      await expect(page.locator(`a[href="https://expanpress.com/books"]`).first()).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+      if (BUYER_COUNTRY_GATE_ON) {
+        // Checkout 403 Forbidden (non-US geo-gate) via browser navigation with x-vercel-ip-country: DE
+        await page.setExtraHTTPHeaders({ "x-vercel-ip-country": "DE" });
+        const coRes = await page.goto(`/checkout/${E2E.liveProductId}`);
+        expect(coRes?.status()).toBe(403);
+        await expect(page.locator("header .wordmark")).toHaveText("{expanpress}");
+        await expect(page.getByText(/403 Forbidden/i)).toBeVisible();
+        await expect(page.locator(`a[href="https://expanpress.com/books"]`).first()).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+      }
     });
   });
 }
 
 test("Checkout API 403 Forbidden still returns JSON while HTML GET returns branded 403 Forbidden", async () => {
+  test.skip(!BUYER_COUNTRY_GATE_ON, "buyer-country gate is off on this deployment (set E2E_BUYER_COUNTRY_GATE=on)");
   const pay = await apiRequest.newContext({
     baseURL: APP_URL,
     maxRedirects: 0,
