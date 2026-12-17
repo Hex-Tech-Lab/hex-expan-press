@@ -113,9 +113,10 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     GLOBAL.payments.buyer_country_gate_enabled = false;
     try {
       const page = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": "DE" }) as never);
-      expect(page.status).not.toBe(403);
+      // The request is forwarded to the app (NextResponse.next), not refused and not an unrouted 404.
+      expect(page.headers.get("x-middleware-next")).toBe("1");
       const api = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "DE" }) as never);
-      expect(api.status).not.toBe(403);
+      expect(api.headers.get("x-middleware-next")).toBe("1");
     } finally {
       GLOBAL.payments.buyer_country_gate_enabled = true;
     }
