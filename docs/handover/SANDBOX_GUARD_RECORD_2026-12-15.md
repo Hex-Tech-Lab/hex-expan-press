@@ -77,3 +77,29 @@ Settings precedence (verified in `resolveBookingSwitches`): a non-empty `PAYMENT
 - Public engineering record: ADR-0078 and ADR-0061 (PR #180). Code: PR #181.
 - Business and legal material: private repo `adr/`, indexed by title and status in the public `docs/adr/README.md`.
 - This file is a local working record. It is untracked. It contains no secrets. Commit it only with your approval.
+
+## 7. Update, 2026-12-17 (post-merge state)
+
+Supersedes the status lines in sections 5 and 6 where they differ.
+
+**Merged to `main`:**
+- PR #180, ADR-0078 and the ADR-0061 amendment: squash `9cd8979`.
+- PR #181, universal guard (the production-ref constant, no deployment refusal): `b68789d`.
+- PR #182, buyer-country gate as a switch, default off: `243f86a4`.
+
+**Founder decisions taken since section 5:**
+- The buyer-country gate defaults off. Buyers from any country reach checkout unless `payments.buyer_country_gate_enabled` is set to `true`. The `allowed_buyer_countries` list is kept.
+- Checks 6 and 9 are unblocked: attach `pay-test.expanpress.com` to `hex-pay-sandbox` and run them.
+
+**Production sandbox switches:**
+- `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` and `PAYMENTS_SANDBOX_DATABASE_REF` are removed from `hex-expan-press` Production and Preview.
+- `hex-pay-sandbox` holds `SUPABASE_URL`, `PAYMENTS_SANDBOX_DATABASE_REF` and `PAYMENTS_SANDBOX_CHECKOUT_ENABLED` on Production and Preview.
+
+**Still open:**
+- Verify production `SUPABASE_URL` matches `hywqftbcjhfjegypzpzd`. Vercel masks the value, so this needs a dashboard check or a sandbox-refusal test.
+- Release gate (F-1) and the Paddle shared secret (F-3): founder decisions.
+- Credential-derived webhook mode (ADR-0078 Decision 1): not implemented.
+- Postgres upgrade: dashboard only, needs founder approval and a maintenance window.
+- A minor CodeRabbit finding on PR #182: if the settings source is unreadable, the gate falls to off. This is the chosen default. A fail-closed fallback for unreadable settings is a separate decision.
+
+**Process:** the standing waiver covers in-scope sandbox and pay-test actions, logged in `docs/handover/THOS_KYC_ROLLING.md`. Merges and live settings still need the founder.
