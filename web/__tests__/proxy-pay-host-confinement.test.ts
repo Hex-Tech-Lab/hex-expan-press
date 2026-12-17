@@ -4,8 +4,13 @@
 // skipped unless PAY_HOST_LIVE is set, so no CI job runs it. This file asserts the same host-gating rules
 // directly on proxy(): the request URL carries the pay hostname, and the proxy decides from that alone.
 // Pay-host requests return before any Supabase call, so no mocks are needed here.
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeAll, describe, it, expect, vi } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry";
+
+// The buyer-country gate is a switch, default off (Founder 2026-12-17). These pay-host tests assert the gate on.
+beforeAll(() => {
+  GLOBAL.payments.buyer_country_gate_enabled = true;
+});
 
 function hostRequest(url: string, headers: Record<string, string> = {}, method = "GET"): unknown {
   return { cookies: { getAll: () => [], set: () => undefined }, url, method, headers: new Headers(headers) };
@@ -100,6 +105,19 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
       const res = await proxy(hostRequest(`https://expanpress.com${path}`) as never);
       expect(res.status, path).not.toBe(404);
       expect(res.headers.get("location"), path).toBeNull();
+    }
+  });
+
+  it("with the buyer-country gate switched off, a non-US buyer passes the pay-host proxy on checkout page and API", async () => {
+    const { proxy } = await import("../proxy");
+    GLOBAL.payments.buyer_country_gate_enabled = false;
+    try {
+      const page = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": "DE" }) as never);
+      expect(page.status).not.toBe(403);
+      const api = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "DE" }) as never);
+      expect(api.status).not.toBe(403);
+    } finally {
+      GLOBAL.payments.buyer_country_gate_enabled = true;
     }
   });
 

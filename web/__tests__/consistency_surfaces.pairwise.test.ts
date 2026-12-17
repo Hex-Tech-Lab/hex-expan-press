@@ -199,6 +199,8 @@ function makeDeliveryFakes(title: string, billingEmail?: string): { deps: Delive
 }
 
 beforeEach(() => {
+  // The buyer-country gate is a switch, default off. These rows assert the gate on.
+  GLOBAL.payments.buyer_country_gate_enabled = true;
   vi.clearAllMocks();
   downloadMock.list.mockResolvedValue({ data: [], error: null });
 });

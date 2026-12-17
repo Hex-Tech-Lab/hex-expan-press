@@ -3,7 +3,7 @@
 // pure loader directly — they must NEVER move, rename or delete the real data/settings
 // directory (an earlier version renamed it and left it stranded on 2026-10-01).
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -324,6 +324,21 @@ describe("settings registry: webhook_total_budget_ms (payments.webhook_total_bud
     expect(loadPaymentsSection({ webhook_total_budget_ms: 4501 }).webhook_total_budget_ms).toBe(3000);
     expect(loadPaymentsSection({ webhook_total_budget_ms: 999 }).webhook_total_budget_ms).toBe(3000);
     expect(loadPaymentsSection({ webhook_total_budget_ms: 3000.5 }).webhook_total_budget_ms).toBe(3000);
+  });
+});
+
+describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_gate_enabled)", () => {
+  it("defaults off, reads a boolean, and falls back to off on a non-boolean", () => {
+    expect(GLOBAL.payments.buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection(undefined).buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: true }).buyer_country_gate_enabled).toBe(true);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: false }).buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: "yes" as unknown as boolean }).buyer_country_gate_enabled).toBe(false);
+  });
+
+  it("buyerCountryGateOn reads the switch only", () => {
+    expect(buyerCountryGateOn({ buyer_country_gate_enabled: true })).toBe(true);
+    expect(buyerCountryGateOn({ buyer_country_gate_enabled: false })).toBe(false);
   });
 });
 
