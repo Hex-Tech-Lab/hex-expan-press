@@ -103,3 +103,18 @@ Supersedes the status lines in sections 5 and 6 where they differ.
 - A minor CodeRabbit finding on PR #182: if the settings source is unreadable, the gate falls to off. This is the chosen default. A fail-closed fallback for unreadable settings is a separate decision.
 
 **Process:** the standing waiver covers in-scope sandbox and pay-test actions, logged in `docs/handover/THOS_KYC_ROLLING.md`. Merges and live settings still need the founder.
+
+## 8. Finding: provider mode is not derived from the credential (ADR-0078 Decision 1)
+
+Read-only scan of `main` at `243f86a4`. Decision 1 says a webhook derives its mode from the credential or endpoint that authenticated it, never from payload flags, registry settings or `PADDLE_ENVIRONMENT`. Where each provider actually sets `providerMode`:
+
+| Provider | Source of mode today | Decision 1 |
+|---|---|---|
+| FastSpring (`payments/src/providers/fastspring.ts`) | payload field `live: true` | violates (payload flag) |
+| Fungies (`payments/src/providers/fungies.ts`) | payload field `testMode === false` | violates (payload flag) |
+| Whop (`src/adapters/payments/whop.adapter.ts`) | registry `provider_mode` | violates (registry setting) |
+| Paddle | `PADDLE_ENVIRONMENT` (the shared `PADDLE_WEBHOOK_SECRET` covers both modes) | violates (environment; secret not mode-specific) |
+
+Impact today: the booking rule still refuses on the wrong deployment. Sandbox booking needs S2 and I1, and live booking needs S3. The production deployment has no sandbox switch, and `hex-pay-sandbox` has S3 off. So a mis-derived mode is refused by the booking rule, not booked. The gap is still real: the mode that decides the booking comes from the payload, the registry or the environment, not from which credential authenticated the webhook.
+
+Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. Each needs a separate live and sandbox endpoint and secret. This is the next PR after the founder decides F-3.
