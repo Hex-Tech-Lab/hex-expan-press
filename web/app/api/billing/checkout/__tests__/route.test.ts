@@ -2583,6 +2583,21 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
   });
 
+  it("loader-to-route: the boolean the registry loader returns drives the country gate at checkout", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    // Feed the loader's output into the route's mocked settings, not a literal.
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({ buyer_country_gate_enabled: true }).buyer_country_gate_enabled;
+    const on = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(on.status).toBe(403);
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({ buyer_country_gate_enabled: false }).buyer_country_gate_enabled;
+    const off = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(off.status).toBe(302);
+    // An absent or invalid key loads as off, so the route lets the buyer through.
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({}).buyer_country_gate_enabled;
+    const absent = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(absent.status).toBe(302);
+  });
+
   it("with the buyer-country gate switched off, a non-US buyer reaches checkout (302), not 403", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     registryOverride.buyerCountryGateEnabled = false;
