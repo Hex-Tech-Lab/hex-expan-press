@@ -118,3 +118,12 @@ Read-only scan of `main` at `243f86a4`. Decision 1 says a webhook derives its mo
 Impact today: the booking rule still refuses on the wrong deployment. Sandbox booking needs S2 and I1, and live booking needs S3. The production deployment has no sandbox switch, and `hex-pay-sandbox` has S3 off. So a mis-derived mode is refused by the booking rule, not booked. The gap is still real: the mode that decides the booking comes from the payload, the registry or the environment, not from which credential authenticated the webhook.
 
 Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. Each needs a separate live and sandbox endpoint and secret. This is the next PR after the founder decides F-3.
+
+## 9. Check 6 blocker: the sandbox project has no service-role key
+
+- The 500 on `pay-test` comes from the checkout's consent query. That query uses the admin client, which reads `SUPABASE_SECRET_KEY` (`web/src/lib/admin.ts`).
+- `hex-pay-sandbox` has `SUPABASE_URL` and the sandbox names, but no `SUPABASE_SECRET_KEY`. CCT confirmed this from the last successful names listing, and the runtime error "Supabase admin client unavailable" agrees.
+- The test database itself is fine. It has the full schema, all migrations, and every `consents` column the route selects. This is a configuration gap, not a schema gap, so copying the production schema is not the fix.
+- The fix is to add the test project's service-role key to `hex-pay-sandbox` for Production and Preview. The value has to come from the test project's Supabase dashboard, and nothing may print it.
+- Blocked until someone supplies that value through the hidden-prompt route. The waiver does not cover secret values.
+- After it is in place: rerun check 6 on `pay-test`, then check 9 once a live product exists on the test database.
