@@ -263,8 +263,9 @@ export interface GlobalSettings {
      *  level, naming the key, as for S2. Env PAYMENTS_LIVE_BOOKING_ENABLED overrides it when set. Live booking does not depend on S2
      *  or the I1 identity check. */
     live_booking_enabled?: boolean;
-    /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
-     *  from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
+    /** I1: project ref of the sandbox database that sandbox sales may write to. Default empty, which refuses (no fallback to
+     *  SUPABASE_URL). Must equal the ref parsed from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env
+     *  PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
     sandbox_database_ref: string;
     /** ISO 3166-1 alpha-2 buyer country codes permitted at checkout (launch: US + DC/territories). */
     allowed_buyer_countries: string[];
