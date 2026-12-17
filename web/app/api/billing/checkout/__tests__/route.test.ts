@@ -742,6 +742,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     expect(res.headers.get("location")).toBeNull();
     const body = await res.json();
     expect(body.error).toMatch(/consent verification failed/);
+    expect(body.code).toBe("admin_client_unavailable");
   });
 
   it("returns 503 with registry Retry-After when the product lookup errors (transient database read)", async () => {
@@ -1573,7 +1574,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
       const res = await GET(request());
       expect(res.status).toBe(500);
       expect(res.headers.get("location")).toBeNull();
-      expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed" });
+      expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed", code: "consent_history_incomplete" });
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("incomplete consent history"));
     } finally {
       errorSpy.mockRestore();
@@ -1850,7 +1851,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     };
     const res = await GET(request());
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed" });
+    expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed", code: "consent_history_incomplete" });
   });
 
   it("fails closed with 403 when consents query returns null data with count 0", async () => {
@@ -1881,7 +1882,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     };
     const res = await GET(request());
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed" });
+    expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed", code: "checkout_gate_unexpected" });
   });
 
   it("answers 500 router_unexpected_error and never picks a rail by weight when MatrixRouter throws an unknown error", async () => {

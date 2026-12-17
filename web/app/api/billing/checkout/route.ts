@@ -55,6 +55,9 @@ type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd";
 const GATE_CONSENT_KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const;
 const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
+// Each 500 under this message carries a code that names its cause, the same word as its Sentry reason tag, so a caller can tell a
+// missing service-role client (a deployment without SUPABASE_URL or SUPABASE_SECRET_KEY) from a consents read failure. The codes
+// name no table, key or value.
 // Fault reporter area for every checkout refusal reported through reportPaymentFault. A label, not a tunable value.
 const CHECKOUT_AREA = "billing.checkout";
 
@@ -122,13 +125,13 @@ async function checkCreatorConsents(
     console.error(`[billing/checkout] failed to query consents for '${product}': ${consentErr.message}`);
     // A 500 on a revenue path is an incident: report it so it shows in Sentry, not only in the console.
     Sentry.captureException(new Error(`checkout: consents query failed: ${consentErr.message}`), { tags: { surface: "checkout_route", reason: "consents_query_failed" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+    return jsonError(500, CONSENT_VERIFICATION_FAILED, "consents_query_failed");
   }
   if (typeof consentCount !== "number" || consentCount !== (consentRows ?? []).length) {
     console.error(`[billing/checkout] incomplete consent history for '${product}': got ${(consentRows ?? []).length} of ${consentCount ?? "unknown"}`);
     // A consent-count mismatch is a data-integrity signal on a revenue path: report it.
     Sentry.captureException(new Error(`checkout: incomplete consent history for '${product}'`), { tags: { surface: "checkout_route", reason: "consent_history_incomplete" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+    return jsonError(500, CONSENT_VERIFICATION_FAILED, "consent_history_incomplete");
   }
 
   const rows = consentRows ?? [];
@@ -178,7 +181,7 @@ async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedP
     console.error(`[billing/checkout] failed to read the house release pin for '${product}': ${pinErr.message}`);
     // A failed house-pin read is a database outage on a revenue path: report it.
     Sentry.captureException(new Error(`checkout: house pin read failed: ${pinErr.message}`), { tags: { surface: "checkout_route", reason: "house_pin_read_failed" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+    return jsonError(500, CONSENT_VERIFICATION_FAILED, "house_pin_read_failed");
   }
   const pinnedSha = normalizeSha256((pinRow as { sha256?: unknown } | null)?.sha256);
   if (!releaseSha || !pinnedSha || pinnedSha !== releaseSha) {
@@ -225,7 +228,7 @@ async function handleCheckout(
       console.error("[billing/checkout] Supabase admin client unavailable — consent gate cannot run, failing closed");
       // A missing service-role client on the revenue path is a deploy misconfiguration: report it.
       Sentry.captureException(new Error("checkout: admin client unavailable"), { tags: { surface: "checkout_route", reason: "admin_client_unavailable" } });
-      return jsonError(500, CONSENT_VERIFICATION_FAILED);
+      return jsonError(500, CONSENT_VERIFICATION_FAILED, "admin_client_unavailable");
     }
 
     const lookup = await lookupProduct(supabase, product);
@@ -300,7 +303,7 @@ async function handleCheckout(
       console.error(`[billing/checkout] product owner unresolvable for '${product}' — failing closed`);
       // A product with no owner is a data-integrity fault on a revenue path: report it.
       Sentry.captureException(new Error("checkout: product owner unresolvable"), { tags: { surface: "checkout_route", reason: "owner_unresolvable" } });
-      return jsonError(500, CONSENT_VERIFICATION_FAILED);
+      return jsonError(500, CONSENT_VERIFICATION_FAILED, "owner_unresolvable");
     }
 
     const refusal = isHouseProduct(resolvedProduct)
@@ -368,7 +371,7 @@ async function handleCheckout(
     console.error(`[billing/checkout] consent verification exception for '${product}': ${err instanceof Error ? err.message : String(err)}`);
     // A 500 here is an incident, so it is reported under the checkout_gate_unexpected tag.
     Sentry.captureException(err, { tags: { surface: "checkout_route", reason: "checkout_gate_unexpected" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+    return jsonError(500, CONSENT_VERIFICATION_FAILED, "checkout_gate_unexpected");
   }
 
   const rails: CheckoutRail[] = dbRails;
