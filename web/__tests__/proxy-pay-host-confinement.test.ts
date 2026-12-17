@@ -108,6 +108,28 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     }
   });
 
+  it.each([
+    ["missing", undefined, false],
+    ["blank", "", false],
+    ["invalid", "not-a-country", true],
+  ] as const)("country header %s: gate on/off behavior on both pay checkout paths", async (_label, country, blockedWhenOn) => {
+    const { proxy } = await import("../proxy");
+    const headers = country === undefined ? {} : { "x-vercel-ip-country": country };
+    const urls = ["https://pay.expanpress.com/checkout/p1", "https://pay.expanpress.com/api/billing/checkout?product=p1"];
+    try {
+      for (const enabled of [true, false]) {
+        GLOBAL.payments.buyer_country_gate_enabled = enabled;
+        for (const url of urls) {
+          const res = await proxy(hostRequest(url, headers) as never);
+          if (enabled && blockedWhenOn) expect(res.status).toBe(403);
+          else expect(res.headers.get("x-middleware-next")).toBe("1");
+        }
+      }
+    } finally {
+      GLOBAL.payments.buyer_country_gate_enabled = true;
+    }
+  });
+
   it("with the buyer-country gate switched off, a non-US buyer passes the pay-host proxy on checkout page and API", async () => {
     const { proxy } = await import("../proxy");
     GLOBAL.payments.buyer_country_gate_enabled = false;

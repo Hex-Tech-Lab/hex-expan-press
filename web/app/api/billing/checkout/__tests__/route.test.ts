@@ -2583,6 +2583,27 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["missing", undefined, false],
+    ["blank", "", false],
+    ["invalid", "not-a-country", true],
+  ] as const)("country header %s: gate on/off behavior at checkout", async (_label, country, blockedWhenOn) => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const headers = country === undefined ? {} : { "x-vercel-ip-country": country };
+    try {
+      for (const [enabled, expectedStatus] of [
+        [true, blockedWhenOn ? 403 : 302],
+        [false, 302],
+      ] as const) {
+        registryOverride.buyerCountryGateEnabled = enabled;
+        const res = await GET(new NextRequest(CHECKOUT_URL, { headers }));
+        expect(res.status).toBe(expectedStatus);
+      }
+    } finally {
+      registryOverride.buyerCountryGateEnabled = true;
+    }
+  });
+
   it("loader-to-route: the boolean the registry loader returns drives the country gate at checkout", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     // Feed the loader's output into the route's mocked settings, not a literal.
