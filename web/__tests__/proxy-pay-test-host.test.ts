@@ -3,6 +3,10 @@
 // disallow-all robots file, and never the creator site. Pay-host requests return before any Supabase call,
 // so no mocks are needed.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GLOBAL as GATE_SETTINGS } from "../../payments/src/settings_registry";
+
+// The buyer-country gate is a settings switch, default off (Founder 2026-12-17). The suites below assert the gate on.
+GATE_SETTINGS.payments.buyer_country_gate_enabled = true;
 
 const PAY_TEST = "https://pay-test.expanpress.com";
 

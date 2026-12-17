@@ -35,6 +35,8 @@ const adminModule = vi.hoisted(() => ({
 
 const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
+  // The buyer-country gate switch (default off, Founder 2026-12-17). These rows assert the gate on.
+  buyerCountryGateEnabled: true as boolean,
 }));
 
 // The Whop consent checkout (F-1) would call Whop; here it answers a fixed purchase URL (the oracle's WHOP_CONSENT_CHECKOUT_URL).
@@ -74,10 +76,11 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
-        if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {
+        if (prop === "payments") {
           return {
             ...target.payments,
-            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled,
+            ...(registryOverride.sandboxCheckoutEnabled !== undefined ? { sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled } : {}),
+            buyer_country_gate_enabled: registryOverride.buyerCountryGateEnabled,
           };
         }
         return Reflect.get(target, prop, receiver);

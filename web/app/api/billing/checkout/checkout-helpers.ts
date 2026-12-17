@@ -3,6 +3,7 @@ import {
   bookingAllowed,
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
+  buyerCountryGateOn,
   paymentProviderSetting,
   resolveBookingSwitches,
   type PaymentProviderSetting,
@@ -95,7 +96,7 @@ export function productNotFound(product: string): ProductLookup {
 
 export function buyerCountryError(request: NextRequest): NextResponse | null {
   const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
-  if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
+  if (!buyerCountryGateOn(GLOBAL.payments) || !ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
   return jsonError(
     403,
     "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.",

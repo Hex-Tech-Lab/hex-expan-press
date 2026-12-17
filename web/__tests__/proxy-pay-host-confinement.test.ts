@@ -4,8 +4,13 @@
 // skipped unless PAY_HOST_LIVE is set, so no CI job runs it. This file asserts the same host-gating rules
 // directly on proxy(): the request URL carries the pay hostname, and the proxy decides from that alone.
 // Pay-host requests return before any Supabase call, so no mocks are needed here.
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeAll, describe, it, expect, vi } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry";
+
+// The buyer-country gate is a switch, default off (Founder 2026-12-17). These pay-host tests assert the gate on.
+beforeAll(() => {
+  GLOBAL.payments.buyer_country_gate_enabled = true;
+});
 
 function hostRequest(url: string, headers: Record<string, string> = {}, method = "GET"): unknown {
   return { cookies: { getAll: () => [], set: () => undefined }, url, method, headers: new Headers(headers) };
@@ -100,6 +105,42 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
       const res = await proxy(hostRequest(`https://expanpress.com${path}`) as never);
       expect(res.status, path).not.toBe(404);
       expect(res.headers.get("location"), path).toBeNull();
+    }
+  });
+
+  it.each([
+    ["missing", undefined, false],
+    ["blank", "", false],
+    ["invalid", "not-a-country", true],
+  ] as const)("country header %s: gate on/off behavior on both pay checkout paths", async (_label, country, blockedWhenOn) => {
+    const { proxy } = await import("../proxy");
+    const headers: Record<string, string> = country === undefined ? {} : { "x-vercel-ip-country": country };
+    const urls = ["https://pay.expanpress.com/checkout/p1", "https://pay.expanpress.com/api/billing/checkout?product=p1"];
+    try {
+      for (const enabled of [true, false]) {
+        GLOBAL.payments.buyer_country_gate_enabled = enabled;
+        for (const url of urls) {
+          const res = await proxy(hostRequest(url, headers) as never);
+          if (enabled && blockedWhenOn) expect(res.status).toBe(403);
+          else expect(res.headers.get("x-middleware-next")).toBe("1");
+        }
+      }
+    } finally {
+      GLOBAL.payments.buyer_country_gate_enabled = true;
+    }
+  });
+
+  it("with the buyer-country gate switched off, a non-US buyer passes the pay-host proxy on checkout page and API", async () => {
+    const { proxy } = await import("../proxy");
+    GLOBAL.payments.buyer_country_gate_enabled = false;
+    try {
+      const page = await proxy(hostRequest("https://pay.expanpress.com/checkout/p1", { "x-vercel-ip-country": "DE" }) as never);
+      // The request is forwarded to the app (NextResponse.next), not refused and not an unrouted 404.
+      expect(page.headers.get("x-middleware-next")).toBe("1");
+      const api = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "DE" }) as never);
+      expect(api.headers.get("x-middleware-next")).toBe("1");
+    } finally {
+      GLOBAL.payments.buyer_country_gate_enabled = true;
     }
   });
 

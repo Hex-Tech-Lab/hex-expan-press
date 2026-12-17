@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { GLOBAL } from "../payments/src/settings_registry";
+import { GLOBAL, buyerCountryGateOn } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
 import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 
@@ -60,6 +60,7 @@ const payPathAllowed = (path: string): boolean =>
   PAY_ALLOWED_EXACT.includes(path) || isPayCheckoutApi(path) || PAY_ALLOWED_PREFIXES.some((p) => path.startsWith(p));
 
 function buyerCountryBlocked(request: NextRequest, path: string): NextResponse | null {
+  if (!buyerCountryGateOn()) return null;
   if (!path.startsWith("/checkout/") && !isPayCheckoutApi(path)) return null;
   const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
   if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;

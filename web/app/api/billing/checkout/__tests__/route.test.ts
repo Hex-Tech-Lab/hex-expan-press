@@ -21,6 +21,8 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 const registryOverride = vi.hoisted(() => ({
+  // The buyer-country gate switch (Founder 2026-12-17: default off). Gate tests set it on; the fixture defaults to on so they assert it.
+  buyerCountryGateEnabled: true as boolean,
   // null = the key is absent from the settings source (the fixture omits it); undefined = the fixture's explicit false.
   sandboxCheckoutEnabled: undefined as boolean | null | undefined,
   polarEnabled: false,
@@ -88,6 +90,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
             ...target.payments,
             sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled === null ? undefined : (registryOverride.sandboxCheckoutEnabled ?? false),
             live_booking_enabled: target.payments.live_booking_enabled ?? false,
+            buyer_country_gate_enabled: registryOverride.buyerCountryGateEnabled,
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -247,6 +250,8 @@ function request(): NextRequest {
 // mockAdminClient assignment leaks between tests — a test that needs the gate
 // to pass sets its own mock (the rail describes do so in their beforeEach).
 beforeEach(() => {
+  // The buyer-country gate is a switch, default off. Gate tests assert it on; the switch-off test sets it off itself.
+  registryOverride.buyerCountryGateEnabled = true;
   adminModule.mockAdminClient = null;
   registryOverride.sandboxCheckoutEnabled = undefined;
   registryOverride.polarEnabled = false;
@@ -1703,6 +1708,7 @@ describe("billing/checkout HEAD handler", () => {
   });
 
   it("mirrors error status codes (400, 403, 404, 500, 503) with empty body on HEAD (F-11)", async () => {
+    registryOverride.buyerCountryGateEnabled = true;
     const badEmailRes = await HEAD(new NextRequest(`${CHECKOUT_URL}&buyer_email=not-an-email`, { method: "HEAD" }));
     expect(badEmailRes.status).toBe(400);
     expect(await badEmailRes.text()).toBe("");
@@ -2577,7 +2583,51 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["missing", undefined, false],
+    ["blank", "", false],
+    ["invalid", "not-a-country", true],
+  ] as const)("country header %s: gate on/off behavior at checkout", async (_label, country, blockedWhenOn) => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const headers: Record<string, string> = country === undefined ? {} : { "x-vercel-ip-country": country };
+    try {
+      for (const [enabled, expectedStatus] of [
+        [true, blockedWhenOn ? 403 : 302],
+        [false, 302],
+      ] as const) {
+        registryOverride.buyerCountryGateEnabled = enabled;
+        const res = await GET(new NextRequest(CHECKOUT_URL, { headers }));
+        expect(res.status).toBe(expectedStatus);
+      }
+    } finally {
+      registryOverride.buyerCountryGateEnabled = true;
+    }
+  });
+
+  it("loader-to-route: the boolean the registry loader returns drives the country gate at checkout", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    // Feed the loader's output into the route's mocked settings, not a literal.
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({ buyer_country_gate_enabled: true }).buyer_country_gate_enabled;
+    const on = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(on.status).toBe(403);
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({ buyer_country_gate_enabled: false }).buyer_country_gate_enabled;
+    const off = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(off.status).toBe(302);
+    // An absent or invalid key loads as off, so the route lets the buyer through.
+    registryOverride.buyerCountryGateEnabled = loadPaymentsSection({}).buyer_country_gate_enabled;
+    const absent = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(absent.status).toBe(302);
+  });
+
+  it("with the buyer-country gate switched off, a non-US buyer reaches checkout (302), not 403", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    registryOverride.buyerCountryGateEnabled = false;
+    const res = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
+    expect(res.status).toBe(302);
+  });
+
   it("blocks non-US countries with 403 country_not_supported on GET and POST, and allows US + territories", async () => {
+    registryOverride.buyerCountryGateEnabled = true;
     vi.stubEnv("VERCEL_ENV", "production");
     const getBlocked = await GET(new NextRequest(CHECKOUT_URL, { headers: { "x-vercel-ip-country": "DE" } }));
     expect(getBlocked.status).toBe(403);
