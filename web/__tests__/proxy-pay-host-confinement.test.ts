@@ -114,7 +114,7 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     ["invalid", "not-a-country", true],
   ] as const)("country header %s: gate on/off behavior on both pay checkout paths", async (_label, country, blockedWhenOn) => {
     const { proxy } = await import("../proxy");
-    const headers = country === undefined ? {} : { "x-vercel-ip-country": country };
+    const headers: Record<string, string> = country === undefined ? {} : { "x-vercel-ip-country": country };
     const urls = ["https://pay.expanpress.com/checkout/p1", "https://pay.expanpress.com/api/billing/checkout?product=p1"];
     try {
       for (const enabled of [true, false]) {

@@ -2589,7 +2589,7 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     ["invalid", "not-a-country", true],
   ] as const)("country header %s: gate on/off behavior at checkout", async (_label, country, blockedWhenOn) => {
     vi.stubEnv("VERCEL_ENV", "production");
-    const headers = country === undefined ? {} : { "x-vercel-ip-country": country };
+    const headers: Record<string, string> = country === undefined ? {} : { "x-vercel-ip-country": country };
     try {
       for (const [enabled, expectedStatus] of [
         [true, blockedWhenOn ? 403 : 302],
