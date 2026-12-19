@@ -2,7 +2,7 @@
 import { writeFileSync, mkdirSync, existsSync, readFileSync, appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import dotenv from "dotenv";
-import { HARVEST, decodoScrapingEndpoint } from "@/harvest_settings";
+import { HARVEST, decodoScrapingEndpoint } from "./harvest_settings.ts";
 dotenv.config({ override: true });
 
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");

@@ -14,7 +14,7 @@ import { execFileSync } from "child_process";
 import { resolveDefaultBaseRef, type GitRun } from "./qa-intel/base-ref";
 import { resolveCacheMode } from "./qa-intel/cache-mode";
 import { newFindingsAgainstBaseline } from "./qa-intel/compare";
-import { FULL_MODE_CODE_GLOBS, baselineRefusal, diffNameOnlyArgs, restrictToTracked } from "./qa-intel/scan-scope";
+import { FULL_MODE_CODE_GLOBS, baselineRefusal, codeFileInFullScope, diffNameOnlyArgs, restrictToTracked } from "./qa-intel/scan-scope";
 import { createExpanRedisPort } from "./qa-intel/engine/redis-port";
 import { isRedisRestConfigured } from "../src/infrastructure/redis/redis.client";
 const gitRun: GitRun = (args) => execFileSync("git", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -178,6 +178,8 @@ if (mode === "full" || mode === "watch") {
       .split(/\r?\n/)
 .map(f => f.trim())
       .filter(f => f.length > 0 && (f.endsWith(".ts") || f.endsWith(".tsx") || TEXT_FILE_EXT.test(f)))
+      // Code files only inside the full-mode scope, so a diff is judged against the files the baseline covers.
+      .filter(f => !(f.endsWith(".ts") || f.endsWith(".tsx")) || codeFileInFullScope(f))
       // The scanner's own rule definitions, fixtures and runner contain the trigger strings they search for
       // (e.g. 'NODE_ENV' + 'production'), so scanning them flags the scanner against itself. Their behaviour is
       // covered by the engine test suites (scripts/qa-intel/**/__tests__, scripts/contract-auditor/__tests__).
