@@ -143,3 +143,14 @@ Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. 
 **What I can do without the key, now:** all of the analysis above, and the migration draft for option B on a branch, with no deployment. What I cannot do: prove check 6 or run the sandbox smoke tests, since each needs a working consent read on `pay-test`.
 
 **Recommendation:** option A now, to unblock the KYC milestone. Track option B as a separate ADR, so the service-role key is removed on purpose, not by accident.
+
+## 11. Remote checks, 2026-12-19 (cloud session, read-only)
+
+- **Test database is hibernated.** `hex-expan-test` (`wmagphohfsbjolssqctf`) returns "currently hibernated and will wake on next supported request" from the Supabase advisor tool, and a SQL connection is refused. Its project status still reads ACTIVE_HEALTHY. A hibernated test database would fail every `pay-test` consent read on its own, so the check 6 500 may have two causes: the missing secret key on `hex-pay-sandbox`, and the test database being asleep. Confirm the database is awake before retesting. Waking it is a dashboard action (resume project), not something the cloud tools can do.
+- **Production project is healthy.** `hex-expan-press` (`hywqftbcjhfjegypzpzd`) is ACTIVE_HEALTHY on Postgres 17.6.1.166, region eu-west-3. Its ref matches `PRODUCTION_SUPABASE_REF`. Its health advisor reports no lints.
+- **Production security advisor (read-only), three items for review:**
+  1. Leaked-password protection is disabled in Supabase Auth. A dashboard setting; a quick win.
+  2. Three `SECURITY DEFINER` functions are executable by signed-in users: `handle_available`, `submit_consent`, `submit_review_answer`. Each needs a recorded reason or a revoke. `submit_consent` also matters for option B.
+  3. Four tables have RLS enabled with no policies (`delivery_sends`, `house_release_pins`, `provider_price_sync`, `release_stage_events`). That is intended for service-only tables; record it as accepted.
+- **Postgres versions differ.** Production is on 17.6, the test database on 17.11. The upgrade decision should account for that gap.
+- **Option B drafted.** ADR-0079 (proposed) is on branch `docs/adr-0079-consent-gate-without-service-role`, with no code change. Option A stays the immediate KYC fix.
