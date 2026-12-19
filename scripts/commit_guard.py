@@ -69,6 +69,13 @@ PERSONAL_EMAIL = re.compile(
     r"\.(?:com|net|org|[a-z]{2})(?:\.[a-z]{2})?|me\.com|mac\.com|proton\.me|pm\.me)"
     r"(?![A-Za-z0-9-]|\.[A-Za-z0-9])"
 )
+# Paths and guard output: the same providers without the trailing boundary, so a file named ann@gmail.com.json is caught
+# and redacted. Over-matching here only blocks a path or masks log text; the content check keeps the strict pattern.
+PERSONAL_EMAIL_LOOSE = re.compile(
+    r"(?i)[A-Za-z0-9._%+-]+@"
+    r"(?:(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|aol|gmx|protonmail|yandex)"
+    r"\.(?:com|net|org|[a-z]{2})|me\.com|mac\.com|proton\.me|pm\.me)"
+)
 TEST_PATH = re.compile(r"(^|/)(__tests__|tests?)/|\.test\.[^/]+$")
 FINGERPRINTS = Path(__file__).resolve().parent / "commit_guard_moved_fingerprints.txt"
 MOVED_LINE_THRESHOLD = 3
@@ -79,9 +86,14 @@ def has_personal_email(text):
     return "@" in text and PERSONAL_EMAIL.search(text) is not None
 
 
+def path_has_personal_email(path):
+    """A staged path holds a personal address, also when a file extension follows it."""
+    return "@" in path and PERSONAL_EMAIL_LOOSE.search(path) is not None
+
+
 def say(msg):
     """Print a guard line with any personal address redacted: the guard's output is public in CI logs."""
-    print(PERSONAL_EMAIL.sub("[personal address]", msg) if "@" in msg else msg)
+    print(PERSONAL_EMAIL_LOOSE.sub("[personal address]", msg) if "@" in msg else msg)
 
 
 def _line_hash(line):
@@ -145,7 +157,10 @@ def hunks(diff_text):
         if cur_file and cur_adds:
             out.extend((cur_file, c) for c in _chunks(cur_adds))
 
-    for line in diff_text.splitlines():
+    # Split on LF only: splitlines() also breaks on U+2028, VT, FF and others, which would cut one physical added line
+    # into an unprefixed fragment that is then dropped unchecked.
+    for raw in diff_text.split("\n"):
+        line = raw[:-1] if raw.endswith("\r") else raw
         if line.startswith("diff --"):
             flush()
             cur_file, cur_adds, in_header = None, [], True
@@ -202,7 +217,7 @@ def main():
         if any(path == d.rstrip("/") or path.startswith(d) for d in FORBIDDEN_DIRS) or path in FORBIDDEN_FILES:
             say(f"BLOCK: forbidden path staged: {path}")
             worst = 1
-        if has_personal_email(path):
+        if path_has_personal_email(path):
             say("BLOCK: personal email address in a staged path")
             worst = 1
     fingerprints = load_fingerprints()

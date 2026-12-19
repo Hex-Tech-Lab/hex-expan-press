@@ -291,6 +291,34 @@ class PrivateMaterialGuardTest(unittest.TestCase):
                 code, out, _ = run_guard(diff_adding(lines[:2], path="docs/renamed-plan.md"), decide_result=CLEAN, extra_args=("--no-jev",))
                 self.assertEqual(code, 0, out)
 
+    def test_line_separator_in_an_added_line_does_not_hide_its_tail(self):
+        address = "ann" + "@" + "gmail.com"
+        diff = diff_adding(["contact\u2028" + address], path="docs/notes.md")
+        code, out, _ = run_guard(diff, decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("personal email address in docs/notes.md", out)
+        self.assertNotIn(address, out)
+
+    def test_line_separators_do_not_split_moved_content_past_the_fingerprints(self):
+        lines = [f"this is a distinctive private planning line number {i} for the test" for i in range(3)]
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "fp.txt"
+            fp.write_text("\n".join(commit_guard._line_hash(line) for line in lines) + "\n")
+            real_load = commit_guard.load_fingerprints
+            disguised = [line.replace(" ", "\u2028") for line in lines]
+            with mock.patch.object(commit_guard, "load_fingerprints", lambda: real_load(fp)):
+                code, out, _ = run_guard(diff_adding(disguised, path="docs/x.md"), decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("match a file moved to the private repo", out)
+
+    def test_address_in_a_staged_filename_with_an_extension_is_blocked_and_redacted(self):
+        address = "ann" + "@" + "gmail.com"
+        path = f"docs/{address}.json"
+        code, out, _ = run_guard(diff_adding(["ordinary content"], path=path), decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("personal email address in a staged path", out)
+        self.assertNotIn(address, out)
+
     def test_shipped_fingerprint_file_loads(self):
         self.assertGreater(len(commit_guard.load_fingerprints()), 100)
 
