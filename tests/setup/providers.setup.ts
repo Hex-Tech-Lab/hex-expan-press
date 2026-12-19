@@ -15,16 +15,22 @@ process.env.EXPAN_SETTINGS_GLOBAL = readFileSync(path.join(fixtures, "global.fix
 // payments/src/settings_registry.ts (copied, because importing the registry here would load it before the fixtures above are set;
 // payments/test/test_setup_guard.test.ts keeps the two equal).
 export const PRODUCTION_DATABASE_REF = "hywqftbcjhfjegypzpzd";
-for (const name of ["SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"]) {
-  const raw = process.env[name];
-  if (!raw) continue;
-  let host = "";
-  try {
-    host = new URL(raw).hostname.toLowerCase();
-  } catch {
-    continue;
-  }
-  if (host === `${PRODUCTION_DATABASE_REF}.supabase.co` || host.startsWith(`${PRODUCTION_DATABASE_REF}.`)) {
-    throw new Error(`${name} points at the production database; tests never run against it. Unset it or load a test .env.`);
+
+/** Throws when SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL names the production database. Exported so a test can exercise it. */
+export function assertNotProductionDatabase(env: Record<string, string | undefined>): void {
+  for (const name of ["SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"]) {
+    const raw = env[name];
+    if (!raw) continue;
+    let host = "";
+    try {
+      host = new URL(raw).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (host === `${PRODUCTION_DATABASE_REF}.supabase.co` || host.startsWith(`${PRODUCTION_DATABASE_REF}.`)) {
+      throw new Error(`${name} points at the production database; tests never run against it. Unset it or load a test .env.`);
+    }
   }
 }
+
+assertNotProductionDatabase(process.env);

@@ -29,4 +29,28 @@ describe("delivery.download_origin per deployment", () => {
     expect(await originWith({ PAYMENTS_SANDBOX_DATABASE_REF: "wmagphohfsbjolssqctf" })).toBe("https://expanpress.com");
     expect(errors.mock.calls.flat().join(" ")).toContain("sandbox deployment sends buyers the live download origin");
   });
+
+  it("rejects a malformed host such as https://- and keeps the settings value", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await originWith({ DELIVERY_DOWNLOAD_ORIGIN: "https://-" })).toBe("https://expanpress.com");
+    expect(await originWith({ DELIVERY_DOWNLOAD_ORIGIN: "https://a..b" })).toBe("https://expanpress.com");
+    expect(errors.mock.calls.flat().join(" ")).toContain("DELIVERY_DOWNLOAD_ORIGIN is not an https origin");
+  });
+
+  it("lowercases the override and still reports the live host on a sandbox when only its case differs", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await originWith({ DELIVERY_DOWNLOAD_ORIGIN: "https://EXPANPRESS.COM", PAYMENTS_SANDBOX_DATABASE_REF: "wmagphohfsbjolssqctf" })).toBe(
+      "https://expanpress.com",
+    );
+    expect(errors.mock.calls.flat().join(" ")).toContain("sandbox deployment sends buyers the live download origin");
+  });
+
+  it("applies the override and the sandbox check with no global.json delivery section, using the settings sandbox ref", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { loadDeliverySection } = await import("../src/settings_registry");
+    expect(loadDeliverySection(undefined, "wmagphohfsbjolssqctf").download_origin).toBe("https://expanpress.com");
+    expect(errors.mock.calls.flat().join(" ")).toContain("sandbox deployment sends buyers the live download origin");
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "https://hex-pay-sandbox.vercel.app");
+    expect(loadDeliverySection(undefined, "wmagphohfsbjolssqctf").download_origin).toBe("https://hex-pay-sandbox.vercel.app");
+  });
 });
