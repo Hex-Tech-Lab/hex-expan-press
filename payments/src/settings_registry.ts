@@ -1636,14 +1636,19 @@ function loadGlobal(): GlobalSettings {
     // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
     // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
+    const payments = loadPaymentsSection(undefined);
     return {
       ...DEFAULT_GLOBAL,
-      payments: loadPaymentsSection(undefined),
+      payments,
+      // The env override and the sandbox check apply with no global.json too (audit H7).
+      delivery: loadDeliverySection(undefined, payments.sandbox_database_ref),
       branding: loadBrandingSection(undefined),
       admin: loadAdminSection(undefined),
     };
   }
   const g = raw as Partial<GlobalSettings> & Record<string, unknown>;
+  // Parsed once: delivery reads the sandbox ref from it, and a second parse would report every fallback twice.
+  const payments = loadPaymentsSection(g.payments as Record<string, unknown> | undefined);
   return {
     ...DEFAULT_GLOBAL,
     ...g,
@@ -1652,8 +1657,8 @@ function loadGlobal(): GlobalSettings {
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
     server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
-    payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
-    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
+    payments,
+    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined, payments.sandbox_database_ref),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
@@ -1841,9 +1846,10 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
-export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
+export function loadDeliverySection(raw: Record<string, unknown> | undefined, sandboxRegistryRef = ""): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  // No delivery section (no global.json on a deployment): the env override and the sandbox check still apply (audit H7).
+  if (!raw) return { ...defaults, download_origin: deliveryOriginFor(defaults.download_origin, defaults.download_origin, sandboxRegistryRef) };
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1910,7 +1916,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     terminal_reject_list_limit: posInt("terminal_reject_list_limit", 1, 1000),
     link_key_env: validLinkKeyEnv ? linkKeyEnv : defaults.link_key_env,
     link_key_id: validLinkKeyId ? linkKeyId : defaults.link_key_id,
-    download_origin: validDownloadOrigin ? downloadOrigin : defaults.download_origin,
+    download_origin: deliveryOriginFor(validDownloadOrigin ? downloadOrigin : defaults.download_origin, defaults.download_origin, sandboxRegistryRef),
     stored_message_since: validStoredSince ? storedSince : defaults.stored_message_since,
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
@@ -3069,6 +3075,43 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
+/**
+ * The buyer link origin for this deployment (audit H7, 2026-12-19). Env DELIVERY_DOWNLOAD_ORIGIN wins over the settings value,
+ * so the separate sandbox deployment can point download and thank-you links at its own host without its own global.json. A
+ * sandbox deployment (one that names a sandbox database, PAYMENTS_SANDBOX_DATABASE_REF) that would still send buyers the live
+ * origin is reported as an error: its links would open the live project, which has no record of a sandbox sale.
+ */
+function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxRegistryRef = ""): string {
+  let origin = fromSettings;
+  const fromEnv = process.env.DELIVERY_DOWNLOAD_ORIGIN?.trim();
+  if (fromEnv) {
+    const host = httpsOriginHost(fromEnv);
+    if (host !== null) origin = `https://${host}`;
+    else registryFault("DELIVERY_DOWNLOAD_ORIGIN is not an https origin with a valid host only — ignored", "error", "delivery_origin_env_invalid");
+  }
+  // The same sandbox ref resolveBookingSwitches reads: the env var first, then payments.sandbox_database_ref.
+  const envRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim();
+  const sandboxRef = envRef !== "" ? envRef : sandboxRegistryRef.trim();
+  if (sandboxRef !== "" && httpsOriginHost(origin) === httpsOriginHost(liveDefault)) {
+    registryFault(
+      `a sandbox deployment sends buyers the live download origin ${liveDefault}; set DELIVERY_DOWNLOAD_ORIGIN to this deployment's own host`,
+      "error",
+      "delivery_origin_live_on_sandbox",
+    );
+  }
+  return origin;
+}
+
+/** The lowercased host of an https origin with no path, port, query or credentials, when every DNS label is valid; else null. */
+function httpsOriginHost(raw: string): string | null {
+  // Scheme and host are case-insensitive (RFC 3986 section 3.1 and 3.2.2), so HTTPS://EXPANPRESS.COM is still the live host.
+  if (!/^https:\/\/[a-z0-9.-]+\/?$/i.test(raw)) return null;
+  const host = raw.replace(/^https:\/\//i, "").replace(/\/$/, "").toLowerCase();
+  const label = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+  const labels = host.split(".");
+  return host.length <= 253 && labels.length >= 2 && labels.every((l) => label.test(l)) ? host : null;
+}
+
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
