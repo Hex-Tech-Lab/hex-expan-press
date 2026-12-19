@@ -282,7 +282,7 @@ class PrivateMaterialGuardTest(unittest.TestCase):
         lines = [f"this is a distinctive private planning line number {i} for the test" for i in range(4)]
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "fp.txt"
-            fp.write_text("\n".join(commit_guard._line_hash(l) for l in lines) + "\n")
+            fp.write_text("\n".join(commit_guard._line_hash(line) for line in lines) + "\n")
             real_load = commit_guard.load_fingerprints
             with mock.patch.object(commit_guard, "load_fingerprints", lambda: real_load(fp)):
                 code, out, _ = run_guard(diff_adding(lines[:3], path="docs/renamed-plan.md"), decide_result=CLEAN, extra_args=("--no-jev",))
@@ -293,6 +293,14 @@ class PrivateMaterialGuardTest(unittest.TestCase):
 
     def test_shipped_fingerprint_file_loads(self):
         self.assertGreater(len(commit_guard.load_fingerprints()), 100)
+
+    def test_unreadable_fingerprint_manifest_blocks(self):
+        missing = Path(tempfile.gettempdir()) / "commit-guard-no-such-manifest.txt"
+        self.assertIsNone(commit_guard.load_fingerprints(missing))
+        with mock.patch.object(commit_guard, "load_fingerprints", lambda: None):
+            code, out, _ = run_guard(diff_adding(["an ordinary line"], path="docs/notes.md"), decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("fingerprint manifest unreadable", out)
 
 
 if __name__ == "__main__":

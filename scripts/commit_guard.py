@@ -90,10 +90,12 @@ def _line_hash(line):
 
 
 def load_fingerprints(path=FINGERPRINTS):
+    """Hashes of lines moved to the private repo, or None when the manifest cannot be read (the caller fails closed)."""
     try:
-        return {l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")}
+        text = path.read_text(encoding="utf-8")
     except OSError:
-        return set()
+        return None
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
 
 
 def unquote_git_path(raw):
@@ -204,7 +206,11 @@ def main():
             say("BLOCK: personal email address in a staged path")
             worst = 1
     fingerprints = load_fingerprints()
-    if fingerprints:
+    if fingerprints is None:
+        # Fail closed: without the manifest a re-added private file would pass unseen.
+        say(f"BLOCK: moved-content fingerprint manifest unreadable: {FINGERPRINTS.name}")
+        worst = 1
+    elif fingerprints:
         per_file = {}
         for fname, adds in hunks(diff):
             per_file.setdefault(fname, set()).update(h for h in map(_line_hash, adds) if h and h in fingerprints)
