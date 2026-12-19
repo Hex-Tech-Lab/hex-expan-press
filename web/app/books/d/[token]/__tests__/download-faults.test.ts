@@ -10,7 +10,14 @@ vi.mock("../../../../../../payments/src/fault_reporter", () => ({ reportPaymentF
 let admin: unknown = null;
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => admin) }));
 
+const signMock = vi.fn();
+vi.mock("../../../../../../src/adapters/storage/r2.adapter", () => ({
+  getDeliveryStorageAdapter: () => ({ createSignedDownloadUrl: (...a: unknown[]) => signMock(...a) }),
+}));
+
 const { GET } = await import("../route");
+const { resetDownloadReportThrottle, redactDownloadTokens } = await import("../../../../../src/lib/download-faults");
+const { GLOBAL } = await import("../../../../../../payments/src/settings_registry");
 
 const TOKEN = "A".repeat(43);
 const ctx = { params: Promise.resolve({ token: TOKEN }) };
@@ -19,18 +26,22 @@ const req = () => new NextRequest(`https://expanpress.com/books/d/${TOKEN}`, { h
 /** A PostgREST-like chain whose terminal maybeSingle answers `result`; records every abortSignal it is given. */
 function chain(result: unknown, signals: AbortSignal[]) {
   const node: Record<string, unknown> = {};
-  for (const m of ["select", "eq"]) node[m] = () => node;
+  for (const m of ["select", "eq", "insert"]) node[m] = () => node;
   node.abortSignal = (s: AbortSignal) => {
     signals.push(s);
     return node;
   };
   node.maybeSingle = async () => result;
+  node.then = (resolve: (v: unknown) => unknown) => resolve({ error: null });
   return node;
 }
 
 describe("download route faults (audit H4)", () => {
   beforeEach(() => {
     reportMock.mockReset();
+    signMock.mockReset();
+    resetDownloadReportThrottle();
+    vi.restoreAllMocks();
   });
 
   it("reports a missing admin client to Sentry and shows the buyer the same error id", async () => {
@@ -51,8 +62,63 @@ describe("download route faults (audit H4)", () => {
     expect(res.status).toBe(500);
     expect(signals).toHaveLength(1);
     expect(reportMock.mock.calls[0][1]).toMatchObject({ area: "delivery.download", tags: { path: "link_lookup_failed" } });
-    const err = reportMock.mock.calls[0][0] as Error;
-    expect(err.message).not.toContain(TOKEN);
+    // Nothing handed to the reporter (message, tags or extra) carries the token.
+    expect(JSON.stringify(reportMock.mock.calls[0], (_k, v) => (v instanceof Error ? v.message : v))).not.toContain(TOKEN);
+  });
+
+  it("gives each buyer read the registry deadline, via AbortSignal.timeout", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const signals: AbortSignal[] = [];
+    admin = { from: () => chain({ data: null, error: null }, signals) };
+    await GET(req(), ctx);
+    expect(timeoutSpy).toHaveBeenCalledWith(GLOBAL.payments.buyer_db_read_timeout_ms);
+    expect(signals[0]).toBe(timeoutSpy.mock.results[0].value);
+  });
+
+  it("reports a stalled signed-URL call at the deadline instead of hanging", async () => {
+    vi.useFakeTimers();
+    try {
+      const future = new Date(Date.now() + 3_600_000).toISOString();
+      admin = {
+        from: (table: string) =>
+          table === "download_events"
+            ? chain({ data: { sale_id: "sale_1", product_id: "prod_1", expires_at: future }, error: null }, [])
+            : chain({ data: { release_path: "rel/x.pdf" }, error: null }, []),
+      };
+      signMock.mockReturnValue(new Promise(() => undefined));
+      const pending = GET(req(), ctx);
+      await vi.advanceTimersByTimeAsync(GLOBAL.payments.buyer_db_read_timeout_ms + 1);
+      const res = await pending;
+      expect(res.status).toBe(500);
+      expect(reportMock.mock.calls[0][1]).toMatchObject({ tags: { path: "signed_url_timeout" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports an unexpected rejection with the buyer's ref instead of a raw 500", async () => {
+    admin = { from: () => { throw new TypeError("boom"); } };
+    const res = await GET(req(), ctx);
+    expect(res.status).toBe(500);
+    const [, context] = reportMock.mock.calls[0] as [Error, { tags: Record<string, string> }];
+    expect(context.tags.path).toBe("unexpected");
+    expect(await res.text()).toContain(`ref ${context.tags.error_id}`);
+  });
+
+  it("reports one event per reason per minute, then counts what it skipped", async () => {
+    admin = null;
+    for (let i = 0; i < 5; i++) expect((await GET(req(), ctx)).status).toBe(500);
+    expect(reportMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("masks the token in a Sentry event's URL, headers, transaction and breadcrumbs", () => {
+    const event = redactDownloadTokens({
+      request: { url: `https://expanpress.com/books/d/${TOKEN}?x=1`, headers: { referer: `https://expanpress.com/books/d/${TOKEN}` } },
+      transaction: `GET /books/d/${TOKEN}`,
+      breadcrumbs: [{ message: `fetch /books/d/${TOKEN}`, data: { url: `/books/d/${TOKEN}` } }],
+    });
+    expect(JSON.stringify(event)).not.toContain(TOKEN);
+    expect(event.request?.url).toBe("https://expanpress.com/books/d/[token]?x=1");
   });
 
   it("reports a product with no release file, naming the sale but never the token", async () => {

@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/node";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
@@ -5,7 +6,8 @@ import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
-import { buyerRead } from "../../../../src/lib/buyer-read";
+import { buyerRead, withBuyerDeadline } from "../../../../src/lib/buyer-read";
+import { redactDownloadTokens, takeReportSlot } from "../../../../src/lib/download-faults";
 
 export const runtime = "nodejs";
 
@@ -89,18 +91,28 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
 
 // Fault reporter area for the buyer download. A label, not a tunable value.
 const DOWNLOAD_AREA = "delivery.download";
-
 /**
  * Audit H4 (2026-12-19): a buyer who paid and cannot download must page someone. Every failure here is reported to Sentry with a
- * short error id that the buyer's page also shows, so a support message can be matched to the event. The token is never sent.
+ * short error id that the buyer's page also shows, so a support message can be matched to the event. The token is never sent:
+ * the event processor masks it in the request URL, headers, transaction and breadcrumbs.
  */
 function failDownload(request: NextRequest, reason: string, detail: string, saleId?: string): NextResponse {
   const errorId = globalThis.crypto.randomUUID().slice(0, 8);
-  reportPaymentFault(new Error(`download failed (${reason}): ${detail}`), {
-    area: DOWNLOAD_AREA,
-    level: "error",
-    tags: { path: reason, error_id: errorId },
-    extra: saleId ? { sale_id: saleId } : undefined,
+  const slot = takeReportSlot(reason);
+  if (!slot.report) {
+    // Still one console line per failure, carrying the ref the buyer sees, so support can match it in the logs.
+    console.error(`[${DOWNLOAD_AREA}] download failed (${reason}) ref=${errorId}: ${detail} (Sentry report throttled)`);
+    return unavailableDownload(request, errorId);
+  }
+  const suppressed = slot.suppressed;
+  Sentry.withScope((scope) => {
+    scope.addEventProcessor(redactDownloadTokens);
+    reportPaymentFault(new Error(`download failed (${reason}) ref=${errorId}: ${detail}`), {
+      area: DOWNLOAD_AREA,
+      level: "error",
+      tags: { path: reason, error_id: errorId },
+      extra: { ...(saleId ? { sale_id: saleId } : {}), ...(suppressed ? { suppressed_since_last_report: suppressed } : {}) },
+    });
   });
   return unavailableDownload(request, errorId);
 }
@@ -114,7 +126,15 @@ function failDownload(request: NextRequest, reason: string, detail: string, sale
 export async function GET(request: NextRequest, ctx: { params: Promise<{ token: string }> }): Promise<NextResponse> {
   const { token } = await ctx.params;
   if (!TOKEN_RE.test(token)) return notFoundDownload(request);
+  try {
+    return await serveDownload(request, token);
+  } catch (err) {
+    // Any rejection (a throwing admin client, a storage adapter fault) is reported with the buyer's ref, never a raw 500.
+    return failDownload(request, "unexpected", `unexpected fault: ${err instanceof Error ? err.name : "non-Error"}`);
+  }
+}
 
+async function serveDownload(request: NextRequest, token: string): Promise<NextResponse> {
   const sb = await getSupabaseAdmin();
   if (!sb) return failDownload(request, "admin_client_unavailable", "service-role client unavailable (SUPABASE_URL or SUPABASE_SECRET_KEY unset)");
 
@@ -146,21 +166,26 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ token: 
   }
 
   const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
-  const signedUrl = await storage.createSignedDownloadUrl(
-    product.release_path as string,
-    GLOBAL.delivery.signed_url_seconds,
+  const signed = await withBuyerDeadline(
+    storage.createSignedDownloadUrl(product.release_path as string, GLOBAL.delivery.signed_url_seconds),
   );
+  if (signed.timedOut) {
+    return failDownload(request, "signed_url_timeout", "signed download URL exceeded the buyer deadline", link.sale_id as string);
+  }
+  const signedUrl = signed.value;
   if (!signedUrl) {
     return failDownload(request, "signed_url_failed", "signed download URL could not be created", link.sale_id as string);
   }
 
-  const { error: logErr } = await sb.from("download_events").insert({
-    sale_id: link.sale_id,
-    product_id: link.product_id,
-    token_hash: hash,
-    event_type: "download_completed",
-    expires_at: link.expires_at,
-  });
+  const { error: logErr } = await buyerRead(
+    sb.from("download_events").insert({
+      sale_id: link.sale_id,
+      product_id: link.product_id,
+      token_hash: hash,
+      event_type: "download_completed",
+      expires_at: link.expires_at,
+    }),
+  );
   if (logErr) {
     return failDownload(request, "download_log_failed", `download log insert failed: ${logErr.message}`, link.sale_id as string);
   }

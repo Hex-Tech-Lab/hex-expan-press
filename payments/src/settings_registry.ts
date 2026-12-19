@@ -217,9 +217,10 @@ export interface GlobalSettings {
      *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
      *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
     whop_checkout_timeout_ms: number;
-    /** Upper bound, in ms, on each Supabase read a buyer waits on outside the webhook: the checkout route's product, consents,
-     *  house pin and rails reads, and the download route's link and product reads (audit H4, 2026-12-19). Past it the read is
-     *  aborted and the buyer gets the route's existing 503 or 500 page, never a hang. */
+    /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
+     *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
+     *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
+     *  existing 503 or 500 page, never a hang; the proxy stops waiting, reports once, and renders the page. */
     buyer_db_read_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
