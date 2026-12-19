@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["*.ts", "scripts/**/*.ts", "web/src/types/*.d.ts"],
+  "exclude": ["scripts/qa-intel/**", "scripts/**/__tests__/**"]
+}

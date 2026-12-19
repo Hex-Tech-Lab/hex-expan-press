@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # qa-intel diffs against origin/main, so the base branch must be present.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
@@ -44,7 +46,19 @@ jobs:
       - run: pnpm --dir web run lint
       - run: pnpm exec tsc --noEmit
       - run: pnpm --dir web exec tsc --noEmit
-      - run: pnpm test
+      # Audit H6 (2026-12-19): the gates CLAUDE.md and AGENTS.md call standing now run here.
+      # Root pipeline scripts and scripts/ (outside the root tsconfig); qa-intel's own strict typecheck.
+      - run: pnpm run typecheck:scripts
+      - run: pnpm run typecheck:qa-intel
+      # Exact npm pins from tech-freeze.json; the machine binaries in that file are not on a runner.
+      - run: pnpm run freeze:check:packages
+      # Fails on any critical not in scripts/contract-auditor.baseline.json (criticals block only when CI is set).
+      - run: pnpm exec tsx scripts/contract-auditor.ts
+      # Diff mode against origin/main and .qa-intel/baseline.json: new or changed issues in the files this change touches.
+      - run: pnpm run qa:intel
+      # Unit tests with coverage. vitest.coverage-ci.config.ts keeps the 70% floor and ratchets the money-path files
+      # (target 100% in vitest.config.ts) at their measured level, so coverage cannot fall.
+      - run: pnpm exec vitest run --config vitest.coverage-ci.config.ts --coverage
       # Latency summarizer tests use node:test, not vitest (vitest.config.ts globs only .ts).
       # A file with no test() calls still exits 0, so require at least 22 passing tests and none failing.
       - name: Latency summarizer tests (at least 22 passing)
