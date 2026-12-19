@@ -69,12 +69,14 @@ PERSONAL_EMAIL = re.compile(
     r"\.(?:com|net|org|[a-z]{2})(?:\.[a-z]{2})?|me\.com|mac\.com|proton\.me|pm\.me)"
     r"(?![A-Za-z0-9-]|\.[A-Za-z0-9])"
 )
-# Paths and guard output: the same providers without the trailing boundary, so a file named ann@gmail.com.json is caught
-# and redacted. Over-matching here only blocks a path or masks log text; the content check keeps the strict pattern.
+# Paths and guard output: the same providers, but a dot may follow the domain, so a file named ann@gmail.com.json is caught
+# and redacted. The content check keeps the strict pattern, which also refuses a following dot (gmail.com.example).
 PERSONAL_EMAIL_LOOSE = re.compile(
     r"(?i)[A-Za-z0-9._%+-]+@"
     r"(?:(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|aol|gmx|protonmail|yandex)"
     r"\.(?:com|net|org|[a-z]{2})|me\.com|mac\.com|proton\.me|pm\.me)"
+    # The domain must end at a path or word boundary or a dot (a file extension), so gmail.commercial is not a match.
+    r"(?![A-Za-z0-9-])"
 )
 TEST_PATH = re.compile(r"(^|/)(__tests__|tests?)/|\.test\.[^/]+$")
 FINGERPRINTS = Path(__file__).resolve().parent / "commit_guard_moved_fingerprints.txt"

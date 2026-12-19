@@ -319,6 +319,11 @@ class PrivateMaterialGuardTest(unittest.TestCase):
         self.assertIn("personal email address in a staged path", out)
         self.assertNotIn(address, out)
 
+    def test_lookalike_domain_in_a_staged_filename_is_not_blocked(self):
+        path = "docs/fixture" + "@" + "gmail.commercial"
+        self.assertFalse(commit_guard.path_has_personal_email(path))
+        self.assertTrue(commit_guard.path_has_personal_email("docs/ann" + "@" + "gmail.com/notes.md"))
+
     def test_shipped_fingerprint_file_loads(self):
         self.assertGreater(len(commit_guard.load_fingerprints()), 100)
 
