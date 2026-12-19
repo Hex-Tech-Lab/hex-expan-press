@@ -5,7 +5,9 @@ Reads `git diff --cached` (read-only git) or a synthetic diff via --diff-file (f
 Deterministic layer (any hit sets a BLOCK verdict; the remaining files are still checked):
   - key-like strings: sk-..., Bearer <token>, AKIA..., 32+ char hex/base64 on a line near key/token/secret
   - .env content: added lines that are dotenv-style assignments for secret-ish variable names
-  - forbidden paths: any added file under data/, adr/, manuscript/book/, docs/history/ (Rule #0)
+  - forbidden paths: any added file under data/, adr/, manuscript/book/, docs/history/ (Rule #0), and the files listed
+    in FORBIDDEN_FILES that were moved to the private repo
+  - personal email addresses (gmail, outlook and the like) in added lines, outside test files
 Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
   business_sensitive - pricing strategy, revenue split, contract terms, council decisions,
                        creator financial details, legal strategy
@@ -27,6 +29,14 @@ from jev import decide  # noqa: E402
 
 LO, HI = 0.5, 0.8
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
+# Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
+FORBIDDEN_FILES = (
+    "payments/fungies_activation_answers.md",
+    "payments/fungies_activation_answers.v1-2026-09-16.md",
+    "payments/DEPLOY-NOTES.md",
+    "docs/backlog/sprint19-backend-cascade.md",
+    "docs/qa-intel/SPINOFF_PLAN.md",
+)
 QUESTIONS = {
     "business_sensitive": {"type": "noul",
         "instructions": "Does this diff hunk expose business-sensitive material: pricing strategy, revenue split, "
@@ -46,6 +56,11 @@ DETERMINISTIC = [
 ]
 # .env-style secret assignments (e.g. OPENROUTER_API_KEY=sk-...).
 ENV_ASSIGN = re.compile(r"(?im)^[A-Z_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z_]*\s*=")
+# A personal mailbox address (audit H1: a personal address reached the public agent ledger). Test fixtures may use made-up ones.
+PERSONAL_EMAIL = re.compile(
+    r"(?i)\b[A-Za-z0-9._%+-]+@(?:gmail|googlemail|yahoo|hotmail|outlook|live|icloud|me|proton|protonmail)\.(?:com|me)\b"
+)
+TEST_PATH = re.compile(r"(^|/)(__tests__|tests?)/|\.test\.[cm]?[jt]sx?$")
 
 
 def _chunks(lines):
@@ -118,7 +133,7 @@ def main():
         paths |= set(subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=d", "-z"],
                                     capture_output=True, text=True).stdout.split("\0")) - {""}
     for path in sorted(paths):
-        if any(path == d.rstrip("/") or path.startswith(d) for d in FORBIDDEN_DIRS):
+        if any(path == d.rstrip("/") or path.startswith(d) for d in FORBIDDEN_DIRS) or path in FORBIDDEN_FILES:
             print(f"BLOCK: forbidden path staged: {path}")
             worst = 1
     for fname, adds in hunks(diff):
@@ -126,6 +141,11 @@ def main():
         base = fname.rsplit("/", 1)[-1]
         if (base.startswith(".env") and base != ".env.example") or ENV_ASSIGN.search(blob):
             print(f"BLOCK: .env / secret assignment content in {fname}")
+            worst = 1
+            continue
+        if not TEST_PATH.search(fname) and any(PERSONAL_EMAIL.search(line) for line in adds):
+            # The address itself is not printed: the guard's output is public in CI logs.
+            print(f"BLOCK: personal email address in {fname}")
             worst = 1
             continue
         for line in adds:

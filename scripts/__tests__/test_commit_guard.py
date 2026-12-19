@@ -211,3 +211,28 @@ class JevClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivateMaterialGuardTest(unittest.TestCase):
+    """Audit H1 (2026-12-19): moved files and personal addresses must not come back."""
+
+    def test_moved_private_file_is_blocked(self):
+        code, out, _ = run_guard(diff_adding(["notes"], path="payments/DEPLOY-NOTES.md"), decide_result=CLEAN)
+        self.assertEqual(code, 1)
+        self.assertIn("forbidden path staged: payments/DEPLOY-NOTES.md", out)
+
+    def test_personal_email_outside_tests_is_blocked_without_echoing_it(self):
+        address = "someone" + "@" + "gmail.com"
+        code, out, _ = run_guard(diff_adding([f'{{"note":"linked to {address}"}}'], path="docs/agent_ledger.jsonl"), decide_result=CLEAN)
+        self.assertEqual(code, 1)
+        self.assertIn("personal email address in docs/agent_ledger.jsonl", out)
+        self.assertNotIn(address, out)
+
+    def test_personal_email_in_a_test_fixture_is_allowed(self):
+        address = "ann" + "@" + "gmail.com"
+        code, out, _ = run_guard(diff_adding([f'expect("{address}")'], path="web/src/lib/__tests__/buyer-email.test.ts"), decide_result=CLEAN)
+        self.assertEqual(code, 0, out)
+
+    def test_company_address_is_not_a_personal_email(self):
+        code, out, _ = run_guard(diff_adding(["support@expanpress.com"], path="docs/notes.md"), decide_result=CLEAN)
+        self.assertEqual(code, 0, out)
