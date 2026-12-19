@@ -23,6 +23,7 @@ import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { brandedForBuyer } from "./buyer-error-page";
 import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
@@ -516,16 +517,17 @@ function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse
 }
 
 // Next passes a context object as the second argument, so GET takes only the request.
-export function GET(request: NextRequest): Promise<NextResponse> {
-  return getCheckout(request, false);
+// A browser navigation or form post (Accept: text/html) gets the branded page for any error, never raw JSON (audit H2).
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  return brandedForBuyer(request, await getCheckout(request, false), request.nextUrl.searchParams.get("product"));
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
+  if (geoErr) return brandedForBuyer(request, geoErr);
   const parsed = await parsePostBody(request);
-  if (!parsed.ok) return parsed.response;
-  return handleCheckout(request, parsed.value, 303);
+  if (!parsed.ok) return brandedForBuyer(request, parsed.response);
+  return brandedForBuyer(request, await handleCheckout(request, parsed.value, 303), parsed.value.product);
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {

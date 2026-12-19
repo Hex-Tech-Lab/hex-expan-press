@@ -16,8 +16,10 @@ interface BuyerEmailStepProps {
   domains: string[];
   /** Email length ceiling (settings registry: email_address.max_length). */
   maxEmailLength: number;
-  /** The consent line, built from the registry's delivery promise (see buyerConsentText). */
-  consentText: string;
+  /** The delivery promise, shown as plain text (see buyerDeliveryNotice). */
+  deliveryText: string;
+  /** The optional updates consent, the label of its own unticked box (see BUYER_UPDATES_CONSENT_LABEL). */
+  updatesConsentText: string;
   /** Server-read attribution parameters from searchParams so SSR / no-JS POST preserves attribution. */
   initialAttribution?: Record<string, string>;
   /** The single rail the page labelled as merchant of record. Sent so the route charges that rail or answers 409 rail_changed. */
@@ -70,14 +72,16 @@ export function BuyerEmailStep({
   productId,
   domains,
   maxEmailLength,
-  consentText,
+  deliveryText,
+  updatesConsentText,
   initialAttribution = EMPTY_ATTRIBUTION,
   railProvider = null,
   paddleClient = null,
 }: BuyerEmailStepProps) {
   const [email, setEmail] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [consent, setConsent] = useState(true);
+  // Audit H3 (2026-12-19): marketing consent is opt-in, so the box starts unticked.
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
@@ -198,6 +202,8 @@ export function BuyerEmailStep({
           </p>
         </div>
 
+        <p className="text-sm text-gray-700 leading-relaxed">{deliveryText}</p>
+
         <label className="flex items-start gap-3 text-sm text-gray-700 leading-relaxed">
           <input
             type="checkbox"
@@ -207,7 +213,7 @@ export function BuyerEmailStep({
             onChange={(event) => setConsent(event.target.checked)}
             className="mt-1 h-4 w-4 shrink-0 accent-[#2A2A2A]"
           />
-          <span>{consentText}</span>
+          <span>{updatesConsentText}</span>
         </label>
 
         {errorMessage && (
