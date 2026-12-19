@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuyerEmailStep } from "../src/components/storefront/buyer-email-step";
-import { buyerConsentText } from "../src/lib/buyer-email";
+import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../src/lib/buyer-email";
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ACTION = "/api/billing/checkout";
@@ -15,7 +15,8 @@ function render(initialAttribution?: Record<string, string>): string {
       productId: PRODUCT_ID,
       domains: [...DEFAULT_GLOBAL.email_address.typo_domains],
       maxEmailLength: DEFAULT_GLOBAL.email_address.max_length,
-      consentText: buyerConsentText(DEFAULT_GLOBAL.delivery.buyer_typical_minutes, DEFAULT_GLOBAL.delivery.buyer_support_after_hours, DEFAULT_GLOBAL.email.reply_to),
+      deliveryText: buyerDeliveryNotice(DEFAULT_GLOBAL.delivery.buyer_typical_minutes, DEFAULT_GLOBAL.delivery.buyer_support_after_hours, DEFAULT_GLOBAL.email.reply_to),
+      updatesConsentText: BUYER_UPDATES_CONSENT_LABEL,
       initialAttribution,
     }),
   );
@@ -33,18 +34,22 @@ describe("BuyerEmailStep initial render (Option A single-hop POST)", () => {
     expect(html).not.toContain('novalidate=""');
   });
 
-  it("renders the consent checkbox checked by default with name=buyer_consent and value=true", () => {
+  it("renders the updates checkbox unticked by default with name=buyer_consent and value=true (audit H3)", () => {
     const html = render();
     const checkbox = html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "";
     expect(checkbox).toContain('name="buyer_consent"');
     expect(checkbox).toContain('value="true"');
-    expect(checkbox).toContain('checked=""');
+    expect(checkbox).not.toContain("checked");
   });
 
-  it("shows the consent line verbatim, with the registry delivery promise", () => {
-    expect(render()).toContain(
-      "ExpanPress will email your e-book to this address, usually within 2 minutes. If it has not arrived within 1 hour, email support@expanpress.com and we will send it by hand. We may also email you about this purchase and related updates. You can unsubscribe at any time.",
-    );
+  it("shows the delivery promise as plain text and only the updates line as the checkbox label", () => {
+    const html = render();
+    const delivery =
+      "ExpanPress will email your e-book to this address, usually within 2 minutes. If it has not arrived within 1 hour, email support@expanpress.com and we will send it by hand.";
+    expect(html).toContain(`<p class="text-sm text-gray-700 leading-relaxed">${delivery}</p>`);
+    const label = html.match(/<label class="flex items-start[^"]*">[\s\S]*?<\/label>/)?.[0] ?? "";
+    expect(label).toContain("We may also email you about this purchase and related updates. You can unsubscribe at any time.");
+    expect(label).not.toContain("will email your e-book");
   });
 
   it("keeps the SSR submit button enabled for no-JS progressive enhancement (hydration disables until valid & matching)", () => {
