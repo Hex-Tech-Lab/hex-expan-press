@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL, buyerCountryGateOn } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
@@ -233,9 +234,22 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     }
 
     if (needsRefresh) {
-      await supabase.auth.getUser();
+      // Audit H4 (2026-12-19): every page request waits on this refresh, so it is bounded by the registry's buyer read
+      // deadline. A slow or failing auth service lets the page render (pages enforce their own redirects) and is reported once.
+      const timeoutMs = GLOBAL.payments.buyer_db_read_timeout_ms;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      });
+      try {
+        const outcome = await Promise.race([supabase.auth.getUser().then(() => "done" as const), deadline]);
+        if (outcome === "timeout") reportProxyAuthFault(`auth refresh exceeded ${timeoutMs} ms`);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     }
   } catch (err) {
+    reportProxyAuthFault(`auth refresh failed: ${err instanceof Error ? err.name : "unknown error"}`);
     // Missing env or network/auth-service failure must not take pages down —
     // pages enforce their own fail-closed redirects; the response carries on.
     if (process.env.NODE_ENV !== "production") {
@@ -244,6 +258,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   return response;
+}
+
+// One report per process: the proxy runs on every page request, so an auth outage must not send one event per visitor.
+let proxyAuthFaultReported = false;
+function reportProxyAuthFault(message: string): void {
+  if (proxyAuthFaultReported) return;
+  proxyAuthFaultReported = true;
+  console.warn(`[proxy] ${message}`);
+  Sentry.captureMessage(`proxy: ${message}`, { level: "warning", tags: { surface: "proxy", reason: "auth_refresh" } });
 }
 
 export const config = {
