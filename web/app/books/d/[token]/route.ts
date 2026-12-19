@@ -101,7 +101,9 @@ function failDownload(request: NextRequest, reason: string, detail: string, sale
   const slot = takeReportSlot(reason);
   if (!slot.report) {
     // Still one console line per failure, carrying the ref the buyer sees, so support can match it in the logs.
-    console.error(`[${DOWNLOAD_AREA}] download failed (${reason}) ref=${errorId}: ${detail} (Sentry report throttled)`);
+    console.error(
+      `[${DOWNLOAD_AREA}] download failed (${reason}) ref=${errorId}${saleId ? ` sale_id=${saleId}` : ""}: ${detail} (Sentry report throttled)`,
+    );
     return unavailableDownload(request, errorId);
   }
   const suppressed = slot.suppressed;

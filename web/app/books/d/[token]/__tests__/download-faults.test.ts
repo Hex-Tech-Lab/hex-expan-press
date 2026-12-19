@@ -117,6 +117,11 @@ describe("download route faults (audit H4)", () => {
     const res = await GET(req(), ctx);
     expect(res.status).toBe(500);
     expect(reportMock.mock.calls[0][1]).toMatchObject({ tags: { path: "unexpected" }, extra: { sale_id: "sale_1" } });
+    // A second fault in the same minute is throttled; its console line still names the sale.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await GET(req(), ctx)).status).toBe(500);
+    expect(reportMock).toHaveBeenCalledTimes(1);
+    expect(errors.mock.calls.flat().join(" ")).toMatch(/\(unexpected\) ref=\w+ sale_id=sale_1: .*throttled/);
   });
 
   it("reports one event per reason per minute, then counts what it skipped", async () => {
