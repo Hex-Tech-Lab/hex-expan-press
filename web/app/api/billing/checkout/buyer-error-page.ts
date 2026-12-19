@@ -10,10 +10,27 @@ import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-h
 
 type ErrorBody = { ok?: unknown; error?: unknown; code?: unknown };
 
-/** A path back to the product's checkout page, only for a single-segment ref (an id or a bare slug); anything else gets the catalog. */
-function checkoutPathFor(product: string | null | undefined): string | undefined {
+/** Attribution the buyer arrived with (the params buildAttributionRef reads), carried back so a retry keeps it. */
+export type RetryAttribution = { src?: string | null; dub_id?: string | null };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ATTR_VALUE_RE = /^[A-Za-z0-9._~-]{1,128}$/;
+
+/**
+ * A path back to the product's checkout page. /checkout/[productId] resolves only a product UUID (fetchCheckoutProduct), so a
+ * slug or handle ref gets no link and the page falls back to the catalog rather than a 404. Attribution values in a safe
+ * charset are carried as query params so a retry is attributed like the first attempt.
+ */
+function checkoutPathFor(product: string | null | undefined, attribution?: RetryAttribution): string | undefined {
   const ref = (product ?? "").trim();
-  return /^[A-Za-z0-9_-]{1,128}$/.test(ref) ? `/checkout/${ref}` : undefined;
+  if (!UUID_RE.test(ref)) return undefined;
+  const qs = new URLSearchParams();
+  for (const key of ["src", "dub_id"] as const) {
+    const value = attribution?.[key]?.trim();
+    if (value && ATTR_VALUE_RE.test(value)) qs.set(key, value);
+  }
+  const query = qs.toString();
+  return `/checkout/${ref.toLowerCase()}${query ? `?${query}` : ""}`;
 }
 
 function copyFor(status: number, message: string): { kicker: string; heading: string; body: string } {
@@ -34,7 +51,12 @@ function copyFor(status: number, message: string): { kicker: string; heading: st
   return { kicker: `${status} · Checkout`, heading: "We could not start your checkout", body: message };
 }
 
-export async function brandedForBuyer(request: NextRequest, res: NextResponse, product?: string | null): Promise<NextResponse> {
+export async function brandedForBuyer(
+  request: NextRequest,
+  res: NextResponse,
+  product?: string | null,
+  attribution?: RetryAttribution,
+): Promise<NextResponse> {
   if (res.status < 400 || !acceptsHtml(request.headers)) return res;
   if (!(res.headers.get("content-type") ?? "").includes("application/json")) return res;
   let body: ErrorBody | null = null;
@@ -46,7 +68,7 @@ export async function brandedForBuyer(request: NextRequest, res: NextResponse, p
   const message = typeof body?.error === "string" && body.error.trim() !== "" ? body.error : "Please go back and try again.";
   const code = typeof body?.code === "string" && body.code.trim() !== "" ? body.code : undefined;
   const copy = copyFor(res.status, message);
-  const checkoutPath = checkoutPathFor(product);
+  const checkoutPath = checkoutPathFor(product, attribution);
   const html = renderBrandedB2cHtml({
     title: copy.heading,
     kicker: copy.kicker,
@@ -62,4 +84,17 @@ export async function brandedForBuyer(request: NextRequest, res: NextResponse, p
   headers.set("x-robots-tag", "noindex, nofollow");
   headers.delete("content-length");
   return new NextResponse(html, { status: res.status, headers });
+}
+
+/**
+ * Runs a checkout handler and turns an unexpected rejection into the route's JSON 500, reported once, so a buyer's browser
+ * still gets the branded page and never the framework's raw error.
+ */
+export async function settleCheckout(run: () => Promise<NextResponse>, report: (err: unknown) => void): Promise<NextResponse> {
+  try {
+    return await run();
+  } catch (err) {
+    report(err);
+    return NextResponse.json({ ok: false, error: "Checkout failed unexpectedly.", code: "checkout_unexpected" }, { status: 500 });
+  }
 }

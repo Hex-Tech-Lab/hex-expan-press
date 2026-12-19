@@ -65,7 +65,8 @@ type CheckoutJsonResponse =
  * without JavaScript; once hydrated, the button disables until the email is valid and confirmed.
  * When `paddleClient` is configured, submitting requests the overlay payload and opens Paddle.js on pay.expanpress.com
  * (falling back to `window.location.assign` when the server routes another provider's redirect URL).
- * A probable typo is suggested with a one-click accept and is never applied silently. The consent box is checked by default.
+ * A probable typo is suggested with a one-click accept and is never applied silently. The delivery notice is plain text; the
+ * optional updates box starts unticked (opt-in, audit H3).
  */
 export function BuyerEmailStep({
   action = "/api/billing/checkout",

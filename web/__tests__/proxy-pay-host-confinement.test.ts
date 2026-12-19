@@ -153,6 +153,11 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     expect(blockedApi.status).toBe(403);
     expect(await blockedApi.json()).toMatchObject({ ok: false, code: "country_not_supported" });
 
+    // A browser form post to the API asks for HTML and gets the branded 403 page, not raw JSON (audit H2).
+    const blockedForm = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout", { "x-vercel-ip-country": "DE", accept: "text/html,application/xhtml+xml" }, "POST") as never);
+    expect(blockedForm.status).toBe(403);
+    expect(blockedForm.headers.get("content-type")).toContain("text/html");
+
     const blockedHead = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "GB" }, "HEAD") as never);
     expect(blockedHead.status).toBe(403);
     expect(await blockedHead.text()).toBe("");
