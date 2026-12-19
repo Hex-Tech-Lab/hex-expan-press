@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL, buyerCountryGateOn } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
@@ -166,6 +167,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   let response = NextResponse.next({ request });
+  // Shared by the bounded session check and refresh below (audit H4).
+  let authTimedOut = false;
+  let authTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Attributes forced onto every Set-Cookie. The storage-key `name` is kept
   // separate: spreading it into cookies.set() would rename Supabase's chunked
@@ -194,6 +198,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
             return request.cookies.getAll();
           },
           setAll(cookiesToSet) {
+            // A refresh that finishes after the deadline must not rewrite a response the proxy has already returned.
+            if (authTimedOut) return;
             for (const { name, value } of cookiesToSet) {
               request.cookies.set(name, value);
             }
@@ -208,6 +214,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       },
     );
 
+    // Audit H4 (2026-12-19): every page request waits on the session check and any refresh, so both share one deadline from the
+    // registry's buyer read bound. Past it the page renders (pages enforce their own redirects) and the stall is reported once.
+    const timeoutMs = GLOBAL.payments.buyer_db_read_timeout_ms;
+    const deadline = new Promise<"timeout">((resolve) => {
+      authTimer = setTimeout(() => resolve("timeout"), timeoutMs);
+    });
+    const bounded = async <T>(work: Promise<T>): Promise<T | "timeout"> => {
+      const outcome = await Promise.race([work, deadline]);
+      if (outcome === "timeout") authTimedOut = true;
+      return outcome;
+    };
+
     // Egress optimization: Check session token locally first.
     // If token is valid, has valid sub UUID, aud === "authenticated", and >60s remaining
     // before expiry, skip getUser() to avoid blocking HTTP round-trips to Supabase Auth.
@@ -216,8 +234,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     let needsRefresh = true;
     if (typeof supabase.auth.getSession === "function") {
       try {
-        const { data } = await supabase.auth.getSession();
-        const session = data?.session;
+        const got = await bounded(supabase.auth.getSession());
+        if (got === "timeout") {
+          needsRefresh = false;
+          reportProxyAuthFault(`session check exceeded ${timeoutMs} ms`);
+        }
+        const session = got === "timeout" ? undefined : got.data?.session;
         if (session?.access_token) {
           const claims = decodeAndVerifyJwt(session.access_token);
           if (claims) {
@@ -233,9 +255,16 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     }
 
     if (needsRefresh) {
-      await supabase.auth.getUser();
+      const outcome = await bounded(supabase.auth.getUser());
+      if (outcome === "timeout") {
+        reportProxyAuthFault(`auth refresh exceeded ${timeoutMs} ms`);
+      } else if (outcome.error && outcome.error.name !== "AuthSessionMissingError") {
+        // A visitor with no session is the normal case; any other auth error is a fault worth one report.
+        reportProxyAuthFault(`auth refresh failed: ${outcome.error.name}`);
+      }
     }
   } catch (err) {
+    reportProxyAuthFault(`auth refresh failed: ${err instanceof Error ? err.name : "unknown error"}`);
     // Missing env or network/auth-service failure must not take pages down —
     // pages enforce their own fail-closed redirects; the response carries on.
     if (process.env.NODE_ENV !== "production") {
@@ -243,7 +272,17 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  if (authTimer !== undefined) clearTimeout(authTimer);
   return response;
+}
+
+// One report per process: the proxy runs on every page request, so an auth outage must not send one event per visitor.
+let proxyAuthFaultReported = false;
+function reportProxyAuthFault(message: string): void {
+  if (proxyAuthFaultReported) return;
+  proxyAuthFaultReported = true;
+  console.warn(`[proxy] ${message}`);
+  Sentry.captureMessage(`proxy: ${message}`, { level: "warning", tags: { surface: "proxy", reason: "auth_refresh" } });
 }
 
 export const config = {

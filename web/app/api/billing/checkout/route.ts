@@ -23,6 +23,7 @@ import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { buyerRead } from "../../../../src/lib/buyer-read";
 import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
@@ -68,28 +69,23 @@ function lookupFailed(product: string, message: string): ProductLookup {
 
 async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<ProductLookup> {
   if (guidSchema.safeParse(product).success) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`)
-      .eq("id", product)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`).eq("id", product),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
   if (product.includes("/")) {
     const [handle, slug] = product.split("/");
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`)
-      .eq("slug", slug)
-      .eq("creators.handle", handle)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`).eq("slug", slug).eq("creators.handle", handle),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
-  const { data: matches, error } = await supabase.from("products").select("id").eq("slug", product).limit(2);
+  const { data: matches, error } = await buyerRead(supabase.from("products").select("id").eq("slug", product).limit(2));
   if (error) return lookupFailed(product, error.message);
   const count = (matches ?? []).length;
   if (count > 1) {
@@ -112,11 +108,13 @@ async function checkCreatorConsents(
   resolvedProduct: ProductRow,
   ownerId: string,
 ): Promise<NextResponse | null> {
-  const { data: consentRows, error: consentErr, count: consentCount } = await supabase
-    .from("consents")
-    .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
-    .eq("creator_id", ownerId)
-    .in("kind", GATE_CONSENT_KINDS);
+  const { data: consentRows, error: consentErr, count: consentCount } = await buyerRead(
+    supabase
+      .from("consents")
+      .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
+      .eq("creator_id", ownerId)
+      .in("kind", GATE_CONSENT_KINDS),
+  );
 
   if (consentErr) {
     console.error(`[billing/checkout] failed to query consents for '${product}': ${consentErr.message}`);
@@ -169,11 +167,9 @@ async function checkCreatorConsents(
  */
 async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedProduct: ProductRow): Promise<NextResponse | null> {
   const releaseSha = normalizeSha256(resolvedProduct.release_sha256);
-  const { data: pinRow, error: pinErr } = await supabase
-    .from("house_release_pins")
-    .select("sha256")
-    .eq("product_id", resolvedProduct.id)
-    .maybeSingle();
+  const { data: pinRow, error: pinErr } = await buyerRead(
+    supabase.from("house_release_pins").select("sha256").eq("product_id", resolvedProduct.id),
+  ).maybeSingle();
   if (pinErr) {
     console.error(`[billing/checkout] failed to read the house release pin for '${product}': ${pinErr.message}`);
     // A failed house-pin read is a database outage on a revenue path: report it.
@@ -308,11 +304,13 @@ async function handleCheckout(
       : await checkCreatorConsents(supabase, product, resolvedProduct, ownerId);
     if (refusal) return refusal;
 
-    const { data: railRows, error: railErr } = await supabase
-      .from("product_rails")
-      .select("provider, weight, checkout_url, active")
-      .eq("product_id", resolvedProduct.id)
-      .order("weight", { ascending: false });
+    const { data: railRows, error: railErr } = await buyerRead(
+      supabase
+        .from("product_rails")
+        .select("provider, weight, checkout_url, active")
+        .eq("product_id", resolvedProduct.id)
+        .order("weight", { ascending: false }),
+    );
     if (railErr) {
       console.error(`[billing/checkout] rails query failed for '${product}': ${railErr.message}`);
       // A rails-table outage on a paid product is a transient database read: report it, and answer 503 with Retry-After.

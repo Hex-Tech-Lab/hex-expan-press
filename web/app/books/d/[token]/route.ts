@@ -1,9 +1,13 @@
+import * as Sentry from "@sentry/node";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { buyerRead, withBuyerDeadline } from "../../../../src/lib/buyer-read";
+import { redactDownloadTokens, takeReportSlot } from "../../../../src/lib/download-faults";
 
 export const runtime = "nodejs";
 
@@ -85,6 +89,36 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
   });
 }
 
+// Fault reporter area for the buyer download. A label, not a tunable value.
+const DOWNLOAD_AREA = "delivery.download";
+/**
+ * Audit H4 (2026-12-19): a buyer who paid and cannot download must page someone. Every failure here is reported to Sentry with a
+ * short error id that the buyer's page also shows, so a support message can be matched to the event. The token is never sent:
+ * the event processor masks it in the request URL, headers, transaction and breadcrumbs.
+ */
+function failDownload(request: NextRequest, reason: string, detail: string, saleId?: string): NextResponse {
+  const errorId = globalThis.crypto.randomUUID().slice(0, 8);
+  const slot = takeReportSlot(reason);
+  if (!slot.report) {
+    // Still one console line per failure, carrying the ref the buyer sees, so support can match it in the logs.
+    console.error(
+      `[${DOWNLOAD_AREA}] download failed (${reason}) ref=${errorId}${saleId ? ` sale_id=${saleId}` : ""}: ${detail} (Sentry report throttled)`,
+    );
+    return unavailableDownload(request, errorId);
+  }
+  const suppressed = slot.suppressed;
+  Sentry.withScope((scope) => {
+    scope.addEventProcessor(redactDownloadTokens);
+    reportPaymentFault(new Error(`download failed (${reason}) ref=${errorId}: ${detail}`), {
+      area: DOWNLOAD_AREA,
+      level: "error",
+      tags: { path: reason, error_id: errorId },
+      extra: { ...(saleId ? { sale_id: saleId } : {}), ...(suppressed ? { suppressed_since_last_report: suppressed } : {}) },
+    });
+  });
+  return unavailableDownload(request, errorId);
+}
+
 /**
  * GET /books/d/{token} (buyer delivery, ADR 0061 origin expanpress.com). Validates the hash and expiry of an
  * issued link, logs download_completed, and 302s to a short-lived signed URL for the release file.
@@ -94,64 +128,71 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
 export async function GET(request: NextRequest, ctx: { params: Promise<{ token: string }> }): Promise<NextResponse> {
   const { token } = await ctx.params;
   if (!TOKEN_RE.test(token)) return notFoundDownload(request);
+  // Filled in once the link row is read, so a fault after that point still names the sale.
+  const seen: { saleId?: string } = {};
+  try {
+    return await serveDownload(request, token, seen);
+  } catch (err) {
+    // Any rejection (a throwing admin client, a storage adapter fault) is reported with the buyer's ref, never a raw 500.
+    return failDownload(request, "unexpected", `unexpected fault: ${err instanceof Error ? err.name : "non-Error"}`, seen.saleId);
+  }
+}
 
+async function serveDownload(request: NextRequest, token: string, seen: { saleId?: string }): Promise<NextResponse> {
   const sb = await getSupabaseAdmin();
-  if (!sb) return unavailableDownload(request);
+  if (!sb) return failDownload(request, "admin_client_unavailable", "service-role client unavailable (SUPABASE_URL or SUPABASE_SECRET_KEY unset)");
 
   const hash = tokenHash(token);
-  const { data: link, error: linkErr } = await sb
-    .from("download_events")
-    .select("sale_id, product_id, expires_at")
-    .eq("token_hash", hash)
-    .eq("event_type", "link_issued")
-    .maybeSingle();
+  const { data: link, error: linkErr } = await buyerRead(
+    sb.from("download_events").select("sale_id, product_id, expires_at").eq("token_hash", hash).eq("event_type", "link_issued"),
+  ).maybeSingle();
   if (linkErr) {
-    console.error(`[delivery] link lookup failed: ${linkErr.message}`);
-    return unavailableDownload(request);
+    return failDownload(request, "link_lookup_failed", `link lookup failed: ${linkErr.message}`);
   }
   if (!link) return notFoundDownload(request);
+  seen.saleId = link.sale_id as string;
   // Every issued link carries an expiry. A row without one is a data fault: fail closed, never serve it.
   // (Before this guard, new Date(null) read as epoch and the row was refused only as "expired".)
   if (!link.expires_at) {
-    console.error(`[delivery] link row for sale ${link.sale_id as string} has no expiry`);
-    return unavailableDownload(request);
+    return failDownload(request, "link_without_expiry", "issued link row has no expiry", link.sale_id as string);
   }
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
     return expiredDownload(request);
   }
 
-  const { data: product, error: prodErr } = await sb
-    .from("products")
-    .select("release_path")
-    .eq("id", link.product_id as string)
-    .maybeSingle();
-  if (prodErr || !product?.release_path) {
-    console.error(`[delivery] release file missing for sale ${link.sale_id as string}`);
-    return unavailableDownload(request);
+  const { data: product, error: prodErr } = await buyerRead(
+    sb.from("products").select("release_path").eq("id", link.product_id as string),
+  ).maybeSingle();
+  if (prodErr) {
+    return failDownload(request, "product_lookup_failed", `product lookup failed: ${prodErr.message}`, link.sale_id as string);
+  }
+  if (!product?.release_path) {
+    return failDownload(request, "release_file_missing", "product has no release_path", link.sale_id as string);
   }
 
   const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
-  const signedUrl = await storage.createSignedDownloadUrl(
-    product.release_path as string,
-    GLOBAL.delivery.signed_url_seconds,
+  const signed = await withBuyerDeadline(
+    storage.createSignedDownloadUrl(product.release_path as string, GLOBAL.delivery.signed_url_seconds),
   );
+  if (signed.timedOut) {
+    return failDownload(request, "signed_url_timeout", "signed download URL exceeded the buyer deadline", link.sale_id as string);
+  }
+  const signedUrl = signed.value;
   if (!signedUrl) {
-    // The id is quoted in the server log so a buyer report can be matched to this failure.
-    const errorId = globalThis.crypto.randomUUID().slice(0, 8);
-    console.error(`[delivery] error=${errorId} signed URL failed for sale ${link.sale_id as string}`);
-    return unavailableDownload(request, errorId);
+    return failDownload(request, "signed_url_failed", "signed download URL could not be created", link.sale_id as string);
   }
 
-  const { error: logErr } = await sb.from("download_events").insert({
-    sale_id: link.sale_id,
-    product_id: link.product_id,
-    token_hash: hash,
-    event_type: "download_completed",
-    expires_at: link.expires_at,
-  });
+  const { error: logErr } = await buyerRead(
+    sb.from("download_events").insert({
+      sale_id: link.sale_id,
+      product_id: link.product_id,
+      token_hash: hash,
+      event_type: "download_completed",
+      expires_at: link.expires_at,
+    }),
+  );
   if (logErr) {
-    console.error(`[delivery] download log failed: ${logErr.message}`);
-    return unavailableDownload(request);
+    return failDownload(request, "download_log_failed", `download log insert failed: ${logErr.message}`, link.sale_id as string);
   }
 
   const res = NextResponse.redirect(signedUrl, 302);
@@ -170,12 +211,10 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   if (!TOKEN_RE.test(token)) return bare(404);
   const sb = await getSupabaseAdmin();
   if (!sb) return bare(500);
-  const { data: link, error } = await sb
-    .from("download_events")
-    .select("sale_id, product_id, expires_at")
-    .eq("token_hash", tokenHash(token))
-    .eq("event_type", "link_issued")
-    .maybeSingle();
+  // Bounded like GET, but not reported: link scanners send HEAD probes, and a probe failure costs no buyer a download.
+  const { data: link, error } = await buyerRead(
+    sb.from("download_events").select("sale_id, product_id, expires_at").eq("token_hash", tokenHash(token)).eq("event_type", "link_issued"),
+  ).maybeSingle();
   if (error) return bare(500);
   if (!link) return bare(404);
   if (!link.expires_at) return bare(500);
