@@ -7,7 +7,10 @@ Deterministic layer (any hit sets a BLOCK verdict; the remaining files are still
   - .env content: added lines that are dotenv-style assignments for secret-ish variable names
   - forbidden paths: any added file under data/, adr/, manuscript/book/, docs/history/ (Rule #0), and the files listed
     in FORBIDDEN_FILES that were moved to the private repo
-  - personal email addresses (gmail, outlook and the like) in added lines, outside test files
+  - personal email addresses (gmail, outlook and the like) in staged paths, and in added lines outside test files
+  - content copied from the files moved to the private repo: 3+ added lines of one file whose normalized hash is in
+    commit_guard_moved_fingerprints.txt, whatever the path
+  - rename and copy destinations are checked as staged paths, also when the change carries no text hunk
 Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
   business_sensitive - pricing strategy, revenue split, contract terms, council decisions,
                        creator financial details, legal strategy
@@ -18,6 +21,7 @@ Jev unavailable -> BLOCK unless COMMIT_GUARD_ALLOW_UNCHECKED=1; --no-jev -> UNCH
 Usage: python3 scripts/commit_guard.py [--diff-file <path>] [--no-jev]
 """
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -56,11 +60,67 @@ DETERMINISTIC = [
 ]
 # .env-style secret assignments (e.g. OPENROUTER_API_KEY=sk-...).
 ENV_ASSIGN = re.compile(r"(?im)^[A-Z_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z_]*\s*=")
-# A personal mailbox address (audit H1: a personal address reached the public agent ledger). Test fixtures may use made-up ones.
+# A personal mailbox address (audit H1: a personal address reached the public agent ledger). Exact provider domains, with
+# regional suffixes, and a right boundary so that a lookalike host (gmail.com.example) is not matched. Test fixtures may use
+# made-up ones (buyer-email tests exercise mailbox normalization).
 PERSONAL_EMAIL = re.compile(
-    r"(?i)\b[A-Za-z0-9._%+-]+@(?:gmail|googlemail|yahoo|hotmail|outlook|live|icloud|me|proton|protonmail)\.(?:com|me)\b"
+    r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@"
+    r"(?:(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|aol|gmx|protonmail|yandex)"
+    r"\.(?:com|net|org|[a-z]{2})(?:\.[a-z]{2})?|me\.com|mac\.com|proton\.me|pm\.me)"
+    r"(?![A-Za-z0-9-]|\.[A-Za-z0-9])"
 )
-TEST_PATH = re.compile(r"(^|/)(__tests__|tests?)/|\.test\.[cm]?[jt]sx?$")
+TEST_PATH = re.compile(r"(^|/)(__tests__|tests?)/|\.test\.[^/]+$")
+FINGERPRINTS = Path(__file__).resolve().parent / "commit_guard_moved_fingerprints.txt"
+MOVED_LINE_THRESHOLD = 3
+
+
+def has_personal_email(text):
+    """Cheap pre-check first: the pattern is only run on text that holds an @."""
+    return "@" in text and PERSONAL_EMAIL.search(text) is not None
+
+
+def say(msg):
+    """Print a guard line with any personal address redacted: the guard's output is public in CI logs."""
+    print(PERSONAL_EMAIL.sub("[personal address]", msg) if "@" in msg else msg)
+
+
+def _line_hash(line):
+    norm = re.sub(r"\s+", " ", line.strip()).lower()
+    return hashlib.sha256(norm.encode()).hexdigest()[:16] if len(norm) >= 40 else None
+
+
+def load_fingerprints(path=FINGERPRINTS):
+    try:
+        return {l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")}
+    except OSError:
+        return set()
+
+
+def unquote_git_path(raw):
+    """Git C-quotes a path with special bytes (\"b/\\303\\251quipe.md\"); return the plain path."""
+    if not (raw.startswith('"') and raw.endswith('"')):
+        return raw
+    body, out, i = raw[1:-1], bytearray(), 0
+    simple = {"n": 10, "t": 9, "r": 13, '"': 34, "\\": 92, "a": 7, "b": 8, "f": 12, "v": 11}
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt in "01234567" and re.match(r"[0-7]{3}", body[i + 1:i + 4]):
+                out.append(int(body[i + 1:i + 4], 8))
+                i += 4
+                continue
+            out.append(simple.get(nxt, ord(nxt)))
+            i += 2
+            continue
+        out.extend(ch.encode("utf-8"))
+        i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def _strip_side(path, side):
+    path = unquote_git_path(path)
+    return path[2:] if path.startswith(side + "/") else path
 
 
 def _chunks(lines):
@@ -97,8 +157,10 @@ def hunks(diff_text):
             in_header = False
             if line.startswith("+++ /dev/null"):
                 cur_file = "/dev/null"
-            elif line.startswith("+++ b/"):
-                cur_file = line[6:]
+            else:
+                target = _strip_side(line[4:].rstrip("\t"), "b")
+                if target != line[4:]:
+                    cur_file = target
         elif line.startswith("@@"):
             flush()
             cur_adds, in_header = [], False
@@ -125,7 +187,9 @@ def main():
 
     worst, flags = 0, []
     # binary files (images) have no "+++ b/" line, so take staged names from git itself as well
-    paths = set(re.findall(r"^\+\+\+ b/(.+)$", diff, re.M))
+    paths = {_strip_side(p, "b") for p in re.findall(r"^\+\+\+ (\"?b/.+?)\t?$", diff, re.M)}
+    # A rename or copy with no text change has no +++ header; its destination is still a staged path.
+    paths |= {unquote_git_path(p) for p in re.findall(r"^(?:rename|copy) to (.+)$", diff, re.M)}
     paths |= set(re.findall(r"^diff --(?:cc|combined) (.+)$", diff, re.M))
     paths |= set(re.findall(r"^Binary files .* and b/(.+) differ$", diff, re.M))
     if not args.diff_file:
@@ -134,23 +198,35 @@ def main():
                                     capture_output=True, text=True).stdout.split("\0")) - {""}
     for path in sorted(paths):
         if any(path == d.rstrip("/") or path.startswith(d) for d in FORBIDDEN_DIRS) or path in FORBIDDEN_FILES:
-            print(f"BLOCK: forbidden path staged: {path}")
+            say(f"BLOCK: forbidden path staged: {path}")
             worst = 1
+        if has_personal_email(path):
+            say("BLOCK: personal email address in a staged path")
+            worst = 1
+    fingerprints = load_fingerprints()
+    if fingerprints:
+        per_file = {}
+        for fname, adds in hunks(diff):
+            per_file.setdefault(fname, set()).update(h for h in map(_line_hash, adds) if h and h in fingerprints)
+        for fname, matched in sorted(per_file.items()):
+            if len(matched) >= MOVED_LINE_THRESHOLD:
+                say(f"BLOCK: {len(matched)} lines in {fname} match a file moved to the private repo")
+                worst = 1
     for fname, adds in hunks(diff):
         blob = "\n".join(adds)
         base = fname.rsplit("/", 1)[-1]
         if (base.startswith(".env") and base != ".env.example") or ENV_ASSIGN.search(blob):
-            print(f"BLOCK: .env / secret assignment content in {fname}")
+            say(f"BLOCK: .env / secret assignment content in {fname}")
             worst = 1
             continue
-        if not TEST_PATH.search(fname) and any(PERSONAL_EMAIL.search(line) for line in adds):
+        if not TEST_PATH.search(fname) and any(has_personal_email(line) for line in adds):
             # The address itself is not printed: the guard's output is public in CI logs.
-            print(f"BLOCK: personal email address in {fname}")
+            say(f"BLOCK: personal email address in {fname}")
             worst = 1
             continue
         for line in adds:
             if any(rx.search(line) for rx in DETERMINISTIC):
-                print(f"BLOCK: key-like string in {fname}: {line[:80]}")
+                say(f"BLOCK: key-like string in {fname}: {line[:80]}")
                 worst = 1
                 break
         else:
@@ -170,28 +246,28 @@ def main():
                 continue
             p = max(a["business_sensitive"]["noul"], a["secret_like"]["noul"])
             if p >= HI:
-                print(f"BLOCK: Jev p={p:.2f} on {fname}")
+                say(f"BLOCK: Jev p={p:.2f} on {fname}")
                 worst = 1
             elif p >= LO:
                 flags.append((fname, p, "FLAG"))
             else:
                 flags.append((fname, p, "PASS"))
     for fname, p, v in flags:
-        print(f"{v}{'' if p is None else f' (p={p:.2f})'}: {fname}")
+        say(f"{v}{'' if p is None else f' (p={p:.2f})'}: {fname}")
     checked = sum(1 for _, p, _ in flags if p is not None)
     unavailable = sum(1 for _, _, v in flags if v == "UNCHECKED (Jev unavailable)")
     if unavailable:
         if os.environ.get("COMMIT_GUARD_ALLOW_UNCHECKED") == "1":
-            print(f"WARNING: {unavailable} hunk(s) NOT checked by Jev. COMMIT_GUARD_ALLOW_UNCHECKED=1 lets them through.")
+            say(f"WARNING: {unavailable} hunk(s) NOT checked by Jev. COMMIT_GUARD_ALLOW_UNCHECKED=1 lets them through.")
         else:
-            print(f"BLOCK: {unavailable} hunk(s) NOT checked by Jev (unavailable). Retry, or set COMMIT_GUARD_ALLOW_UNCHECKED=1 to override.")
+            say(f"BLOCK: {unavailable} hunk(s) NOT checked by Jev (unavailable). Retry, or set COMMIT_GUARD_ALLOW_UNCHECKED=1 to override.")
             worst = 1
     if args.no_jev:
         verdict = "BLOCK" if worst else "CLEAR"
-        print(f"COMMIT-GUARD: {verdict} (deterministic checks only: --no-jev)")
+        say(f"COMMIT-GUARD: {verdict} (deterministic checks only: --no-jev)")
     else:
         verdict = "BLOCK" if worst else ("CLEAR-WITH-UNCHECKED" if unavailable else "CLEAR")
-        print(f"COMMIT-GUARD: {verdict} (checked {checked}, unchecked {unavailable})")
+        say(f"COMMIT-GUARD: {verdict} (checked {checked}, unchecked {unavailable})")
     sys.exit(worst)
 
 

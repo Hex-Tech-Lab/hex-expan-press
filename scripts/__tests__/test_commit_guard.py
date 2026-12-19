@@ -209,10 +209,6 @@ class JevClientTests(unittest.TestCase):
             self.assertIn("UnicodeDecodeError", err.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PrivateMaterialGuardTest(unittest.TestCase):
     """Audit H1 (2026-12-19): moved files and personal addresses must not come back."""
 
@@ -236,3 +232,68 @@ class PrivateMaterialGuardTest(unittest.TestCase):
     def test_company_address_is_not_a_personal_email(self):
         code, out, _ = run_guard(diff_adding(["support@expanpress.com"], path="docs/notes.md"), decide_result=CLEAN)
         self.assertEqual(code, 0, out)
+
+    def test_regional_and_extra_provider_domains_are_personal(self):
+        for domain in ("yahoo.co.uk", "hotmail.co.uk", "outlook.fr", "pm.me", "aol.com", "gmx.de"):
+            address = "someone" + "@" + domain
+            code, out, _ = run_guard(diff_adding([f"contact {address}."], path="docs/notes.md"), decide_result=CLEAN)
+            self.assertEqual(code, 1, domain)
+
+    def test_lookalike_host_is_not_a_personal_mailbox(self):
+        address = "ops" + "@" + "gmail.com.example"
+        code, out, _ = run_guard(diff_adding([address], path="docs/notes.md"), decide_result=CLEAN)
+        self.assertEqual(code, 0, out)
+
+    def test_dot_only_text_without_at_sign_is_fast(self):
+        import time
+        start = time.monotonic()
+        self.assertFalse(commit_guard.has_personal_email(".".join(["a"] * 20000)))
+        self.assertLess(time.monotonic() - start, 0.5)
+
+    def test_json_fixture_under_test_suffix_is_exempt(self):
+        address = "ann" + "@" + "gmail.com"
+        code, out, _ = run_guard(diff_adding([f'"{address}"'], path="web/fixtures/buyers.test.json"), decide_result=CLEAN)
+        self.assertEqual(code, 0, out)
+
+    def test_personal_email_in_a_staged_filename_is_blocked(self):
+        address = "ann" + "@" + "gmail.com"
+        code, out, _ = run_guard(diff_adding(["hello"], path=f"docs/{address}.md"), decide_result=CLEAN)
+        self.assertEqual(code, 1)
+        self.assertIn("personal email address in a staged path", out)
+        self.assertNotIn(address, out)
+
+    def test_rename_only_to_a_moved_path_is_blocked(self):
+        diff = ("diff --git a/docs/old.md b/payments/DEPLOY-NOTES.md\nsimilarity index 100%\n"
+                "rename from docs/old.md\nrename to payments/DEPLOY-NOTES.md\n")
+        code, out, _ = run_guard(diff, decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("forbidden path staged: payments/DEPLOY-NOTES.md", out)
+
+    def test_quoted_path_is_decoded_and_its_lines_are_checked(self):
+        address = "ann" + "@" + "gmail.com"
+        diff = ('diff --git "a/docs/\\303\\251quipe.md" "b/docs/\\303\\251quipe.md"\n--- /dev/null\n'
+                '+++ "b/docs/\\303\\251quipe.md"\n@@ -0,0 +1 @@\n+' + address + "\n")
+        self.assertEqual(commit_guard.hunks(diff)[0][0], "docs/\u00e9quipe.md")
+        code, out, _ = run_guard(diff, decide_result=CLEAN, extra_args=("--no-jev",))
+        self.assertEqual(code, 1)
+        self.assertIn("personal email address in docs/\u00e9quipe.md", out)
+
+    def test_copy_of_moved_content_under_a_new_path_is_blocked(self):
+        lines = [f"this is a distinctive private planning line number {i} for the test" for i in range(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "fp.txt"
+            fp.write_text("\n".join(commit_guard._line_hash(l) for l in lines) + "\n")
+            real_load = commit_guard.load_fingerprints
+            with mock.patch.object(commit_guard, "load_fingerprints", lambda: real_load(fp)):
+                code, out, _ = run_guard(diff_adding(lines[:3], path="docs/renamed-plan.md"), decide_result=CLEAN, extra_args=("--no-jev",))
+                self.assertEqual(code, 1)
+                self.assertIn("3 lines in docs/renamed-plan.md match a file moved to the private repo", out)
+                code, out, _ = run_guard(diff_adding(lines[:2], path="docs/renamed-plan.md"), decide_result=CLEAN, extra_args=("--no-jev",))
+                self.assertEqual(code, 0, out)
+
+    def test_shipped_fingerprint_file_loads(self):
+        self.assertGreater(len(commit_guard.load_fingerprints()), 100)
+
+
+if __name__ == "__main__":
+    unittest.main()
