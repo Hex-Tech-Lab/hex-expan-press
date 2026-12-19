@@ -28,7 +28,11 @@ export function resetDownloadReportThrottle(): void {
 
 const DOWNLOAD_PATH_RE = /\/books\/d\/[^/?#\s"]+/g;
 
-/** Sentry event processor: the download token is a bearer secret, so every /books/d/{token} path in the event is masked. */
+/**
+ * Sentry event processor: the download token is a bearer secret, so /books/d/{token} is masked in the request URL, request
+ * headers, transaction, and breadcrumb messages and urls, the fields where Sentry records the incoming path. The route never
+ * puts the token in a message, tag or extra, so other fields are not scanned.
+ */
 export function redactDownloadTokens(event: Event): Event {
   const mask = (v: string): string => v.replace(DOWNLOAD_PATH_RE, "/books/d/[token]");
   if (event.request?.url) event.request.url = mask(event.request.url);

@@ -126,15 +126,17 @@ function failDownload(request: NextRequest, reason: string, detail: string, sale
 export async function GET(request: NextRequest, ctx: { params: Promise<{ token: string }> }): Promise<NextResponse> {
   const { token } = await ctx.params;
   if (!TOKEN_RE.test(token)) return notFoundDownload(request);
+  // Filled in once the link row is read, so a fault after that point still names the sale.
+  const seen: { saleId?: string } = {};
   try {
-    return await serveDownload(request, token);
+    return await serveDownload(request, token, seen);
   } catch (err) {
     // Any rejection (a throwing admin client, a storage adapter fault) is reported with the buyer's ref, never a raw 500.
-    return failDownload(request, "unexpected", `unexpected fault: ${err instanceof Error ? err.name : "non-Error"}`);
+    return failDownload(request, "unexpected", `unexpected fault: ${err instanceof Error ? err.name : "non-Error"}`, seen.saleId);
   }
 }
 
-async function serveDownload(request: NextRequest, token: string): Promise<NextResponse> {
+async function serveDownload(request: NextRequest, token: string, seen: { saleId?: string }): Promise<NextResponse> {
   const sb = await getSupabaseAdmin();
   if (!sb) return failDownload(request, "admin_client_unavailable", "service-role client unavailable (SUPABASE_URL or SUPABASE_SECRET_KEY unset)");
 
@@ -146,6 +148,7 @@ async function serveDownload(request: NextRequest, token: string): Promise<NextR
     return failDownload(request, "link_lookup_failed", `link lookup failed: ${linkErr.message}`);
   }
   if (!link) return notFoundDownload(request);
+  seen.saleId = link.sale_id as string;
   // Every issued link carries an expiry. A row without one is a data fault: fail closed, never serve it.
   // (Before this guard, new Date(null) read as epoch and the row was refused only as "expired".)
   if (!link.expires_at) {

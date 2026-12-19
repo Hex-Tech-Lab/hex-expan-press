@@ -105,6 +105,20 @@ describe("download route faults (audit H4)", () => {
     expect(await res.text()).toContain(`ref ${context.tags.error_id}`);
   });
 
+  it("names the sale when an unexpected fault comes after the link is read", async () => {
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    admin = {
+      from: (table: string) =>
+        table === "download_events"
+          ? chain({ data: { sale_id: "sale_1", product_id: "prod_1", expires_at: future }, error: null }, [])
+          : chain({ data: { release_path: "rel/x.pdf" }, error: null }, []),
+    };
+    signMock.mockRejectedValue(new Error("signer down"));
+    const res = await GET(req(), ctx);
+    expect(res.status).toBe(500);
+    expect(reportMock.mock.calls[0][1]).toMatchObject({ tags: { path: "unexpected" }, extra: { sale_id: "sale_1" } });
+  });
+
   it("reports one event per reason per minute, then counts what it skipped", async () => {
     admin = null;
     for (let i = 0; i < 5; i++) expect((await GET(req(), ctx)).status).toBe(500);
