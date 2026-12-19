@@ -9,3 +9,22 @@ import { fileURLToPath } from "node:url";
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures");
 process.env.EXPAN_SETTINGS_PROVIDERS = readFileSync(path.join(fixtures, "providers.fixture.json"), "utf8");
 process.env.EXPAN_SETTINGS_GLOBAL = readFileSync(path.join(fixtures, "global.fixture.json"), "utf8");
+
+// Audit H7 (2026-12-19): CLAUDE.md warns that ledger tests write to public.orders. A shell or .env that points SUPABASE_URL at
+// the production database must stop the run before any suite connects. The ref is PRODUCTION_SUPABASE_REF in
+// payments/src/settings_registry.ts (copied, because importing the registry here would load it before the fixtures above are set;
+// payments/test/test_setup_guard.test.ts keeps the two equal).
+export const PRODUCTION_DATABASE_REF = "hywqftbcjhfjegypzpzd";
+for (const name of ["SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"]) {
+  const raw = process.env[name];
+  if (!raw) continue;
+  let host = "";
+  try {
+    host = new URL(raw).hostname.toLowerCase();
+  } catch {
+    continue;
+  }
+  if (host === `${PRODUCTION_DATABASE_REF}.supabase.co` || host.startsWith(`${PRODUCTION_DATABASE_REF}.`)) {
+    throw new Error(`${name} points at the production database; tests never run against it. Unset it or load a test .env.`);
+  }
+}

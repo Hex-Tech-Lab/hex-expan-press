@@ -1843,7 +1843,8 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw) return defaults;
+  // No delivery section (no global.json on a deployment): the env override and the sandbox check still apply (audit H7).
+  if (!raw) return { ...defaults, download_origin: deliveryOriginFor(defaults.download_origin, defaults.download_origin) };
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1910,7 +1911,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     terminal_reject_list_limit: posInt("terminal_reject_list_limit", 1, 1000),
     link_key_env: validLinkKeyEnv ? linkKeyEnv : defaults.link_key_env,
     link_key_id: validLinkKeyId ? linkKeyId : defaults.link_key_id,
-    download_origin: validDownloadOrigin ? downloadOrigin : defaults.download_origin,
+    download_origin: deliveryOriginFor(validDownloadOrigin ? downloadOrigin : defaults.download_origin, defaults.download_origin),
     stored_message_since: validStoredSince ? storedSince : defaults.stored_message_since,
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
@@ -3069,6 +3070,29 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
+/**
+ * The buyer link origin for this deployment (audit H7, 2026-12-19). Env DELIVERY_DOWNLOAD_ORIGIN wins over the settings value,
+ * so the separate sandbox deployment can point download and thank-you links at its own host without its own global.json. A
+ * sandbox deployment (one that names a sandbox database, PAYMENTS_SANDBOX_DATABASE_REF) that would still send buyers the live
+ * origin is reported as an error: its links would open the live project, which has no record of a sandbox sale.
+ */
+function deliveryOriginFor(fromSettings: string, liveDefault: string): string {
+  let origin = fromSettings;
+  const fromEnv = process.env.DELIVERY_DOWNLOAD_ORIGIN?.trim();
+  if (fromEnv) {
+    if (/^https:\/\/[a-z0-9.-]+$/i.test(fromEnv)) origin = fromEnv;
+    else registryFault("DELIVERY_DOWNLOAD_ORIGIN is not an https origin with a host only — ignored", "error", "delivery_origin_env_invalid");
+  }
+  if ((process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() !== "" && origin === liveDefault) {
+    registryFault(
+      `a sandbox deployment sends buyers the live download origin ${liveDefault}; set DELIVERY_DOWNLOAD_ORIGIN to this deployment's own host`,
+      "error",
+      "delivery_origin_live_on_sandbox",
+    );
+  }
+  return origin;
+}
+
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",
