@@ -427,7 +427,7 @@ describe("sync-supabase-to-r2", () => {
 
       await runSync(harness);
 
-      const init = harness.sourceFetch.mock.calls[0][1] as RequestInit;
+      const init = (harness.sourceFetch.mock.calls[0] as unknown[])[1] as RequestInit;
       expect(init.signal).toBeInstanceOf(AbortSignal);
     });
 

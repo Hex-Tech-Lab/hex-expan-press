@@ -6,8 +6,8 @@ import base from "./vitest.config";
  * CI coverage gate (audit H6, 2026-12-19). vitest.config.ts holds the founder's target: a 70% project floor and 100% on each
  * money and consent file. On 19 Dec five of those files measured below 100%, so gating CI on the target would fail every PR
  * today. This config gates on a ratchet instead: the 70% floor stays as set, and each file below target is held at its
- * measured level rounded down, minus one point of margin. A PR that lowers coverage fails; raise these numbers as tests
- * land, never lower them, and drop each override once its file reaches 100%.
+ * measured level rounded down to a whole point. A PR that lowers any of these metrics below that floor fails; raise these
+ * numbers as tests land, never lower them, and drop each override once its file reaches 100%.
  *
  * Measured 19 Dec on main 243f86a4 (lines / statements / branches; functions were 100% on all five):
  *   payments/src/ledger.ts                    99.14 / 99.25 / 96.85
@@ -22,11 +22,11 @@ export default mergeConfig(base, {
   test: {
     coverage: {
       thresholds: {
-        "payments/src/ledger.ts": ratchet(98, 98, 95),
-        "payments/src/webhook_core.ts": ratchet(97, 96, 97),
-        "payments/src/delivery.ts": ratchet(97, 95, 91),
-        "web/app/api/billing/webhook/handler.ts": ratchet(97, 97, 95),
-        "web/app/api/billing/checkout/route.ts": ratchet(97, 97, 95),
+        "payments/src/ledger.ts": ratchet(99, 99, 96),
+        "payments/src/webhook_core.ts": ratchet(98, 97, 98),
+        "payments/src/delivery.ts": ratchet(98, 96, 92),
+        "web/app/api/billing/webhook/handler.ts": ratchet(98, 98, 96),
+        "web/app/api/billing/checkout/route.ts": ratchet(98, 98, 96),
       },
     },
   },

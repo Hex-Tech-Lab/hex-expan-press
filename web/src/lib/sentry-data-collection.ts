@@ -15,4 +15,5 @@ export const MINIMAL_DATA_COLLECTION = {
   stackFrameVariables: false,
   genAI: { inputs: false, outputs: false },
   graphQL: { document: false, variables: false },
+  queues: false,
 } as const;

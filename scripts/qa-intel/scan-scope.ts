@@ -12,7 +12,10 @@ const normalizePath = (p: string): string => p.replace(/\\/g, "/");
  * none of their findings, and a diff scan that read them reported every old finding there as new. Keep in step with the globs.
  */
 export function codeFileInFullScope(file: string): boolean {
-  return /^(web|worker)\/.+\.tsx?$/.test(normalizePath(file)) || /^(payments|src)\/.+\.ts$/.test(normalizePath(file));
+  const normalized = normalizePath(file);
+  // glob.sync skips dot-prefixed paths and the full scan ignores node_modules, so diff mode skips them too.
+  if (normalized.split("/").some((segment) => segment === "node_modules" || segment.startsWith("."))) return false;
+  return /^(web|worker)\/.+\.tsx?$/.test(normalized) || /^(payments|src)\/.+\.ts$/.test(normalized);
 }
 
 /**

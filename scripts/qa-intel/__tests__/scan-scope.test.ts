@@ -41,6 +41,12 @@ describe("codeFileInFullScope (diff mode uses the full-mode file set)", () => {
     expect(codeFileInFullScope("web\\app\\page.tsx")).toBe(true);
   });
 
+  test("skips dot-prefixed paths and node_modules, which the full-mode globs never enumerate", () => {
+    for (const f of ["web/.next/types/x.ts", "web/app/.hidden.ts", "payments/node_modules/pkg/index.ts", "src/.cache/a.ts"]) {
+      expect(codeFileInFullScope(f), f).toBe(false);
+    }
+  });
+
   test("takes .tsx only under web/ and worker/", () => {
     expect(codeFileInFullScope("src/x.tsx")).toBe(false);
     expect(codeFileInFullScope("worker/a/b.tsx")).toBe(true);
