@@ -45,6 +45,13 @@ describe("delivery.download_origin per deployment", () => {
     expect(errors.mock.calls.flat().join(" ")).toContain("sandbox deployment sends buyers the live download origin");
   });
 
+  it("reports a settings origin of HTTPS://EXPANPRESS.COM on a sandbox, since scheme and host are case-insensitive", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { loadDeliverySection } = await import("../src/settings_registry");
+    loadDeliverySection({ download_origin: "HTTPS://EXPANPRESS.COM" }, "wmagphohfsbjolssqctf");
+    expect(errors.mock.calls.flat().join(" ")).toContain("sandbox deployment sends buyers the live download origin");
+  });
+
   it("applies the override and the sandbox check with no global.json delivery section, using the settings sandbox ref", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { loadDeliverySection } = await import("../src/settings_registry");

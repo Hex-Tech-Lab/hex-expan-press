@@ -1647,6 +1647,8 @@ function loadGlobal(): GlobalSettings {
     };
   }
   const g = raw as Partial<GlobalSettings> & Record<string, unknown>;
+  // Parsed once: delivery reads the sandbox ref from it, and a second parse would report every fallback twice.
+  const payments = loadPaymentsSection(g.payments as Record<string, unknown> | undefined);
   return {
     ...DEFAULT_GLOBAL,
     ...g,
@@ -1655,11 +1657,8 @@ function loadGlobal(): GlobalSettings {
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
     server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
-    payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
-    delivery: loadDeliverySection(
-      g.delivery as Record<string, unknown> | undefined,
-      loadPaymentsSection(g.payments as Record<string, unknown> | undefined).sandbox_database_ref,
-    ),
+    payments,
+    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined, payments.sandbox_database_ref),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
@@ -3105,8 +3104,9 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
 
 /** The lowercased host of an https origin with no path, port, query or credentials, when every DNS label is valid; else null. */
 function httpsOriginHost(raw: string): string | null {
-  if (!/^https:\/\/[A-Za-z0-9.-]+\/?$/.test(raw)) return null;
-  const host = raw.replace(/^https:\/\//, "").replace(/\/$/, "").toLowerCase();
+  // Scheme and host are case-insensitive (RFC 3986 section 3.1 and 3.2.2), so HTTPS://EXPANPRESS.COM is still the live host.
+  if (!/^https:\/\/[a-z0-9.-]+\/?$/i.test(raw)) return null;
+  const host = raw.replace(/^https:\/\//i, "").replace(/\/$/, "").toLowerCase();
   const label = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
   const labels = host.split(".");
   return host.length <= 253 && labels.length >= 2 && labels.every((l) => label.test(l)) ? host : null;
