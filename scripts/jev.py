@@ -66,7 +66,8 @@ def _is_transient(exc):
     """True for a failure that a later attempt can clear: a dropped or slow connection, 408, 429 or 5xx."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in (408, 429) or exc.code >= 500
-    if isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError):
+    cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(cause, ssl.SSLCertVerificationError):
         return False  # an untrusted certificate stays untrusted
     return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError,
                             http.client.HTTPException))
@@ -86,7 +87,8 @@ def decide(state, questions, timeout=5.0, attempts=1):
         "HTTP-Referer": "https://github.com/Hex-Tech-Lab/hex-expan-press", "X-Title": "ExpanPress Jev"})
     for attempt in range(1, attempts + 1):
         try:
-            return json.load(urllib.request.urlopen(req, timeout=timeout)).get("answers")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.load(resp).get("answers")
         except Exception as exc:  # any failure is a None the caller must treat as unchecked; the reason is logged
             status = getattr(exc, "code", None)
             print(f"jev: call failed: {type(exc).__name__}" + (f" HTTP {status}" if status else "")

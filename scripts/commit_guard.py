@@ -260,9 +260,10 @@ def main():
             if args.no_jev:
                 flags.append((fname, None, "UNCHECKED (Jev off)"))
                 continue
-            # With the override on, unchecked hunks pass, so every hunk still gets its call.
-            outage = unanswered >= JEV_OUTAGE_AFTER and not allow_unchecked
-            a = None if outage else decide({"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=JEV_ATTEMPTS)
+            # With the override on, unchecked hunks pass, so in an outage every hunk still gets one call.
+            outage = unanswered >= JEV_OUTAGE_AFTER
+            a = None if outage and not allow_unchecked else decide(
+                {"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=1 if outage else JEV_ATTEMPTS)
             if (
                 not isinstance(a, dict)
                 or not isinstance(a.get("business_sensitive"), dict)

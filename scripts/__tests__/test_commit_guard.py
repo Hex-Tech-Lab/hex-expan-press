@@ -209,6 +209,13 @@ class JevClientTests(unittest.TestCase):
                 self.assertEqual((calls, len(sleeps)), (2, 1))
                 self.assertIn("jev: call failed", err)
 
+    def test_connection_dropped_while_reading_the_body_is_retried(self):
+        dropped = mock.MagicMock()
+        dropped.read.side_effect = jev.http.client.IncompleteRead(b"{")
+        dropped.__enter__.return_value = dropped
+        answer, calls, _, _ = self._decide([dropped, io.BytesIO(b'{"answers": {"q": 1}}')], attempts=2)
+        self.assertEqual((answer, calls), ({"q": 1}, 2))
+
     def test_gives_up_with_none_after_the_last_attempt(self):
         answer, calls, sleeps, err = self._decide([TimeoutError("slow")] * 3, attempts=3)
         self.assertIsNone(answer)
@@ -218,6 +225,7 @@ class JevClientTests(unittest.TestCase):
 
     def test_permanent_failures_are_not_retried(self):
         bad_cert = jev.ssl.SSLCertVerificationError("untrusted")
+        bad_cert.reason = "CERTIFICATE_VERIFY_FAILED"  # the C layer sets a string here
         for effect in (self._http(400), self._http(401), io.BytesIO(b"not json"), bad_cert,
                        jev.urllib.error.URLError(bad_cert)):
             with self.subTest(effect=repr(effect)):
@@ -259,7 +267,8 @@ class JevClientTests(unittest.TestCase):
         limit = commit_guard.JEV_OUTAGE_AFTER
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(limit + 5))
         diff += self._file_diff("last.md", "sk-" + "a" * 40)
-        code, out, decide = self._guard(diff, [None] * limit)
+        malformed = {"business_sensitive": {"noul": 0.01}}
+        code, out, decide = self._guard(diff, [None] * (limit - 1) + [malformed])
         self.assertEqual(decide.call_count, limit)
         self.assertEqual(code, 1)
         self.assertIn(f"BLOCK: {limit + 5} hunk(s) NOT checked by Jev", out)
@@ -278,6 +287,9 @@ class JevClientTests(unittest.TestCase):
         flagged = {"business_sensitive": {"noul": 0.99}, "secret_like": {"noul": 0.01}}
         code, out, decide = self._guard(diff, [None] * (n - 1) + [flagged], override="1")
         self.assertEqual(decide.call_count, n)
+        # In an outage the override path falls back to one attempt, so it waits no longer than before.
+        attempts = [c.kwargs["attempts"] for c in decide.call_args_list]
+        self.assertEqual(attempts, [commit_guard.JEV_ATTEMPTS] * commit_guard.JEV_OUTAGE_AFTER + [1] * 3)
         self.assertEqual(code, 1)
         self.assertIn("BLOCK: Jev p=0.99", out)
 
