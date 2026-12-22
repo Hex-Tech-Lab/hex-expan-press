@@ -1,0 +1,23 @@
+scripts/__tests__/test_commit_guard.py
+  s_39358bebae2990::t_1cedf1363bc842 201-203,220-222,233-240,243,246-247,250-253,255-282
+scripts/commit_guard.py
+  s_39358bebae2990::t_cd9eac050a266e 36,240-241,263-265,275,277,291
+scripts/jev.py
+  s_39358bebae2990::t_684901bd6d7408 12,16,69-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5ff3299f1fa64c830ed4bff55b73313cddeffb8",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
