@@ -327,7 +327,7 @@ beforeAll(async () => {
   // Warm dynamic import so Vitest's vi.mock resolver does not race on the first concurrent import.
   await import("@supabase/supabase-js");
   pgliteRef.db = pg;
-}, 30_000);
+});
 
 beforeEach(async () => {
   tmpDir = mkdtempSync(join(tmpdir(), "guard-test-"));

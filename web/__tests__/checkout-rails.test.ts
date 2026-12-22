@@ -144,4 +144,19 @@ describe("isPurchasableProduct", () => {
     expect(isPurchasableProduct({ checkout_mode: "live", price_usd: null }, 2)).toBe(false);
     expect(isPurchasableProduct({ checkout_mode: "gated", price_usd: "9" }, 1)).toBe(false);
   });
+
+  // Sourcery (PR 172): the pay-test checkout page must show the form for a sandbox product, but only where the route would book it.
+  it("takes a sandbox product only when the caller says sandbox booking is allowed, and still needs a price and a rail", () => {
+    const sandbox = { checkout_mode: "sandbox", price_usd: "9" };
+    expect(isPurchasableProduct(sandbox, 1)).toBe(false);
+    expect(isPurchasableProduct(sandbox, 1, false)).toBe(false);
+    expect(isPurchasableProduct(sandbox, 1, true)).toBe(true);
+    expect(isPurchasableProduct(sandbox, 0, true)).toBe(false);
+    expect(isPurchasableProduct({ checkout_mode: "sandbox", price_usd: null }, 1, true)).toBe(false);
+    expect(isPurchasableProduct({ checkout_mode: "gated", price_usd: "9" }, 1, true)).toBe(false);
+    expect(checkoutRailView(sandbox, [{ provider: "whop", weight: 1, checkout_url: "https://sandbox.whop.com/checkout/plan_x" }], true)).toEqual({
+      purchasable: true,
+      merchantOfRecordProvider: "whop",
+    });
+  });
 });

@@ -15,6 +15,10 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   }),
 }));
+// The checkout page reads request headers (pay-test host gate). Render outside a request scope needs this mock, as in the checkout page tests.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "pay.expanpress.com" }),
+}));
 
 const mockStore = vi.hoisted(() => ({
   checkoutMode: "live" as string | null,

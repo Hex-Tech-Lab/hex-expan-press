@@ -68,7 +68,7 @@ const saleAdapter = {
     event: { eventType: "sale_completed", providerName: "paddle", saleId: "txn_locked", productId: "p1", totalCents: 3900, currency: "USD", buyerEmailHash: "0xabc", occurredAt: "2026-10-04T00:00:00.000Z", rawPayload: null },
   }),
 };
-const POST = createWebhookHandler(() => [saleAdapter as never]);
+const POST = createWebhookHandler(() => [saleAdapter as never], undefined, "paddle");
 const call = () =>
   POST(new Request("https://expanpress.com/api/billing/webhook", {
     method: "POST",

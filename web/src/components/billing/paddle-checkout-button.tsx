@@ -35,7 +35,7 @@ export function PaddleCheckoutButton({ priceId, productId, email, theme = "light
   // NEXT_PUBLIC_* values are build-time inlined: resolve once, never guess.
   const { envCheck, token } = useMemo(
     () => {
-      const check = resolvePaddleEnvironment();
+      const check = resolvePaddleEnvironment(process.env.NEXT_PUBLIC_PADDLE_ENVIRONMENT);
       return { envCheck: check, token: check.ok ? paddleClientToken() : null };
     },
     [],

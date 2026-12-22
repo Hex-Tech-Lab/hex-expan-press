@@ -2,8 +2,10 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import { join } from "node:path";
 import type { NextConfig } from "next";
 
-// Same pay host as proxy.ts (ADR 0061). Kept in sync by the redirect test.
-const PAY_HOST = "pay.expanpress.com";
+// The pay host (ADR 0061) and the sandbox and KYC checkout host (ADR 0061 amendment, 2026-12-13) come from the one module
+// that proxy.ts also imports, so the redirects and the host gate cannot drift. The checkout origin gate imports it too once
+// PR 174 lands.
+import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 
 // Legacy-URL preservation during the phased static->Next migration.
 // Directory-style URLs (trailing slash, no filename) were rewritten to static
@@ -11,7 +13,12 @@ const PAY_HOST = "pay.expanpress.com";
 // public/ directly and need no rewrite. Sprint 16: /c/<handle> and
 // /c/<handle>/<product> are real SSR app routes now — the DIR_ROUTES
 // rewrites and the frozen public/c/ HTML are deleted. Trailing-slash legacy
-// URLs still work via Next's automatic 308 (trailingSlash: false).
+// URLs still get a one-hop 308 to the no-slash form, now from proxy.ts
+// (skipTrailingSlashRedirect below).
+
+// A redirect's host condition is matched by Next as an anchored regex against the Host header (port removed,
+// lowercased). Escape the dots and allow the trailing-dot form, which is the same DNS name (#173 F-02).
+const hostCondition = (host: string) => ({ type: "host" as const, value: `${host.replace(/\./g, "\\.")}\\.?` });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -21,6 +28,12 @@ const nextConfig: NextConfig = {
   // not follow redirects break. Legacy page URLs with trailing slashes get a
   // one-hop 308 to the no-slash form, then the rewrite serves the same HTML.
   trailingSlash: false,
+  // Next's own trailing-slash 308 runs before proxy.ts and cannot see the host, so it answered /c/x/ and /d/x/
+  // on the pay hosts with a redirect instead of their hard 404 (#173 F-03). proxy.ts applies the same 308 on
+  // every other host, and on a pay host only for a path it serves. Paths the proxy matcher excludes (/_next/static,
+  // /_next/image, /favicon.ico) get no slash redirect at all; a slash-suffixed form of one of them answers 404, which no
+  // browser or asset reference requests.
+  skipTrailingSlashRedirect: true,
   typescript: { ignoreBuildErrors: false },
   // Sentry bundle trimming (Wave 8.2). @sentry/nextjs v11 applies its treeshake
   // flags via webpack DefinePlugin only, which Turbopack (Next 16's builder) never
@@ -42,11 +55,12 @@ const nextConfig: NextConfig = {
   },
   eslint: { ignoreDuringBuilds: false },
   // ADR 0061: creator storefronts moved from /c/ to /books/. Old links keep working through 301s.
-  // Redirects run before proxy.ts, so each one excludes the pay host (missing host condition).
-  // On pay.expanpress.com these paths must reach proxy.ts and return its hard 404, not a 301.
+  // Redirects run before proxy.ts, so each one excludes both pay hosts (missing host conditions; Next applies a
+  // redirect only when no missing item matches). On pay and pay-test these paths must reach proxy.ts and return
+  // its hard 404, not a 301.
   // Every other host (apex and www) keeps the legacy redirect.
   async redirects() {
-    const notPayHost = [{ type: "host" as const, value: PAY_HOST }];
+    const notPayHost = [hostCondition(PAY_HOST), hostCondition(PAY_TEST_HOST)];
     return [
       { source: "/c/:handle", destination: "/books/:handle", statusCode: 301, missing: notPayHost },
       { source: "/c/:handle/:product", destination: "/books/:handle/:product", statusCode: 301, missing: notPayHost },

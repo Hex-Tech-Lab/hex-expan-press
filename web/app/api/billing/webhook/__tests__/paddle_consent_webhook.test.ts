@@ -1,5 +1,6 @@
 // End-to-end Paddle webhook -> orders.buyer_email_consent persistence test (PR #138 P1-b verification).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "../../../../../../src/use_cases/billing/__tests__/support/booking_switches";
 import crypto from "node:crypto";
 import { rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
@@ -80,15 +81,17 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOrig
 
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { createWebhookHandler } from "../handler";
-import { routableVerifiers } from "../verifiers";
+import { webhookEndpoint } from "../verifiers";
 
 const PADDLE_SECRET = crypto.randomBytes(16).toString("hex");
-const POST = createWebhookHandler(() => routableVerifiers());
+const POST = createWebhookHandler(() => [webhookEndpoint("paddle")!.adapter]);
 
 function signPaddle(ts: string, body: string): string {
   const h1 = crypto.createHmac("sha256", Buffer.from(PADDLE_SECRET, "utf8")).update(`${ts}:${body}`, "utf8").digest("hex");
   return `ts=${ts};h1=${h1}`;
 }
+
+bookingSwitchesOn();
 
 describe("Paddle webhook handler -> orders.buyer_email_consent persistence", () => {
   beforeEach(() => {

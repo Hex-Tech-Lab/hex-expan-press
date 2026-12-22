@@ -3,6 +3,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { decodeAndVerifyJwt } from "../src/lib/jwt-verify";
 import { ASYMMETRIC_ALG_FIXTURES, MOCK_HMAC_KEY, makeTestJwt } from "../src/lib/__tests__/jwt-fixtures";
+import { GLOBAL as GATE_SETTINGS } from "../../payments/src/settings_registry";
+
+// The buyer-country gate is a settings switch, default off (Founder 2026-12-17). The suites below assert the gate on.
+GATE_SETTINGS.payments.buyer_country_gate_enabled = true;
 
 interface CookieToSet {
   name: string;

@@ -101,7 +101,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
   await db.exec(MIGRATION);
-}, 30_000);
+});
 
 beforeEach(reset);
 

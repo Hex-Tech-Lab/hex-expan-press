@@ -37,8 +37,10 @@ describe("loadAdminSection", () => {
   });
 });
 
-describe("GLOBAL without global.json (production)", () => {
-  it("still applies ADMIN_USER_IDS (data/settings is absent here, as in production)", async () => {
+// GLOBAL is read at import. The setup pins global.json to tests/fixtures/global.fixture.json, so this does not depend on a local
+// data/settings/global.json, and it runs the same way in CI, which has no file.
+describe("GLOBAL from the pinned global fixture (no disk read)", () => {
+  it("applies ADMIN_USER_IDS when the pinned global settings carry an empty admin allowlist", async () => {
     vi.resetModules();
     vi.stubEnv("ADMIN_USER_IDS", A);
     const { GLOBAL } = await import("../src/settings_registry.ts");

@@ -16,11 +16,30 @@ export class WebhookValidationError extends Error {
    */
   senderVerified?: boolean;
 
+  /**
+   * True when the refusal's Sentry event was already sent where it was decided (an adapter or the snapshot check). The route still
+   * records and answers it, but does not report it again, so one refusal is one Sentry event (cubic P2, PR 170).
+   */
+  alreadyReported?: boolean;
+
   constructor(
     message: string,
     readonly httpStatus = 400
   ) {
     super(message);
     this.name = "WebhookValidationError";
+  }
+}
+
+/**
+ * A sale refused because its booking switch is off (S3 for live, S2 with I1 for sandbox). The engine reports the refusal once, at the
+ * seam where the switch is read. `alreadyReported` tells the route not to report it again, so one refusal is one Sentry event.
+ */
+export class BookingSwitchOffError extends Error {
+  readonly alreadyReported = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "BOOKING_SWITCH_OFF";
   }
 }
