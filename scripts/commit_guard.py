@@ -33,6 +33,7 @@ from jev import decide  # noqa: E402
 
 LO, HI = 0.5, 0.8
 JEV_ATTEMPTS = 4  # one dropped connection must not block a commit; a hunk still unchecked after this does
+JEV_OUTAGE_AFTER = 3  # unanswered hunks in a row; the commit is blocked by then, so stop waiting on Jev
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
 FORBIDDEN_FILES = (
@@ -236,6 +237,8 @@ def main():
             if len(matched) >= MOVED_LINE_THRESHOLD:
                 say(f"BLOCK: {len(matched)} lines in {fname} match a file moved to the private repo")
                 worst = 1
+    allow_unchecked = os.environ.get("COMMIT_GUARD_ALLOW_UNCHECKED") == "1"
+    unanswered = 0
     for fname, adds in hunks(diff):
         blob = "\n".join(adds)
         base = fname.rsplit("/", 1)[-1]
@@ -257,7 +260,9 @@ def main():
             if args.no_jev:
                 flags.append((fname, None, "UNCHECKED (Jev off)"))
                 continue
-            a = decide({"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=JEV_ATTEMPTS)
+            # With the override on, unchecked hunks pass, so every hunk still gets its call.
+            outage = unanswered >= JEV_OUTAGE_AFTER and not allow_unchecked
+            a = None if outage else decide({"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=JEV_ATTEMPTS)
             if (
                 not isinstance(a, dict)
                 or not isinstance(a.get("business_sensitive"), dict)
@@ -267,7 +272,9 @@ def main():
             ):
                 # Fail closed: a hunk Jev did not classify or returned malformed is not a pass. Overridden only by an explicit env var.
                 flags.append((fname, None, "UNCHECKED (Jev unavailable)"))
+                unanswered += 1
                 continue
+            unanswered = 0
             p = max(a["business_sensitive"]["noul"], a["secret_like"]["noul"])
             if p >= HI:
                 say(f"BLOCK: Jev p={p:.2f} on {fname}")
@@ -281,7 +288,7 @@ def main():
     checked = sum(1 for _, p, _ in flags if p is not None)
     unavailable = sum(1 for _, _, v in flags if v == "UNCHECKED (Jev unavailable)")
     if unavailable:
-        if os.environ.get("COMMIT_GUARD_ALLOW_UNCHECKED") == "1":
+        if allow_unchecked:
             say(f"WARNING: {unavailable} hunk(s) NOT checked by Jev. COMMIT_GUARD_ALLOW_UNCHECKED=1 lets them through.")
         else:
             say(f"BLOCK: {unavailable} hunk(s) NOT checked by Jev (unavailable). Retry, or set COMMIT_GUARD_ALLOW_UNCHECKED=1 to override.")

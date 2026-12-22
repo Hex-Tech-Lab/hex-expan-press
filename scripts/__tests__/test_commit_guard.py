@@ -198,7 +198,9 @@ class JevClientTests(unittest.TestCase):
 
     def test_transient_failures_are_retried_with_backoff_and_logged(self):
         transient = [jev.urllib.error.URLError("handshake timed out"), TimeoutError("slow"),
-                     ConnectionResetError("reset"), self._http(429), self._http(503)]
+                     ConnectionResetError("reset"), self._http(429), self._http(503),
+                     jev.http.client.IncompleteRead(b""), jev.http.client.BadStatusLine("x"),
+                     jev.ssl.SSLEOFError("eof"), jev.urllib.error.URLError(jev.ssl.SSLEOFError("eof"))]
         for failure in transient:
             with self.subTest(failure=repr(failure)):
                 ok = io.BytesIO(b'{"answers": {"q": {"noul": 0.1}}}')
@@ -215,7 +217,9 @@ class JevClientTests(unittest.TestCase):
         self.assertEqual(err.count("jev: call failed"), 3)
 
     def test_permanent_failures_are_not_retried(self):
-        for effect in (self._http(400), self._http(401), io.BytesIO(b"not json")):
+        bad_cert = jev.ssl.SSLCertVerificationError("untrusted")
+        for effect in (self._http(400), self._http(401), io.BytesIO(b"not json"), bad_cert,
+                       jev.urllib.error.URLError(bad_cert)):
             with self.subTest(effect=repr(effect)):
                 answer, calls, sleeps, _ = self._decide([effect], attempts=3)
                 self.assertIsNone(answer)
@@ -226,19 +230,56 @@ class JevClientTests(unittest.TestCase):
         self.assertIsNone(answer)
         self.assertEqual(calls, 1)
 
-    def test_commit_guard_asks_for_retries_and_still_blocks_when_unchecked(self):
+    CLEAN = {"business_sensitive": {"noul": 0.01}, "secret_like": {"noul": 0.01}}
+
+    @staticmethod
+    def _file_diff(name, line):
+        return f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -0,0 +1 @@\n+{line}\n"
+
+    def _guard(self, diff, answers, override=""):
+        """Run the guard on a diff with scripted Jev answers. Returns (exit code, output, decide mock)."""
         with tempfile.TemporaryDirectory() as tmp:
             diff_file = Path(tmp) / "one.diff"
-            diff_file.write_text("diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -0,0 +1 @@\n+hello\n")
+            diff_file.write_text(diff)
             out = io.StringIO()
             with mock.patch.object(sys, "argv", ["commit_guard.py", "--diff-file", str(diff_file)]), \
-                    mock.patch.dict(os.environ, {"COMMIT_GUARD_ALLOW_UNCHECKED": ""}), \
-                    mock.patch.object(commit_guard, "decide", return_value=None) as decide, \
+                    mock.patch.dict(os.environ, {"COMMIT_GUARD_ALLOW_UNCHECKED": override}), \
+                    mock.patch.object(commit_guard, "decide", side_effect=answers) as decide, \
                     contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_:
                 commit_guard.main()
+        return exit_.exception.code, out.getvalue(), decide
+
+    def test_guard_asks_for_retries_and_still_blocks_when_unchecked(self):
+        code, out, decide = self._guard(self._file_diff("a.md", "hello"), [None])
         self.assertGreater(decide.call_args.kwargs["attempts"], 1)
-        self.assertEqual(exit_.exception.code, 1)
-        self.assertIn("NOT checked by Jev", out.getvalue())
+        self.assertEqual(code, 1)
+        self.assertIn("NOT checked by Jev", out)
+
+    def test_guard_stops_calling_jev_in_an_outage_but_still_blocks_and_scans(self):
+        limit = commit_guard.JEV_OUTAGE_AFTER
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(limit + 5))
+        diff += self._file_diff("last.md", "sk-" + "a" * 40)
+        code, out, decide = self._guard(diff, [None] * limit)
+        self.assertEqual(decide.call_count, limit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"BLOCK: {limit + 5} hunk(s) NOT checked by Jev", out)
+        self.assertIn("BLOCK: key-like string in last.md", out)
+
+    def test_guard_outage_count_restarts_after_an_answer(self):
+        limit = commit_guard.JEV_OUTAGE_AFTER
+        answers = ([None] * (limit - 1) + [self.CLEAN]) * 2
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(len(answers)))
+        code, _, decide = self._guard(diff, answers)
+        self.assertEqual((code, decide.call_count), (1, len(answers)))
+
+    def test_guard_override_never_skips_a_call(self):
+        n = commit_guard.JEV_OUTAGE_AFTER + 3
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(n))
+        flagged = {"business_sensitive": {"noul": 0.99}, "secret_like": {"noul": 0.01}}
+        code, out, decide = self._guard(diff, [None] * (n - 1) + [flagged], override="1")
+        self.assertEqual(decide.call_count, n)
+        self.assertEqual(code, 1)
+        self.assertIn("BLOCK: Jev p=0.99", out)
 
     def test_key_falls_back_to_common_dir_env_in_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:

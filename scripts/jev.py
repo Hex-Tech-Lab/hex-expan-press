@@ -9,9 +9,11 @@ log the reason to stderr, so every call site must keep a fallback path.
 
 Requires OPENROUTER_API_KEY in .env and "TypeSafe" in the account's allowed providers.
 """
+import http.client
 import json
 import os
 import pathlib
+import ssl
 import subprocess
 import sys
 import time
@@ -64,7 +66,10 @@ def _is_transient(exc):
     """True for a failure that a later attempt can clear: a dropped or slow connection, 408, 429 or 5xx."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in (408, 429) or exc.code >= 500
-    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError))
+    if isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError):
+        return False  # an untrusted certificate stays untrusted
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError,
+                            http.client.HTTPException))
 
 
 def decide(state, questions, timeout=5.0, attempts=1):
