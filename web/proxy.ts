@@ -279,8 +279,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   return response;
 }
 
-// A 4xx is the auth server's answer about the visitor's cookie (none, expired, forged). Network errors have status 0.
-const isCookieRejection = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500;
+// A 4xx is the auth server's answer about the visitor's cookie (none, expired, forged), except 401 (our key is refused) and 429
+// (we are rate limited), which are ours to fix. Network errors have status 0.
+const isCookieRejection = (status: number | undefined): boolean =>
+  status !== undefined && status >= 400 && status < 500 && status !== 401 && status !== 429;
 
 // Throttled: the proxy runs on every page request, so an auth outage must not send one event per visitor.
 function reportProxyAuthFault(message: string): void {

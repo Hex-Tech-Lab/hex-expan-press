@@ -610,7 +610,7 @@ export class SupabaseStorageAdapter implements StoragePort {
 
 /**
  * Composite storage adapter that attempts primary storage first, falling back to secondary storage
- * if the primary adapter returns null (e.g. object missing in R2 or URL generation failure).
+ * if the primary adapter returns null (e.g. object missing in R2 or URL generation failure) or does not answer in time.
  */
 export class CompositeStorageAdapter implements StoragePort {
   constructor(
@@ -619,7 +619,13 @@ export class CompositeStorageAdapter implements StoragePort {
   ) {}
 
   async createSignedDownloadUrl(path: string, expiresInSeconds: number): Promise<string | null> {
-    const url = await this.primary.createSignedDownloadUrl(path, expiresInSeconds);
+    // The buyer waits at most payments.buyer_db_read_timeout_ms for both. Half goes to the primary, so a hung R2 still leaves the
+    // fallback its turn. A primary that answers later is ignored: signing changes nothing.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), GLOBAL.payments.buyer_db_read_timeout_ms / 2);
+    });
+    const url = await Promise.race([this.primary.createSignedDownloadUrl(path, expiresInSeconds), limit]).finally(() => clearTimeout(timer));
     if (url) return url;
     console.warn("[delivery-storage] Primary storage returned null; falling back to secondary storage");
     return this.fallback.createSignedDownloadUrl(path, expiresInSeconds);

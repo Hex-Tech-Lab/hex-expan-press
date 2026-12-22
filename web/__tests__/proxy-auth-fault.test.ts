@@ -77,6 +77,15 @@ describe("proxy auth fault reports", () => {
     ]);
   });
 
+  it.each([
+    ["our key is refused", 401],
+    ["we are rate limited", 429],
+  ])("reports it when %s", async (_name, status) => {
+    vi.stubGlobal("fetch", vi.fn(reply(status, { message: "no" })));
+    expect((await visit(forgedCookie(3600))).status).toBe(200);
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("reports missing auth settings", async () => {
     vi.stubEnv("SUPABASE_URL", "");
     expect((await visit(forgedCookie(3600))).status).toBe(200);
