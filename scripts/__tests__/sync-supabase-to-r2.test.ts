@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import {
   listAllSupabaseFiles,
   syncSupabaseToR2,
@@ -425,10 +426,14 @@ describe("sync-supabase-to-r2", () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(r2Head(404));
       const harness = makeSyncTestHarness({ files: [syncFile("book.pdf")], downloadBlob: new Blob(["bytes"]), fetchImpl: fetchImpl as never });
 
+      const timeout = vi.spyOn(AbortSignal, "timeout");
       await runSync(harness);
 
       const init = (harness.sourceFetch.mock.calls[0] as unknown[])[1] as RequestInit;
-      expect(init.signal).toBeInstanceOf(AbortSignal);
+      const own = timeout.mock.results.findIndex((r) => r.value === init.signal);
+      expect(own, "the GET carries a signal made by AbortSignal.timeout").toBeGreaterThanOrEqual(0);
+      expect(timeout.mock.calls[own]).toEqual([GLOBAL.payments.sync_http_timeout_ms]);
+      timeout.mockRestore();
     });
 
     it("refuses to write when the source GET returns a non-2xx status, without any R2 write", async () => {
