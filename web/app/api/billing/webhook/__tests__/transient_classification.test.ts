@@ -5,13 +5,6 @@ import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
 import { DeliveryBlockedError } from "../../../../../../payments/src/delivery_errors";
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    from: () => ({
-      insert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
-    }),
-  }),
-}));
 vi.mock("../../../../../../payments/src/settings_registry.ts", () => ({
   GLOBAL: {
     paths: { sales_ledger: "/tmp/transient-classification-ledger/sales.jsonl" },
@@ -76,14 +69,21 @@ describe("billing webhook: error classification is typed, not by message text", 
     expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
   });
 
-  it("a delivery blocked for a missing buyer email answers terminal 422", async () => {
+  it("a delivery blocked for a missing buyer email is terminal: quarantined, then acknowledged", async () => {
     const res = await call(handlerThrowing(new DeliveryBlockedError("no_email", "s-1")));
     expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
+    // The delivery is quarantined: one audit row, and no 503 retry row.
+    expect(auditStore.writes).toEqual([
+      { table: "audit_log", row: expect.objectContaining({ event: "WEBHOOK_TERMINAL_REJECT", details: expect.objectContaining({ reason: "DeliveryBlockedError" }) }) },
+    ]);
   });
 
   it("a delivery blocked for a missing release file answers retryable 503 with Retry-After", async () => {
     const res = await call(handlerThrowing(new DeliveryBlockedError("no_release_file", "s-1")));
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("30");
+    expect(auditStore.writes).toEqual([
+      { table: "audit_log", row: { event: "WEBHOOK_503_RETRYING", details: expect.objectContaining({ reason: "DeliveryBlockedError" }) } },
+    ]);
   });
 });

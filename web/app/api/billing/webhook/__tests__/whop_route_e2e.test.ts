@@ -199,4 +199,14 @@ describe("C4: a validly signed Whop sale through the real route is recorded", ()
     expect(supa.writes.filter((w) => w.table === "orders")).toHaveLength(0);
     expect(delivery.calls).toBe(0);
   });
+
+  it("refuses a body changed after signing, with no order write and no delivery", async () => {
+    const { raw, headers } = signed(SALE, SECRET);
+    const tampered = raw.replace("pay_route_e2e_001", "pay_route_e2e_002");
+    expect(tampered).not.toBe(raw);
+    const res = await postWhop(asNextRequest(new Request("https://pay.expanpress.com/api/billing/webhook/whop", { method: "POST", headers, body: tampered })));
+    expect(res.status).toBe(401);
+    expect(supa.writes.filter((w) => w.table === "orders")).toHaveLength(0);
+    expect(delivery.calls).toBe(0);
+  });
 });
