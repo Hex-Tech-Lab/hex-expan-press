@@ -5,6 +5,7 @@ import {
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
   buyerCountryGateOn,
+  onSandboxDatabase,
   paymentProviderSetting,
   resolveBookingSwitches,
   type PaymentProviderSetting,
@@ -247,11 +248,11 @@ export function buildCheckoutRedirectUrl(
 
   const url = new URL(target);
   for (const [key, value] of params) url.searchParams.set(key, value);
-  // No origin (a sandbox deployment that still names the live host): send no return URL, so the provider shows its own receipt page
-  // and the buyer never lands on the live site.
+  // On the sandbox database a return URL already on the rail's link could be the live one, so it is never kept.
+  if (caps?.success_url_param && onSandboxDatabase()) url.searchParams.delete(caps.success_url_param);
+  // No origin (a sandbox deployment that names none of its own): send no return URL, so the provider shows its own receipt page and
+  // the buyer never lands on the live site.
   const linkOrigin = buyerLinkOrigin();
-  // A return URL already on the rail's link could be the live one, so it goes too.
-  if (linkOrigin === null && caps?.success_url_param) url.searchParams.delete(caps.success_url_param);
   if (linkOrigin !== null && caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
     const origin = linkOrigin.replace(/\/$/, "");
     const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle));

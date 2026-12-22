@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures");
 process.env.EXPAN_SETTINGS_PROVIDERS = readFileSync(path.join(fixtures, "providers.fixture.json"), "utf8");
 process.env.EXPAN_SETTINGS_GLOBAL = readFileSync(path.join(fixtures, "global.fixture.json"), "utf8");
+// This override wins over the fixture, so a value in the shell would decide results. A case that needs it sets it.
+delete process.env.DELIVERY_DOWNLOAD_ORIGIN;
 
 // Audit H7 (2026-12-19): CLAUDE.md warns that ledger tests write to public.orders. A shell or .env that points SUPABASE_URL at
 // the production database must stop the run before any suite connects. The ref is PRODUCTION_SUPABASE_REF in

@@ -41,6 +41,16 @@ describe("thank-you return URL per deployment", () => {
     expect(await successUrl({ SUPABASE_URL: SANDBOX_DB }, "?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fduane%2Fthanks")).toBeNull();
   });
 
+  it("replaces a live return URL preset on the rail's link with the sandbox's own", async () => {
+    const env = { SUPABASE_URL: SANDBOX_DB, DELIVERY_DOWNLOAD_ORIGIN: "https://hex-pay-sandbox.vercel.app" };
+    expect(await successUrl(env, "?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fduane%2Fthanks")).toBe("https://hex-pay-sandbox.vercel.app/books/duane/thanks");
+  });
+
+  it("keeps a preset return URL on the live database", async () => {
+    const env = { SUPABASE_URL: "https://hywqftbcjhfjegypzpzd.supabase.co" };
+    expect(await successUrl(env, "?success_url=https%3A%2F%2Fexpanpress.com%2Fcustom")).toBe("https://expanpress.com/custom");
+  });
+
   it.each([
     ["left out", {}, undefined],
     ["the sandbox's own", { DELIVERY_DOWNLOAD_ORIGIN: "https://hex-pay-sandbox.vercel.app" }, "https://hex-pay-sandbox.vercel.app/books/duane/thanks"],

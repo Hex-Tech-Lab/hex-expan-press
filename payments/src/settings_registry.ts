@@ -3111,10 +3111,15 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
  * import would take down every page of the deployment over one missing variable.
  */
 export function buyerLinkOrigin(): string | null {
-  const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
-  if (!sandboxDatabaseMatches(sandboxRef.toLowerCase())) return GLOBAL.delivery.download_origin;
+  if (!onSandboxDatabase()) return GLOBAL.delivery.download_origin;
   const host = httpsOriginHost((process.env.DELIVERY_DOWNLOAD_ORIGIN ?? "").trim());
   return host === null || isLiveBuyerHost(host) ? null : `https://${host}`;
+}
+
+/** True when this deployment runs on its registered sandbox database (env ref first, then the settings ref). */
+export function onSandboxDatabase(): boolean {
+  const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
+  return sandboxDatabaseMatches(sandboxRef.toLowerCase());
 }
 
 /** The live buyer host, with or without www (both serve the live site). */
