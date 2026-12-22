@@ -55,7 +55,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-vi.mock("@supabase/ssr", () => ({
+vi.mock("@supabase/ssr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: (...args: unknown[]) => createServerClientMock(...(args as [])),
 }));
 
@@ -440,10 +441,10 @@ describe("proxy getUser outcome is pass-through", () => {
   });
 
   it("passes incoming chunked cookies (.0, .1) through getAll for client reassembly", async () => {
-    let capturedCookies: Array<{ name: string; value: string }> = [];
+    let captured: Promise<Array<{ name: string; value: string }>> | undefined;
     createServerClientMock.mockImplementationOnce((_url, _key, options: unknown) => {
-      const opts = options as { cookies: { getAll: () => Array<{ name: string; value: string }> } };
-      capturedCookies = opts.cookies.getAll();
+      const opts = options as { cookies: { getAll: () => Promise<Array<{ name: string; value: string }>> } };
+      captured = opts.cookies.getAll();
       return {
         auth: {
           getSession: getSessionMock,
@@ -467,6 +468,7 @@ describe("proxy getUser outcome is pass-through", () => {
     const { proxy } = await import("../proxy");
     await proxy(chunkRequest as never);
 
+    const capturedCookies = (await captured) ?? [];
     expect(capturedCookies).toEqual([
       { name: "sb-portal-auth.0", value: "token-part-1." },
       { name: "sb-portal-auth.1", value: "token-part-2" },

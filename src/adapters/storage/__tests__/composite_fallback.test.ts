@@ -21,6 +21,12 @@ describe("CompositeStorageAdapter", () => {
     await vi.advanceTimersByTimeAsync(GLOBAL.payments.buyer_db_read_timeout_ms - 1);
     expect(fallback.createSignedDownloadUrl).toHaveBeenCalledWith("x.pdf", 300);
     await expect(url).resolves.toBe("https://fallback.test/x");
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("did not answer within"));
+  });
+
+  it("names a null answer as such, not as a timeout", async () => {
+    await new CompositeStorageAdapter(signer(async () => null), signer(async () => "https://fallback.test/x")).createSignedDownloadUrl("x.pdf", 300);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("returned null"));
   });
 
   it("uses the primary's URL, leaves the fallback alone and keeps no timer", async () => {

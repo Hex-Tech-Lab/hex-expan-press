@@ -5,6 +5,7 @@ import { GLOBAL, buyerCountryGateOn } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
 import { takeReportSlot } from "./src/lib/download-faults";
 import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
+import { SESSION_COOKIE, safeSessionCookies } from "./src/lib/session-cookies";
 
 /**
  * Session-refresh boundary (Wave 5.1, P1): the ONLY place in Next.js where a
@@ -181,7 +182,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
   };
-  const cookieOptions = { name: "sb-portal-auth", ...cookieAttributes };
+  const cookieOptions = { name: SESSION_COOKIE, ...cookieAttributes };
 
   try {
     // Construction INSIDE the failure boundary (P0 2026-09-29): an env gap
@@ -197,7 +198,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
         cookieOptions,
         cookies: {
           getAll() {
-            return request.cookies.getAll();
+            return safeSessionCookies(request.cookies.getAll());
           },
           setAll(cookiesToSet) {
             // A refresh that finishes after the deadline must not rewrite a response the proxy has already returned.
