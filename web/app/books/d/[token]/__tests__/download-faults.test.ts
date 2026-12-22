@@ -140,6 +140,25 @@ describe("download route faults (audit H4)", () => {
     expect(event.request?.url).toBe("https://expanpress.com/books/d/[token]?x=1");
   });
 
+  it("masks the token at any depth, percent-encoded, in span attributes and in a cyclic payload, and keeps the rest", () => {
+    const metadata = { live: new Map() };
+    const input: Record<string, unknown> = {
+      name: "GET /books/[handle]/thanks",
+      attributes: { "url.path": `/books/d/${TOKEN}`, "url.full": `https://x.test/go?to=%2Fbooks%2Fd%2F${TOKEN}%3Fa`, "http.response.status_code": 500 },
+      breadcrumbs: [{ data: { from: `/books/d/${TOKEN}`, nested: { list: [`/books/d/${TOKEN}#f`] } } }],
+      sdkProcessingMetadata: metadata,
+    };
+    input.self = input;
+    const out = redactDownloadTokens(input) as typeof input & { attributes: Record<string, unknown> };
+    expect(out.self).toBe(out);
+    expect(out.sdkProcessingMetadata).toBe(metadata);
+    expect(JSON.stringify({ ...out, self: null, sdkProcessingMetadata: null })).not.toContain(TOKEN);
+    expect(out.name).toBe("GET /books/[handle]/thanks");
+    expect(out.attributes["url.full"]).toBe("https://x.test/go?to=%2Fbooks%2Fd%2F[token]%3Fa");
+    expect(out.attributes["http.response.status_code"]).toBe(500);
+    expect((input.attributes as Record<string, unknown>)["url.path"]).toContain(TOKEN); // the caller's object is not changed
+  });
+
   it("reports a product with no release file, naming the sale but never the token", async () => {
     const signals: AbortSignal[] = [];
     const future = new Date(Date.now() + 3_600_000).toISOString();

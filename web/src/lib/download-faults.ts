@@ -1,5 +1,3 @@
-import type { Event } from "@sentry/node";
-
 /*
  * Download-route fault helpers (audit H4, 2026-12-19). They live outside the route file because a Next route module may export
  * only its handlers and route config.
@@ -26,23 +24,35 @@ export function resetDownloadReportThrottle(): void {
   lastReported.clear();
 }
 
-const DOWNLOAD_PATH_RE = /\/books\/d\/[^/?#\s"]+/g;
+// The path as it appears in a URL, or percent-encoded inside another URL's query.
+const DOWNLOAD_PATH_RE = /(\/|%2F)books\1d\1[A-Za-z0-9_-]+/gi;
 
 /**
- * Sentry event processor: the download token is a bearer secret, so /books/d/{token} is masked in the request URL, request
- * headers, transaction, and breadcrumb messages and urls, the fields where Sentry records the incoming path. The route never
- * puts the token in a message, tag or extra, so other fields are not scanned.
+ * The download token is a bearer secret, so /books/d/{token} is masked in every string Sentry is about to send. It is the server
+ * and edge configs' beforeSend AND beforeSendSpan: the SDK records the incoming path on the request's own trace span (url.full,
+ * url.path), which is sent apart from any error event, so masking only the reported error leaves the token in the trace. The whole
+ * payload is walked rather than a list of fields, because the SDK and its integrations choose where they put the URL. Returns a
+ * copy. sdkProcessingMetadata holds live SDK objects and is dropped by the SDK before sending, so it is passed through as is.
  */
-export function redactDownloadTokens(event: Event): Event {
-  const mask = (v: string): string => v.replace(DOWNLOAD_PATH_RE, "/books/d/[token]");
-  if (event.request?.url) event.request.url = mask(event.request.url);
-  if (event.request?.headers) {
-    for (const [k, v] of Object.entries(event.request.headers)) if (typeof v === "string") event.request.headers[k] = mask(v);
-  }
-  if (event.transaction) event.transaction = mask(event.transaction);
-  for (const crumb of event.breadcrumbs ?? []) {
-    if (crumb.message) crumb.message = mask(crumb.message);
-    if (crumb.data && typeof crumb.data.url === "string") crumb.data.url = mask(crumb.data.url);
-  }
-  return event;
+export function redactDownloadTokens<T>(payload: T): T {
+  const seen = new WeakMap<object, unknown>();
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") return value.replace(DOWNLOAD_PATH_RE, "$1books$1d$1[token]");
+    if (typeof value !== "object" || value === null) return value;
+    const done = seen.get(value);
+    if (done !== undefined) return done;
+    if (Array.isArray(value)) {
+      const list: unknown[] = [];
+      seen.set(value, list);
+      for (const item of value) list.push(walk(item));
+      return list;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const copy: Record<string, unknown> = {};
+    seen.set(value, copy);
+    for (const [key, item] of Object.entries(value)) copy[key] = key === "sdkProcessingMetadata" ? item : walk(item);
+    return copy;
+  };
+  return walk(payload) as T;
 }

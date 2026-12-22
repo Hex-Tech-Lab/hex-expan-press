@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/node";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
@@ -7,7 +6,7 @@ import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { buyerRead, withBuyerDeadline } from "../../../../src/lib/buyer-read";
-import { redactDownloadTokens, takeReportSlot } from "../../../../src/lib/download-faults";
+import { takeReportSlot } from "../../../../src/lib/download-faults";
 
 export const runtime = "nodejs";
 
@@ -94,7 +93,7 @@ const DOWNLOAD_AREA = "delivery.download";
 /**
  * Audit H4 (2026-12-19): a buyer who paid and cannot download must page someone. Every failure here is reported to Sentry with a
  * short error id that the buyer's page also shows, so a support message can be matched to the event. The token is never sent:
- * the event processor masks it in the request URL, headers, transaction and breadcrumbs.
+ * the Sentry configs mask it in every event and trace span (redactDownloadTokens).
  */
 function failDownload(request: NextRequest, reason: string, detail: string, saleId?: string): NextResponse {
   const errorId = globalThis.crypto.randomUUID().slice(0, 8);
@@ -107,14 +106,11 @@ function failDownload(request: NextRequest, reason: string, detail: string, sale
     return unavailableDownload(request, errorId);
   }
   const suppressed = slot.suppressed;
-  Sentry.withScope((scope) => {
-    scope.addEventProcessor(redactDownloadTokens);
-    reportPaymentFault(new Error(`download failed (${reason}) ref=${errorId}: ${detail}`), {
-      area: DOWNLOAD_AREA,
-      level: "error",
-      tags: { path: reason, error_id: errorId },
-      extra: { ...(saleId ? { sale_id: saleId } : {}), ...(suppressed ? { suppressed_since_last_report: suppressed } : {}) },
-    });
+  reportPaymentFault(new Error(`download failed (${reason}) ref=${errorId}: ${detail}`), {
+    area: DOWNLOAD_AREA,
+    level: "error",
+    tags: { path: reason, error_id: errorId },
+    extra: { ...(saleId ? { sale_id: saleId } : {}), ...(suppressed ? { suppressed_since_last_report: suppressed } : {}) },
   });
   return unavailableDownload(request, errorId);
 }
