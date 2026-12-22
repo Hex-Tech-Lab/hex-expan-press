@@ -14,3 +14,4 @@ allowBuilds:
   "@rolldown/binding-linux-x64-gnu": true
   "@astryxdesign/core": true
   unrs-resolver: true
+  koffi: false
