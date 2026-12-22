@@ -64,6 +64,19 @@ describe("checkout snapshot read", () => {
     expect(reasons()).toEqual(["snapshot_read_failed"]);
   });
 
+  // The route judges mode and price itself first, so these come up only when the database is stricter than the route.
+  it.each([
+    ["not_launched", 403, "Checkout forbidden: product is not launched"],
+    ["product_unpriced", 409, "Product has no price and is not available for purchase"],
+    ["consents_not_active", 403, "Checkout forbidden: required creator consents are not active"],
+    ["release_hash_mismatch", 403, "Checkout forbidden: release hash mismatch"],
+  ])("answers the database's %s refusal with %i", async (reason, status, error) => {
+    supabase.rpc.mockResolvedValue({ data: ok({ gate: { kind: "creator", allowed: false, reason }, rails: [] }), error: null });
+    const res = await GET(request());
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({ error });
+  });
+
   it.each([
     ["no answer", null],
     ["an unknown status", { status: "fine" }],

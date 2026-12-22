@@ -1,5 +1,6 @@
 import { isHouse } from "../../../../../../src/lib/house";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../../../src/lib/consent-chain";
+import { productPriceUsd } from "../../../../../../src/lib/product-purchasable";
 import { guidSchema } from "../../../../../../src/lib/zod-rules";
 
 /**
@@ -25,6 +26,8 @@ function rowsOf<T>(result: { data: unknown; error: DbError | null }): T {
 }
 
 async function gateOf(db: TableClient, product: Row, house: boolean): Promise<string | null> {
+  if (product.checkout_mode !== "live" && product.checkout_mode !== "sandbox") return "not_launched";
+  if (productPriceUsd(product.price_usd as string | number | null | undefined) === null) return "product_unpriced";
   const release = normalizeSha256(product.release_sha256);
   if (house) {
     const pin = rowsOf<{ sha256?: unknown } | null>(await db.from("house_release_pins").select("sha256").eq("product_id", product.id).maybeSingle());
@@ -58,15 +61,16 @@ async function snapshotOf(db: TableClient, ref: string): Promise<unknown> {
   const creator = (product.creators ?? {}) as { handle?: string | null; is_house?: boolean | null };
   const house = isHouse(creator.is_house);
   const reason = await gateOf(db, product, house);
-  // The SQL returns the rails with every verdict. The route reads them only after an allowed gate, so a refused case needs no rails fixture.
-  const rails = reason === null ? rowsOf<unknown[] | null>(await db.from("product_rails").select("*").eq("product_id", product.id).order("weight", { ascending: false })) ?? [] : [];
+  // As the SQL: a refused product returns no rails and no Paddle price id, and an inactive rail is never returned.
+  const rows = reason === null ? rowsOf<unknown[] | null>(await db.from("product_rails").select("*").eq("product_id", product.id).order("weight", { ascending: false })) ?? [] : [];
+  const rails = rows.filter((row) => (row as { active?: unknown } | null)?.active !== false);
   return {
     status: "ok",
     product: {
       id: product.id,
       store_product_id: product.store_product_id ?? null,
       checkout_mode: product.checkout_mode ?? null,
-      paddle_price_id: product.paddle_price_id ?? null,
+      paddle_price_id: reason === null ? product.paddle_price_id ?? null : null,
       price_usd: product.price_usd ?? null,
       creators: { handle: creator.handle ?? null, is_house: house },
     },

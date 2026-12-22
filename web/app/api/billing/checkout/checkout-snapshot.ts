@@ -20,7 +20,7 @@ const gateSchema = z.discriminatedUnion("allowed", [
   z.object({
     kind: z.enum(["house", "creator"]),
     allowed: z.literal(false),
-    reason: z.enum(["owner_unresolvable", "consents_not_active", "release_hash_mismatch"]),
+    reason: z.enum(["not_launched", "product_unpriced", "owner_unresolvable", "consents_not_active", "release_hash_mismatch"]),
   }),
 ]);
 
@@ -88,10 +88,18 @@ export function gateRefusal(product: string, gate: CheckoutGate): NextResponse |
     return jsonError(500, CONSENT_VERIFICATION_FAILED);
   }
   // A refused buyer: reported at warning level, so the 403 is never silent.
-  const refuse = (path: string, cause: string, message: string): NextResponse => {
+  const refuse = (path: string, cause: string, message: string, status = 403, code?: string): NextResponse => {
     reportPaymentFault(new Error(`checkout refused: ${cause}`), { area: CHECKOUT_AREA, level: "warning", tags: { path } });
-    return jsonError(403, message);
+    return jsonError(status, message, code);
   };
+  // The route refuses an unlaunched or unpriced product before it asks for the verdict. These two answer the same way if the
+  // database is stricter than the route.
+  if (gate.reason === "not_launched") {
+    return refuse(gate.reason, `product '${product}' is not launched`, "Checkout forbidden: product is not launched");
+  }
+  if (gate.reason === "product_unpriced") {
+    return refuse(gate.reason, `product '${product}' has no usable price`, "Product has no price and is not available for purchase", 409, "product_unpriced");
+  }
   if (gate.reason === "consents_not_active") {
     return refuse(gate.reason, `product '${product}' is missing an active creator consent (C1, C2 or C3)`, "Checkout forbidden: required creator consents are not active");
   }
