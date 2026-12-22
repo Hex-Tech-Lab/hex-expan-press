@@ -154,3 +154,9 @@ Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. 
   3. Four tables have RLS enabled with no policies (`delivery_sends`, `house_release_pins`, `provider_price_sync`, `release_stage_events`). That is intended for service-only tables; record it as accepted.
 - **Postgres versions differ.** Production is on 17.6, the test database on 17.11. The upgrade decision should account for that gap.
 - **Option B drafted.** ADR-0079 (proposed) is on branch `docs/adr-0079-consent-gate-without-service-role`, with no code change. Option A stays the immediate KYC fix.
+
+## 12. Status, 2026-12-22
+
+- **Local WSL is not attached.** `list_computer_folders` returns no usable folder. The only folder listed (`Yr4` on `KB-144-ULX360`) is unavailable to cloud sessions. Anything that needs the machine is blocked: option A, the Vercel CLI, the redeploy, the domain steps, and the Postgres dashboard.
+- **Option B is scoped, not coded.** ADR-0079 (`docs/adr/proposed/`) on branch `docs/adr-0079-consent-gate-without-service-role`, addendum commit `9222f03c`. The checkout read path goes through the admin client for four tables (`products`, `consents`, `house_release_pins`, `product_rails`). None is readable by anon today. Coding waits on the founder's choice of approach.
+- **Reusable SQL gate.** `public.launch_block_reason` (migration `20261116142329`) already holds the consent gate, with a parity test. The verdict wrapper should reuse it.
