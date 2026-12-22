@@ -14,6 +14,8 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 
 URL = "https://openrouter.ai/api/alpha/decisions"
@@ -58,9 +60,17 @@ def _key():
     return None
 
 
-def decide(state, questions, timeout=5.0):
+def _is_transient(exc):
+    """True for a failure that a later attempt can clear: a dropped or slow connection, 408, 429 or 5xx."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (408, 429) or exc.code >= 500
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+def decide(state, questions, timeout=5.0, attempts=1):
     """state: str | dict | list; questions: {name: {type: noul|choice|score, instructions, criteria}}.
-    Returns the `answers` dict, or None on any failure."""
+    Returns the `answers` dict, or None on any failure. attempts > 1 retries transient failures only,
+    waiting 1, 2, 4... seconds; timeout applies to each attempt."""
     key = _key()
     if not key:
         print("jev: no OPENROUTER_API_KEY found; returning None", file=sys.stderr)
@@ -69,13 +79,17 @@ def decide(state, questions, timeout=5.0):
     req = urllib.request.Request(URL, data=body, headers={
         "Authorization": "Bearer " + key, "Content-Type": "application/json",
         "HTTP-Referer": "https://github.com/Hex-Tech-Lab/hex-expan-press", "X-Title": "ExpanPress Jev"})
-    try:
-        return json.load(urllib.request.urlopen(req, timeout=timeout)).get("answers")
-    except Exception as exc:  # any failure is a None the caller must treat as unchecked; the reason is logged
-        status = getattr(exc, "code", None)
-        print(f"jev: call failed: {type(exc).__name__}" + (f" HTTP {status}" if status else "") + f": {exc}",
-              file=sys.stderr)
-        return None
+    for attempt in range(1, attempts + 1):
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=timeout)).get("answers")
+        except Exception as exc:  # any failure is a None the caller must treat as unchecked; the reason is logged
+            status = getattr(exc, "code", None)
+            print(f"jev: call failed: {type(exc).__name__}" + (f" HTTP {status}" if status else "")
+                  + f": {exc} (attempt {attempt} of {attempts})", file=sys.stderr)
+            if attempt == attempts or not _is_transient(exc):
+                return None
+            time.sleep(2 ** (attempt - 1))
+    return None
 
 
 if __name__ == "__main__":

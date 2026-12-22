@@ -182,6 +182,64 @@ class JevClientTests(unittest.TestCase):
                 mock.patch.object(jev.urllib.request, "urlopen", return_value=resp):
             self.assertEqual(jev.decide("x", {}), {"q": {"noul": 0.1}})
 
+    def _decide(self, effects, **kwargs):
+        """Run decide() against a scripted urlopen. Returns (answer, calls, sleeps, stderr)."""
+        err, sleeps = io.StringIO(), []
+        with mock.patch.object(jev, "_key", return_value="k"), \
+                mock.patch.object(jev.urllib.request, "urlopen", side_effect=effects) as urlopen, \
+                mock.patch.object(jev.time, "sleep", side_effect=sleeps.append), \
+                contextlib.redirect_stderr(err):
+            answer = jev.decide("x", {}, **kwargs)
+        return answer, urlopen.call_count, sleeps, err.getvalue()
+
+    @staticmethod
+    def _http(code):
+        return jev.urllib.error.HTTPError(jev.URL, code, "x", {}, None)
+
+    def test_transient_failures_are_retried_with_backoff_and_logged(self):
+        transient = [jev.urllib.error.URLError("handshake timed out"), TimeoutError("slow"),
+                     ConnectionResetError("reset"), self._http(429), self._http(503)]
+        for failure in transient:
+            with self.subTest(failure=repr(failure)):
+                ok = io.BytesIO(b'{"answers": {"q": {"noul": 0.1}}}')
+                answer, calls, sleeps, err = self._decide([failure, ok], attempts=3)
+                self.assertEqual(answer, {"q": {"noul": 0.1}})
+                self.assertEqual((calls, len(sleeps)), (2, 1))
+                self.assertIn("jev: call failed", err)
+
+    def test_gives_up_with_none_after_the_last_attempt(self):
+        answer, calls, sleeps, err = self._decide([TimeoutError("slow")] * 3, attempts=3)
+        self.assertIsNone(answer)
+        self.assertEqual(calls, 3)
+        self.assertEqual(sleeps, [1, 2])
+        self.assertEqual(err.count("jev: call failed"), 3)
+
+    def test_permanent_failures_are_not_retried(self):
+        for effect in (self._http(400), self._http(401), io.BytesIO(b"not json")):
+            with self.subTest(effect=repr(effect)):
+                answer, calls, sleeps, _ = self._decide([effect], attempts=3)
+                self.assertIsNone(answer)
+                self.assertEqual((calls, sleeps), (1, []))
+
+    def test_default_is_a_single_attempt(self):
+        answer, calls, _, _ = self._decide([TimeoutError("slow")])
+        self.assertIsNone(answer)
+        self.assertEqual(calls, 1)
+
+    def test_commit_guard_asks_for_retries_and_still_blocks_when_unchecked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            diff_file = Path(tmp) / "one.diff"
+            diff_file.write_text("diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -0,0 +1 @@\n+hello\n")
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["commit_guard.py", "--diff-file", str(diff_file)]), \
+                    mock.patch.dict(os.environ, {"COMMIT_GUARD_ALLOW_UNCHECKED": ""}), \
+                    mock.patch.object(commit_guard, "decide", return_value=None) as decide, \
+                    contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_:
+                commit_guard.main()
+        self.assertGreater(decide.call_args.kwargs["attempts"], 1)
+        self.assertEqual(exit_.exception.code, 1)
+        self.assertIn("NOT checked by Jev", out.getvalue())
+
     def test_key_falls_back_to_common_dir_env_in_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:
             common_root = Path(tmp) / "main"

@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jev import decide  # noqa: E402
 
 LO, HI = 0.5, 0.8
+JEV_ATTEMPTS = 4  # one dropped connection must not block a commit; a hunk still unchecked after this does
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
 FORBIDDEN_FILES = (
@@ -256,7 +257,7 @@ def main():
             if args.no_jev:
                 flags.append((fname, None, "UNCHECKED (Jev off)"))
                 continue
-            a = decide({"file": fname, "hunk": blob}, QUESTIONS, timeout=20)
+            a = decide({"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=JEV_ATTEMPTS)
             if (
                 not isinstance(a, dict)
                 or not isinstance(a.get("business_sensitive"), dict)
