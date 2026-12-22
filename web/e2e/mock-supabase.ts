@@ -14,6 +14,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { E2E } from "./constants";
+import { snapshotDb } from "../app/api/billing/checkout/__tests__/support/snapshot_model";
 
 type Row = Record<string, unknown>;
 
@@ -274,7 +275,32 @@ function embeddedTest(value: string): ((x: unknown) => boolean) | null {
   return null;
 }
 
-function rpc(fn: string, args: Row): { status: number; body: unknown } {
+/** The in-memory tables as a query builder, for the checkout_snapshot model shared with the checkout unit suites. */
+function tableClient() {
+  return {
+    from: (table: string) => {
+      const params = new URLSearchParams();
+      const rows = () => ({ data: query(table, params), error: null });
+      const chain = {
+        select: (columns: string) => (params.set("select", columns), chain),
+        eq: (column: string, value: unknown) => (params.set(column, `eq.${String(value)}`), chain),
+        in: (column: string, values: readonly string[]) => (params.set(column, `in.(${values.join(",")})`), chain),
+        order: () => chain,
+        limit: (n: number) => (params.set("limit", String(n)), chain),
+        maybeSingle: async () => ({ data: rows().data[0] ?? null, error: null }),
+        then: (resolve: (value: ReturnType<typeof rows>) => unknown) => resolve(rows()),
+      };
+      return chain;
+    },
+  };
+}
+
+async function rpc(fn: string, args: Row): Promise<{ status: number; body: unknown }> {
+  // A read, like the table reads it replaced, so it is not listed in /__calls (the recorded writes).
+  if (fn === "checkout_snapshot") {
+    const answer = await snapshotDb(tableClient())!.rpc(fn, { p_product: String(args.p_product) });
+    return { status: 200, body: answer.data };
+  }
   calls.push({ fn, args });
   if (fn === "submit_review_answer") {
     db.review_answers.unshift({ item_id: args.item_id, choice: args.choice, free_text: args.free_text, answered_at: new Date().toISOString() });
@@ -330,7 +356,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
 
     const rpcMatch = path.match(/^\/rest\/v1\/rpc\/([a-z_]+)$/);
     if (rpcMatch) {
-      const r = rpc(rpcMatch[1], JSON.parse((await readBody(req)) || "{}") as Row);
+      const r = await rpc(rpcMatch[1], JSON.parse((await readBody(req)) || "{}") as Row);
       return send(res, r.status, r.body);
     }
 

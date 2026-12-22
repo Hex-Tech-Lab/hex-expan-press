@@ -2,7 +2,6 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
 import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
-import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import {
   GLOBAL,
   PAYMENT_PROVIDERS,
@@ -20,178 +19,34 @@ import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
 import { verifiedProviderNames } from "../webhook/verifiers";
-import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
-import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
+import { productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import { carryConsent } from "./consent-carry";
+import { CONSENT_VERIFICATION_FAILED, gateRefusal, readCheckoutSnapshot } from "./checkout-snapshot";
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
   buyerCountryError,
   checkoutUrlProblem,
   creatorHandleOf,
-  isHouseProduct,
   jsonError,
   liveRailReadinessProblem,
   noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
-  productNotFound,
   resolvePaddleOverlay,
   retryAfterUnavailable,
-  transientLookupUnavailable,
   wantsCheckoutOverlayJson,
   type CheckoutRail,
   type ParsedCheckoutRequest,
-  type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
 import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
 
-type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
-
-const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd";
-const GATE_CONSENT_KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const;
-const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 // Fault reporter area for every checkout refusal reported through reportPaymentFault. A label, not a tunable value.
 const CHECKOUT_AREA = "billing.checkout";
-
-/** A failed product lookup is a transient database read: 503 with Retry-After, reported to Sentry, no order or provider label written. */
-function lookupFailed(product: string, message: string): ProductLookup {
-  console.warn(`[billing/checkout] product lookup warning for '${product}': ${message}`);
-  // A failed product lookup on a revenue path is an incident: report it.
-  Sentry.captureException(new Error(`checkout: product lookup failed: ${message}`), { tags: { surface: "checkout_route", reason: "product_lookup_failed" } });
-  return { response: transientLookupUnavailable() };
-}
-
-async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<ProductLookup> {
-  if (guidSchema.safeParse(product).success) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`)
-      .eq("id", product)
-      .maybeSingle();
-    if (error) return lookupFailed(product, error.message);
-    return data ? { product: data as ProductRow } : productNotFound(product);
-  }
-
-  if (product.includes("/")) {
-    const [handle, slug] = product.split("/");
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`)
-      .eq("slug", slug)
-      .eq("creators.handle", handle)
-      .maybeSingle();
-    if (error) return lookupFailed(product, error.message);
-    return data ? { product: data as ProductRow } : productNotFound(product);
-  }
-
-  const { data: matches, error } = await supabase.from("products").select("id").eq("slug", product).limit(2);
-  if (error) return lookupFailed(product, error.message);
-  const count = (matches ?? []).length;
-  if (count > 1) {
-    console.error(`[billing/checkout] bare slug '${product}' matches ${count} creators' products — refusing to guess`);
-    return { response: jsonError(409, "Product slug is shared by more than one creator. Use <handle>/<product_slug>.", "product_slug_ambiguous") };
-  }
-  if (count === 1) {
-    return { response: jsonError(400, "A product slug alone does not identify a product. Use <handle>/<product_slug> or the product id.", "product_ref_requires_handle") };
-  }
-  return productNotFound(product);
-}
-
-/**
- * Creator gate. C1, C2 and C3 must each have exactly one active head, and the C2 head must approve the product's release hash.
- * Returns the refusal, or null when checkout may continue. Errors inside propagate to handleCheckout's fail-closed catch.
- */
-async function checkCreatorConsents(
-  supabase: SupabaseAdmin,
-  product: string,
-  resolvedProduct: ProductRow,
-  ownerId: string,
-): Promise<NextResponse | null> {
-  const { data: consentRows, error: consentErr, count: consentCount } = await supabase
-    .from("consents")
-    .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
-    .eq("creator_id", ownerId)
-    .in("kind", GATE_CONSENT_KINDS);
-
-  if (consentErr) {
-    console.error(`[billing/checkout] failed to query consents for '${product}': ${consentErr.message}`);
-    // A 500 on a revenue path is an incident: report it so it shows in Sentry, not only in the console.
-    Sentry.captureException(new Error(`checkout: consents query failed: ${consentErr.message}`), { tags: { surface: "checkout_route", reason: "consents_query_failed" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
-  }
-  if (typeof consentCount !== "number" || consentCount !== (consentRows ?? []).length) {
-    console.error(`[billing/checkout] incomplete consent history for '${product}': got ${(consentRows ?? []).length} of ${consentCount ?? "unknown"}`);
-    // A consent-count mismatch is a data-integrity signal on a revenue path: report it.
-    Sentry.captureException(new Error(`checkout: incomplete consent history for '${product}'`), { tags: { surface: "checkout_route", reason: "consent_history_incomplete" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
-  }
-
-  const rows = consentRows ?? [];
-  const active = strictActiveConsentKinds(rows, resolvedProduct.id);
-  const hasC1 = active.has("C1_data_accuracy");
-  const hasC2 = active.has("C2_release_approval");
-  const hasC3 = active.has("C3_revenue_split");
-
-  if (!hasC1 || !hasC2 || !hasC3) {
-    console.error(`[billing/checkout] missing active consents for '${product}': C1=${hasC1}, C2=${hasC2}, C3=${hasC3}`);
-    // A refused buyer on a creator product: reported at warning level, so the 403 is never silent.
-    reportPaymentFault(new Error(`checkout refused: product '${product}' is missing an active creator consent (C1=${hasC1}, C2=${hasC2}, C3=${hasC3})`), {
-      area: CHECKOUT_AREA,
-      level: "warning",
-      tags: { path: "consents_not_active" },
-    });
-    return jsonError(403, "Checkout forbidden: required creator consents are not active");
-  }
-
-  const releaseSha = normalizeSha256(resolvedProduct.release_sha256);
-  const c2Head = strictChainHead(rows, resolvedProduct.id, "C2_release_approval");
-  const approvedSha = normalizeSha256(c2Head?.document_sha256);
-  if (!releaseSha || !approvedSha || approvedSha !== releaseSha) {
-    console.error(`[billing/checkout] release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} approved=${approvedSha ?? "invalid"}`);
-    reportPaymentFault(new Error(`checkout refused: product '${product}' release hash does not match the active C2 approval`), {
-      area: CHECKOUT_AREA,
-      level: "warning",
-      tags: { path: "release_hash_mismatch" },
-    });
-    return jsonError(403, "Checkout forbidden: release hash mismatch");
-  }
-  return null;
-}
-
-/**
- * House gate (founder decision, 2026-11-19). A house title has no creator consents to check. Its release file must still match
- * the digest the operator pinned in house_release_pins (the sha256 of the stored object). Returns the refusal, or null.
- */
-async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedProduct: ProductRow): Promise<NextResponse | null> {
-  const releaseSha = normalizeSha256(resolvedProduct.release_sha256);
-  const { data: pinRow, error: pinErr } = await supabase
-    .from("house_release_pins")
-    .select("sha256")
-    .eq("product_id", resolvedProduct.id)
-    .maybeSingle();
-  if (pinErr) {
-    console.error(`[billing/checkout] failed to read the house release pin for '${product}': ${pinErr.message}`);
-    // A failed house-pin read is a database outage on a revenue path: report it.
-    Sentry.captureException(new Error(`checkout: house pin read failed: ${pinErr.message}`), { tags: { surface: "checkout_route", reason: "house_pin_read_failed" } });
-    return jsonError(500, CONSENT_VERIFICATION_FAILED);
-  }
-  const pinnedSha = normalizeSha256((pinRow as { sha256?: unknown } | null)?.sha256);
-  if (!releaseSha || !pinnedSha || pinnedSha !== releaseSha) {
-    console.error(`[billing/checkout] house release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} pinned=${pinnedSha ?? "none"}`);
-    reportPaymentFault(new Error(`checkout refused: house product '${product}' release hash does not match its pinned digest`), {
-      area: CHECKOUT_AREA,
-      level: "warning",
-      tags: { path: "house_release_hash_mismatch" },
-    });
-    return jsonError(403, "Checkout forbidden: release hash mismatch");
-  }
-  return null;
-}
 
 async function handleCheckout(
   request: NextRequest,
@@ -220,17 +75,9 @@ async function handleCheckout(
   let dbRails: CheckoutRail[] = [];
   let resolvedProduct: ProductRow;
   try {
-    const supabase = await getSupabaseAdmin();
-    if (!supabase) {
-      console.error("[billing/checkout] Supabase admin client unavailable — consent gate cannot run, failing closed");
-      // A missing service-role client on the revenue path is a deploy misconfiguration: report it.
-      Sentry.captureException(new Error("checkout: admin client unavailable"), { tags: { surface: "checkout_route", reason: "admin_client_unavailable" } });
-      return jsonError(500, CONSENT_VERIFICATION_FAILED);
-    }
-
-    const lookup = await lookupProduct(supabase, product);
-    if ("response" in lookup) return lookup.response;
-    resolvedProduct = lookup.product;
+    const snapshot = await readCheckoutSnapshot(product);
+    if ("response" in snapshot) return snapshot.response;
+    resolvedProduct = snapshot.product;
     const originProblem = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode);
     if (originProblem) return sandboxOriginRefusal(product, originProblem);
 
@@ -295,32 +142,11 @@ async function handleCheckout(
       return jsonError(409, "Product has no price and is not available for purchase", "product_unpriced");
     }
 
-    const ownerId = resolvedProduct.creator_id;
-    if (!ownerId) {
-      console.error(`[billing/checkout] product owner unresolvable for '${product}' — failing closed`);
-      // A product with no owner is a data-integrity fault on a revenue path: report it.
-      Sentry.captureException(new Error("checkout: product owner unresolvable"), { tags: { surface: "checkout_route", reason: "owner_unresolvable" } });
-      return jsonError(500, CONSENT_VERIFICATION_FAILED);
-    }
-
-    const refusal = isHouseProduct(resolvedProduct)
-      ? await checkHousePin(supabase, product, resolvedProduct)
-      : await checkCreatorConsents(supabase, product, resolvedProduct, ownerId);
+    const refusal = gateRefusal(product, snapshot.gate);
     if (refusal) return refusal;
 
-    const { data: railRows, error: railErr } = await supabase
-      .from("product_rails")
-      .select("provider, weight, checkout_url, active")
-      .eq("product_id", resolvedProduct.id)
-      .order("weight", { ascending: false });
-    if (railErr) {
-      console.error(`[billing/checkout] rails query failed for '${product}': ${railErr.message}`);
-      // A rails-table outage on a paid product is a transient database read: report it, and answer 503 with Retry-After.
-      Sentry.captureException(new Error(`checkout: rails query failed: ${railErr.message}`), { tags: { surface: "checkout_route", reason: "rails_query_failed" } });
-      return transientLookupUnavailable();
-    }
     // Shared resolver (web/src/lib/checkout-rails.ts): the same verified-provider filter the checkout page counts with.
-    const resolution = resolveCheckoutRails(railRows, {
+    const resolution = resolveCheckoutRails(snapshot.rails, {
       isEnabledProvider: isEnabledPaymentProvider,
       verifiedProviders: verifiedProviderNames(),
       checkoutMode: resolvedProduct.checkout_mode,

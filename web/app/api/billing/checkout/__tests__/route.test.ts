@@ -100,9 +100,11 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 
 // Mock depth is 6 ups from __tests__ (route.ts resolves the same module with
@@ -163,7 +165,6 @@ function productTableMock(products: DbResult, bareSlugMatches: DbResult = { data
   return { select: () => chain };
 }
 
-// count mirrors supabase-js { count: "exact" } — the route fails closed without it.
 function withCount(consents: DbResult) {
   return { ...consents, count: Array.isArray(consents.data) ? consents.data.length : 0 };
 }
@@ -246,7 +247,7 @@ function request(): NextRequest {
   return new NextRequest(CHECKOUT_URL);
 }
 
-// CR remediation: every test starts with the admin client unset so no
+// CR remediation: every test starts with the database client unset so no
 // mockAdminClient assignment leaks between tests — a test that needs the gate
 // to pass sets its own mock (the rail describes do so in their beforeEach).
 beforeEach(() => {
@@ -668,17 +669,13 @@ describe("billing/checkout active consent gate (P1)", () => {
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: "true" }).toString(),
     }))],
-  ])("%s: a gated product (the sample) is refused 403 before any consent, rail, router, or provider call", async (_method, call) => {
+  ])("%s: a gated product (the sample) is refused 403 with no router or provider call", async (_method, call) => {
     vi.mocked(MatrixRouter.getNextProvider).mockClear();
-    // Any read past the products lookup throws, so the route's catch would answer 500. A 403 proves nothing else ran.
-    adminModule.mockAdminClient = {
-      from: (table: string) => {
-        if (table === "products") {
-          return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "gated" }, error: null });
-        }
-        throw new Error(`unexpected read of ${table} for a gated product`);
-      },
-    };
+    // Consents and rails are all in order here, so only the launch mode can refuse it.
+    adminModule.mockAdminClient = gateAdminClient({
+      data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "gated" },
+      error: null,
+    });
 
     const res = await call(request());
     expect(res.status).toBe(403);
@@ -883,10 +880,10 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("returns 500 when the consents query errors", async () => {
+  it("returns 503 when the consents read errors", async () => {
     adminModule.mockAdminClient = gateAdminClient(undefined, { data: null, error: { message: "consents query failed" } });
     const res = await GET(request());
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(res.headers.get("location")).toBeNull();
   });
 
@@ -1539,46 +1536,6 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     expect(res.headers.get("location")).toBe("https://sandbox-api.polar.sh/v1/checkout-links/x/redirect");
   });
 
-  it.each([
-    ["truncated (count exceeds rows)", 5000],
-    ["missing count", undefined],
-  ])("fails closed with 500 when the consent history is %s", async (_label, count) => {
-    vi.stubEnv("VERCEL_ENV", "preview");
-    const client = gateAdminClient();
-    adminModule.mockAdminClient = {
-      from: (table: string) =>
-        table === "consents"
-          ? { select: () => ({ eq: () => ({ in: async () => ({ data: givenConsents(), error: null, count }) }) }) }
-          : client.from(table),
-    };
-    const res = await GET(request());
-    expect(res.status).toBe(500);
-    expect(res.headers.get("location")).toBeNull();
-  });
-
-  it.each([
-    ["count exceeds rows", 5000],
-    ["count is less than rows", 1],
-  ])("fails closed with 500 and logs incomplete consent history when %s", async (_label, count) => {
-    vi.stubEnv("VERCEL_ENV", "preview");
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const client = gateAdminClient();
-      adminModule.mockAdminClient = {
-        from: (table: string) =>
-          table === "consents"
-            ? { select: () => ({ eq: () => ({ in: async () => ({ data: givenConsents(), error: null, count }) }) }) }
-            : client.from(table),
-      };
-      const res = await GET(request());
-      expect(res.status).toBe(500);
-      expect(res.headers.get("location")).toBeNull();
-      expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed" });
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("incomplete consent history"));
-    } finally {
-      errorSpy.mockRestore();
-    }
-  });
 });
 
 describe("billing/checkout attribution forwarding (Sprint 17 P3)", () => {
@@ -1840,20 +1797,7 @@ describe("billing/checkout additional defensive and lookup branches", () => {
     expect(await res.json()).toEqual({ ok: false, error: "Checkout is not configured" });
   });
 
-  it("fails closed with 500 when consents query returns null data with positive count", async () => {
-    const client = gateAdminClient();
-    adminModule.mockAdminClient = {
-      from: (table: string) =>
-        table === "consents"
-          ? { select: () => ({ eq: () => ({ in: async () => ({ data: null, error: null, count: 1 }) }) }) }
-          : client.from(table),
-    };
-    const res = await GET(request());
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ ok: false, error: "Checkout consent verification failed" });
-  });
-
-  it("fails closed with 403 when consents query returns null data with count 0", async () => {
+  it("fails closed with 403 when the product has no consent rows", async () => {
     const client = gateAdminClient();
     adminModule.mockAdminClient = {
       from: (table: string) =>

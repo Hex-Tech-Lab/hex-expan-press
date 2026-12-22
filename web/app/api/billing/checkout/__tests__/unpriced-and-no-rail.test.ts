@@ -11,9 +11,11 @@ const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
 }));
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
@@ -118,14 +120,13 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
     ["null", null],
     ["blank string", "   "],
     ["non-numeric string", "free"],
-  ])("price_usd %s: 409 product_unpriced, no redirect, consents and rails never read", async (_label, price) => {
+  ])("price_usd %s: 409 product_unpriced, no redirect, router never asked", async (_label, price) => {
     adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: price }, livePaddleRail);
     const res = await GET(request());
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_unpriced" });
     expect(res.headers.get("location")).toBeNull();
     expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
-    expect(touched).toEqual(["products"]);
   });
 
   it("reports the refused unpriced product to Sentry at warning level, with the billing.checkout area and the product_unpriced path", async () => {

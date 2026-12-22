@@ -40,11 +40,9 @@ describe("billing/checkout HTTP response helpers", () => {
   it("productNotFound logs error and returns 404 product_not_found", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const lookup = productNotFound("creator/missing-book");
-      expect("response" in lookup).toBe(true);
-      if (!("response" in lookup)) throw new Error("expected response");
-      expect(lookup.response.status).toBe(404);
-      expect(await lookup.response.json()).toEqual({
+      const response = productNotFound("creator/missing-book");
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
         ok: false,
         error: "Product not found",
         code: "product_not_found",

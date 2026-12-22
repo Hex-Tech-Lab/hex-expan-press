@@ -113,7 +113,7 @@ Tenet: B2B (e-sign, creator onboarding) and B2C (buyer checkout, payments) stay 
 | Second router duplicating `MatrixRouter` | `payments/src/provider_router.ts` | Fixed (deleted) |
 | Creator consent texts and the consent evidence path live in the payments registry, and B2B code reads them | `payments/src/settings_registry.ts` (`consentTextVersion`, `CONSENT_EVIDENCE_SEGMENT_CONTRACT`), used by `src/use_cases/create_esign_envelope.ts`, `src/use_cases/process_esign_webhook.ts`, creator pages | Open: move to a B2B config. Scheduled. |
 | Creator pages and the e-sign webhook read the shared registry for the support address, auth redirect hosts, and the Supabase admin client | `web/app/creator/*`, `web/app/api/esign/webhook/route.ts`, `payments/src/supabase_admin.ts` | Shared infrastructure, named here. Keep shared, do not add payment keys to them. |
-| Checkout gates on creator consents C1 to C3 (B2B state decides whether a B2C sale is allowed) | `web/app/api/billing/checkout/route.ts` (`checkCreatorConsents`) | Intentional business rule. Confirm with the founder, and keep it named. |
+| Checkout gates on creator consents C1 to C3 (B2B state decides whether a B2C sale is allowed) | `public.checkout_snapshot` (SQL), read by `web/app/api/billing/checkout/checkout-snapshot.ts` | Intentional business rule. Confirm with the founder, and keep it named. |
 
 No B2C module imports e-sign code. Checked with `rg` on `payments/src`, `src/adapters/payments`, `src/use_cases/billing`, `web/app/checkout`, `web/app/books`, `web/app/api/billing`, and `web/src/components/storefront`.
 

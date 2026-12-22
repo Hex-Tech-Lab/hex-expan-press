@@ -12,9 +12,11 @@ const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
 }));
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
@@ -253,7 +255,7 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it("a consents query error: 500 and the outage is reported to Sentry", async () => {
+  it("a consents query error: 503 and the outage is reported to Sentry", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = {
       from: (table: string) => {
@@ -263,7 +265,7 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
       },
     };
     const res = await GET(checkoutRequest("paddle"));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
@@ -274,20 +276,6 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     const res = await GET(checkoutRequest("paddle"));
     expect(res.status).toBe(500);
     expect(res.headers.get("location")).toBeNull();
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
-  });
-
-  it("an incomplete consent history (count mismatch): 500 and reported to Sentry", async () => {
-    sentry.captureException.mockClear();
-    adminModule.mockAdminClient = {
-      from: (table: string) => {
-        if (table === "products") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: PRODUCT, error: null }) }) }) };
-        if (table === "consents") return { select: () => ({ eq: () => ({ in: async () => ({ data: givenConsents(), error: null, count: 99 }) }) }) };
-        return { select: () => ({ eq: () => ({ order: async () => ({ data: [paddleRail], error: null }) }) }) };
-      },
-    };
-    const res = await GET(checkoutRequest("paddle"));
-    expect(res.status).toBe(500);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
@@ -304,7 +292,7 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it("a failed house release-pin read: 500 and reported to Sentry", async () => {
+  it("a failed house release-pin read: 503 and reported to Sentry", async () => {
     sentry.captureException.mockClear();
     adminModule.mockAdminClient = {
       from: (table: string) => {
@@ -315,7 +303,7 @@ describe("checkout route: the charged rail must be the rail the buyer was shown"
       },
     };
     const res = await GET(checkoutRequest("paddle"));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 

@@ -4,15 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
-import { isHouseProduct, type ProductRow } from "../checkout-helpers";
 
 const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
 }));
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
@@ -47,7 +48,6 @@ const RELEASE_SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
 const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
 const HOUSE_RAIL = "https://buy.paddle.com/house-live";
-const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
 
 interface Scenario {
   isHouse: boolean;
@@ -191,8 +191,8 @@ describe("house title: checkout skips creator consents and keeps the pinned rele
   it("a house product fails closed when the pin read errors", async () => {
     adminModule.mockAdminClient = buildClient({ isHouse: true, pin: { data: null, error: { message: "pins query failed" } } });
     const res = await GET(request());
-    expect(res.status).toBe(500);
-    expect(await res.json()).toMatchObject({ error: CONSENT_VERIFICATION_FAILED });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "lookup_unavailable" });
     expect(res.headers.get("location")).toBeNull();
   });
 });
@@ -213,22 +213,5 @@ describe("creator products keep the consent gate (the exemption does not leak)",
     expect(res.status).toBe(302);
     expect(touched).toContain("consents");
     expect(touched).not.toContain("house_release_pins");
-  });
-});
-
-describe("isHouseProduct reads only a strict boolean from the creator embed", () => {
-  const product = (creators: ProductRow["creators"]): ProductRow => ({ id: PID, creator_id: OWNER, creators });
-
-  it("is true for an object embed and for the array form", () => {
-    expect(isHouseProduct(product({ handle: "h", is_house: true }))).toBe(true);
-    expect(isHouseProduct(product([{ handle: "h", is_house: true }]))).toBe(true);
-  });
-
-  it("is false for a creator, a missing embed, or a non-boolean flag", () => {
-    expect(isHouseProduct(product({ handle: "h", is_house: false }))).toBe(false);
-    expect(isHouseProduct(product(null))).toBe(false);
-    expect(isHouseProduct(product(undefined))).toBe(false);
-    expect(isHouseProduct(product({ handle: "h", is_house: "true" as unknown as boolean }))).toBe(false);
-    expect(isHouseProduct(product([]))).toBe(false);
   });
 });

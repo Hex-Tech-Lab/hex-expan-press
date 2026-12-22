@@ -34,9 +34,14 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 
+// The page (storefront) reads through the admin client; the route reads the same case through the checkout_snapshot RPC.
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
 }));
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },

@@ -12,7 +12,6 @@ import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_bran
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
-import { isHouse } from "../../../../src/lib/house";
 import type { PaddleOverlayPayload } from "../../../../src/lib/paddle-overlay";
 import { buildPaddleOverlayPayload, paddleOverlayConfig, paddleOverlayUsable } from "../../../../src/lib/paddle-overlay-server";
 
@@ -25,26 +24,13 @@ export interface CheckoutRail {
 export type ProductRow = {
   id: string;
   store_product_id?: string | null;
-  creator_id: string | null;
   /** products.price_usd. Null means the product has no price and cannot be sold (checkout answers 409). */
   price_usd?: string | number | null;
-  release_sha256?: string | null;
   checkout_mode?: string | null;
   /** The Paddle price the overlay sells (products.paddle_price_id). Null until the price is set up at Paddle. */
   paddle_price_id?: string | null;
   creators?: { handle?: string | null; is_house?: boolean | null } | Array<{ handle?: string | null; is_house?: boolean | null }> | null;
 };
-
-/**
- * True when the product's creator is the house (creators.is_house, operator-set).
- * A house title skips the creator consents C1-C3; its release file must still match the pin in house_release_pins.
- * PostgREST returns a many-to-one embed as an object, but the array form is accepted too. Any other shape is not house.
- */
-export function isHouseProduct(product: ProductRow): boolean {
-  const embedded = product.creators;
-  const creator = Array.isArray(embedded) ? embedded[0] : embedded;
-  return isHouse(creator?.is_house);
-}
 
 export interface BuyerFields {
   email?: string;
@@ -58,8 +44,6 @@ export interface ParsedCheckoutRequest {
   /** The rail the buyer was shown (the merchant of record label), sent as `rail`. The route charges only this rail or answers 409. */
   expectedRail: string | null;
 }
-
-export type ProductLookup = { product: ProductRow } | { response: NextResponse };
 
 export function jsonError(status: number, error: string, code?: string): NextResponse {
   return NextResponse.json({ ok: false, error, code }, { status });
@@ -89,9 +73,9 @@ export function noActiveRailResponse(): NextResponse {
   );
 }
 
-export function productNotFound(product: string): ProductLookup {
+export function productNotFound(product: string): NextResponse {
   console.error(`[billing/checkout] product '${product}' not found — failing closed`);
-  return { response: jsonError(404, "Product not found", "product_not_found") };
+  return jsonError(404, "Product not found", "product_not_found");
 }
 
 export function buyerCountryError(request: NextRequest): NextResponse | null {

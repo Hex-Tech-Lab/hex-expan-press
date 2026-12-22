@@ -11,9 +11,11 @@ import { routeTestProvider } from "./support/test_routing";
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null, paddle: "sandbox" as "sandbox" | "live" | null }));
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -115,12 +117,11 @@ function expectSandboxRefusal(res: Response, code: string) {
 }
 
 describe("checkout on the sandbox origin (pay-test) takes sandbox checkouts only", () => {
-  it("refuses a live product with 403 live_product_on_sandbox_origin before reading its rails", async () => {
+  it("refuses a live product with 403 live_product_on_sandbox_origin", async () => {
     adminModule.mockAdminClient = adminClient("live", LIVE_URL);
     const res = await GET(checkoutRequest(SANDBOX_CHECKOUT_HOST));
     expectSandboxRefusal(res, "live_product_on_sandbox_origin");
     expect(await res.json()).toMatchObject({ ok: false, code: "live_product_on_sandbox_origin" });
-    expect(touched).not.toContain("product_rails");
   });
 
   it("refuses a live product on the trailing-dot form of the host", async () => {

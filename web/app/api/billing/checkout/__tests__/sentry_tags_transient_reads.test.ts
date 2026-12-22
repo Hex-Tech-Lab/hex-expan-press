@@ -16,9 +16,11 @@ const verifierOverride = vi.hoisted(() => ({ names: undefined as Set<string> | u
 
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
-vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
-}));
+// The case's tables answer the checkout_snapshot RPC (support/snapshot_model.ts).
+vi.mock("../../../../../src/lib/checkout-db", async () => {
+  const { snapshotDb } = await import("./support/snapshot_model");
+  return { checkoutDb: () => snapshotDb(adminModule.mockAdminClient) };
+});
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
@@ -99,7 +101,7 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     expect(options.tags).toEqual({ surface: "checkout_route", reason: "rails_unavailable" });
   });
 
-  it("a product read error answers 503 lookup_unavailable with registry Retry-After and reports product_lookup_failed", async () => {
+  it("a product read error answers 503 lookup_unavailable with registry Retry-After and reports snapshot_read_failed", async () => {
     adminModule.mockAdminClient = client({ product: { data: null, error: { message: "products read timeout" } } });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
@@ -107,10 +109,10 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     expect(await res.json()).toMatchObject({ ok: false, code: "lookup_unavailable" });
     expect(res.headers.get("location")).toBeNull();
     const tags = sentry.captureException.mock.calls.map((c) => (c[1] as { tags: Record<string, string> }).tags);
-    expect(tags).toEqual([{ surface: "checkout_route", reason: "product_lookup_failed" }]);
+    expect(tags).toEqual([{ surface: "checkout_route", reason: "snapshot_read_failed" }]);
   });
 
-  it("a product_rails read error answers 503 lookup_unavailable with registry Retry-After and reports rails_query_failed", async () => {
+  it("a product_rails read error answers 503 lookup_unavailable with registry Retry-After and reports snapshot_read_failed", async () => {
     adminModule.mockAdminClient = client({ rails: { data: null, error: { message: "rails read timeout" } } });
     const res = await GET(new NextRequest(CHECKOUT_URL));
     expect(res.status).toBe(503);
@@ -118,7 +120,7 @@ describe("billing/checkout Sentry tags and transient reads", () => {
     expect(await res.json()).toMatchObject({ ok: false, code: "lookup_unavailable" });
     expect(res.headers.get("location")).toBeNull();
     const tags = sentry.captureException.mock.calls.map((c) => (c[1] as { tags: Record<string, string> }).tags);
-    expect(tags).toEqual([{ surface: "checkout_route", reason: "rails_query_failed" }]);
+    expect(tags).toEqual([{ surface: "checkout_route", reason: "snapshot_read_failed" }]);
   });
 
   it("no_active_rail fires: an active, enabled rail with no verifier is an outage, reported with its tag", async () => {
