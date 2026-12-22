@@ -4,9 +4,12 @@
 --
 -- Mirrors, in order, what web/app/api/billing/checkout/route.ts does through the admin client:
 --   1. product resolution (lookupProduct): id, handle/slug, or bare slug (ambiguous / needs handle / not found);
---   2. the gate (checkHousePin for house products, checkCreatorConsents otherwise), in the same reason order:
---      owner, then consents C1/C2/C3 active, then release hash, then the C2 approval hash;
---   3. the product_rails rows, ordered by weight, for the route's resolveCheckoutRails.
+--   2. the gate, in the same reason order: launched (checkout_mode live or sandbox), priced, then checkHousePin for house
+--      products, or owner, consents C1/C2/C3 active, release hash and C2 approval hash (checkCreatorConsents);
+--   3. the active product_rails rows, ordered by weight, for the route's resolveCheckoutRails (it skips inactive rows).
+-- Anon can call this directly, so a refused product returns no rails and a null paddle_price_id: either one is enough to
+-- open a checkout at the provider without passing the gate.
+-- The route's own switches (S2, S3, sandbox origin) are not in the database, so the route must still apply them.
 -- The reason codes map to the route's refusals. Consent rows, document hashes and release hashes are never returned.
 -- Shares the chain rules of consent-chain.ts through strict_active_consent_kinds (20261116142329).
 --
@@ -15,7 +18,7 @@
 create or replace function public.checkout_snapshot(p_product text)
 returns jsonb
 language plpgsql
-volatile
+stable -- one snapshot for every read: a consent committed mid-call cannot mix with older rows
 security definer
 set search_path = ''
 as $$
@@ -63,8 +66,12 @@ begin
   v_release := lower(btrim(coalesce(v_p.release_sha256, '')));
 
   -- 2. the gate, in the route's order
-  if v_is_house then
-    v_kind := 'house';
+  v_kind := case when v_is_house then 'house' else 'creator' end;
+  if v_p.checkout_mode is null or v_p.checkout_mode not in ('live', 'sandbox') then
+    v_reason := 'not_launched';
+  elsif not coalesce(v_p.price_usd > 0 and v_p.price_usd < 'Infinity', false) then -- NaN sorts above Infinity
+    v_reason := 'product_unpriced';
+  elsif v_is_house then
     select lower(btrim(coalesce(h.sha256, ''))) into v_pin
     from public.house_release_pins h where h.product_id = v_p.id;
     if v_release !~ '^[0-9a-f]{64}$' or v_release = repeat('0', 64)
@@ -73,7 +80,6 @@ begin
       v_reason := 'release_hash_mismatch';
     end if;
   else
-    v_kind := 'creator';
     if v_p.creator_id is null then
       v_reason := 'owner_unresolvable';
     else
@@ -105,7 +111,7 @@ begin
     end if;
   end if;
 
-  -- 3. rails, the same rows the route reads (order by weight, desc)
+  -- 3. rails, only when the gate allows the product
   select coalesce(jsonb_agg(jsonb_build_object(
            'provider', r.provider,
            'weight', r.weight,
@@ -114,7 +120,9 @@ begin
          ) order by r.weight desc), '[]'::jsonb)
     into v_rails
   from public.product_rails r
-  where r.product_id = v_p.id;
+  where r.product_id = v_p.id
+    and r.active
+    and v_reason is null;
 
   return jsonb_build_object(
     'status', 'ok',
@@ -122,7 +130,7 @@ begin
       'id', v_p.id,
       'store_product_id', v_p.store_product_id,
       'checkout_mode', v_p.checkout_mode,
-      'paddle_price_id', v_p.paddle_price_id,
+      'paddle_price_id', case when v_reason is null then v_p.paddle_price_id end,
       'price_usd', v_p.price_usd,
       'creators', jsonb_build_object('handle', v_handle, 'is_house', v_is_house)
     ),
