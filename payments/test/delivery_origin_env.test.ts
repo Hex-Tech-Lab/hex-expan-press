@@ -61,3 +61,51 @@ describe("delivery.download_origin per deployment", () => {
     expect(loadDeliverySection(undefined, "wmagphohfsbjolssqctf").download_origin).toBe("https://hex-pay-sandbox.vercel.app");
   });
 });
+
+// PR 187 review F-01: a sandbox deployment refuses to emit a live buyer link instead of only logging it.
+const SANDBOX_REF = "wmagphohfsbjolssqctf";
+const ON_SANDBOX_DB = { PAYMENTS_SANDBOX_DATABASE_REF: SANDBOX_REF, SUPABASE_URL: `https://${SANDBOX_REF}.supabase.co` };
+
+async function freshModules(env: Record<string, string>) {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // Every case states its own value, so a DELIVERY_DOWNLOAD_ORIGIN in the shell cannot decide the result.
+  for (const [k, v] of Object.entries({ DELIVERY_DOWNLOAD_ORIGIN: "", ...env })) vi.stubEnv(k, v);
+  vi.resetModules();
+  return { registry: await import("../src/settings_registry"), delivery: await import("../src/delivery") };
+}
+
+describe("buyer links fail closed on a sandbox deployment", () => {
+  it.each([
+    ["no override", {}],
+    ["an invalid override", { DELIVERY_DOWNLOAD_ORIGIN: "https://evil.example/path" }],
+    ["an override naming the live host", { DELIVERY_DOWNLOAD_ORIGIN: "https://EXPANPRESS.COM" }],
+  ])("gives no link origin with %s", async (_name, extra) => {
+    const { registry, delivery } = await freshModules({ ...ON_SANDBOX_DB, ...extra });
+    expect(registry.buyerLinkOrigin()).toBeNull();
+    expect(delivery.productionDeps().origin).toBeNull();
+  });
+
+  it("gives the sandbox's own origin when it is set", async () => {
+    const { registry } = await freshModules({ ...ON_SANDBOX_DB, DELIVERY_DOWNLOAD_ORIGIN: "https://hex-pay-sandbox.vercel.app" });
+    expect(registry.buyerLinkOrigin()).toBe("https://hex-pay-sandbox.vercel.app");
+  });
+
+  it("keeps live delivery working when a stray sandbox ref is set on the production database", async () => {
+    const { registry } = await freshModules({ ...ON_SANDBOX_DB, SUPABASE_URL: "https://hywqftbcjhfjegypzpzd.supabase.co" });
+    expect(registry.buyerLinkOrigin()).toBe("https://expanpress.com");
+  });
+
+  it("refuses the sale as retryable before any claim, link or email", async () => {
+    const { delivery } = await freshModules(ON_SANDBOX_DB);
+    const untouched = (name: string) => () => { throw new Error(`${name} must not run`); };
+    const deps = {
+      ...delivery.productionDeps(),
+      db: new Proxy({}, { get: (_t, k) => untouched(`db.${String(k)}`) }) as never,
+      createShortLink: untouched("createShortLink") as never,
+      sendEmail: untouched("sendEmail") as never,
+    };
+    await expect(
+      delivery.deliverSaleForWebhook({ provider: "whop", saleId: "s1", productAlias: "p1", buyerEmail: "buyer@example.com" }, deps),
+    ).rejects.toMatchObject({ name: "DeliveryPendingError", httpStatus: 503, message: expect.stringContaining("DELIVERY_DOWNLOAD_ORIGIN") });
+  });
+});

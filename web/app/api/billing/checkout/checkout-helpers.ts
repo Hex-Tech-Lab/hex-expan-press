@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   bookingAllowed,
+  buyerLinkOrigin,
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
   buyerCountryGateOn,
@@ -246,8 +247,11 @@ export function buildCheckoutRedirectUrl(
 
   const url = new URL(target);
   for (const [key, value] of params) url.searchParams.set(key, value);
-  if (caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
-    const origin = GLOBAL.delivery.download_origin.replace(/\/$/, "");
+  // No origin (a sandbox deployment that still names the live host): send no return URL, so the provider shows its own receipt page
+  // and the buyer never lands on the live site.
+  const linkOrigin = buyerLinkOrigin();
+  if (linkOrigin !== null && caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
+    const origin = linkOrigin.replace(/\/$/, "");
     const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle));
     url.searchParams.set(caps.success_url_param, `${origin}${thanks}`);
   }

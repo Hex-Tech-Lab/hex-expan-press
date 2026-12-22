@@ -3102,6 +3102,20 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
   return origin;
 }
 
+/**
+ * The origin for a link a buyer receives (download email, thank-you return), or null when this deployment must not send one.
+ * Null when the deployment runs on its registered sandbox database (sandboxDatabaseMatches) but the effective origin is still the
+ * live host: the live project has no record of a sandbox sale, so the link could never work. The condition is the database in use,
+ * not the sandbox ref alone, so a stray ref on the live project never stops live delivery. It refuses the link and not the
+ * registry load, because a throw at import would take down every page of the deployment over one missing variable.
+ */
+export function buyerLinkOrigin(): string | null {
+  const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
+  const origin = GLOBAL.delivery.download_origin;
+  const live = httpsOriginHost(origin) === httpsOriginHost(DEFAULT_GLOBAL.delivery.download_origin);
+  return live && sandboxDatabaseMatches(sandboxRef) ? null : origin;
+}
+
 /** The lowercased host of an https origin with no path, port, query or credentials, when every DNS label is valid; else null. */
 function httpsOriginHost(raw: string): string | null {
   // Scheme and host are case-insensitive (RFC 3986 section 3.1 and 3.2.2), so HTTPS://EXPANPRESS.COM is still the live host.
