@@ -9,6 +9,9 @@
   },
   "npm_exact": {
     "@electric-sql/pglite": "0.5.8",
+    "@higgsfield/client": "0.2.6",
+    "@paddle/paddle-node-sdk": "1.10.0",
+    "@polar-sh/sdk": "1.3.3",
     "@supabase/supabase-js": "2.117.1",
     "@types/node": "26.6.3",
     "@upstash/blob": "0.0.13",
