@@ -63,3 +63,29 @@ The `consents` table denies client access explicitly. A public checkout cannot r
 - Accept B2 as the target, or stay on A for now?
 - Should `checkHousePin` move with it, or stay separate?
 - Is there a retention or access rule on consent evidence that the verdict function must respect?
+
+## Addendum 2026-12-22: the real scope is the whole checkout read path
+
+Checked against `main`:
+
+- The admin client is built before anything else in `handleCheckout`. When it is null, the route returns 500 `Consent verification failed` at once (`web/app/api/billing/checkout/route.ts`, around line 224). So the missing `SUPABASE_SECRET_KEY` blocks every checkout on that deployment, not only the consent gate. This matches the runtime error CCT saw.
+- The route reads four tables through that client:
+
+| Read | Table | Anon can read today? | Needed for |
+|---|---|---|---|
+| `lookupProduct` (by slug, then id) | `products` | No (`products_read` is `to authenticated`, creator-scoped) | product, `checkout_mode`, owner, release hash |
+| `checkCreatorConsents` | `consents` | No (explicit deny) | creator gate |
+| `checkHousePin` | `house_release_pins` | No (service_role only) | house gate |
+| rails resolution | `product_rails` | No (`product_rails_owner_read` only) | payment rails |
+
+- `public.launch_block_reason(product, creator, release_sha)` already holds the SQL gate, and a parity test covers it (`launch-gate-sql-parity.test.ts`). The consent-verdict function can reuse it. Its grants stay closed to `anon` and `authenticated`, so a new definer wrapper is needed.
+
+So option B is not a consent-only change. Removing the key from checkout means moving four reads. Three ways to do it:
+
+1. One `SECURITY DEFINER` function per read, each returning only the fields checkout needs, granted to `anon`. Smallest blast radius per function, but four new definer functions to review, and each is a read surface for anonymous callers.
+2. One checkout snapshot function that returns the product, rails and verdict in one call and nothing else. One review surface, but a larger function that couples four concerns.
+3. Keep the key on the checkout path and remove it only from the consent read. Gives no security gain, so it does not meet the goal of this ADR.
+
+Recommendation: option 2, with the verdict computed in SQL by reusing `launch_block_reason`. Open decision for the founder before any code.
+
+Until that decision, option A stays the path for KYC.
