@@ -843,11 +843,12 @@ describe("WhopAdapter", () => {
   });
 
   it("the adapter parses a live-mode sale with S3 off: the shared engine gate refuses it, not the adapter", async () => {
-    providerModeOverride = { active: true, value: "live" };
+    whopSettingPatch = { provider_mode: "live", secret_env: "WHOP_LIVE_WEBHOOK_SECRET" };
+    vi.stubEnv("WHOP_LIVE_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
     const { raw, headers } = signed(SALE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
-    expect(res.isValid).toBe(true);
+    expect(res).toMatchObject({ isValid: true, event: { providerMode: "live" } });
   });
 
   it("reports a missing sale_event at error on the config_sale_event path and returns 500", async () => {

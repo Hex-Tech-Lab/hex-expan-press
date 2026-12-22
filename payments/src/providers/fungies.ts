@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName } from "../provider.ts";
+import { refuseModeConflict } from "../credential_mode.ts";
 import { hashEmail, hmacSha256Hex, safeEqualHex, strictAmount } from "../provider.ts";
 import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
 
@@ -84,7 +85,7 @@ function currencyDecimalsOf(...vals: unknown[]): number {
 
 export const fungiesProvider: CheckoutProvider = {
   name: NAME,
-  parseWebhook(headers, rawBody, secret): ParseResult {
+  parseWebhook(headers, rawBody, secret, mode): ParseResult {
     if (!secret) return { ok: false, status: 500, error: `provider not configured: missing ${SECRET_ENV}` };
     const sig = headers[SIG_HEADER];
     if (typeof sig !== "string" || !sig) return { ok: false, status: 401, error: `missing ${SIG_HEADER} header` };
@@ -101,7 +102,13 @@ export const fungiesProvider: CheckoutProvider = {
 
     const eventName = body?.type;
     const eventId = typeof body?.id === "string" && body.id !== "" ? body.id : "<none>";
-    if (body?.testMode === true) {
+    // The credential decides the mode (ADR-0078 Decision 1); a present testMode flag only has to agree with it.
+    const testMode = body?.testMode;
+    const isMoneyEvent = eventName === "payment_refunded" || SALE_EVENTS.includes(eventName as string);
+    if (isMoneyEvent && mode !== undefined && testMode !== undefined && testMode !== null && testMode !== (mode === "sandbox")) {
+      return { ok: false, ...refuseModeConflict(NAME, mode) };
+    }
+    if (mode === undefined && testMode === true) {
       return {
         ok: false,
         status: 202,
@@ -171,8 +178,7 @@ export const fungiesProvider: CheckoutProvider = {
         email_hash: hashEmail(email),
         buyer_email: email,
         ...(attributionId ? { attribution_id: attributionId } : {}),
-        // Only an explicit testMode:false is a live sale. testMode:true was refused above; an absent flag stays unset (refused).
-        ...(body?.testMode === false ? { provider_mode: "live" as const } : {}),
+        ...(mode !== undefined ? { provider_mode: mode } : {}),
       },
     };
   },

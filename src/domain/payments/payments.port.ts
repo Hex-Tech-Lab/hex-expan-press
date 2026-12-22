@@ -97,7 +97,7 @@ export type ProviderMode = 'live' | 'sandbox';
 /**
  * A confirmed, paid sale. Emitted once per transaction.
  * Adapter MUST verify the provider's signature before emitting this.
- * Adapter MUST reject test-mode/sandbox events (providers: Fungies testMode, FastSpring live=false).
+ * Adapter MUST refuse an event whose own live/test flag contradicts the credential that verified it (ADR-0078).
  */
 export interface SaleCompletedEvent {
   eventType: 'sale_completed';
@@ -108,9 +108,9 @@ export interface SaleCompletedEvent {
   productId: string;             // Our own product identifier (e.g. "retirearly500k-500k-playbook")
   attributionId?: AttributionId;
   /**
-   * The mode the provider reports for this sale. The use case refuses a sale whose mode does not equal the
+   * The mode of this sale. The use case refuses a sale whose mode does not equal the
    * product's checkout_mode. ABSENT means the adapter could not establish a mode, and the sale is refused
-   * (fail closed). Only set this from a field the verifier has authenticated, never from a default.
+   * (fail closed). Set it from the credential that verified the delivery (ADR-0078), never from a payload flag or a default.
    */
   providerMode?: ProviderMode;
 

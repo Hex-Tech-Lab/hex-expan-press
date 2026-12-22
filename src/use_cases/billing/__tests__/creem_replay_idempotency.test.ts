@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
+import { useCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
 
 const ledgerState = vi.hoisted(() => {
   const dir = `/tmp/creem-replay-ledger-${Date.now()}-${globalThis.crypto.randomUUID()}`;
@@ -493,7 +494,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
       [CREATOR_ID, PRODUCT_ID, "2026-01-01T00:00:00Z", 50],
     );
 
-    vi.stubEnv("CREEM_WEBHOOK_SECRET", CREEM_SECRET);
+    useCredential("creem", "live", CREEM_SECRET);
     vi.stubEnv("SUPABASE_URL", "https://pglite.creem-replay.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "pglite-secret");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.creem-replay.test");
