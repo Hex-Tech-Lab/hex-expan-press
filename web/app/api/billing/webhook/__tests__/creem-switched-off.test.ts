@@ -61,10 +61,10 @@ describe("switched-off Creem rail: validly signed refund (F-17)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("writes one WEBHOOK_PROVIDER_SWITCHED_OFF row with provider creem, then answers 422", async () => {
+  it("writes one WEBHOOK_PROVIDER_SWITCHED_OFF row with provider creem, then answers 200 (recorded, spec D4)", async () => {
     const res = await post(signedHeaders(REFUND), REFUND);
-    expect(res.status).toBe(422);
-    expect(await res.json()).toEqual({ ok: false, error: "Unprocessable Entity" });
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
+    expect(await res.json()).toEqual({ ok: false, error: "Unprocessable Entity", recorded: true });
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({
       event: "WEBHOOK_PROVIDER_SWITCHED_OFF",

@@ -100,14 +100,12 @@ export function loadPaddlePriceMap(
   }
 }
 
+/** The Paddle environment, read from PADDLE_ENVIRONMENT. VERCEL_ENV does not refuse sandbox (ADR-0078, PR #180). Deriving the mode from the
+ *  provider credential is not implemented yet; the mode is never inferred from the deployment. */
 export function paddleServerEnvironment(
-  raw: string | undefined = process.env.PADDLE_ENVIRONMENT,
-  vercelEnv: string | undefined = process.env.VERCEL_ENV
+  raw: string | undefined = process.env.PADDLE_ENVIRONMENT
 ): "sandbox" | "production" | null {
   if (raw !== "sandbox" && raw !== "production") {
-    return null;
-  }
-  if (vercelEnv === "production" && raw !== "production") {
     return null;
   }
   return raw;
@@ -130,7 +128,7 @@ export class PaddleAdapter implements PaymentProviderPort {
 
     const serverEnv = paddleServerEnvironment();
     if (!serverEnv) {
-      return { isValid: false, error: "PADDLE_ENVIRONMENT missing, unknown, or sandbox in production", httpStatus: 500 };
+      return { isValid: false, error: "PADDLE_ENVIRONMENT missing or unknown", httpStatus: 500 };
     }
 
     const sigHeader = headers["paddle-signature"] as string;

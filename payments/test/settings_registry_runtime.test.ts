@@ -3,7 +3,7 @@
 // pure loader directly — they must NEVER move, rename or delete the real data/settings
 // directory (an earlier version renamed it and left it stranded on 2026-10-01).
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -109,6 +109,36 @@ describe("settings registry: payments section", () => {
     });
     it("accepts the exact canonical js_cdn_url", () => {
       expect(loadPaymentsSection({ paddle: { js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js" } }).paddle.js_cdn_url).toBe("https://cdn.paddle.com/paddle/v2/paddle.js");
+    });
+  });
+
+  describe("route_tag_max_chars (registry key, PR1 convergence item 2)", () => {
+    it("defaults to 64 in DEFAULT_GLOBAL, the same value the route used before it moved to the registry", () => {
+      expect(DEFAULT_GLOBAL.payments.route_tag_max_chars).toBe(64);
+    });
+    it("accepts in-range values at the min (8) and max (512)", () => {
+      expect(loadPaymentsSection({ route_tag_max_chars: 8 }).route_tag_max_chars).toBe(8);
+      expect(loadPaymentsSection({ route_tag_max_chars: 512 }).route_tag_max_chars).toBe(512);
+    });
+    it.each([7, 513, 0, -1, 1.5, "64", null])("rejects out-of-range or invalid %j and falls back to 64, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ route_tag_max_chars: bad }).route_tag_max_chars).toBe(64);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
+  describe("unknown_route_sentry_max_tags (registry key, PR1 convergence item 3)", () => {
+    it("defaults to 256 in DEFAULT_GLOBAL and accepts the min (1) and max (4096)", () => {
+      expect(DEFAULT_GLOBAL.payments.unknown_route_sentry_max_tags).toBe(256);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 1 }).unknown_route_sentry_max_tags).toBe(1);
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: 4096 }).unknown_route_sentry_max_tags).toBe(4096);
+    });
+    it.each([0, 4097, -1, 2.5, "256", null])("rejects out-of-range or invalid %j and falls back to 256, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ unknown_route_sentry_max_tags: bad }).unknown_route_sentry_max_tags).toBe(256);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
     });
   });
 
@@ -297,6 +327,21 @@ describe("settings registry: webhook_total_budget_ms (payments.webhook_total_bud
   });
 });
 
+describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_gate_enabled)", () => {
+  it("defaults off, reads a boolean, and falls back to off on a non-boolean", () => {
+    expect(GLOBAL.payments.buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection(undefined).buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: true }).buyer_country_gate_enabled).toBe(true);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: false }).buyer_country_gate_enabled).toBe(false);
+    expect(loadPaymentsSection({ buyer_country_gate_enabled: "yes" as unknown as boolean }).buyer_country_gate_enabled).toBe(false);
+  });
+
+  it("buyerCountryGateOn reads the switch only", () => {
+    expect(buyerCountryGateOn({ buyer_country_gate_enabled: true })).toBe(true);
+    expect(buyerCountryGateOn({ buyer_country_gate_enabled: false })).toBe(false);
+  });
+});
+
 describe("settings registry: allowed_buyer_countries (payments.allowed_buyer_countries)", () => {
   it("defaults to US + DC + US territories and rejects invalid values", () => {
     expect(GLOBAL.payments.allowed_buyer_countries).toEqual(["US", "PR", "VI", "GU", "AS", "MP"]);
@@ -371,22 +416,15 @@ describe("settings registry: paddle.overlay, storefront, and provider display na
     warn.mockRestore();
   });
 
-  it("validates payments.routing and email role keys", () => {
-    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("ignores a payments.routing key: checkout routing lives in the matrix router, not in global settings", () => {
     const p = loadPaymentsSection({
       routing: { mode: "cascade", distribution: [{ provider: "creem", weight: 50 }], fallbacks: ["paddle"] },
     });
-    expect(p.routing).toEqual({
-      mode: "cascade",
-      distribution: [{ provider: "creem", weight: 50 }],
-      fallbacks: ["paddle"],
-    });
-    const badP = loadPaymentsSection({ routing: { mode: "invalid", distribution: [], fallbacks: [] } });
-    expect(badP.routing).toEqual({
-      mode: "2d",
-      distribution: [{ provider: "paddle", weight: 100 }],
-      fallbacks: ["lemonsqueezy", "fastspring"],
-    });
+    expect(p).not.toHaveProperty("routing");
+  });
+
+  it("validates email role keys", () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const e = loadEmailSection({
       support: "help@expanpress.com",

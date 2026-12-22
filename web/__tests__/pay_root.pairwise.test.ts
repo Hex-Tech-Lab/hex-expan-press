@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry";
 import { proxy } from "../proxy";
 
+// The buyer-country gate is a settings switch, default off (Founder 2026-12-17). The suites below assert the gate on.
+GLOBAL.payments.buyer_country_gate_enabled = true;
+
 const MODEL_PATH = path.resolve(import.meta.dirname, "../../docs/testing/pairwise/pay_root.model.txt");
 const ROWS_PATH = path.resolve(import.meta.dirname, "../../docs/testing/pairwise/pay_root.rows.tsv");
 const PICT_BIN = "/usr/local/bin/pict";

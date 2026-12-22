@@ -39,6 +39,18 @@ describe("storefront.browse_books_enabled (storefront flag)", () => {
 });
 
 describe("loadStorefrontSection (settings_registry)", () => {
+  it("validates a malformed b2c_landing_url once, so it is reported once (cubic P2, PR 170)", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const urlSpy = vi.spyOn(globalThis, "URL");
+    const out = loadStorefrontSection({ b2c_landing_url: "https://exa mple.com/books" });
+    expect(out.b2c_landing_url).toBe(DEFAULT_GLOBAL.storefront.b2c_landing_url);
+    expect(urlSpy.mock.calls.filter(([input]) => input === "https://exa mple.com/books")).toHaveLength(1);
+    urlSpy.mockRestore();
+    err.mockRestore();
+    warn.mockRestore();
+  });
+
   it("returns defaults when section is omitted (including non-live sample launch flags and LV-02/03/05 keys)", () => {
     const out = loadStorefrontSection(undefined);
     expect(out).toEqual(DEFAULT_GLOBAL.storefront);
@@ -510,30 +522,24 @@ describe("loadBookIdentity optional media fields", () => {
   });
 
   it("initializes VOICE_NARRATION_LIMITS before module-level loadGlobal() when global.json sets voice_tempos (TDZ guard)", async () => {
-    const rootDir = mkdtempSync(join(tmpdir(), "settings-tdz-"));
-    tmpDirs.push(rootDir);
-    const settingsDir = join(rootDir, "data", "settings");
-    mkdirSync(settingsDir, { recursive: true });
-    writeFileSync(
-      join(settingsDir, "global.json"),
-      JSON.stringify({
-        voice_narration: {
-          tempo: 1.05,
-          voice_tempos: { "walter-test-voice": 1.18 },
-        },
-      }),
-      "utf8",
-    );
-    const origCwd = process.cwd();
+    // The global settings come from EXPAN_SETTINGS_GLOBAL, the registry's first source. No disk directory is read, so a corrupt local
+    // data/settings/global.json cannot change this result. The TDZ point is the module-level load, which the env path also exercises.
+    const savedGlobalEnv = process.env.EXPAN_SETTINGS_GLOBAL;
+    process.env.EXPAN_SETTINGS_GLOBAL = JSON.stringify({
+      voice_narration: {
+        tempo: 1.05,
+        voice_tempos: { "walter-test-voice": 1.18 },
+      },
+    });
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    process.chdir(rootDir);
     try {
       vi.resetModules();
       const freshMod = await import("../src/settings_registry");
       expect(freshMod.GLOBAL.voice_narration.tempo).toBe(1.05);
       expect(freshMod.GLOBAL.voice_narration.voice_tempos).toEqual({ "walter-test-voice": 1.18 });
     } finally {
-      process.chdir(origCwd);
+      if (savedGlobalEnv === undefined) delete process.env.EXPAN_SETTINGS_GLOBAL;
+      else process.env.EXPAN_SETTINGS_GLOBAL = savedGlobalEnv;
       vi.resetModules();
       errSpy.mockRestore();
     }

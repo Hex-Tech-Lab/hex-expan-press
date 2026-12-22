@@ -32,6 +32,11 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+// The page reads the request host for every product (the pay-test origin gate, PR 174). These rows run on the live origin.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "pay.expanpress.com" }),
+}));
+
 const ROWS_PATH = fileURLToPath(new URL("../../../../../docs/testing/pairwise/checkout_page_rails.rows.tsv", import.meta.url));
 const EXPECTED_ROW_COUNT = 6;
 // The seeded row, appended to the generated rows: a single Paddle rail whose overlay is unusable.

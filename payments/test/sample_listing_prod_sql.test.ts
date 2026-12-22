@@ -70,7 +70,7 @@ beforeAll(async () => {
   for (const m of MIGRATIONS) {
     await db.exec(m);
   }
-}, 30_000);
+});
 
 describe("supabase/manual/sample_listing_prod.sql", () => {
   it("runs inside one transaction, is idempotent across repeated runs, and satisfies launch_block_reason = NULL", async () => {

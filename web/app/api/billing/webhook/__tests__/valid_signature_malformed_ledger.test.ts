@@ -2,6 +2,7 @@
 // the ledger contract rejects (sub-cent amount) passes signature validation, fails the Zod gate with a
 // TERMINAL 400 (a 500 would make the provider retry forever), writes nothing, and quarantines the event.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "../../../../../../src/use_cases/billing/__tests__/support/booking_switches";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
@@ -18,7 +19,14 @@ vi.mock("@supabase/supabase-js", () => ({
         select: async () => ({ data: [] as unknown[], error: null }),
       });
       return {
-        upsert: async (row: unknown) => { db.upserts.push(row); return { error: null }; },
+        upsert: (row: unknown) => {
+          const r = row as { event?: string; details?: Record<string, unknown> };
+          if (table === "orders") db.upserts.push(row);
+          if (table === "audit_log" && r.event === "WEBHOOK_TERMINAL_REJECT") db.terminalRejects.push(r);
+          db.audits.push({ table, row });
+          const upsertResult = Promise.resolve({ error: null });
+          return Object.assign(upsertResult, { abortSignal: () => upsertResult });
+        },
         update: () => makeUpdate(),
         insert: (row: unknown) => {
           const r = row as { event?: string; details?: Record<string, unknown> };
@@ -87,6 +95,8 @@ const POST = createWebhookHandler(() => [signedFixtureAdapter as never]);
 const call = (body: string, signature: string) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body, headers: { "x-fixture-signature": signature } }) as unknown as NextRequest);
 
+bookingSwitchesOn();
+
 describe("billing webhook: valid signature + malformed ledger payload", () => {
   beforeEach(() => {
     db.upserts = []; db.audits = []; db.terminalRejects = [];
@@ -105,7 +115,7 @@ describe("billing webhook: valid signature + malformed ledger payload", () => {
   it("valid signature, sub-cent total (39.005) → 400 terminal + quarantined, zero upserts, local ledger untouched", async () => {
     const body = JSON.stringify({ id: "sale_subcent", totalCents: 3900.5 });
     const res = await call(body, sign(body));
-    expect(res.status).toBe(400); // terminal: the signature passed, the Zod gate rejected — a 500 would retry forever
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4) // terminal: the signature passed, the Zod gate rejected — a 500 would retry forever
     expect(db.upserts).toHaveLength(0);
     expect(existsSync(`${ledgerDir}/sales.jsonl`)).toBe(false);
     expect(db.terminalRejects).toHaveLength(1);
@@ -137,7 +147,7 @@ describe("billing webhook: valid signature + malformed ledger payload", () => {
     const POSTShape = createWebhookHandler(() => [shapeRejectAdapter as never]);
     const body = JSON.stringify({ id: "sale_shape", totalCents: 3900 });
     const res = await POSTShape(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body, headers: { "x-fixture-signature": sign(body) } }) as unknown as NextRequest);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
     expect(db.terminalRejects).toHaveLength(1);
     expect(db.terminalRejects[0]).toMatchObject({ event: "WEBHOOK_TERMINAL_REJECT", details: { reason: "WebhookValidationError" } });
     expect(db.terminalRejects[0]?.details?.payload_sha256).toMatch(/^[0-9a-f]{64}$/);

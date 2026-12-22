@@ -205,10 +205,10 @@ describe("loadGlobalFrom: the top-level wiring with a scalar section in global.j
   });
 
   it("a non-object global.json (a scalar top-level file) falls back to the whole defaults", () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const out = loadGlobalFrom("bad");
     expect(out.server).toEqual(DEFAULT_GLOBAL.server);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("missing/unreadable"));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("inline fallbacks in effect"));
     vi.restoreAllMocks();
   });
 });
@@ -243,12 +243,12 @@ describe("loadGlobalFrom: every non-object top-level file falls back whole", () 
     ["an empty string", ""],
     ["an array", [1, 2]],
     ["a number", 7],
-  ])("%s falls back to the defaults with the missing-or-unreadable warning", (_label, value) => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  ])("%s falls back to the defaults and reports the fallback", (_label, value) => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const out = loadGlobalFrom(value);
     // The whole result, not two fields: a regression that corrupts any other setting must fail here too.
     expect(out).toEqual(DEFAULT_GLOBAL);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("missing/unreadable"));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("inline fallbacks in effect"));
     vi.restoreAllMocks();
   });
 });

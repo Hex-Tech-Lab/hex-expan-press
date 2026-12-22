@@ -1,11 +1,14 @@
 // settings_registry.ts — loader for the data/settings/*.json settings registry
 // (audit: data/intel/settings_registry_audit_2026-09-14.md; standing rule: nothing
 // hard-coded, settings files only). Every accessor mirrors the committed registry file
-// as an inline default, so the payments layer still runs standalone (repo-root cwd or
-// missing/unreadable registry) with identical behavior.
-import { existsSync, readFileSync } from "node:fs";
+// as an inline default, so the payments layer still runs standalone (repo-root cwd or a
+// missing registry). A missing providers.json turns every provider OFF in every environment (fail closed).
+// An unusable providers.json turns every provider OFF. The on/off rule is in applyLaunchSwitches.
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
+import { reportPaymentFault } from "./fault_reporter";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CANDIDATE_DIRS = [
@@ -15,27 +18,84 @@ const CANDIDATE_DIRS = [
 
 type RegistryRead = { kind: "missing" } | { kind: "invalid" } | { kind: "ok"; data: Record<string, unknown> };
 
+// A settings file may be delivered whole as an environment variable, EXPAN_SETTINGS_<NAME> (for example EXPAN_SETTINGS_GLOBAL for
+// global.json). A deployment can supply a settings file this way without committing it to git. Parser error text is never
+// reported, because it can echo part of the settings into Sentry.
+function readRegistryEnv(name: string): RegistryRead | undefined {
+  const envName = `EXPAN_SETTINGS_${name.replace(/\.json$/, "").toUpperCase()}`;
+  const raw = process.env[envName];
+  if (raw === undefined) return undefined;
+  if (raw.trim() === "") {
+    // A blank source the operator set is dropped, so it is an error in production (missingSettingsLevel), not a quiet warning.
+    registryFault(`${envName} is set but blank — ignored; the disk file applies, and with no disk file every provider is OFF`, missingSettingsLevel(), "env_blank");
+    return undefined;
+  }
+  registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    // The error's name is reported (for example SyntaxError); its message is not, because it can echo part of the settings.
+    const errName = err instanceof Error ? err.name : "unknown error";
+    registryFault(`${envName} is not valid JSON (${errName}) — not applied`, "error", "env_invalid_json");
+    return { kind: "invalid" };
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    return { kind: "ok", data: parsed as Record<string, unknown> };
+  }
+  registryFault(`${envName} is not a JSON object — not applied`, "error", "env_not_object");
+  return { kind: "invalid" };
+}
+
+/** Production is VERCEL_ENV=production or NODE_ENV=production. It decides only whether a missing or blank settings source is reported as an
+ *  error or a warning. A missing providers.json turns every provider OFF in every environment (see loadPaymentProviders). */
+function isProductionRuntime(): boolean {
+  return process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production";
+}
+
+// In production a missing settings source is an error: the system must not run on inline defaults without a report.
+function missingSettingsLevel(): "error" | "warning" {
+  return isProductionRuntime() ? "error" : "warning";
+}
+
+/** True when a directory entry exists at p, even if its target is gone (a dangling symlink). */
+function entryExists(candidatePath: string): boolean {
+  // throwIfNoEntry: false returns undefined for an absent entry. Any other lstat error (for example EACCES on the parent) still throws,
+  // so it is not hidden.
+  return lstatSync(candidatePath, { throwIfNoEntry: false }) !== undefined;
+}
+
 /** Reads a settings file across candidate directories. If any candidate exists but cannot be
  *  parsed or is not a JSON object, it returns "invalid" (fail-closed: a corrupt primary must never
  *  fall back to a secondary copy). */
 function readRegistryResult(name: string): RegistryRead {
+  const fromEnv = readRegistryEnv(name);
+  if (fromEnv) return fromEnv;
   let sawInvalid = false;
   let firstOk: Record<string, unknown> | null = null;
   for (const dir of CANDIDATE_DIRS) {
-    const p = path.join(dir, name);
+    const candidatePath = path.join(dir, name);
     try {
-      if (!existsSync(p)) continue;
-      const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
+      // One read, no existence probe: an existence check reports an unreadable file (EACCES, EIO) as missing, which would fail open.
+      const parsed: unknown = JSON.parse(readFileSync(candidatePath, "utf8"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         if (!firstOk) {
           firstOk = parsed as Record<string, unknown>;
         }
         continue;
       }
-      console.error(`[settings-registry] ${p} is not a JSON object — skipped`);
+      registryFault(`${candidatePath} is not a JSON object — skipped`, "error", "file_not_object");
       sawInvalid = true;
     } catch (err) {
-      console.error(`[settings-registry] ${p} unreadable/invalid JSON — skipped:`, err instanceof Error ? err.message : err);
+      // A missing file (ENOENT) or a path through a non-directory (ENOTDIR) is not a fault: the next candidate is tried.
+      // Any other read error means the file is there but unusable (EACCES, EIO, EISDIR), so it fails closed like a corrupt file.
+      const code = typeof err === "object" && err !== null ? (err as NodeJS.ErrnoException).code : undefined;
+      // A dangling symlink also reports ENOENT, and its entry exists: that is an unusable file, not a missing one.
+      if (code === "ENOTDIR" || (code === "ENOENT" && !entryExists(candidatePath))) continue;
+      // Report the error name and the path only: a parser message can echo part of the file, and the file holds route tokens.
+      // The error code (EACCES, EISDIR, ...) names the real cause; a parse failure has no code, so its name is used.
+      const cause = err instanceof Error ? (code ?? err.name) : "non-Error";
+      registryFault(`${candidatePath} unreadable/invalid JSON — skipped (${cause})`, "error", "file_unreadable");
       sawInvalid = true;
     }
   }
@@ -49,14 +109,22 @@ function readRegistryFile(name: string): Record<string, unknown> | undefined {
   return r.kind === "ok" ? r.data : undefined;
 }
 
-function warnFallback(file: string, why: string): void {
-  console.error(`[settings-registry] ${file} ${why} — inline fallbacks in effect (expected at ${CANDIDATE_DIRS[0]})`);
+function faultFallback(file: string, why: string): void {
+  // Error level, for a section that is in use with its inline fallbacks. Invalid values present in the file are reported, grouped
+  // by section. A key the file omits takes its inline default with no report. An env var source names itself (file
+  // "env ADMIN_USER_IDS"), so the directories searched for files are not listed for it.
+  const where = file.startsWith("env ") ? "" : ` (looked in: ${CANDIDATE_DIRS.join(", ")})`;
+  reportPaymentFault(new Error(`${file} ${why} — inline fallbacks in effect${where}`), {
+    area: "settings_registry.providers",
+    level: "error",
+    tags: { path: "fallback_in_effect", file },
+  });
 }
 
 /** A section that is present but not a JSON object (a string, number, boolean or array) falls back to its defaults and is
- *  reported to the warning log. An absent section (undefined or null) falls back silently, as before. */
+ *  reported as an error (faultFallback). An absent section (undefined or null) falls back silently, as before. */
 function sectionFallback<T>(name: string, raw: unknown, defaults: T): T {
-  if (raw !== undefined && raw !== null) warnFallback("global.json", `section ${name} is not an object`);
+  if (raw !== undefined && raw !== null) faultFallback("global.json", `section ${name} is not an object`);
   return defaults;
 }
 
@@ -80,12 +148,6 @@ export interface PaddleOverlaySettings {
   order_ref_key: string;
   /** customData key carrying the buyer's consent ("true" or "false"). Buyer-supplied: recorded on the order, never a trust decision. */
   buyer_consent_key: string;
-}
-
-export interface PaymentRoutingSettings {
-  mode: "single" | "distribute" | "cascade" | "2d";
-  distribution: Array<{ provider: string; weight: number }>;
-  fallbacks: string[];
 }
 
 export interface BrandCheckoutSettings {
@@ -158,7 +220,18 @@ export interface GlobalSettings {
     webhook_lock_sale_prefix: string;
     webhook_lock_refund_prefix: string;
     webhook_lock_fence_suffix: string;
-    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup AND the 503 audit insert (must stay short)
+    http_timeout_ms: number; // webhook-internal call budget: Paddle customer-email lookup, the Whop exact-rate quote lookup, AND the 503 audit insert (must stay short)
+    /** SDK retries for the Whop exact-rate quote lookup. 0: a failed lookup keeps the derived interval, and a retry only spends the webhook budget. */
+    whop_quote_max_retries: number;
+    /** Upper bound on the Whop exact-rate quote lookup, in ms. Capped by the remaining webhook budget as well. */
+    whop_quote_timeout_ms: number;
+    /** Webhook budget held back for the sale's own reads and writes (lock check, lookups, persist) before the Whop quote
+     *  lookup may run. The lookup gets budget left minus this reserve. A tunable starting point; set from measured read times. */
+    whop_quote_budget_reserve_ms: number;
+    /** Upper bound, in ms, on the Whop calls that make a consent checkout: the read of the rail's plan or checkout configuration
+     *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
+     *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
+    whop_checkout_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
@@ -181,19 +254,38 @@ export interface GlobalSettings {
      *  the label is JSON-encoded, U+2028 and U+2029 are escaped, and the encoded text (quotes included) is cut to this length, so the logged value is bounded. JSON encoding escapes
      *  CR, LF and control characters; the route also escapes U+2028 and U+2029 (JSON leaves them raw), so the logged line is one line and its length is bounded. */
     rail_label_log_max_chars: number;
-    paddle: { api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
-    routing: PaymentRoutingSettings;
+    /** Longest route segment kept as the Sentry tag for an unknown webhook route (web/app/api/billing/webhook/[route]). A longer
+     *  segment is cut to this length. The route segment is attacker-controlled, so the cut keeps the tag bounded. */
+    route_tag_max_chars: number;
+    /** Most distinct unknown-route / unauthenticated-reject tags sent to Sentry per process (one event per tag, capped without
+     *  eviction so neither memory nor Sentry volume can grow unbounded). The console line is written on every request. */
+    unknown_route_sentry_max_tags: number;
+    paddle:{ api_base: { production: string; sandbox: string }; js_cdn_url: string; overlay: PaddleOverlaySettings };
     /** Creem TEST mode is accepted only when this is true, creem_test_database_ref is non-empty,
      *  AND new URL(SUPABASE_URL).hostname equals `${creem_test_database_ref}.supabase.co`.
      *  Production has no global.json, so this stays false there. Test-only; see creem.adapter.ts. */
     creem_accept_test_mode: boolean;
     /** Project ref of the separate test database (branch) that test-mode Creem events may write to. Empty = refuse. */
     creem_test_database_ref: string;
-    /** Explicit opt-in for sandbox checkout acceptance (sandbox checkout_mode and sandbox.* rail hosts)
-     *  on non-production runtimes. Default false (fail closed); production always refuses regardless. */
-    sandbox_checkout_enabled: boolean;
-    /** ISO 3166-1 alpha-2 buyer country codes permitted at checkout (launch: US + DC/territories). */
+    /** S2 (docs/specs/payment-environment-switches.md): sandbox sales may book. Set explicitly to true or false. No value is set in
+     *  code: DEFAULT_GLOBAL omits this key. A key absent from the settings source (and not set in env) reads as OFF, refuses the
+     *  booking, and is reported to Sentry at error level, naming the key (bookingAllowed). An invalid value is warned to the console
+     *  (faultFallback) and read as absent. Per environment: env PAYMENTS_SANDBOX_CHECKOUT_ENABLED overrides it when set. Booking also
+     *  needs the I1 identity check. */
+    sandbox_checkout_enabled?: boolean;
+    /** S3: live sales may book. Set explicitly to true or false; the founder sets it at launch (a founder decision). No value is set
+     *  in code: DEFAULT_GLOBAL omits this key. An absent key reads as OFF, refuses the booking, and is reported to Sentry at error
+     *  level, naming the key, as for S2. Env PAYMENTS_LIVE_BOOKING_ENABLED overrides it when set. Live booking does not depend on S2
+     *  or the I1 identity check. */
+    live_booking_enabled?: boolean;
+    /** I1: project ref of the sandbox database that sandbox sales may write to. Empty = refuse. Must equal the ref parsed
+     *  from SUPABASE_URL (new URL(SUPABASE_URL).hostname's first label). Env PAYMENTS_SANDBOX_DATABASE_REF overrides it when set. */
+    sandbox_database_ref: string;
+    /** ISO 3166-1 alpha-2 buyer country codes permitted at checkout while the buyer-country gate is on (launch: US + DC/territories). */
     allowed_buyer_countries: string[];
+    /** Switch for the buyer-country gate. Off (false) lets buyers from any country reach checkout. The list above is kept so the
+     *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
+    buyer_country_gate_enabled: boolean;
   };
   /** Buyer-facing storefront links, publisher name, card copy, and registry-driven asset paths. `b2c_landing_url` is the logo
    *  target on the thank-you page. `brand_name` is the publisher's name: a creator whose display name equals it is the house, and
@@ -565,6 +657,10 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     webhook_lock_refund_prefix: "lock:refund:",
     webhook_lock_fence_suffix: ":fence",
     http_timeout_ms: 5000,
+    whop_quote_max_retries: 0,
+    whop_quote_timeout_ms: 1000,
+    whop_quote_budget_reserve_ms: 1000,
+    whop_checkout_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
     review_queue_page_size: 200,
@@ -573,10 +669,13 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     checkout_router_error_retry_after_seconds: 30,
     checkout_db_retry_after_seconds: 30,
     rail_label_log_max_chars: 64,
+    route_tag_max_chars: 64,
+    unknown_route_sentry_max_tags: 256,
     creem_accept_test_mode: false,
     creem_test_database_ref: "",
-    sandbox_checkout_enabled: false,
+    sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
+    buyer_country_gate_enabled: false,
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
       js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js",
@@ -588,11 +687,6 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         order_ref_key: "order_ref",
         buyer_consent_key: "buyer_consent",
       },
-    },
-    routing: {
-      mode: "2d",
-      distribution: [{ provider: "paddle", weight: 100 }],
-      fallbacks: ["lemonsqueezy", "fastspring"],
     },
   },
   // Home target for every buyer-side logo and home link (thank-you page, checkout). Absolute, so a buyer on
@@ -943,6 +1037,14 @@ export const PAYMENTS_LIMITS = {
   http_timeout_ms: { min: 1000, max: 30000 },
   // Paddle needs an answer within 5 s; the max leaves 500 ms headroom. The default is 3000 (see GlobalSettings).
   webhook_total_budget_ms: { min: 1000, max: 4500 },
+  // SDK retries for the Whop exact-rate quote lookup; 0 keeps a failed lookup from spending the webhook budget.
+  // Held at 0 until the SDK's retry backoff is verified to honour the abort signal; a retry could otherwise run past the webhook budget.
+  whop_quote_max_retries: { min: 0, max: 0 },
+  whop_quote_timeout_ms: { min: 500, max: 2000 },
+  // Up to the whole webhook budget: a reserve at or above the budget simply skips the quote lookup.
+  whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
+  // A buyer waits on this call before the redirect, so it stays short; a failure refuses with Retry-After.
+  whop_checkout_timeout_ms: { min: 500, max: 8000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
@@ -950,6 +1052,8 @@ export const PAYMENTS_LIMITS = {
   checkout_router_error_retry_after_seconds: { min: 1, max: 600 },
   checkout_db_retry_after_seconds: { min: 1, max: 600 },
   rail_label_log_max_chars: { min: 8, max: 512 },
+  route_tag_max_chars: { min: 8, max: 512 },
+  unknown_route_sentry_max_tags: { min: 1, max: 4096 },
 } as const;
 
 function intInRange(value: unknown, min: number, max: number): value is number {
@@ -968,7 +1072,8 @@ function isCanonicalPaddleApiUrl(value: unknown, expected: string): value is str
     if (u.username || u.password || u.port || u.search || u.hash) return false;
     if (u.pathname !== "/" && u.pathname !== "") return false;
     return true;
-  } catch {
+  } catch (err) {
+    reportPaymentFault(err, { area: "settings_registry.paddle", level: "warning", tags: { path: "paddle_api_url_not_canonical" } });
     return false;
   }
 }
@@ -986,6 +1091,8 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
   "PHP", "THB", "TWD", "UAH", "RUB",
 ] as const);
 
+/** Not reported here: every caller pushes a refused value into its section's fallbacks, and faultFallback reports that once, so
+ *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
   try {
@@ -997,11 +1104,19 @@ function isHttpsUrl(value: unknown): value is string {
 }
 
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
+/**
+ * True when raw is an object and holds key, with the same `in` semantics the section loaders always used.
+ * A scalar, null or undefined raw holds no keys, so it returns false instead of throwing a TypeError.
+ */
+function hasOwn(raw: unknown, key: string): boolean {
+  return typeof raw === "object" && raw !== null && key in raw;
+}
+
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("paddle.overlay", raw, defaults);
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const candidate = raw[key];
     if (valid(candidate)) return candidate as PaddleOverlaySettings[K];
     fallbacks.push(`paddle.overlay.${key}`);
@@ -1051,6 +1166,10 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const webhookLockFenceSuffix = keyToken("webhook_lock_fence_suffix");
   const httpTimeout = num("http_timeout_ms");
   const webhookTotalBudget = num("webhook_total_budget_ms");
+  const whopQuoteMaxRetries = num("whop_quote_max_retries");
+  const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
+  const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
+  const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
   const reviewQueuePageSize = num("review_queue_page_size");
@@ -1059,6 +1178,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const checkoutRouterErrorRetryAfterSeconds = num("checkout_router_error_retry_after_seconds");
   const checkoutDbRetryAfterSeconds = num("checkout_db_retry_after_seconds");
   const railLabelLogMaxChars = num("rail_label_log_max_chars");
+  const routeTagMaxChars = num("route_tag_max_chars");
+  const unknownRouteSentryMaxTags = num("unknown_route_sentry_max_tags");
   const paddleUrl = (v: unknown, expected: string, label: string, validateAndNormalize: (x: unknown) => string | null): string => {
     const normalized = v === undefined ? null : validateAndNormalize(v);
     if (normalized !== null) return normalized;
@@ -1086,13 +1207,35 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_currencies");
     }
   }
-  let sandboxCheckoutEnabled = defaults.sandbox_checkout_enabled;
+  // No default in code: undefined until the source sets a valid boolean. bookingAllowed reads undefined as OFF and reports it.
+  let sandboxCheckoutEnabled: boolean | undefined;
   if ("sandbox_checkout_enabled" in p) {
     if (typeof p.sandbox_checkout_enabled === "boolean") {
       sandboxCheckoutEnabled = p.sandbox_checkout_enabled;
     } else {
       fallbacks.push("sandbox_checkout_enabled");
     }
+  }
+  let liveBookingEnabled: boolean | undefined;
+  if ("live_booking_enabled" in p) {
+    if (typeof p.live_booking_enabled === "boolean") {
+      liveBookingEnabled = p.live_booking_enabled;
+    } else {
+      fallbacks.push("live_booking_enabled");
+    }
+  }
+  let sandboxDatabaseRef = defaults.sandbox_database_ref;
+  if ("sandbox_database_ref" in p) {
+    if (typeof p.sandbox_database_ref === "string") {
+      sandboxDatabaseRef = p.sandbox_database_ref.trim();
+    } else {
+      fallbacks.push("sandbox_database_ref");
+    }
+  }
+  let buyerCountryGateEnabled = defaults.buyer_country_gate_enabled;
+  if (p.buyer_country_gate_enabled !== undefined) {
+    if (typeof p.buyer_country_gate_enabled === "boolean") buyerCountryGateEnabled = p.buyer_country_gate_enabled;
+    else fallbacks.push("buyer_country_gate_enabled");
   }
   let allowedBuyerCountries = defaults.allowed_buyer_countries;
   if (p.allowed_buyer_countries !== undefined) {
@@ -1105,48 +1248,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
       fallbacks.push("allowed_buyer_countries");
     }
   }
-  let routing = defaults.routing;
-  if (p.routing !== undefined) {
-    const rawRouting = p.routing as unknown as Record<string, unknown> | null;
-    const modes = new Set(["single", "distribute", "cascade", "2d"]);
-    const modeOk =
-      rawRouting &&
-      typeof rawRouting === "object" &&
-      !Array.isArray(rawRouting) &&
-      typeof rawRouting.mode === "string" &&
-      modes.has(rawRouting.mode);
-    const distOk =
-      rawRouting &&
-      Array.isArray(rawRouting.distribution) &&
-      rawRouting.distribution.length > 0 &&
-      rawRouting.distribution.every(
-        (distItem) =>
-          distItem &&
-          typeof distItem === "object" &&
-          typeof (distItem as { provider?: unknown }).provider === "string" &&
-          (distItem as { provider: string }).provider.trim() !== "" &&
-          typeof (distItem as { weight?: unknown }).weight === "number" &&
-          Number.isFinite((distItem as { weight: number }).weight) &&
-          (distItem as { weight: number }).weight >= 0,
-      );
-    const fbOk =
-      rawRouting &&
-      Array.isArray(rawRouting.fallbacks) &&
-      rawRouting.fallbacks.every((fbItem) => typeof fbItem === "string" && fbItem.trim() !== "");
-    if (modeOk && distOk && fbOk) {
-      routing = {
-        mode: rawRouting.mode as PaymentRoutingSettings["mode"],
-        distribution: (rawRouting.distribution as Array<{ provider: string; weight: number }>).map((distItem) => ({
-          provider: distItem.provider.trim(),
-          weight: distItem.weight,
-        })),
-        fallbacks: (rawRouting.fallbacks as string[]).map((fbItem) => fbItem.trim()),
-      };
-    } else {
-      fallbacks.push("routing");
-    }
-  }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid payments values for ${fallbacks.join(", ")}`);
   return {
     allowed_currencies: currencies,
     webhook_tolerance_seconds: webhookTolerance,
@@ -1157,6 +1259,10 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     webhook_lock_fence_suffix: webhookLockFenceSuffix,
     http_timeout_ms: httpTimeout,
     webhook_total_budget_ms: webhookTotalBudget,
+    whop_quote_max_retries: whopQuoteMaxRetries,
+    whop_quote_timeout_ms: whopQuoteTimeoutMs,
+    whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
+    whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
     retry_after_seconds: retryAfterSeconds,
@@ -1164,13 +1270,22 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     checkout_router_error_retry_after_seconds: checkoutRouterErrorRetryAfterSeconds,
     checkout_db_retry_after_seconds: checkoutDbRetryAfterSeconds,
     rail_label_log_max_chars: railLabelLogMaxChars,
-    paddle: { api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
-    routing,
+    route_tag_max_chars: routeTagMaxChars,
+    unknown_route_sentry_max_tags: unknownRouteSentryMaxTags,
+    paddle:{ api_base: { production: apiProduction, sandbox: apiSandbox }, js_cdn_url: jsCdn, overlay },
     creem_accept_test_mode: p.creem_accept_test_mode === true,
     creem_test_database_ref: typeof p.creem_test_database_ref === "string" ? p.creem_test_database_ref.trim() : "",
     sandbox_checkout_enabled: sandboxCheckoutEnabled,
+    live_booking_enabled: liveBookingEnabled,
+    sandbox_database_ref: sandboxDatabaseRef,
     allowed_buyer_countries: allowedBuyerCountries,
+    buyer_country_gate_enabled: buyerCountryGateEnabled,
   };
+}
+
+/** True when the buyer-country gate refuses non-listed countries. Read by the checkout route, the pay-host proxy and the checkout helper. */
+export function buyerCountryGateOn(payments: Pick<GlobalSettings["payments"], "buyer_country_gate_enabled"> = GLOBAL.payments): boolean {
+  return payments.buyer_country_gate_enabled === true;
 }
 
 export const STOREFRONT_PRODUCT_LAYOUT_LIMITS = {
@@ -1266,7 +1381,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     return defaults[key];
   };
   let browseBooksPath = defaults.browse_books_path;
-  if ("browse_books_path" in raw) {
+  if (hasOwn(raw, "browse_books_path")) {
     if (raw.browse_books_path === "/books" || isSafeBooksPrefix(raw.browse_books_path)) {
       browseBooksPath = raw.browse_books_path;
     } else {
@@ -1274,28 +1389,28 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
     }
   }
   let browseBooksEnabled = defaults.browse_books_enabled;
-  if ("browse_books_enabled" in raw) {
+  if (hasOwn(raw, "browse_books_enabled")) {
     if (typeof raw.browse_books_enabled === "boolean") browseBooksEnabled = raw.browse_books_enabled;
     else fallbacks.push("browse_books_enabled");
   }
   let hideEmptyCreatorHubs = defaults.hide_empty_creator_hubs;
-  if ("hide_empty_creator_hubs" in raw) {
+  if (hasOwn(raw, "hide_empty_creator_hubs")) {
     if (typeof raw.hide_empty_creator_hubs === "boolean") hideEmptyCreatorHubs = raw.hide_empty_creator_hubs;
     else fallbacks.push("hide_empty_creator_hubs");
   }
   let alwaysShowBuyerLegal = defaults.always_show_buyer_legal;
-  if ("always_show_buyer_legal" in raw) {
+  if (hasOwn(raw, "always_show_buyer_legal")) {
     if (typeof raw.always_show_buyer_legal === "boolean") alwaysShowBuyerLegal = raw.always_show_buyer_legal;
     else fallbacks.push("always_show_buyer_legal");
   }
   let showNonLiveSamples = defaults.show_non_live_samples;
-  if ("show_non_live_samples" in raw) {
+  if (hasOwn(raw, "show_non_live_samples")) {
     if (typeof raw.show_non_live_samples === "boolean") showNonLiveSamples = raw.show_non_live_samples;
     else fallbacks.push("show_non_live_samples");
   }
   const NON_LIVE_MODES = new Set(["gated", "sandbox", "paddle"]);
   let allowedNonLiveSampleModes = defaults.allowed_non_live_sample_modes;
-  if ("allowed_non_live_sample_modes" in raw) {
+  if (hasOwn(raw, "allowed_non_live_sample_modes")) {
     const rawModes = raw.allowed_non_live_sample_modes;
     if (
       Array.isArray(rawModes) &&
@@ -1306,8 +1421,11 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
       fallbacks.push("allowed_non_live_sample_modes");
     }
   }
-  const b2cLanding = isHttpsUrl(raw.b2c_landing_url) ? raw.b2c_landing_url : defaults.b2c_landing_url;
-  if (raw.b2c_landing_url !== undefined && !isHttpsUrl(raw.b2c_landing_url)) fallbacks.push("b2c_landing_url");
+  // Validated once, so the refused value lands in fallbacks once and faultFallback reports it once (cubic P2, PR 170).
+  const rawLanding = raw.b2c_landing_url;
+  const b2cLandingValid = typeof rawLanding === "string" && isHttpsUrl(rawLanding);
+  const b2cLanding = b2cLandingValid ? rawLanding : defaults.b2c_landing_url;
+  if (raw.b2c_landing_url !== undefined && !b2cLandingValid) fallbacks.push("b2c_landing_url");
   const brandName =
     typeof raw.brand_name === "string" && raw.brand_name.trim() !== ""
       ? raw.brand_name.trim()
@@ -1322,22 +1440,22 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   const thanksTpl = tplOk ? (raw.thanks_path_template as string) : defaults.thanks_path_template;
   if (raw.thanks_path_template !== undefined && !tplOk) fallbacks.push("thanks_path_template");
   let coversBasePath = defaults.covers_base_path;
-  if ("covers_base_path" in raw) {
+  if (hasOwn(raw, "covers_base_path")) {
     if (isSafeBooksPrefix(raw.covers_base_path)) coversBasePath = raw.covers_base_path;
     else fallbacks.push("covers_base_path");
   }
   let previewsBasePath = defaults.previews_base_path;
-  if ("previews_base_path" in raw) {
+  if (hasOwn(raw, "previews_base_path")) {
     if (isSafeBooksPrefix(raw.previews_base_path)) previewsBasePath = raw.previews_base_path;
     else fallbacks.push("previews_base_path");
   }
   let audioBasePath = defaults.audio_base_path;
-  if ("audio_base_path" in raw) {
+  if (hasOwn(raw, "audio_base_path")) {
     if (isSafeBooksPrefix(raw.audio_base_path)) audioBasePath = raw.audio_base_path;
     else fallbacks.push("audio_base_path");
   }
   let bookAssets = defaults.book_assets;
-  if ("book_assets" in raw) {
+  if (hasOwn(raw, "book_assets")) {
     if (raw.book_assets && typeof raw.book_assets === "object" && !Array.isArray(raw.book_assets)) {
       const merged: GlobalSettings["storefront"]["book_assets"] = { ...defaults.book_assets };
       for (const [slug, entry] of Object.entries(raw.book_assets as Record<string, unknown>)) {
@@ -1363,7 +1481,7 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   }
   const houseNote = strField("house_title_note");
   const productLayout = loadStorefrontProductLayout(raw.product_layout, fallbacks);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid storefront values for ${fallbacks.join(", ")}`);
   return {
     b2c_landing_url: b2cLanding,
     brand_name: brandName,
@@ -1413,7 +1531,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
   const tokens = hasStrings ? new Set((candidate as string[]).join(" ").toLowerCase().match(/\b[a-z]+\b/g) ?? []) : null;
   const usable = Boolean(tokens && required.every((term) => tokens.has(term.toLowerCase())));
   if (candidate !== undefined && !usable) {
-    warnFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
+    faultFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
   }
   return {
     fallbacks: (raw?.fallbacks as GlobalSettings["landing"]["fallbacks"] | undefined) ?? defaults.fallbacks,
@@ -1453,8 +1571,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     intInRange(raw.button_border_radius_px, 0, 100)
       ? raw.button_border_radius_px
       : (raw.button_border_radius_px !== undefined && fallbacks.push("button_border_radius_px"), defaults.button_border_radius_px);
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
-  return {
+  // Built before the report: str, httpsVal and hex push into fallbacks as they run, so faultFallback must come after them.
+  const branding: BrandCheckoutSettings = {
     version: str(raw.version, defaults.version, "version"),
     theme_mode: themeMode,
     font_family: str(raw.font_family, defaults.font_family, "font_family"),
@@ -1476,6 +1594,8 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     },
     button_border_radius_px: radius,
   };
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid branding values for ${fallbacks.join(", ")}`);
+  return branding;
 }
 
 export const VOICE_CREATOR_ALLOWED_ORIGINS = ["https://api.vcp.name"] as const;
@@ -1498,7 +1618,7 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
   const defaults = DEFAULT_GLOBAL.endpoints;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid endpoints section (expected object)");
+    faultFallback("global.json", "invalid endpoints section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -1515,10 +1635,13 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
     if (approved) voicecreatorApi = approved;
     else fallbacks.push("voicecreator_api");
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
+  // Resolved before the report, so a refused OpenRouter endpoint is in fallbacks when faultFallback runs.
+  const openrouterChat = httpsEndpoint("openrouter_chat");
+  const openrouterStt = httpsEndpoint("openrouter_stt");
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid endpoints values for ${fallbacks.join(", ")}`);
   return {
-    openrouter_chat: httpsEndpoint("openrouter_chat"),
-    openrouter_stt: httpsEndpoint("openrouter_stt"),
+    openrouter_chat: openrouterChat,
+    openrouter_stt: openrouterStt,
     voicecreator_api: voicecreatorApi,
   };
 }
@@ -1531,8 +1654,10 @@ function loadGlobal(): GlobalSettings {
  *  without a file on disk; loadGlobal is the only production caller. */
 export function loadGlobalFrom(raw: unknown): GlobalSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "missing/unreadable");
-    // Production deploys no global.json: env overrides (ADMIN_USER_IDS) must still apply.
+    // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is
+    // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
+    // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
+    registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
     return {
       ...DEFAULT_GLOBAL,
       payments: loadPaymentsSection(undefined),
@@ -1622,8 +1747,9 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
         const url = new URL(candidate);
         const bare = url.protocol === "https:" && url.origin === allowed && url.username === "" && url.password === "" && (url.pathname === "/" || url.pathname === "") && url.search === "" && url.hash === "";
         if (bare) return allowed;
-      } catch {
-        // Not a URL: falls through to the fallback below.
+      } catch (err) {
+        // A candidate that is not a URL falls through to the fallback below. It is reported, never silent (rule 11).
+        reportPaymentFault(err, { area: "settings_registry.origin", level: "warning", tags: { path: "origin_candidate_not_a_url" } });
       }
     }
     fallbacks.push(`endpoints.${key}`);
@@ -1657,7 +1783,7 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
       memory_bytes: pick(u.memory_bytes, defaults.upstash.memory_bytes, "upstash.memory_bytes", positive),
     },
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1689,11 +1815,10 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
   // A scalar admin section is reported and read as empty, so the env overrides below still apply (env wins over the file).
-  const r = sectionOverlay("admin", raw) as Partial<
-    GlobalSettings["admin"]
-  > &
-    Record<string, unknown>;
+  const r = sectionOverlay("admin", raw) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // Each refused value is reported against its real source: the env var that set it, or global.json (cubic P3, PR 175).
   const fallbacks: string[] = [];
+  const envFallbacks: string[] = [];
   let userIds = defaults.admin_user_ids;
   // Env wins over global.json (production deploys no global.json; the env is the operator's override).
   // An empty / commas-only ADMIN_USER_IDS counts as unset, so it can't silently blank a file allowlist.
@@ -1706,18 +1831,24 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
       && rawIds.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
     ) {
       userIds = rawIds.map((id) => id.toLowerCase()); // Supabase auth ids are lowercase
+    } else if (rawIds === envIds) {
+      envFallbacks.push("ADMIN_USER_IDS");
     } else {
       fallbacks.push("admin_user_ids");
     }
   }
   let pageSize = defaults.audit_log_page_size;
-  const rawSize = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
+  const sizeFromEnv = process.env.ADMIN_AUDIT_LOG_PAGE_SIZE !== undefined;
+  const rawSize = sizeFromEnv ? Number(process.env.ADMIN_AUDIT_LOG_PAGE_SIZE) : r.audit_log_page_size;
   if (intInRange(rawSize, ADMIN_LIMITS.audit_log_page_size.min, ADMIN_LIMITS.audit_log_page_size.max)) {
     pageSize = rawSize;
+  } else if (sizeFromEnv) {
+    envFallbacks.push("ADMIN_AUDIT_LOG_PAGE_SIZE");
   } else if (rawSize !== undefined) {
     fallbacks.push("audit_log_page_size");
   }
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
+  if (envFallbacks.length > 0) faultFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
 }
 
@@ -1811,7 +1942,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid delivery values for ${fallbacks.join(", ")}`);
   return out;
 }
 
@@ -1824,7 +1955,7 @@ export function loadEmailAddressSection(raw: Record<string, unknown> | undefined
     Array.isArray(domains) &&
     domains.length > 0 &&
     domains.every((d) => typeof d === "string" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d));
-  if (raw.typo_domains !== undefined && !valid) warnFallback("global.json", "invalid email_address values for typo_domains");
+  if (raw.typo_domains !== undefined && !valid) faultFallback("global.json", "invalid email_address values for typo_domains");
   return { ...base, ...raw, typo_domains: valid ? (domains as string[]) : base.typo_domains };
 }
 
@@ -1837,7 +1968,7 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
     if (!isAddr(merged[roleKey])) {
-      warnFallback("global.json", `invalid email values for ${roleKey}`);
+      faultFallback("global.json", `invalid email values for ${roleKey}`);
       merged[roleKey] = defaults[roleKey];
     } else {
       merged[roleKey] = merged[roleKey].trim();
@@ -1847,11 +1978,11 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   const rawSender = rawEmail.sender;
   const rawFrom = rawEmail.from;
   if (rawSender !== undefined && !isAddr(rawSender)) {
-    warnFallback("global.json", "invalid email values for sender");
+    faultFallback("global.json", "invalid email values for sender");
     merged.sender = defaults.sender;
   }
   if (rawFrom !== undefined && !isAddr(rawFrom)) {
-    warnFallback("global.json", "invalid email values for from");
+    faultFallback("global.json", "invalid email values for from");
     merged.from = defaults.from;
   }
   if (rawSender !== undefined && rawFrom === undefined && isAddr(merged.sender)) {
@@ -1861,20 +1992,20 @@ export function loadEmailSection(raw: Record<string, unknown> | undefined): Glob
   }
   const names = rawEmail.retryable_error_names;
   if (names !== undefined && !(Array.isArray(names) && names.length > 0 && names.every((entry) => typeof entry === "string" && entry !== "" && entry === entry.trim()))) {
-    warnFallback("global.json", "invalid email values for retryable_error_names");
+    faultFallback("global.json", "invalid email values for retryable_error_names");
     merged.retryable_error_names = DEFAULT_GLOBAL.email.retryable_error_names;
   }
   // The concurrent-request status must be a 4xx; anything else would silently never match and reclassify the outcome.
   if (!intInRange(merged.concurrent_request_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for concurrent_request_status");
+    faultFallback("global.json", "invalid email values for concurrent_request_status");
     merged.concurrent_request_status = DEFAULT_GLOBAL.email.concurrent_request_status;
   }
   if (typeof merged.concurrent_request_error_name !== "string" || merged.concurrent_request_error_name.trim() === "") {
-    warnFallback("global.json", "invalid email values for concurrent_request_error_name");
+    faultFallback("global.json", "invalid email values for concurrent_request_error_name");
     merged.concurrent_request_error_name = DEFAULT_GLOBAL.email.concurrent_request_error_name;
   }
   if (!intInRange(merged.address_rejected_status, 400, 499)) {
-    warnFallback("global.json", "invalid email values for address_rejected_status");
+    faultFallback("global.json", "invalid email values for address_rejected_status");
     merged.address_rejected_status = DEFAULT_GLOBAL.email.address_rejected_status;
   }
   return merged;
@@ -1977,7 +2108,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
       | "visibility_margin_px"
       | "resize_min_delta_px",
   ): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (intInRange(rawValue, min, max)) return rawValue;
@@ -1985,7 +2116,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const floatField = (key: "render_scale" | "max_shadow_opacity"): number => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     const { min, max } = BOOK_PREVIEW_LIMITS[key];
     if (typeof rawValue === "number" && Number.isFinite(rawValue) && rawValue >= min && rawValue <= max) return rawValue;
@@ -1993,21 +2124,21 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     return defaults[key];
   };
   const boolField = (key: "show_cover" | "use_portrait"): boolean => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "boolean") return rawValue;
     fallbacks.push(key);
     return defaults[key];
   };
   const strField = (key: "heading" | "subheading"): string => {
-    if (!(key in raw)) return defaults[key];
+    if (!hasOwn(raw, key)) return defaults[key];
     const rawValue = raw[key];
     if (typeof rawValue === "string" && rawValue.trim() !== "") return rawValue.trim();
     fallbacks.push(key);
     return defaults[key];
   };
   let pdfWorkerSrc = defaults.pdf_worker_src;
-  if ("pdf_worker_src" in raw) {
+  if (hasOwn(raw, "pdf_worker_src")) {
     if (typeof raw.pdf_worker_src === "string" && /^\/[a-z0-9/_.-]+\.mjs$/.test(raw.pdf_worker_src) && !raw.pdf_worker_src.includes("..")) {
       pdfWorkerSrc = raw.pdf_worker_src;
     } else {
@@ -2020,7 +2151,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   const maxH = Math.max(minH, intField("max_height_px"));
 
   let zoomLevels: ReadonlyArray<number> = defaults.zoom_levels;
-  if ("zoom_levels" in raw) {
+  if (hasOwn(raw, "zoom_levels")) {
     const candidate = raw.zoom_levels;
     const validZoomArray =
       Array.isArray(candidate) &&
@@ -2039,7 +2170,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let toolbarLabels: BookPreviewToolbarLabels = defaults.toolbar_labels;
-  if ("toolbar_labels" in raw) {
+  if (hasOwn(raw, "toolbar_labels")) {
     const tlRaw = raw.toolbar_labels;
     if (tlRaw && typeof tlRaw === "object" && !Array.isArray(tlRaw)) {
       const rec = tlRaw as Record<string, unknown>;
@@ -2067,7 +2198,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let readAloud: BookPreviewReadAloudSettings = defaults.read_aloud;
-  if ("read_aloud" in raw) {
+  if (hasOwn(raw, "read_aloud")) {
     const raRaw = raw.read_aloud;
     if (raRaw && typeof raRaw === "object" && !Array.isArray(raRaw)) {
       const rec = raRaw as Record<string, unknown>;
@@ -2207,7 +2338,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
   }
 
   let textStructure: BookPreviewTextStructureSettings = defaults.text_structure;
-  if ("text_structure" in raw) {
+  if (hasOwn(raw, "text_structure")) {
     const tsRaw = raw.text_structure;
     if (tsRaw && typeof tsRaw === "object" && !Array.isArray(tsRaw)) {
       const rec = tsRaw as Record<string, unknown>;
@@ -2347,7 +2478,7 @@ export function loadBookPreviewSection(raw: Record<string, unknown> | undefined)
     }
   }
 
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid book_preview values for ${fallbacks.join(", ")}`);
   return {
     pdf_worker_src: pdfWorkerSrc,
     render_scale: floatField("render_scale"),
@@ -2397,6 +2528,148 @@ export function isMoneyPath(): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Booking switches (docs/specs/payment-environment-switches.md). Explicit values, fail closed. No value for either switch is set in
+// code (DEFAULT_GLOBAL omits both keys). Nothing is inferred from VERCEL_ENV, NODE_ENV or the host name. Per environment: an env var
+// wins when set (Vercel sets env per environment); otherwise the global.json value. A switch that is unset in env and absent from the
+// settings source reads as OFF, refuses the booking, and is reported to Sentry at error level, naming the key (bookingAllowed).
+// ---------------------------------------------------------------------------
+export const BOOKING_ENV_VARS = {
+  sandboxCheckoutEnabled: "PAYMENTS_SANDBOX_CHECKOUT_ENABLED",
+  liveBookingEnabled: "PAYMENTS_LIVE_BOOKING_ENABLED",
+  sandboxDatabaseRef: "PAYMENTS_SANDBOX_DATABASE_REF",
+} as const;
+
+export type BookingMode = "sandbox" | "live";
+
+export interface BookingSwitches {
+  sandboxCheckoutEnabled: boolean;
+  liveBookingEnabled: boolean;
+  sandboxDatabaseRef: string;
+}
+
+/** The registry key behind each booking switch. */
+export type BookingKey = "sandbox_checkout_enabled" | "live_booking_enabled";
+
+function bookingBoolean(envName: string, fromRegistry: boolean | undefined): boolean {
+  const raw = process.env[envName];
+  // An absent registry value (undefined) reads as OFF. The refusal is reported at the seam (absentBookingKey), not here.
+  if (raw === undefined || raw === "") return fromRegistry === true;
+  // Exact match, as the spec says: " true", "TRUE" and "1" are configuration faults, not accepted values.
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  // Refuse (off), and report to the console and Sentry. A fault is never accepted, and never silently ignored.
+  reportPaymentFault(new Error(`${envName} must be exactly "true" or "false" (got an invalid value); booking switch treated as off`), {
+    area: "settings_registry.booking",
+    level: "error",
+    tags: { path: "booking_env_invalid", env: envName },
+  });
+  return false;
+}
+
+/** Resolved switch values for this runtime. `payments` defaults to the registry section so callers and tests share one source. */
+export function resolveBookingSwitches(
+  payments: Pick<GlobalSettings["payments"], "sandbox_checkout_enabled" | "live_booking_enabled" | "sandbox_database_ref"> = GLOBAL.payments,
+): BookingSwitches {
+  const envRef = process.env[BOOKING_ENV_VARS.sandboxDatabaseRef];
+  const registryRef = (payments.sandbox_database_ref ?? "").trim();
+  return {
+    sandboxCheckoutEnabled: bookingBoolean(BOOKING_ENV_VARS.sandboxCheckoutEnabled, payments.sandbox_checkout_enabled),
+    liveBookingEnabled: bookingBoolean(BOOKING_ENV_VARS.liveBookingEnabled, payments.live_booking_enabled),
+    sandboxDatabaseRef: envRef !== undefined && envRef !== "" ? envRef : registryRef,
+  };
+}
+
+/**
+ * The registry key behind the switch a booking mode reads, when neither its env var nor the settings source sets it (so the switch
+ * reads as OFF). Null when the switch has a value, or for a mode that has no switch. The refusal seam calls this to decide whether
+ * its one Sentry event names the absent key (reportAbsentBookingKey) or the ordinary switch-off refusal.
+ */
+export function absentBookingKey(mode: string | null | undefined, payments: Pick<GlobalSettings["payments"], BookingKey> = GLOBAL.payments): BookingKey | null {
+  const isSandbox = mode === "sandbox";
+  if (!isSandbox && mode !== "live") return null;
+  const envName = isSandbox ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const key: BookingKey = isSandbox ? "sandbox_checkout_enabled" : "live_booking_enabled";
+  const raw = process.env[envName];
+  if (raw !== undefined && raw !== "") return null;
+  return payments[key] === undefined ? key : null;
+}
+
+/**
+ * The env var behind a booking mode's switch when it holds a value other than exactly "true" or "false". Null when it is unset,
+ * valid, or for a mode with no switch. resolveBookingSwitches has already reported that value (booking_env_invalid, error level),
+ * so the refusal seam calls this to send no second event for the same refused checkout (cubic P2, PR 170).
+ */
+export function invalidBookingEnv(mode: string | null | undefined): string | null {
+  if (mode !== "sandbox" && mode !== "live") return null;
+  const envName = mode === "sandbox" ? BOOKING_ENV_VARS.sandboxCheckoutEnabled : BOOKING_ENV_VARS.liveBookingEnabled;
+  const raw = process.env[envName];
+  if (raw === undefined || raw === "" || raw === "true" || raw === "false") return null;
+  return envName;
+}
+
+/** The one Sentry event for a refused booking whose switch key is absent: error level, naming the key. Call it only at the seam
+ *  that refuses the booking, and only when absentBookingKey returned the key, so one refusal is one event. */
+export function reportAbsentBookingKey(key: BookingKey): void {
+  reportPaymentFault(new Error(`payments.${key} is absent from the settings source and its env var is unset; the booking switch is treated as off and the booking is refused`), {
+    area: "settings_registry.booking",
+    level: "error",
+    tags: { path: "booking_key_absent", key: `payments.${key}` },
+  });
+}
+
+/** I1: true only when SUPABASE_URL is exactly the registered sandbox database (`<ref>.supabase.co`). Empty ref or a missing or
+ *  invalid URL refuses. Same exact-host shape as the Creem test-database check (creem_test_database_ref). */
+/** The production Supabase project ref. Sandbox never books against it, whatever I1 is configured to. This is the one universal
+ *  refusal that replaces the deployment-level guard (ADR-0078 Decision 5b (PR #180)). It is a constant, so a misconfigured I1 cannot open it. */
+export const PRODUCTION_SUPABASE_REF = "hywqftbcjhfjegypzpzd";
+
+export function sandboxDatabaseMatches(ref: string): boolean {
+  const expected = ref.trim();
+  if (expected === "") return false;
+  if (expected === PRODUCTION_SUPABASE_REF) return false;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  if (!supabaseUrl) return false;
+  try {
+    // https only, with no port and no userinfo: the service key must never travel in cleartext or to a look-alike authority.
+    const u = new URL(supabaseUrl);
+    if (u.hostname === `${PRODUCTION_SUPABASE_REF}.supabase.co`) return false;
+    return u.protocol === "https:" && u.port === "" && u.username === "" && u.password === "" && u.hostname === `${expected}.supabase.co`;
+  } catch (err) {
+    // Not reported here: the refused booking is reported once at the seam that refuses it, so one refusal is one Sentry event
+    // (cubic P2, PR 170). That seam names this cause through supabaseUrlInvalid (cubic P2, PR 175).
+    console.warn(`[settings_registry.booking] SUPABASE_URL is not a valid URL; the sandbox database check refuses (${err instanceof Error ? err.name : "unknown"})`);
+    return false;
+  }
+}
+
+/** True when SUPABASE_URL is set but is not a parseable URL. The refusal seams use it to report that cause by name, at error
+ *  level, in place of the generic switch-off event, so an operator is pointed at the URL and not at the switch. */
+export function supabaseUrlInvalid(): boolean {
+  const v = process.env.SUPABASE_URL;
+  return typeof v === "string" && v !== "" && !URL.canParse(v);
+}
+
+/** Which sandbox condition refused, for the refusal seam's Sentry path: S2 off, no registered sandbox database ref, or an I1
+ *  mismatch (including the production ref). Null when sandbox booking is allowed. Checked in bookingAllowed's order. */
+export type SandboxRefusalCause = "sandbox_booking_off" | "sandbox_database_unset" | "sandbox_database_production" | "sandbox_database_mismatch";
+export function sandboxRefusalCause(switches: BookingSwitches = resolveBookingSwitches()): SandboxRefusalCause | null {
+  if (!switches.sandboxCheckoutEnabled) return "sandbox_booking_off";
+  if (switches.sandboxDatabaseRef.trim() === "") return "sandbox_database_unset";
+  if (switches.sandboxDatabaseRef.trim() === PRODUCTION_SUPABASE_REF) return "sandbox_database_production";
+  if (!sandboxDatabaseMatches(switches.sandboxDatabaseRef)) return "sandbox_database_mismatch";
+  return null;
+}
+
+/** The single booking rule (ADR-0078). Unknown or missing mode refuses. Sandbox needs S2 and I1 and a database that is not the
+ *  production ref. Mode is never inferred from the deployment. Live needs S3 only. */
+export function bookingAllowed(mode: string | null | undefined, switches: BookingSwitches = resolveBookingSwitches()): boolean {
+  // Pure: no event is sent from here. The refusal seam reports, once (absentBookingKey and reportAbsentBookingKey).
+  if (mode === "sandbox") return switches.sandboxCheckoutEnabled && sandboxDatabaseMatches(switches.sandboxDatabaseRef);
+  if (mode === "live") return switches.liveBookingEnabled;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // providers.json — payment providers (route tokens, signature, events, secrets)
 // ---------------------------------------------------------------------------
 export interface PaymentProviderSetting {
@@ -2412,8 +2685,11 @@ export interface PaymentProviderSetting {
   live_gate?: string | null;
   checkout_param?: string;
   secret_env?: string;
+  api_key_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
+  /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
+  provider_mode?: "live" | "sandbox";
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;
   status?: string;
@@ -2506,7 +2782,9 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     },
   },
   paddle: {
-    enabled: true,
+    // Off until its own KYC clears (WAP first). Its route is "paddle". Its redirect link prefills the buyer email (user_email, below); it
+    // documents no consent parameter, so a consent given on a Paddle redirect is not carried.
+    enabled: false,
     display_name: "Paddle.com",
     route: "paddle",
     signature_header: "paddle-signature",
@@ -2529,6 +2807,50 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
       currency: "data.currency_code",
       ts_epoch_s: "data.changed_at",
       email: "data.custom_data.email",
+    },
+  },
+  whop: {
+    // Phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
+    // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
+    enabled: true,
+    route: "whop",
+    signature_header: "webhook-signature",
+    signature_scheme: "standard-webhooks: webhook-id, webhook-timestamp, webhook-signature (v1 HMAC-SHA256, base64, over id.timestamp.raw body); secret ws_ passed verbatim",
+    sale_event: "payment.succeeded",
+    // Refund notices the Whop route claims and refuses for manual review (never applied automatically).
+    refund_events: ["refund.created", "refund.updated"],
+    secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
+    api_key_env: "WHOP_SANDBOX_API_KEY",
+    base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
+    // This entry is the sandbox rail. The Whop adapter accepts both provider modes; live is gated by the product checkout_mode match
+    // and the booking switch, not by the adapter. Going live needs the founder's go (plan B).
+    provider_mode: "sandbox",
+    // The merchant-of-record line a buyer reads on checkout.
+    display_name: "Whop",
+    // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
+    // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
+    field_map: {
+      sale_id: "data.id",
+      // Sale amount is net pre-tax revenue = total minus tax, as whop.adapter.ts books it: Whop collects and remits VAT as merchant of record, so tax is not revenue.
+      // Settlement currency must be USD on subtotal and total. presentment_* is the buyer's own currency (any ISO 4217 code).
+      subtotal_amount: "data.subtotal.amount",
+      subtotal_currency: "data.subtotal.currency",
+      total_amount: "data.total.amount",
+      total_currency: "data.total.currency",
+      total_decimals: "data.total.decimals",
+      usd_total_amount: "data.usd_total.amount",
+      tax_amount: "data.tax_amount.amount",
+      tax_currency: "data.tax_amount.currency",
+      tax_behavior: "data.tax_behavior",
+      presentment_total_amount: "data.presentment_total.amount",
+      presentment_total_currency: "data.presentment_total.currency",
+      presentment_total_decimals: "data.presentment_total.decimals",
+      presentment_tax_amount: "data.presentment_tax_amount.amount",
+      billing_country: "data.billing_address.country",
+      paid_at: "data.paid_at",
+      quote_id: "data.quote_id",
+      email: "data.customer_email",
+      product_id: "data.product_id",
     },
   },
   fastspring: {
@@ -2601,8 +2923,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   creem: {
     display_name: "Creem",
-    // Defined so the registry knows Creem, but off until the founder approves it as a launch rail (Paddle-only launch).
-    // Production has no providers.json, so this entry is the only switch; flip it to route Creem checkout and webhooks.
+    // Defined so the registry knows Creem. Off until the founder approves it as a launch rail (routing.ts sets it off).
+    // ON only when this entry says enabled true in providers.json AND payments/config/routing.ts switches it on. Change both.
     enabled: false,
     route: "creem",
     signature_header: "creem-signature",
@@ -2661,23 +2983,37 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
 } satisfies Record<string, PaymentProviderSetting>;
 
-/** Every provider in the inline defaults, switched off. Used when providers.json exists but cannot be used. */
+/** Every provider in the inline defaults, switched off. Used when providers.json is missing or cannot be used. */
 export function allProvidersOff(): Record<string, PaymentProviderSetting> {
   return Object.fromEntries(Object.entries(DEFAULT_PAYMENT_PROVIDERS).map(([name, s]) => [name, { ...s, enabled: false }]));
 }
 
-/** Normalises a providers.json "payments" map. A missing or non-boolean `enabled` is OFF, with a warning, and a
- *  non-object entry is dropped. A provider absent from the file is not registered, so it is off too. */
+// Providers whose providers.json entry is malformed. They are forced OFF by applyLaunchSwitches, whatever the routing config says
+// (fail closed: a malformed entry must never switch a provider on). Cleared at the start of loadPaymentProviders, not by
+// parsePaymentProviders, so direct calls to the exported parser accumulate into the same set.
+const malformedProviders = new Set<string>();
+
+/** Normalises a providers.json "payments" map. A non-object entry is reported and dropped (it is not in the output). A
+ *  non-boolean `enabled` is reported, and the entry is forced OFF (see malformedProviders); applyLaunchSwitches then decides
+ *  the catalogue result. This function adds no provider the file lacks: applyLaunchSwitches forces an absent catalogue
+ *  provider OFF (entry_absent).
+ */
 export function parsePaymentProviders(payments: Record<string, unknown>): Record<string, PaymentProviderSetting> {
   const out: Record<string, PaymentProviderSetting> = {};
   for (const [name, value] of Object.entries(payments)) {
+    if (name === "__proto__") {
+      registryFault("providers.json has a __proto__ key — ignored (fail closed)", "error", "entry_proto_key", providerLabel(name));
+      continue;
+    }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      console.error(`[settings-registry] providers.json '${name}' is not an object — dropped (off)`);
+      malformedProviders.add(name);
+      registryFault(`providers.json '${providerLabel(name)}' is not an object — it is OFF (fail closed)`, "error", "entry_not_object", providerLabel(name));
       continue;
     }
     const setting = value as PaymentProviderSetting;
     if (typeof setting.enabled !== "boolean") {
-      console.error(`[settings-registry] providers.json '${name}.enabled' is missing or not a boolean — '${name}' is OFF (fail closed)`);
+      malformedProviders.add(name);
+      registryFault(`providers.json '${providerLabel(name)}.enabled' is missing or not a boolean — it is OFF (fail closed)`, "error", "enabled_not_boolean", providerLabel(name));
       out[name] = { ...setting, enabled: false };
     } else {
       out[name] = setting;
@@ -2686,28 +3022,206 @@ export function parsePaymentProviders(payments: Record<string, unknown>): Record
   return out;
 }
 
+const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** A provider name taken from providers.json is file content. A name that is not a safe identifier is reported by length only,
+ *  so a secret written as a key never reaches a message or a Sentry tag. */
+function providerLabel(name: string): string {
+  return SAFE_COLUMN_RE.test(name) ? name : `(non-identifier provider name, length ${name.length})`;
+}
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// Own-property lookup: a provider name such as "constructor" must not read Object.prototype.
+function ownOf<T>(obj: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+const kindOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+
+// Overlays a providers.json entry on its catalogue descriptor, merging nested objects key by key. These rules are the
+// registry's own; they deliberately differ from JSON Merge Patch (RFC 7396), where null deletes a member. Here:
+// - a key the file omits, or sets to null, keeps the catalogue value; when the catalogue value is non-null it is collected as inherited;
+// - a value whose kind (string, number, boolean, array, object) differs from a non-null catalogue value is rejected;
+// - a value for a catalogue-null field must be a string;
+// - a key the catalogue does not define is rejected, so a typo is never a silent no-op.
+// Rejected and inherited keys are collected so the caller reports them.
+function overlayDescriptor(
+  base: Record<string, unknown>,
+  file: Record<string, unknown>,
+  path: string,
+  inherited: string[],
+  rejected: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const key of Object.keys(base)) {
+    const at = path ? `${path}.${key}` : key;
+    const v = file[key];
+    // A catalogue null inherited by a missing file key is not a lost setting (the catalogue has no value there), so it is not
+    // reported. Without this, every providers.json entry that omits a catalogue-null field would warn on that field.
+    if ((v === undefined || v === null) && base[key] !== null && base[key] !== undefined) inherited.push(at);
+  }
+  for (const [key, v] of Object.entries(file)) {
+    const at = path ? `${path}.${key}` : key;
+    if (!Object.prototype.hasOwnProperty.call(base, key)) {
+      // A key that is not a safe identifier is reported by length only: a key is file content, so a secret written as a key is not echoed.
+      const label = SAFE_COLUMN_RE.test(key) ? at : `${path ? `${path}.` : ""}(non-identifier key, length ${key.length})`;
+      rejected.push(`${label} (not a field the catalogue defines)`);
+      continue;
+    }
+    if (v === undefined || v === null) continue;
+    const b = base[key];
+    if (isPlainObject(v) && isPlainObject(b)) {
+      out[key] = overlayDescriptor(b, v, at, inherited, rejected);
+      continue;
+    }
+    // A non-null catalogue value fixes the kind (string, number, boolean, array, object). A catalogue-null field accepts only a
+    // string. Objects merge key by key, and a key the catalogue does not define is rejected.
+    // A base URL is a URL: a non-HTTPS or malformed value is rejected, so a cleartext base URL is rejected.
+    if ((at === "base_urls" || at.startsWith("base_urls.")) && !isHttpsUrl(v)) {
+      rejected.push(at);
+      continue;
+    }
+    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    if (!accepted) {
+      rejected.push(at);
+      continue;
+    }
+    out[key] = v;
+  }
+  return out;
+}
+
+// Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
+// Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
+function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
+  reportPaymentFault(new Error(message), {
+    area: "settings_registry.providers",
+    level,
+    tags: { path, ...(provider ? { provider } : {}) },
+  });
+}
+
+// A provider is ON only when BOTH providers.json and the tracked routing config (payments/config/routing.ts) say ON (fail closed).
+// A providers.json enabled:false keeps a routing-on provider OFF, and a routing-off provider stays OFF whatever the file says. A
+// disagreement is reported (switch_disagrees) and the result is OFF. A malformed entry is OFF (see malformedProviders). A provider
+// with no providers.json entry is OFF, because the file does not say ON (reported as entry_absent). A provider with no switch is OFF, and reported.
+function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Record<string, PaymentProviderSetting> {
+  const catalogue = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
+  const out: Record<string, PaymentProviderSetting> = { ...map };
+  // Catalogue providers the file leaves out. Reported once, after the loop, as a single fault.
+  const absent: string[] = [];
+  // Every catalogue provider is visited too, so a catalogue provider with no switch is reported (switch_missing). A file-only entry
+  // with no descriptor is deleted (not applied) and reported (descriptor_missing).
+  for (const name of Array.from(new Set([...Object.keys(map), ...Object.keys(PAYMENT_PROVIDER_SWITCHES), ...Object.keys(catalogue)]))) {
+    const sw = ownOf(PAYMENT_PROVIDER_SWITCHES, name);
+    // Capabilities default to the catalogue. A providers.json entry overrides the fields it sets (nested objects merge key by
+    // key). A non-null catalogue field the file omits or nulls keeps its catalogue value and is reported; a wrong-typed value is rejected and
+    // reported. The on/off value is ON only when the providers.json enabled flag and the routing switch are both true (see the rule above).
+    const fileEntry = ownOf(map, name);
+    const catalogueEntry = ownOf(catalogue, name);
+    const inherited: string[] = [];
+    const rejected: string[] = [];
+    let base: PaymentProviderSetting | undefined;
+    if (fileEntry && catalogueEntry) {
+      base = overlayDescriptor(
+        catalogueEntry as unknown as Record<string, unknown>,
+        fileEntry as unknown as Record<string, unknown>,
+        "",
+        inherited,
+        rejected,
+      ) as unknown as PaymentProviderSetting;
+    } else if (fileEntry) {
+      // Without a catalogue descriptor no field can be checked, so the entry is not applied at all (fail closed).
+      registryFault(`providers.json '${providerLabel(name)}' has no catalogue descriptor — not applied`, "error", "descriptor_missing", providerLabel(name));
+      delete out[name];
+      base = undefined;
+    } else {
+      // The file is present but leaves this provider out: its descriptor comes from the catalogue. Reported, not silent.
+      // A malformed entry is reported as such (entry_not_object or enabled_not_boolean), not as absent.
+      if (catalogueEntry && !malformedProviders.has(name)) absent.push(name);
+      base = catalogueEntry ? { ...catalogueEntry } : undefined;
+    }
+    if (base) {
+      const pc = base.product_id_column;
+      if (typeof pc === "string" && !SAFE_COLUMN_RE.test(pc)) {
+        registryFault(`providers.json '${providerLabel(name)}.product_id_column' is not a safe column name (length ${pc.length}) — catalogue value kept`, "error", "product_id_column_invalid", providerLabel(name));
+        base = { ...base, product_id_column: catalogueEntry?.product_id_column ?? null };
+      }
+      const extra = base.extra_product_id_columns ?? [];
+      const badExtra = extra.filter((c) => !(typeof c === "string" && SAFE_COLUMN_RE.test(c)));
+      if (badExtra.length > 0) {
+        registryFault(`providers.json '${providerLabel(name)}.extra_product_id_columns' has ${badExtra.length} unsafe name(s) (dropped; values not reported)`, "error", "extra_column_invalid", providerLabel(name));
+        base = { ...base, extra_product_id_columns: extra.filter((c) => typeof c === "string" && SAFE_COLUMN_RE.test(c)) };
+      }
+      if (typeof base.display_name === "string" && base.display_name.trim() === "") {
+        registryFault(`providers.json '${providerLabel(name)}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", providerLabel(name));
+        base = { ...base, display_name: catalogueEntry?.display_name };
+      }
+    }
+    if (rejected.length > 0) {
+      registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
+    }
+    if (!sw) {
+      registryFault(`provider '${providerLabel(name)}' has no switch in payments/config/routing.ts — OFF (fail closed)`, "error", "switch_missing", providerLabel(name));
+      if (base) out[name] = { ...base, enabled: false };
+      else delete out[name];
+      continue;
+    }
+    if (!base) {
+      registryFault(`provider '${providerLabel(name)}' has a switch but no descriptor — OFF (fail closed)`, "error", "descriptor_missing", providerLabel(name));
+      delete out[name];
+      continue;
+    }
+    // A malformed entry was already reported and is OFF below; its enabled value is not compared again (cubic P2, PR 170).
+    if (fileEntry && !malformedProviders.has(name) && fileEntry.enabled !== sw.enabled) {
+      registryFault(
+        `providers.json '${providerLabel(name)}.enabled' (${String(fileEntry.enabled)}) disagrees with payments/config/routing.ts (${sw.enabled}) — a provider is ON only when both say ON, so it is OFF`,
+        "error",
+        "switch_disagrees",
+        providerLabel(name),
+      );
+    }
+    // ON only when the file entry says ON and the routing config says ON. A provider with no file entry does not say ON, so it is
+    // OFF (fail closed). A malformed entry is OFF whatever the routing config says.
+    const fileSaysOn = fileEntry !== undefined && fileEntry.enabled === true;
+    // The malformed check is defence in depth: parsePaymentProviders already makes a malformed entry's enabled flag false.
+    const on = !malformedProviders.has(name) && fileSaysOn && sw.enabled === true;
+    out[name] = { ...base, enabled: on };
+    // Reported only for an ON provider: an inherited catalogue field matters where a rail takes money. Reporting every OFF provider's
+    // omitted fields on every cold start was noise, and it buried the reports that need action.
+    if (on && inherited.length > 0) {
+      registryFault(`providers.json '${providerLabel(name)}' omits or nulls catalogue fields: ${inherited.join(", ")}`, "warning", "catalogue_field_inherited", providerLabel(name));
+    }
+  }
+  if (absent.length > 0) {
+    registryFault(`providers.json has no entry for ${absent.length} provider(s) (${absent.join(", ")}) — the catalogue descriptor is used, and they are OFF (no file entry)`, missingSettingsLevel(), "entry_absent");
+  }
+  return out;
+}
+
 function loadPaymentProviders(): Record<string, PaymentProviderSetting> {
+  malformedProviders.clear();
   const read = readRegistryResult("providers.json");
   if (read.kind === "missing") {
-    warnFallback("providers.json", "missing");
-    return DEFAULT_PAYMENT_PROVIDERS;
+    // A missing providers.json turns every provider OFF in every environment (fail closed). The catalogue is not a stand-in for the
+    // file: no provider is ON without an entry that says ON. The fault is an error in production and a warning elsewhere.
+    registryFault("providers.json is missing: ALL providers OFF (fail closed)", missingSettingsLevel(), "file_missing");
+    return allProvidersOff();
   }
   if (read.kind === "invalid") {
-    console.error("[settings-registry] providers.json exists but cannot be used — ALL providers OFF (fail closed)");
+    registryFault("providers.json exists but cannot be used — ALL providers OFF (fail closed)", "error", "file_invalid");
     return allProvidersOff();
   }
   const payments = read.data["payments"];
   if (!payments || typeof payments !== "object" || Array.isArray(payments)) {
-    console.error("[settings-registry] providers.json has no usable 'payments' section — ALL providers OFF (fail closed)");
+    registryFault("providers.json has no usable 'payments' section — ALL providers OFF (fail closed)", "error", "payments_section_missing");
     return allProvidersOff();
   }
-  return parsePaymentProviders(payments as Record<string, unknown>);
+  return applyLaunchSwitches(parsePaymentProviders(payments as Record<string, unknown>));
 }
 
 export const PAYMENT_PROVIDERS: Record<string, PaymentProviderSetting> = loadPaymentProviders();
 
 export function paymentProviderSetting(name: string): PaymentProviderSetting | undefined {
-  return PAYMENT_PROVIDERS[name];
+  return ownOf(PAYMENT_PROVIDERS, name);
 }
 
 /** Buyer-facing processor name for the Merchant of Record line on checkout (registry display_name, falling back to default or key). */
@@ -2716,8 +3230,6 @@ export function paymentProviderDisplayName(name: string): string {
   const raw = paymentProviderSetting(name)?.display_name ?? defaults[name]?.display_name;
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : name;
 }
-
-const SAFE_COLUMN_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */
 export function paymentProviderProductIdColumn(name: string): string | null {
@@ -2760,7 +3272,7 @@ export function readProviderField(payload: unknown, provider: string, fieldKey: 
 
 /** True only for a provider that is defined AND switched on. Use this for anything that takes or routes a sale. */
 export function isEnabledPaymentProvider(name: string): boolean {
-  return isRegisteredPaymentProvider(name) && PAYMENT_PROVIDERS[name]?.enabled === true;
+  return isRegisteredPaymentProvider(name) && ownOf(PAYMENT_PROVIDERS, name)?.enabled === true;
 }
 
 export function isRegisteredPaymentProvider(name: string): boolean {
@@ -2890,7 +3402,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
   const defaults = DEFAULT_GLOBAL.voice_narration;
   if (raw === undefined) return defaults;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    warnFallback("global.json", "invalid voice_narration section (expected object)");
+    faultFallback("global.json", "invalid voice_narration section (expected object)");
     return defaults;
   }
   const rec = raw as Record<string, unknown>;
@@ -2986,7 +3498,7 @@ export function loadVoiceNarrationSection(raw: unknown): VoiceNarrationSettings 
     max_poll_attempts: numField("max_poll_attempts", true),
     request_timeout_ms: numField("request_timeout_ms", true),
   };
-  if (fallbacks.length > 0) warnFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid voice_narration values for ${fallbacks.join(", ")}`);
   return out;
 }
 

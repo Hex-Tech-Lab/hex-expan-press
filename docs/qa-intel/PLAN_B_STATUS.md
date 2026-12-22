@@ -18,4 +18,4 @@ Adoption status for other projects is tracked outside this repository.
 
 ## Next step
 
-Option C, the standalone repository, is parked. See `SPINOFF_PLAN.md`. It starts only after plan B is stable and two projects consume the vendored copy.
+Option C, the standalone repository, is parked. The spin-off plan is kept in the private repo (hex-expan-private, moved-from-public/docs/qa-intel/SPINOFF_PLAN.md). It starts only after plan B is stable and two projects consume the vendored copy.

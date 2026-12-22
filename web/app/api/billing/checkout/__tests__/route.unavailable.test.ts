@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { launchedLiveSwitch } from "./support/live_switch";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
@@ -38,7 +39,7 @@ vi.mock("../../../../../../payments/src/supabase_admin", () => ({
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
-  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("paddle") },
+  MatrixRouter: { getNextProvider: vi.fn().mockResolvedValue("whop") },
 }));
 
 const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -49,7 +50,7 @@ const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`
 function makeAdminClient(
   checkoutMode = "live",
   rails: Array<{ provider: string; weight: number; checkout_url: string; active: boolean }> = [
-    { provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true },
+    { provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true },
   ],
 ) {
   const consents = [
@@ -92,12 +93,14 @@ function makeAdminClient(
   };
 }
 
+launchedLiveSwitch();
+
 describe("billing/checkout unavailable rail + staging runtime guards", () => {
   beforeEach(() => {
     adminModule.mockAdminClient = makeAdminClient();
     registryOverride.sandboxCheckoutEnabled = undefined;
     vi.mocked(MatrixRouter.getNextProvider).mockReset();
-    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("paddle");
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
   });
 
   afterEach(() => {
@@ -133,12 +136,12 @@ describe("billing/checkout unavailable rail + staging runtime guards", () => {
     }
   });
 
-  it("isNonProductionRuntime returns false for VERCEL_ENV=\"staging\" — refuses sandbox checkout_mode with 403", async () => {
+  it("bookingAllowed refuses sandbox on VERCEL_ENV=\"staging\" (production by the guard) — refuses sandbox checkout_mode with 403", async () => {
     vi.stubEnv("VERCEL_ENV", "staging");
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;
     adminModule.mockAdminClient = makeAdminClient("sandbox", [
-      { provider: "paddle", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true },
+      { provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true },
     ]);
 
     const res = await GET(new NextRequest(CHECKOUT_URL));
@@ -146,12 +149,12 @@ describe("billing/checkout unavailable rail + staging runtime guards", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("isNonProductionRuntime returns false for VERCEL_ENV=\"staging\" — rejects sandbox rail URL with 500 even when sandbox_checkout_enabled=true", async () => {
+  it("bookingAllowed refuses sandbox on VERCEL_ENV=\"staging\" (production by the guard) — rejects sandbox rail URL with 500 even when sandbox_checkout_enabled=true", async () => {
     vi.stubEnv("VERCEL_ENV", "staging");
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;
     adminModule.mockAdminClient = makeAdminClient("live", [
-      { provider: "paddle", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true },
+      { provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true },
     ]);
 
     const res = await GET(new NextRequest(CHECKOUT_URL));

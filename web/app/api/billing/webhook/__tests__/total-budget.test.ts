@@ -2,6 +2,7 @@
 // Retry-After inside the budget, with the sale already booked. A fast receipt is answered 200. A held 503 audit cannot push
 // the answer past the budget. The registry budget is set to a short test value so the test stays fast.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { bookingSwitchesOn } from "../../../../../../src/use_cases/billing/__tests__/support/booking_switches";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
@@ -92,6 +93,8 @@ const POST = createWebhookHandler(() => [signedFixtureAdapter as never]);
 
 const call = (body: string) =>
   POST(new Request("https://expanpress.com/api/billing/webhook", { method: "POST", body, headers: { "x-fixture-signature": sign(body) } }) as unknown as NextRequest);
+
+bookingSwitchesOn();
 
 describe("webhook total budget (payments.webhook_total_budget_ms)", () => {
   beforeEach(() => {

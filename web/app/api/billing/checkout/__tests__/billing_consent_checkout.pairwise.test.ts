@@ -1,8 +1,8 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (45 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (50 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
-// Test world only: creem is routable here through an override of isEnabledPaymentProvider. Production settings keep creem off.
+// Test world only: whop, paddle and creem are routable here; creem through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -22,6 +22,7 @@ import {
   PID,
   RELEASE_SHA,
   SANDBOX_RAIL_URL,
+  WHOP_CONSENT_CHECKOUT_URL,
   expectedOutcome,
   expectedPortalKey,
   parseRows,
@@ -34,20 +35,52 @@ const adminModule = vi.hoisted(() => ({
 
 const registryOverride = vi.hoisted(() => ({
   sandboxCheckoutEnabled: undefined as boolean | undefined,
+  // The buyer-country gate switch (default off, Founder 2026-12-17). These rows assert the gate on.
+  buyerCountryGateEnabled: true as boolean,
 }));
+
+// The Whop consent checkout (F-1) would call Whop; here it answers a fixed purchase URL (the oracle's WHOP_CONSENT_CHECKOUT_URL).
+vi.mock("../../../../../../src/adapters/payments/whop_checkout", async () => {
+  const { WHOP_CONSENT_CHECKOUT_URL: url } = await import("./billing_consent_checkout.oracle");
+  return { createWhopConsentCheckout: vi.fn(async () => ({ ok: true, url, planId: "plan_pairwise" })) };
+});
+
+// Spy on the fault reporter so the consent_not_carried report (route: buyer consent given on a rail whose link cannot carry it) is observable.
+const faultReporter = vi.hoisted(() => ({ reportPaymentFault: vi.fn() }));
+
+vi.mock("../../../../../../payments/src/fault_reporter", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/fault_reporter")>();
+  return { ...actual, reportPaymentFault: faultReporter.reportPaymentFault };
+});
+
+// Test world only: the routed provider (testRouting.provider) is the single primary in the routing config and is enabled in the
+// registry; production config is unchanged. See support/test_routing.ts.
+vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
+  const { testRoutingConfig } = await import("./support/test_routing");
+  return testRoutingConfig(actual);
+});
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { testRouting } = await import("./support/test_routing");
   return {
     ...actual,
-    // Test world only: creem is routable so its rows reach the rail. Production settings keep creem switched off.
-    isEnabledPaymentProvider: (name: string) => name === "creem" || actual.isEnabledPaymentProvider(name),
+    // Test world only: creem is always routable here so its rows reach the rail. Production settings keep creem switched off.
+    isEnabledPaymentProvider: (name: string) =>
+      name === "creem" || testRouting.provider === name || actual.isEnabledPaymentProvider(name),
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      if (testRouting.provider !== name) return real;
+      return real ? { ...real, provider_mode: "live" } : { route: name, provider_mode: "live" };
+    },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
-        if (prop === "payments" && registryOverride.sandboxCheckoutEnabled !== undefined) {
+        if (prop === "payments") {
           return {
             ...target.payments,
-            sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled,
+            ...(registryOverride.sandboxCheckoutEnabled !== undefined ? { sandbox_checkout_enabled: registryOverride.sandboxCheckoutEnabled } : {}),
+            buyer_country_gate_enabled: registryOverride.buyerCountryGateEnabled,
           };
         }
         return Reflect.get(target, prop, receiver);
@@ -67,10 +100,17 @@ vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () =
   },
 }));
 
+import { testRouting } from "./support/test_routing";
+
+// The providers the test world can route (docs/testing/pairwise/billing_consent_checkout.model.txt, provider factor).
+const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
+
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 46;
+const EXPECTED_ROW_COUNT = 50;
+/** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
+const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
 const PADDLE_WH_SECRET = "whsec_pairwise_test_secret";
 
@@ -233,6 +273,14 @@ function applyRuntimeEnv(row: PairwiseRow): void {
     vi.stubEnv("VERCEL_ENV", row.vercel_env);
   }
   registryOverride.sandboxCheckoutEnabled = row.sandbox_flag === "true";
+  // I1: the registered sandbox ref, and SUPABASE_URL pointing at it (matches), at another database (mismatch), or no ref (unset).
+  vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", row.sandbox_identity === "unset" ? "" : SANDBOX_DB_REF);
+  vi.stubEnv(
+    "SUPABASE_URL",
+    row.sandbox_identity === "mismatch" ? "https://otherdb.supabase.co" : `https://${SANDBOX_DB_REF}.supabase.co`,
+  );
+  // S3: a live product is bookable only when the live switch is on (spec section 3). Live rows model a launched live product.
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", row.checkout_mode === "live" ? "true" : "");
   const o = GLOBAL.payments.paddle.overlay;
   vi.stubEnv(o.client_token_env, "tok_pw_overlay");
   vi.stubEnv(o.environment_env, row.checkout_mode === "sandbox" ? "sandbox" : "production");
@@ -271,6 +319,9 @@ function checkoutRequest(row: PairwiseRow, productParam: string): NextRequest {
 }
 
 function sendCheckout(row: PairwiseRow, productParam: string): Promise<Response> {
+  // Test world only: whop, paddle and creem rows are the routed provider for their case. Polar, Fungies and LemonSqueezy are
+  // switched off, so their rail is not offered and checkout answers 503 (the oracle pins the status, not the code). See support/test_routing.ts.
+  testRouting.provider = ROUTABLE_IN_TEST_WORLD.has(row.provider) ? row.provider : null;
   const req = checkoutRequest(row, productParam);
   return row.provider_path === "overlay" ? POST(req) : GET(req);
 }
@@ -318,12 +369,33 @@ function assertRedirect(location: string | null, row: PairwiseRow, railUrl: stri
     const email = BUYER_EMAIL[row.buyer_email];
     if (email !== undefined) expected.searchParams.set("user_email", email);
     expect(location).toBe(expected.toString());
-  } else {
+  } else if (row.provider === "creem") {
     expect(target.searchParams.get("metadata[product_id]")).toBe(PID);
     expect(target.searchParams.get(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(
       row.buyer_consent === "checked" ? "true" : "false",
     );
+  } else {
+    // Whop's checkout link carries no capability parameter (no buyer email, no consent, no product metadata, no reference), so the
+    // Location is the rail URL exactly; with a ticked consent it is the consent checkout's purchase URL, which carries it.
+    expect(location).toBe(row.buyer_consent === "checked" ? WHOP_CONSENT_CHECKOUT_URL : railUrl);
   }
+}
+
+/**
+ * Pins the consent_not_carried report: the route refuses (409) and reports when a redirect would drop a consent the rail cannot
+ * carry (the overlay carries it in custom_data, Creem on its link, Whop in a checkout configuration). Applies to every row.
+ */
+// Literal expectations, not consentCarriedByRail: a wrong helper must not move the expected value with the actual one. Each value is
+// whether the rail carries a ticked consent to the provider (creem: link metadata; whop: checkout-configuration metadata).
+const CONSENT_CARRIED_BY_RAIL: Record<string, boolean> = { whop: true, paddle: false, creem: true, polar: false, lemonsqueezy: false, fungies: false };
+
+function expectConsentReport(row: PairwiseRow, status: number, code?: string): void {
+  const reported = faultReporter.reportPaymentFault.mock.calls.some(
+    ([, context]) => (context as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
+  );
+  expect(row.provider in CONSENT_CARRIED_BY_RAIL, row.provider).toBe(true);
+  const shouldReport = status === 409 && code === "consent_not_carried" && row.buyer_consent === "checked" && CONSENT_CARRIED_BY_RAIL[row.provider] !== true;
+  expect(reported).toBe(shouldReport);
 }
 
 describe("billing / consent / checkout: PICT pairwise artifact integrity", () => {
@@ -338,6 +410,7 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
   beforeEach(() => {
     adminModule.mockAdminClient = null;
     registryOverride.sandboxCheckoutEnabled = undefined;
+    faultReporter.reportPaymentFault.mockClear();
   });
 
   afterEach(() => {
@@ -382,6 +455,7 @@ describe(`billing / consent / checkout: ${EXPECTED_ROW_COUNT} PICT pairwise rows
       } else {
         expect(res.headers.get("location")).toBeNull();
       }
+      expectConsentReport(row, want.status, want.code);
 
       // Portal parity check (F-15): portalConsentState must agree with the consent gate for this row's consent_kind.
       // A house title has no creator portal and no creator consents, so the parity applies to creator rows only.
@@ -416,6 +490,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -429,6 +504,30 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     expect(res.headers.get("location")).toBe(LIVE_RAIL_URL);
   });
 
+  it("live product with the live switch S3 off is refused at checkout with 403 (no buyer charged into a refused flow)", async () => {
+    const row: PairwiseRow = {
+      rowNum: 102,
+      consent_kind: "C2_release_approval",
+      decision: "resolved_by_set",
+      provider: "paddle",
+      provider_path: "redirect",
+      checkout_mode: "live",
+      sandbox_flag: "false",
+      sandbox_identity: "matches",
+      vercel_env: "production",
+      product_state: "active_rail",
+      rail_mode: "live",
+      ...US_BUYER,
+      creator_kind: "creator",
+    };
+    applyRuntimeEnv(row);
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    adminModule.mockAdminClient = buildAdminMock(row);
+    const res = await sendCheckout(row, PID);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("resolved_by_set + paddle + redirect + sandbox + sandbox_flag=true + development + sandbox rail succeeds with 302", async () => {
     const row: PairwiseRow = {
       rowNum: 102,
@@ -438,6 +537,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -460,6 +560,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -484,6 +585,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "preview",
       product_state: "active_rail",
       rail_mode: "sandbox",
@@ -506,6 +608,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "sandbox",
       sandbox_flag: "true",
+      sandbox_identity: "matches",
       vercel_env: "development",
       product_state: "active_rail",
       rail_mode: "live",
@@ -529,6 +632,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -543,7 +647,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
   });
 
-  it("paddle rail redirect path carries user_email and no consent parameter (webhook stores NULL)", async () => {
+  it("paddle rail redirect path with a ticked consent is refused 409 consent_not_carried, so no sale can record the consent as NULL", async () => {
     const row: PairwiseRow = {
       rowNum: 107,
       creator_kind: "creator",
@@ -553,6 +657,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
       provider_path: "redirect",
       checkout_mode: "live",
       sandbox_flag: "false",
+      sandbox_identity: "matches",
       vercel_env: "production",
       product_state: "active_rail",
       rail_mode: "live",
@@ -563,11 +668,47 @@ describe("billing / consent / checkout: explicit valid paths", () => {
     applyRuntimeEnv(row);
     adminModule.mockAdminClient = buildAdminMock(row);
     const res = await sendCheckout(row, PID);
+    expect(res.status).toBe(409);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.json()).toMatchObject({ ok: false, code: "consent_not_carried" });
+    expectConsentReport(row, 409, "consent_not_carried");
+  });
+
+  it("paddle rail redirect path without consent carries user_email and no consent parameter; the webhook built from the Location stores NULL", async () => {
+    const row: PairwiseRow = {
+      rowNum: 108,
+      creator_kind: "creator",
+      consent_kind: "C3_revenue_split",
+      decision: "given",
+      provider: "paddle",
+      provider_path: "redirect",
+      checkout_mode: "live",
+      sandbox_flag: "false",
+      sandbox_identity: "matches",
+      vercel_env: "production",
+      product_state: "active_rail",
+      rail_mode: "live",
+      buyer_email: "valid",
+      buyer_consent: "unchecked",
+      buyer_country: "us",
+    };
+    applyRuntimeEnv(row);
+    adminModule.mockAdminClient = buildAdminMock(row);
+    const res = await sendCheckout(row, PID);
     expect(res.status).toBe(302);
     assertRedirect(res.headers.get("location"), row, LIVE_RAIL_URL);
-    expect(new URL(res.headers.get("location")!).searchParams.get("user_email")).toBe("buyer@example.com");
-    expect(new URL(res.headers.get("location")!).searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
-    const wh = await verifyPaddleWebhookConsent({}, "production", "buyer@example.com");
+    const location = new URL(res.headers.get("location")!);
+    expect(location.searchParams.get("user_email")).toBe("buyer@example.com");
+    expect(location.searchParams.has(`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`)).toBe(false);
+    expectConsentReport(row, 302);
+    // The webhook is built from what the Location carries (its metadata[<key>] parameters become custom_data), not from an empty
+    // object. No consent was given, and the Paddle link carries none: the sale stores NULL, which is the truth for this buyer.
+    const customData = Object.fromEntries(
+      [...location.searchParams]
+        .filter(([key]) => key.startsWith("metadata["))
+        .map(([key, value]) => [key.slice("metadata[".length, -1), value]),
+    );
+    const wh = await verifyPaddleWebhookConsent(customData, "production", "buyer@example.com");
     expect(wh.buyerEmailConsent).toBeUndefined();
   });
 
@@ -583,6 +724,7 @@ describe("billing / consent / checkout: explicit valid paths", () => {
         provider_path: "overlay",
         checkout_mode: "live",
         sandbox_flag: "false",
+        sandbox_identity: "matches",
         vercel_env: "production",
         product_state: "active_rail",
         rail_mode: "live",
