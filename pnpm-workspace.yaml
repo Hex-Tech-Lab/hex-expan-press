@@ -14,6 +14,6 @@ allowBuilds:
   "@rolldown/binding-linux-x64-gnu": true
   "@astryxdesign/core": true
   unrs-resolver: true
-  # Optional native module of the vercel CLI (@vercel/cli-auth). It ships prebuilt binaries, so its build script is refused;
-  # sign-in, api and env commands of vercel 65.9.0 were checked without it on Linux, 23 Dec 2026.
+  # koffi: optional, from the vercel CLI (@vercel/cli-auth). It loads from its prebuilt @koromix package, so its source build stays
+  # refused on every OS. Its hardware-key path (macOS, Windows, a TPM) was not exercised; whoami, api and env ls work on Linux.
   koffi: false
