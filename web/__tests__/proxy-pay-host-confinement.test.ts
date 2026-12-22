@@ -157,6 +157,7 @@ describe("pay host confinement (b2c-confinement spec, test d)", () => {
     const blockedForm = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout", { "x-vercel-ip-country": "DE", accept: "text/html,application/xhtml+xml" }, "POST") as never);
     expect(blockedForm.status).toBe(403);
     expect(blockedForm.headers.get("content-type")).toContain("text/html");
+    expect(await blockedForm.text()).toContain("<code>country_not_supported</code>");
 
     const blockedHead = await proxy(hostRequest("https://pay.expanpress.com/api/billing/checkout?product=p1", { "x-vercel-ip-country": "GB" }, "HEAD") as never);
     expect(blockedHead.status).toBe(403);

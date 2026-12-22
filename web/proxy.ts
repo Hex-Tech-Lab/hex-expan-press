@@ -78,6 +78,7 @@ function buyerCountryBlocked(request: NextRequest, path: string): NextResponse |
       kicker: "403 Forbidden · Region restriction",
       heading: "Checkout is currently US-only",
       body: msg,
+      referenceId: "country_not_supported",
       includeSupportLink: true,
     });
     return new NextResponse(html, {

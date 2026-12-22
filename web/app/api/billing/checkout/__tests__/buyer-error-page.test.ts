@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { brandedForBuyer, settleCheckout } from "../buyer-error-page";
 
 function req(accept: string): NextRequest {
@@ -30,6 +31,15 @@ describe("brandedForBuyer (audit H2: no raw JSON page for a buyer)", () => {
     const html = await (await brandedForBuyer(req(BROWSER_ACCEPT), json, "missing")).text();
     expect(html).toContain("We could not find that book");
     expect(html).toContain("Product not found");
+  });
+
+  it("links a 404 to the catalog even for a UUID ref, since that product's checkout page is also a 404", async () => {
+    const id = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
+    const json = NextResponse.json({ ok: false, error: "Product not found", code: "product_not_found" }, { status: 404 });
+    const html = await (await brandedForBuyer(req(BROWSER_ACCEPT), json, id)).text();
+    expect(html).not.toContain(`/checkout/${id}`);
+    expect(html).toContain(`class="cta" href="${GLOBAL.storefront.b2c_landing_url}"`);
+    expect(html).toContain(GLOBAL.storefront.browse_books_label);
   });
 
   it("keeps JSON for the JavaScript checkout, which sends Accept: application/json", async () => {

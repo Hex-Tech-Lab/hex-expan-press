@@ -68,7 +68,8 @@ export async function brandedForBuyer(
   const message = typeof body?.error === "string" && body.error.trim() !== "" ? body.error : "Please go back and try again.";
   const code = typeof body?.code === "string" && body.code.trim() !== "" ? body.code : undefined;
   const copy = copyFor(res.status, message);
-  const checkoutPath = checkoutPathFor(product, attribution);
+  // The checkout page of a product that was not found is a 404 too, so the page keeps its default catalog link.
+  const checkoutPath = res.status === 404 ? undefined : checkoutPathFor(product, attribution);
   const html = renderBrandedB2cHtml({
     title: copy.heading,
     kicker: copy.kicker,
