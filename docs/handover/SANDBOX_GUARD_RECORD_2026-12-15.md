@@ -160,3 +160,12 @@ Not yet decided, so not implemented: the endpoint-to-mode mapping per provider. 
 - **Local WSL is not attached.** `list_computer_folders` returns no usable folder. The only folder listed (`Yr4` on `KB-144-ULX360`) is unavailable to cloud sessions. Anything that needs the machine is blocked: option A, the Vercel CLI, the redeploy, the domain steps, and the Postgres dashboard.
 - **Option B is scoped, not coded.** ADR-0079 (`docs/adr/proposed/`) on branch `docs/adr-0079-consent-gate-without-service-role`, addendum commit `9222f03c`. The checkout read path goes through the admin client for four tables (`products`, `consents`, `house_release_pins`, `product_rails`). None is readable by anon today. Coding waits on the founder's choice of approach.
 - **Reusable SQL gate.** `public.launch_block_reason` (migration `20261116142329`) already holds the consent gate, with a parity test. The verdict wrapper should reuse it.
+
+## 13. Checkout snapshot (ADR-0079 option 1), 2026-12-22 status
+
+- **Read-only check on production (`hywqftbcjhfjegypzpzd`).** `anon` holds `SELECT` on `products`, `consents` and `product_rails`, but each table's only policy is `to authenticated`, scoped to the creator. So `anon` returns no rows. The house pin table is service-only. `launch_block_reason` and `strict_active_consent_kinds` exist. `checkout_snapshot` is not on production yet.
+- **Migration written, not applied:** `supabase/migrations/20261222120000_checkout_snapshot.sql`. A `SECURITY DEFINER` function, `search_path = ''`, granted to `anon` and `authenticated` only. It returns the product, the gate verdict and the rails. It returns no consent rows, hashes, release hashes or creator ids.
+- **Parity verified in pglite:** `payments/test/checkout_snapshot_sql.test.ts`, 15 of 15. It runs the real SQL against 13 scenarios (chains, supersession, forks, hash checks, house pins, resolution, field exposure, rail order) and compares each verdict with the TypeScript gate.
+- **Not done:** the route change and the checkout test rewrite. The route still calls the admin client. The tests mock per-table fixtures across about ten files (137 in `route.test.ts` alone), so the change is larger than one step. It needs its own review, and the test database must be awake before the SQL is applied there.
+- **Branch:** `feat/checkout-snapshot-rpc`, commit `3945fe84`. Not merged, no PR yet.
+- **Not done:** the frozen-stack upgrade proposal (Lane L2), which needs the WSL machine.
