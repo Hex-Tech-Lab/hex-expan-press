@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { redactDownloadTokens } from "./src/lib/download-faults";
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -9,6 +10,7 @@ Sentry.init({
   // errors; never report third-party toolbar code (HEX-EXPAN-PRESS-5).
   denyUrls: [/\/_next-live\//, /vercel\.live/],
   tracesSampleRate: 0.1,
-  // Wave 3: errors first, keep the footprint minimal
-  sendDefaultPii: false,
+  // Same masking as the server and edge configs.
+  beforeSend: redactDownloadTokens,
+  beforeSendSpan: redactDownloadTokens,
 });

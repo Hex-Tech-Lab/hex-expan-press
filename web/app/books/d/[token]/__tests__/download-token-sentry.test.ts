@@ -66,13 +66,14 @@ describe("download token in what Sentry receives", () => {
     expect(wire).not.toContain(TOKEN);
   });
 
-  it("is masked by both hooks in the server and the edge config", async () => {
+  it("is masked by both hooks in the server, edge and browser configs", async () => {
     const { redactDownloadTokens } = await import("../../../../../src/lib/download-faults");
     initOptions.length = 0;
     vi.resetModules();
     await import("../../../../../sentry.server.config");
     await import("../../../../../sentry.edge.config");
-    expect(initOptions).toHaveLength(2);
+    await import("../../../../../sentry.client.config");
+    expect(initOptions).toHaveLength(3);
     for (const options of initOptions) {
       for (const hook of [options.beforeSend, options.beforeSendSpan]) {
         expect(String(hook)).toBe(String(redactDownloadTokens));

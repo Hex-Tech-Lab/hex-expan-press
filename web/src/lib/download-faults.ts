@@ -3,8 +3,9 @@
  * only its handlers and route config.
  */
 
-// Per-process throttle on download fault reports: the download route is public, so an outage hit by many token-shaped requests
-// must not send one Sentry event per request. Each reason reports at most once per window; the next report counts what it skipped.
+// Per-process throttle on fault reports, used by the download route and proxy.ts: both are public, so an outage hit by many
+// requests must not send one Sentry event per request. Each reason reports at most once per window; the next report counts what
+// it skipped.
 const REPORT_WINDOW_MS = 60_000;
 const lastReported = new Map<string, { at: number; suppressed: number }>();
 
@@ -26,18 +27,21 @@ export function resetDownloadReportThrottle(): void {
 
 // The path as it appears in a URL, or percent-encoded inside another URL's query.
 const DOWNLOAD_PATH_RE = /(\/|%2F)books\1d\1[A-Za-z0-9_-]+/gi;
+// The older /d/{token} links, which next.config.ts redirects. The prefix is generic, so only an exact token (TOKEN_RE) matches.
+const LEGACY_PATH_RE = /(\/|%2F)d\1[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi;
 
 /**
- * The download token is a bearer secret, so /books/d/{token} is masked in every string Sentry is about to send. It is the server
- * and edge configs' beforeSend AND beforeSendSpan: the SDK records the incoming path on the request's own trace span (url.full,
- * url.path), which is sent apart from any error event, so masking only the reported error leaves the token in the trace. The whole
- * payload is walked rather than a list of fields, because the SDK and its integrations choose where they put the URL. Returns a
- * copy. sdkProcessingMetadata holds live SDK objects and is dropped by the SDK before sending, so it is passed through as is.
+ * The download token is a bearer secret, so /books/d/{token} and the older /d/{token} are masked in every string Sentry is about
+ * to send. The server, edge and browser configs all use this, so this file must not import server-only code. It is their beforeSend
+ * AND beforeSendSpan: the SDK records the incoming path on the request's own trace span (url.full, url.path), which is sent apart
+ * from any error event, so masking only the reported error leaves the token in the trace. The whole payload is walked rather than a
+ * list of fields, because the SDK and its integrations choose where they put the URL. Returns a copy. sdkProcessingMetadata holds
+ * live SDK objects and is dropped by the SDK before sending, so it is passed through as is.
  */
 export function redactDownloadTokens<T>(payload: T): T {
   const seen = new WeakMap<object, unknown>();
   const walk = (value: unknown): unknown => {
-    if (typeof value === "string") return value.replace(DOWNLOAD_PATH_RE, "$1books$1d$1[token]");
+    if (typeof value === "string") return value.replace(DOWNLOAD_PATH_RE, "$1books$1d$1[token]").replace(LEGACY_PATH_RE, "$1d$1[token]");
     if (typeof value !== "object" || value === null) return value;
     const done = seen.get(value);
     if (done !== undefined) return done;

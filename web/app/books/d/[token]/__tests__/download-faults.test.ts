@@ -126,8 +126,19 @@ describe("download route faults (audit H4)", () => {
 
   it("reports one event per reason per minute, then counts what it skipped", async () => {
     admin = null;
-    for (let i = 0; i < 5; i++) expect((await GET(req(), ctx)).status).toBe(500);
-    expect(reportMock).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (let i = 0; i < 5; i++) expect((await GET(req(), ctx)).status).toBe(500);
+      expect(reportMock).toHaveBeenCalledTimes(1);
+      expect(reportMock.mock.calls[0][1].extra).toEqual({});
+
+      vi.setSystemTime(Date.now() + 60_000);
+      expect((await GET(req(), ctx)).status).toBe(500);
+      expect(reportMock).toHaveBeenCalledTimes(2);
+      expect(reportMock.mock.calls[1][1].extra).toEqual({ suppressed_since_last_report: 4 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("masks the token in a Sentry event's URL, headers, transaction and breadcrumbs", () => {
@@ -157,6 +168,13 @@ describe("download route faults (audit H4)", () => {
     expect(out.attributes["url.full"]).toBe("https://x.test/go?to=%2Fbooks%2Fd%2F[token]%3Fa");
     expect(out.attributes["http.response.status_code"]).toBe(500);
     expect((input.attributes as Record<string, unknown>)["url.path"]).toContain(TOKEN); // the caller's object is not changed
+  });
+
+  it("masks the legacy /d/{token} path, and only for a token-shaped segment", () => {
+    expect(redactDownloadTokens(`https://expanpress.com/d/${TOKEN}?x=1`)).toBe("https://expanpress.com/d/[token]?x=1");
+    expect(redactDownloadTokens(`GET /d/${TOKEN}/`)).toBe("GET /d/[token]/");
+    expect(redactDownloadTokens(`https://x.test/go?to=%2Fd%2F${TOKEN}%3Fa`)).toBe("https://x.test/go?to=%2Fd%2F[token]%3Fa");
+    for (const path of ["/d/readme", `/d/${TOKEN.slice(1)}`, `/d/${TOKEN}A`, `/add/${TOKEN}`]) expect(redactDownloadTokens(path)).toBe(path);
   });
 
   it("reports a product with no release file, naming the sale but never the token", async () => {
