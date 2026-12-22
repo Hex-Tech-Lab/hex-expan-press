@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
+  vi.restoreAllMocks(); // each case asserts only its own console lines
 });
 
 async function originWith(env: Record<string, string>): Promise<string> {
@@ -79,6 +80,10 @@ describe("buyer links fail closed on a sandbox deployment", () => {
     ["no override", {}],
     ["an invalid override", { DELIVERY_DOWNLOAD_ORIGIN: "https://evil.example/path" }],
     ["an override naming the live host", { DELIVERY_DOWNLOAD_ORIGIN: "https://EXPANPRESS.COM" }],
+    ["an override naming the live host with a trailing dot", { DELIVERY_DOWNLOAD_ORIGIN: "https://expanpress.com." }],
+    ["an override naming the live www alias", { DELIVERY_DOWNLOAD_ORIGIN: "https://www.expanpress.com" }],
+    ["a settings origin that only the live project serves", { EXPAN_SETTINGS_GLOBAL: JSON.stringify({ delivery: { download_origin: "https://books.example.com" } }) }],
+    ["an upper-case sandbox ref", { PAYMENTS_SANDBOX_DATABASE_REF: SANDBOX_REF.toUpperCase() }],
   ])("gives no link origin with %s", async (_name, extra) => {
     const { registry, delivery } = await freshModules({ ...ON_SANDBOX_DB, ...extra });
     expect(registry.buyerLinkOrigin()).toBeNull();

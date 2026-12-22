@@ -2432,6 +2432,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
   });
 
   it("returns 200 paddle_overlay JSON when Accept: application/json is sent for a Paddle rail with paddle_price_id", async () => {
+    vi.stubEnv("SUPABASE_URL", `https://${PRODUCTION_SUPABASE_REF}.supabase.co`); // a live sale runs on the live database
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     vi.stubEnv(o.environment_env, "production");

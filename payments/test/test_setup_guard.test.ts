@@ -12,6 +12,10 @@ describe("test setup guard (audit H7)", () => {
     expect(() => assertNotProductionDatabase({ NEXT_PUBLIC_SUPABASE_URL: `https://${PRODUCTION_SUPABASE_REF.toUpperCase()}.SUPABASE.CO/rest` })).toThrow(/NEXT_PUBLIC_SUPABASE_URL/);
   });
 
+  it("throws on the production host written with a trailing dot", () => {
+    expect(() => assertNotProductionDatabase({ SUPABASE_URL: `https://${PRODUCTION_SUPABASE_REF}.supabase.co.` })).toThrow(/production database/);
+  });
+
   it("lets a test database, a blank value and a non-URL through", () => {
     expect(() => assertNotProductionDatabase({ SUPABASE_URL: "https://wmagphohfsbjolssqctf.supabase.co" })).not.toThrow();
     expect(() => assertNotProductionDatabase({ SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "not a url" })).not.toThrow();

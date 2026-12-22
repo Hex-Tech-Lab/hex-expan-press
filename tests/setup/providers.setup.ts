@@ -23,7 +23,7 @@ export function assertNotProductionDatabase(env: Record<string, string | undefin
     if (!raw) continue;
     let host = "";
     try {
-      host = new URL(raw).hostname.toLowerCase();
+      host = new URL(raw).hostname.toLowerCase().replace(/\.$/, "");
     } catch {
       continue;
     }

@@ -3092,7 +3092,7 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
   // The same sandbox ref resolveBookingSwitches reads: the env var first, then payments.sandbox_database_ref.
   const envRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim();
   const sandboxRef = envRef !== "" ? envRef : sandboxRegistryRef.trim();
-  if (sandboxRef !== "" && httpsOriginHost(origin) === httpsOriginHost(liveDefault)) {
+  if (sandboxRef !== "" && isLiveBuyerHost(httpsOriginHost(origin))) {
     registryFault(
       `a sandbox deployment sends buyers the live download origin ${liveDefault}; set DELIVERY_DOWNLOAD_ORIGIN to this deployment's own host`,
       "error",
@@ -3104,23 +3104,30 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
 
 /**
  * The origin for a link a buyer receives (download email, thank-you return), or null when this deployment must not send one.
- * Null when the deployment runs on its registered sandbox database (sandboxDatabaseMatches) but the effective origin is still the
- * live host: the live project has no record of a sandbox sale, so the link could never work. The condition is the database in use,
- * not the sandbox ref alone, so a stray ref on the live project never stops live delivery. It refuses the link and not the
- * registry load, because a throw at import would take down every page of the deployment over one missing variable.
+ * A deployment running on its registered sandbox database (sandboxDatabaseMatches) sends only the origin named by its own
+ * DELIVERY_DOWNLOAD_ORIGIN, and never the live host: the live project has no record of a sandbox sale. The settings value is not
+ * trusted there, because it can be the live one under any name. The condition is the database in use, not the sandbox ref alone, so
+ * a stray ref on the live project never stops live delivery. It refuses the link and not the registry load, because a throw at
+ * import would take down every page of the deployment over one missing variable.
  */
 export function buyerLinkOrigin(): string | null {
   const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
-  const origin = GLOBAL.delivery.download_origin;
-  const live = httpsOriginHost(origin) === httpsOriginHost(DEFAULT_GLOBAL.delivery.download_origin);
-  return live && sandboxDatabaseMatches(sandboxRef) ? null : origin;
+  if (!sandboxDatabaseMatches(sandboxRef.toLowerCase())) return GLOBAL.delivery.download_origin;
+  const host = httpsOriginHost((process.env.DELIVERY_DOWNLOAD_ORIGIN ?? "").trim());
+  return host === null || isLiveBuyerHost(host) ? null : `https://${host}`;
+}
+
+/** The live buyer host, with or without www (both serve the live site). */
+function isLiveBuyerHost(host: string | null): boolean {
+  return host !== null && host.replace(/^www\./, "") === httpsOriginHost(DEFAULT_GLOBAL.delivery.download_origin);
 }
 
 /** The lowercased host of an https origin with no path, port, query or credentials, when every DNS label is valid; else null. */
 function httpsOriginHost(raw: string): string | null {
   // Scheme and host are case-insensitive (RFC 3986 section 3.1 and 3.2.2), so HTTPS://EXPANPRESS.COM is still the live host.
   if (!/^https:\/\/[a-z0-9.-]+\/?$/i.test(raw)) return null;
-  const host = raw.replace(/^https:\/\//i, "").replace(/\/$/, "").toLowerCase();
+  // A trailing dot is the same host (the DNS root), so it is dropped before the comparison.
+  const host = raw.replace(/^https:\/\//i, "").replace(/\/$/, "").replace(/\.$/, "").toLowerCase();
   const label = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
   const labels = host.split(".");
   return host.length <= 253 && labels.length >= 2 && labels.every((l) => label.test(l)) ? host : null;
