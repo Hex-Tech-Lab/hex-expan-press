@@ -46,6 +46,21 @@ describe("thank-you return URL per deployment", () => {
     expect(await successUrl(env, "?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fduane%2Fthanks")).toBe("https://hex-pay-sandbox.vercel.app/books/duane/thanks");
   });
 
+  it.each([
+    ["dropped on the sandbox database", SANDBOX_DB, null],
+    ["kept on the live database", "https://hywqftbcjhfjegypzpzd.supabase.co", "https://expanpress.com/custom"],
+  ])("a preset return URL is %s when nothing else is added to the link", async (_name, database, want) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [k, v] of Object.entries({ PAYMENTS_SANDBOX_DATABASE_REF: SANDBOX_REF, SUPABASE_URL: database })) vi.stubEnv(k, v);
+    vi.resetModules();
+    const { PAYMENT_PROVIDERS } = await import("../../../../../../payments/src/settings_registry");
+    PAYMENT_PROVIDERS.creem = { ...PAYMENT_PROVIDERS.creem, metadata_product_id_param: "", theme_param: "" };
+    const { buildCheckoutRedirectUrl } = await import("../checkout-helpers");
+    const rail = { provider: "creem", weight: 100, checkout_url: "https://creem.io/test/payment/prod_1?success_url=https%3A%2F%2Fexpanpress.com%2Fcustom", active: true };
+    const url = buildCheckoutRedirectUrl(rail as never, { id: "p1" } as never, undefined, "", { email: undefined, consent: undefined } as never);
+    expect(new URL(url).searchParams.get("success_url")).toBe(want);
+  });
+
   it("keeps a preset return URL on the live database", async () => {
     const env = { SUPABASE_URL: "https://hywqftbcjhfjegypzpzd.supabase.co" };
     expect(await successUrl(env, "?success_url=https%3A%2F%2Fexpanpress.com%2Fcustom")).toBe("https://expanpress.com/custom");
