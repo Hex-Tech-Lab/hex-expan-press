@@ -1,0 +1,41 @@
+web/__tests__/buyer-email-step.test.ts
+  s_39358bebae2990::t_8862aee623ffa9 48,51
+web/app/api/billing/checkout/__tests__/buyer-error-page.test.ts
+  s_39358bebae2990::t_0b4494b29d213a 36
+web/app/api/billing/checkout/buyer-error-page.ts
+  s_39358bebae2990::t_3fc4519f718471 43,47,52
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_f7727362f58522 104
+web/app/api/billing/checkout/consent-carry.ts
+  s_39358bebae2990::t_c151ea99753bef 47
+web/app/books/[handle]/[product]/page.tsx
+  s_39358bebae2990::t_0c74b47555f68c 185
+web/app/books/[handle]/thanks/__tests__/page.test.ts
+  s_39358bebae2990::t_786380109226de 35
+web/app/books/d/[token]/route.ts
+  s_39358bebae2990::t_229df2c388c4ca 86
+web/app/books/page.tsx
+  s_39358bebae2990::t_1656d869fc152d 47
+web/proxy.ts
+  s_39358bebae2990::t_af65792fa553f6 73
+web/src/lib/__tests__/buyer-email.test.ts
+  s_39358bebae2990::t_255b920437f6a9 100,107
+web/src/lib/buyer-email.ts
+  s_39358bebae2990::t_4a13e0b63be7e6 61,65,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e839b90458747c12f65c2e113453245a96d6a10b",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
