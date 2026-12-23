@@ -16,11 +16,49 @@ describe("classifyVector", () => {
   });
 });
 
+describe("classifyVector: representative findings for the 2026-12-01 vectors (audit: behaviour, not keys)", () => {
+  test("V11: a buyer email stored with no retention or erasure path", () => {
+    expect(classifyVector("buyer email is stored with no retention or erasure path")).toBe("V11");
+  });
+
+  test("V12: a multi-step write that can be left half-written", () => {
+    expect(classifyVector("two writes are not atomic: a failure between them leaves a partial write")).toBe("V12");
+  });
+
+  test("V13: the same failure is reported twice to Sentry", () => {
+    expect(classifyVector("the same failure is reported twice: duplicate Sentry report")).toBe("V13");
+  });
+
+  test("V14: a migration is applied after the deploy that needs it, so rollout order is wrong", () => {
+    expect(classifyVector("migration order: apply before deploy, rollout order is wrong")).toBe("V14");
+  });
+});
+
+describe("classifyVector: words that also have an everyday meaning", () => {
+  test.each([
+    ["the webhook trigger fires on every order", "V14"],
+    ["a deployment rollback restores the old build", "V12"],
+    ["the cache purge and log retention run nightly", "V11"],
+    ["a retry hits the same failure", "V13"],
+  ] as const)("%s is not %s", (text, vector) => {
+    expect(vectorScores(text)[vector]).toBe(0);
+  });
+
+  test.each([
+    ["the workflow trigger is missing", "V14"],
+    ["the transaction rollback is skipped", "V12"],
+    ["purge of old emails never runs", "V11"],
+    ["old emails are never purged", "V11"],
+  ] as const)("%s is %s", (text, vector) => {
+    expect(vectorScores(text)[vector]).toBeGreaterThan(0);
+  });
+});
+
 describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");
     expect(Object.keys(scores).sort()).toEqual(
-      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10"].sort(),
+      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14"].sort(),
     );
     expect(Object.values(scores).every((n) => n === 0)).toBe(true);
   });
