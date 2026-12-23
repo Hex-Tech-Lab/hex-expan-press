@@ -21,6 +21,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0065](0065-identifier-rules.md) | One identifier rule for creator handles and product slugs |
 | [0069](0069-webhook-per-provider-endpoint.md) | Webhook identity from the provider's own endpoint and secret |
 | [0078](0078-sandbox-live-separation-by-credential.md) | Sandbox and live separation by provider credential and database |
+| [0102](0102-vercel-deploys-only-main.md) | Vercel deploys only main; previews are made by hand |
 
 ## Held in the private register
 
