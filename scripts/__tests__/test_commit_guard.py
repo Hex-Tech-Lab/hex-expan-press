@@ -198,7 +198,8 @@ class JevClientTests(unittest.TestCase):
 
     def test_transient_failures_are_retried_with_backoff_and_logged(self):
         transient = [jev.urllib.error.URLError("handshake timed out"), TimeoutError("slow"),
-                     ConnectionResetError("reset"), self._http(429), self._http(503),
+                     ConnectionResetError("reset"), self._http(408), self._http(429), self._http(503),
+                     jev.urllib.error.URLError(TimeoutError("handshake")), jev.http.client.RemoteDisconnected("gone"),
                      jev.http.client.IncompleteRead(b""), jev.http.client.BadStatusLine("x"),
                      jev.ssl.SSLEOFError("eof"), jev.urllib.error.URLError(jev.ssl.SSLEOFError("eof"))]
         for failure in transient:
@@ -226,12 +227,24 @@ class JevClientTests(unittest.TestCase):
     def test_permanent_failures_are_not_retried(self):
         bad_cert = jev.ssl.SSLCertVerificationError("untrusted")
         bad_cert.reason = "CERTIFICATE_VERIFY_FAILED"  # the C layer sets a string here
-        for effect in (self._http(400), self._http(401), io.BytesIO(b"not json"), bad_cert,
-                       jev.urllib.error.URLError(bad_cert)):
+        for effect in (self._http(400), self._http(401), self._http(403), self._http(404), self._http(422),
+                       io.BytesIO(b"not json"), bad_cert, jev.urllib.error.URLError(bad_cert)):
             with self.subTest(effect=repr(effect)):
-                answer, calls, sleeps, _ = self._decide([effect], attempts=3)
+                answer, calls, sleeps, err = self._decide([effect], attempts=3)
                 self.assertIsNone(answer)
+                self.assertIn("jev: call failed", err)
                 self.assertEqual((calls, sleeps), (1, []))
+
+    def test_a_response_without_an_answers_object_is_none_and_logged(self):
+        for body in (b'{"error": "x"}', b'{"answers": []}', b'[]', b'{"answers": null}'):
+            with self.subTest(body=body):
+                answer, calls, _, err = self._decide([io.BytesIO(body)], attempts=3)
+                self.assertEqual((answer, calls), (None, 1))
+                self.assertIn("jev: call failed", err)
+
+    def test_fewer_than_one_attempt_is_an_error(self):
+        with self.assertRaises(ValueError):
+            jev.decide("x", {}, attempts=0)
 
     def test_default_is_a_single_attempt(self):
         answer, calls, _, _ = self._decide([TimeoutError("slow")])
@@ -259,12 +272,46 @@ class JevClientTests(unittest.TestCase):
 
     def test_guard_asks_for_retries_and_still_blocks_when_unchecked(self):
         code, out, decide = self._guard(self._file_diff("a.md", "hello"), [None])
-        self.assertGreater(decide.call_args.kwargs["attempts"], 1)
+        self.assertEqual(decide.call_args.kwargs, {"timeout": 20, "attempts": 4})
         self.assertEqual(code, 1)
         self.assertIn("NOT checked by Jev", out)
 
+    def test_guard_treats_a_bad_probability_as_unchecked(self):
+        for bad in (float("nan"), float("inf"), -1, 1.5, "0.9", None, True, [0.1]):
+            for broken, other in (("business_sensitive", "secret_like"), ("secret_like", "business_sensitive")):
+                with self.subTest(bad=bad, broken=broken):
+                    answer = {broken: {"noul": bad}, other: {"noul": 0.01}}
+                    code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer])
+                    self.assertEqual(code, 1)
+                    self.assertIn("1 hunk(s) NOT checked by Jev", out)
+
+    def test_guard_blocks_on_one_high_score_even_if_the_other_answer_is_bad(self):
+        for override in ("", "1"):
+            answer = {"business_sensitive": {"noul": float("nan")}, "secret_like": {"noul": 0.95}}
+            code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
+            self.assertEqual(code, 1)
+            self.assertIn("BLOCK: Jev p=0.95 on a.md", out)
+
+    def test_guard_recovers_through_the_real_client(self):
+        ok = io.BytesIO(b'{"answers": {"business_sensitive": {"noul": 0.01}, "secret_like": {"noul": 0.02}}}')
+        with mock.patch.object(jev, "_key", return_value="k"), mock.patch.object(jev.time, "sleep"), \
+                mock.patch.object(jev.urllib.request, "urlopen",
+                                  side_effect=[self._http(503), self._http(503), ok]) as urlopen, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code, out, _ = self._guard(self._file_diff("a.md", "hello"), jev.decide)
+        self.assertEqual((code, urlopen.call_count), (0, 3))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 20)
+        self.assertIn("COMMIT-GUARD: CLEAR (checked 1, unchecked 0)", out)
+
+    def test_guard_override_lets_unanswered_hunks_through_with_a_warning(self):
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(5))
+        code, out, decide = self._guard(diff, [None] * 5, override="1")
+        self.assertEqual((code, decide.call_count), (0, 5))
+        self.assertIn("WARNING: 5 hunk(s) NOT checked by Jev", out)
+
     def test_guard_stops_calling_jev_in_an_outage_but_still_blocks_and_scans(self):
         limit = commit_guard.JEV_OUTAGE_AFTER
+        self.assertEqual(limit, 3)
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(limit + 5))
         diff += self._file_diff("last.md", "sk-" + "a" * 40)
         malformed = {"business_sensitive": {"noul": 0.01}}
@@ -287,7 +334,7 @@ class JevClientTests(unittest.TestCase):
         flagged = {"business_sensitive": {"noul": 0.99}, "secret_like": {"noul": 0.01}}
         code, out, decide = self._guard(diff, [None] * (n - 1) + [flagged], override="1")
         self.assertEqual(decide.call_count, n)
-        # In an outage the override path falls back to one attempt, so it waits no longer than before.
+        # In an outage the override path falls back to one attempt per hunk.
         attempts = [c.kwargs["attempts"] for c in decide.call_args_list]
         self.assertEqual(attempts, [commit_guard.JEV_ATTEMPTS] * commit_guard.JEV_OUTAGE_AFTER + [1] * 3)
         self.assertEqual(code, 1)

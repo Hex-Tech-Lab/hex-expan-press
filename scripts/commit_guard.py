@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jev import decide  # noqa: E402
 
 LO, HI = 0.5, 0.8
-JEV_ATTEMPTS = 4  # one dropped connection must not block a commit; a hunk still unchecked after this does
-JEV_OUTAGE_AFTER = 3  # unanswered hunks in a row; the commit is blocked by then, so stop waiting on Jev
+JEV_ATTEMPTS = 4  # one dropped connection must not leave a hunk unchecked
+JEV_OUTAGE_AFTER = 3  # hunks in a row without a usable answer; from then on Jev counts as down
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
 FORBIDDEN_FILES = (
@@ -196,6 +196,15 @@ def hunks(diff_text):
     return out
 
 
+def _probability(answers, name):
+    """The probability Jev gave for one question, or None when it is missing or not a number from 0 to 1."""
+    answer = answers.get(name) if isinstance(answers, dict) else None
+    value = answer.get("noul") if isinstance(answer, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if 0 <= value <= 1 else None  # NaN fails this comparison too
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--diff-file")
@@ -260,23 +269,21 @@ def main():
             if args.no_jev:
                 flags.append((fname, None, "UNCHECKED (Jev off)"))
                 continue
-            # With the override on, unchecked hunks pass, so in an outage every hunk still gets one call.
+            # Outage: override off, the commit is already blocked, so later hunks get no call.
+            # Override on, unchecked hunks pass, so each later hunk still gets one call.
             outage = unanswered >= JEV_OUTAGE_AFTER
             a = None if outage and not allow_unchecked else decide(
                 {"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=1 if outage else JEV_ATTEMPTS)
-            if (
-                not isinstance(a, dict)
-                or not isinstance(a.get("business_sensitive"), dict)
-                or not isinstance(a.get("secret_like"), dict)
-                or "noul" not in a["business_sensitive"]
-                or "noul" not in a["secret_like"]
-            ):
-                # Fail closed: a hunk Jev did not classify or returned malformed is not a pass. Overridden only by an explicit env var.
-                flags.append((fname, None, "UNCHECKED (Jev unavailable)"))
+            scores = [_probability(a, name) for name in ("business_sensitive", "secret_like")]
+            p = max((s for s in scores if s is not None), default=0)
+            if None in scores:
                 unanswered += 1
-                continue
-            unanswered = 0
-            p = max(a["business_sensitive"]["noul"], a["secret_like"]["noul"])
+                if p < HI:
+                    # Fail closed: without two usable answers a hunk is not a pass. Only the override env var lets it through.
+                    flags.append((fname, None, "UNCHECKED (Jev unavailable)"))
+                    continue
+            else:
+                unanswered = 0
             if p >= HI:
                 say(f"BLOCK: Jev p={p:.2f} on {fname}")
                 worst = 1

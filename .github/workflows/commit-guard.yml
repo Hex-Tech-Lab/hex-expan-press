@@ -66,3 +66,12 @@ jobs:
           done <<< "$commits"
           echo "commit guard: checked $n commit(s), range: $RANGE"
           exit $fail
+  tests:
+    # The guard's own test suite. Network calls are mocked; no secrets needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Commit guard and Jev client tests
+        run: python3 scripts/__tests__/test_commit_guard.py
