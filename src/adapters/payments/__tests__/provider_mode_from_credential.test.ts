@@ -157,6 +157,28 @@ describe("Creem edge cases", () => {
     expect(await creem("live", "test")).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
+  it.each([
+    ["live", "live"], ["live", "prod"], ["sandbox", "test"], ["sandbox", "sandbox"], ["sandbox", "local"],
+  ] as const)("a %s secret accepts Creem's own name %s for that mode", async (mode, flag) => {
+    useCredential("creem", mode);
+    expect(saleMode(await creem(flag))).toBe(mode);
+    expect(reportFault).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["live", "test"], ["live", "sandbox"], ["live", "local"], ["live", "staging"], ["live", ""],
+    ["sandbox", "live"], ["sandbox", "prod"], ["sandbox", "staging"], ["sandbox", ""],
+  ] as const)("a %s secret refuses the mode %j", async (mode, flag) => {
+    useCredential("creem", mode);
+    expect(await creem(flag)).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
+    expect(reportFault).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["test", "sandbox", "local"])("a secret with no mode still needs the open test gate for %s", async (flag) => {
+    useCredential("creem", undefined);
+    expect(await creem(flag, flag, { accept: false })).toMatchObject({ isValid: false, httpStatus: 400 });
+  });
+
   it("a sandbox secret with no flag still needs the open test gate", async () => {
     useCredential("creem", "sandbox");
     expect(await creem(undefined, undefined, { accept: false })).toMatchObject({ isValid: false, httpStatus: 400 });
