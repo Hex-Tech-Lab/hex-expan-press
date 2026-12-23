@@ -191,7 +191,7 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 
 - **What happened.** The installer and `scripts/jev.py` both took `dirname` or `.parent` of the git common dir as the main checkout. With an external git dir (`git init --separate-git-dir`) that parent is not the checkout, so the fallback `.env` and guard paths point at the wrong place.
 - **Origin.** Cubic P2 on PR #165 (F3, pasted 2026-12-01).
-- **Lesson or rule.** Take the main worktree from the first entry of `git worktree list --porcelain`. Test an external git dir. Qa-intel rule `lessons-20261201-common-dir-parent-as-checkout` flags the pattern.
+- **Lesson or rule.** Resolve a checkout from `git worktree list --porcelain` or `git rev-parse --show-toplevel` and verify it is a working tree containing the target file (under `--separate-git-dir`, the first `worktree list` entry can name the git metadata directory itself). Test a linked sparse checkout excluding the guarded script with an external git dir. Qa-intel rule `lessons-20261201-common-dir-parent-as-checkout` flags the pattern.
 
 ## P27. A hook that runs the working-tree guard can be weakened by the commit it checks (PR #165 follow-up)
 
