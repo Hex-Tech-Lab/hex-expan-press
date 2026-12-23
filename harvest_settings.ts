@@ -7,7 +7,7 @@
 // other importers can load harvest settings without firing a live harvest.
 // Engine model ids stay env-overridable (SONAR_MODEL / GROK_MODEL, .env per AGENTS.md).
 import { existsSync, readFileSync } from "node:fs";
-import { dataProviderSetting } from "@payments/settings_registry";
+import { dataProviderSetting } from "./payments/src/settings_registry.ts";
 
 export interface HarvestSettings {
   models: { sonar: string; grok: string };

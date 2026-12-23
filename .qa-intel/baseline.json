@@ -3,8 +3,8 @@
     "file": "web/instrumentation-client.ts",
     "severity": "low",
     "title": "Code Quality: Import ordering violated",
-    "why": "Import '@sentry/nextjs' (framework) comes after internal. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
+    "why": "External import '@sentry/nextjs' comes after internal module imports. External imports should precede internal imports.",
+    "fix": "Move external package imports above internal ('./', '../', '@/') imports."
   },
   {
     "file": "web/src/lib/skew-retry-fetch.ts",
@@ -12,20 +12,6 @@
     "title": "Observability: Catch block without error logging",
     "why": "Error is caught but not logged, making debugging difficult.",
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "web/src/lib/skew-retry-fetch.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/skew-retry-fetch.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
   },
   {
     "file": "web/src/lib/natural-code.ts",
@@ -63,13 +49,6 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "web/src/lib/consent-chain.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
     "file": "web/src/lib/attribution.ts",
     "severity": "medium",
     "title": "Observability: Catch block without error logging",
@@ -77,186 +56,18 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "web/src/lib/attribution.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/skew-retry-fetch.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'c'",
-    "why": "Single-letter variable 'c' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'c' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/primary-product.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../primary-product' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/src/lib/__tests__/launch-gate-sql-parity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/launch-gate-sql-parity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'n'",
-    "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/launch-gate-sql-parity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/esign-webhook.test.ts",
+    "file": "web/src/components/storefront/storefront.tsx",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (626 lines).",
+    "why": "File exceeds 500 lines (621 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
-    "file": "web/src/lib/__tests__/consent-chain.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'P'",
-    "why": "Single-letter variable 'P' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'P' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/client-ip.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'k'",
-    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/lib/__tests__/attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(p.price_usd)' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof p.price_usd === 'number' || typeof p.price_usd === 'string' ? Number(p.price_usd) : fallback"
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'n'",
-    "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
     "file": "web/src/components/storefront/storefront.tsx",
     "severity": "low",
     "title": "Code Quality: Unclear variable name 'h'",
     "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/storefront/buy-link.tsx",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "web/src/components/storefront/buy-link.tsx",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
     "file": "web/src/components/storefront/buy-link.tsx",
@@ -266,39 +77,32 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
   },
   {
-    "file": "web/src/components/storefront/buy-link.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
+    "file": "web/src/components/storefront/book-previewer.tsx",
+    "severity": "medium",
+    "title": "Code Quality: Dynamic placeholder .replace() without function replacer",
+    "why": "String.prototype.replace(\"{title}\", bookTitle) expands $ sequences ($&, $$, $1) in the replacement value at runtime (PR #142 book-preview-toolbar.tsx:138 & book-previewer.tsx:418).",
+    "fix": "Wrap the replacement in a function so $ sequences are treated literally: .replace(\"{title}\", () => bookTitle)"
+  },
+  {
+    "file": "web/src/components/storefront/book-preview-toolbar.tsx",
+    "severity": "medium",
+    "title": "Code Quality: Dynamic placeholder .replace() without function replacer",
+    "why": "String.prototype.replace(\"{title}\", bookTitle) expands $ sequences ($&, $$, $1) in the replacement value at runtime (PR #142 book-preview-toolbar.tsx:138 & book-previewer.tsx:418).",
+    "fix": "Wrap the replacement in a function so $ sequences are treated literally: .replace(\"{title}\", () => bookTitle)"
   },
   {
     "file": "web/src/components/landing/landing-page.tsx",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (773 lines).",
+    "why": "File exceeds 500 lines (789 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
     "file": "web/src/components/landing/landing-page.tsx",
     "severity": "low",
     "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/link' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/src/components/landing/landing-page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/src/components/billing/paddle-checkout-button.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../lib/attribution' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
+    "why": "External import 'react' comes after internal module imports. External imports should precede internal imports.",
+    "fix": "Move external package imports above internal ('./', '../', '@/') imports."
   },
   {
     "file": "web/e2e/mock-supabase.ts",
@@ -315,53 +119,25 @@
     "fix": "Guard first: typeof limit === 'number' || typeof limit === 'string' ? Number(limit) : fallback"
   },
   {
-    "file": "web/e2e/mock-supabase.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
+    "file": "web/e2e/constants.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_MOCK_PORT || 54399)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof process.env.E2E_MOCK_PORT || 54399 === 'number' || typeof process.env.E2E_MOCK_PORT || 54399 === 'string' ? Number(process.env.E2E_MOCK_PORT || 54399) : fallback"
   },
   {
     "file": "web/e2e/constants.ts",
-    "severity": "high",
-    "title": "Auth: localhost fallback in production route",
-    "why": "Environment variable missing fallback to localhost can redirect production users to localhost:3000.",
-    "fix": "Fail closed (return 500) when APP_URL is missing, or derive origin from request headers."
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_FIRMA_TLS_PORT || 54400)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof process.env.E2E_FIRMA_TLS_PORT || 54400 === 'number' || typeof process.env.E2E_FIRMA_TLS_PORT || 54400 === 'string' ? Number(process.env.E2E_FIRMA_TLS_PORT || 54400) : fallback"
   },
   {
-    "file": "web/app/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../src/components/landing/landing-page' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/layout.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import './globals.css' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/d/[token]/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/creator/layout.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../src/components/motion/motion-provider' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/creator/signin/actions.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
+    "file": "web/e2e/constants.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(process.env.E2E_APP_PORT || 3100)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof process.env.E2E_APP_PORT || 3100 === 'number' || typeof process.env.E2E_APP_PORT || 3100 === 'string' ? Number(process.env.E2E_APP_PORT || 3100) : fallback"
   },
   {
     "file": "web/app/creator/signin/actions.ts",
@@ -381,7 +157,7 @@
     "file": "web/app/creator/review/review-client.tsx",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (567 lines).",
+    "why": "File exceeds 500 lines (627 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
@@ -427,83 +203,6 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
   },
   {
-    "file": "web/app/creator/review/review-client.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/review/review-client.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/review/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/navigation' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/creator/review/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/review/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/review/__tests__/test-helpers.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/consents/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/navigation' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/creator/consents/actions.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/creator/consents/__tests__/actions.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/checkout/[productId]/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/navigation' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/books/[handle]/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/link' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "web/app/books/[handle]/page.tsx",
     "severity": "low",
     "title": "Data Quality: String truncation without ellipsis indicator",
@@ -511,46 +210,11 @@
     "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')"
   },
   {
-    "file": "web/app/books/[handle]/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/books/[handle]/[product]/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/link' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "web/app/books/[handle]/[product]/page.tsx",
     "severity": "low",
     "title": "Data Quality: String truncation without ellipsis indicator",
     "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
     "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')"
-  },
-  {
-    "file": "web/app/books/[handle]/[product]/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/auth/callback/route.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../../src/lib/supabase-ssr' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/auth/callback/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
   },
   {
     "file": "web/app/auth/callback/__tests__/route.test.ts",
@@ -581,18 +245,11 @@
     "fix": "Call settleAnalysis('error', ...) or setStreamError() when timeout fires, not just abort()."
   },
   {
-    "file": "web/app/api/esign/webhook/route.ts",
+    "file": "web/app/api/billing/webhook/handler.ts",
     "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
-  },
-  {
-    "file": "web/app/api/esign/webhook/route.ts",
-    "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
+    "title": "Cross-Platform: LF-only string splitting",
+    "why": "1 instance(s) of .split('\\n') detected. CRLF line endings (Windows) will not be handled.",
+    "fix": "Replace .split('\\n') with .split(/\\r?\\n/) for cross-platform compatibility."
   },
   {
     "file": "web/app/api/billing/webhook/handler.ts",
@@ -624,297 +281,31 @@
   },
   {
     "file": "web/app/api/billing/webhook/handler.ts",
-    "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
-  },
-  {
-    "file": "web/app/api/billing/webhook/handler.ts",
-    "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
-  },
-  {
-    "file": "web/app/api/billing/webhook/handler.ts",
     "severity": "low",
     "title": "Data Quality: String truncation without ellipsis indicator",
     "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
     "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')"
   },
   {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../handler' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/unclaimed-provider.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../handler' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/unclaimed-provider.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/transient_classification.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../../../../../src/domain/webhook/webhook_errors' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/transient_classification.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../route' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/retry-after-503.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../route' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../route' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../handler' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/in-flight.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../../../../../src/domain/webhook/webhook_errors' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../../../../../payments/src/ledger.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'k'",
-    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/audit-503.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../route' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/webhook/__tests__/audit-503.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/checkout/route.ts",
+    "file": "web/app/api/billing/webhook/__tests__/single_report.test.ts",
     "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
+    "title": "Code Quality: Redundant 'async' keyword (no await found)",
+    "why": "Function 'deliver' is marked async but contains no await expressions. This may indicate copy-paste or incomplete refactoring.",
+    "fix": "Remove the 'async' keyword or add 'await' expression. If function returns a Promise, return it directly without 'async'."
   },
   {
-    "file": "web/app/api/billing/checkout/route.ts",
-    "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(row.weight)' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof row.weight === 'number' || typeof row.weight === 'string' ? Number(row.weight) : fallback"
-  },
-  {
-    "file": "web/app/api/billing/checkout/route.ts",
+    "file": "web/app/api/billing/webhook/[route]/route.ts",
     "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
+    "title": "Data Quality: String truncation without ellipsis indicator",
+    "why": "String is truncated but doesn't add '...' to indicate more content. User sees incomplete text.",
+    "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')"
   },
   {
     "file": "web/app/api/billing/checkout/route.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/checkout/route.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/checkout/__tests__/route.test.ts",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (904 lines).",
+    "why": "File exceeds 500 lines (535 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "web/app/api/billing/checkout/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/billing/checkout/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/billing/checkout/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/admin/audit-log/route.ts",
-    "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(params.get(\"page\") ?? \"1\")' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof params.get(\"page\") ?? \"1\" === 'number' || typeof params.get(\"page\") ?? \"1\" === 'string' ? Number(params.get(\"page\") ?? \"1\") : fallback"
-  },
-  {
-    "file": "web/app/api/admin/audit-log/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/api/admin/audit-log/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/api/admin/audit-log/__tests__/route.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'q'",
-    "why": "Single-letter variable 'q' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'q' → 'question', 'error', etc.)."
   },
   {
     "file": "web/app/admin/dashboard/page.tsx",
@@ -924,53 +315,11 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "web/app/admin/dashboard/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/navigation' (framework) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/app/admin/dashboard/page.tsx",
+    "file": "web/__tests__/use-read-aloud.engine.test.ts",
     "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(rawPage ?? \"1\")' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof rawPage ?? \"1\" === 'number' || typeof rawPage ?? \"1\" === 'string' ? Number(rawPage ?? \"1\") : fallback"
-  },
-  {
-    "file": "web/app/admin/dashboard/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/admin/dashboard/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/app/admin/dashboard/page.tsx",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/__tests__/r2-delivery-fallback.integration.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/__tests__/proxy.test.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (695 lines).",
-    "fix": "Decompose into smaller, domain-specific modules."
+    "title": "Syntax Error Risk: Reserved keyword 'type' used as identifier",
+    "why": "Using 'type' as a variable/test name causes parse errors. JavaScript reserves this keyword.",
+    "fix": "Rename to a non-reserved alternative: 'typetest', 'testType', etc."
   },
   {
     "file": "web/__tests__/proxy.test.ts",
@@ -980,39 +329,11 @@
     "fix": "Add ellipsis when truncating: text.slice(0, 50) + (text.length > 50 ? '...' : '')"
   },
   {
-    "file": "web/__tests__/proxy.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/__tests__/proxy.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/__tests__/proxy.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'k'",
-    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "web/__tests__/audit-proxy-cookie-name.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'next/server' (framework) comes after thirdparty. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "web/__tests__/audit-proxy-cookie-name.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'c'",
-    "why": "Single-letter variable 'c' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'c' → 'question', 'error', etc.)."
+    "file": "payments/sync_book_identity.ts",
+    "severity": "medium",
+    "title": "Reliability: dotenv config() call omits override: true",
+    "why": "dotenv.config() leaves stale shell environment variables in control when they already exist in process.env (PR #136 usage_watch.ts:330).",
+    "fix": "Pass { override: true } to dotenv.config(...)."
   },
   {
     "file": "payments/sync_book_identity.ts",
@@ -1059,13 +380,6 @@
   {
     "file": "payments/sync_book_identity.ts",
     "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/sync_book_identity.ts",
-    "severity": "low",
     "title": "Code Quality: Unclear variable name 't'",
     "why": "Single-letter variable 't' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 't' → 'question', 'error', etc.)."
@@ -1090,510 +404,6 @@
     "title": "Code Quality: Unclear variable name 'b'",
     "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_registry_runtime.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_admin.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'A'",
-    "why": "Single-letter variable 'A' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'A' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/settings_admin.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'B'",
-    "why": "Single-letter variable 'B' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'B' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/provider_router.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'N'",
-    "why": "Single-letter variable 'N' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'N' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/provider_router.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'N'",
-    "why": "Single-letter variable 'N' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'N' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/paddle_attribution.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/ledger_orders_schema.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'n'",
-    "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/ledger_orders_schema.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/ledger_orders_schema.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/fungies_refund.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/fungies_refund.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/fungies_refund.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery_db_adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/delivery.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/currency_required.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/currency_required.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/book_identity.test.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (785 lines).",
-    "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "payments/test/book_identity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/book_identity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 't'",
-    "why": "Single-letter variable 't' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 't' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/book_identity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 's'",
-    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/book_identity.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 't'",
-    "why": "Single-letter variable 't' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 't' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/audit_bake_c2_hash.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'n'",
-    "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/audit_bake_c2_hash.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 's'",
-    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/audit_bake_c2_hash.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/audit_bake_c2_hash.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/audit_bake_c2_hash.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'f'",
-    "why": "Single-letter variable 'f' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'f' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/amount_strict_parse.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/amount_strict_parse.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/amount_strict_parse.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/test/amount_strict_parse.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/webhook_core.ts",
-    "severity": "medium",
-    "title": "Code Quality: Catch variable 'err' forwarded without normalization",
-    "why": "'err' is caught as 'unknown' and passed to Sentry/console/rethrow without an 'instanceof Error' guard or 'String()' coercion. Non-Error throws (strings, objects) render as '[object Object]' or lose their stack trace. (2026-09-11, mined from PR #268/#234 external review findings.)",
-    "fix": "Normalize before forwarding: const message = err instanceof Error ? err.message : String(err);"
   },
   {
     "file": "payments/src/terms.ts",
@@ -1624,18 +434,18 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
   },
   {
-    "file": "payments/src/terms.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
+    "file": "payments/src/settings_registry.ts",
+    "severity": "medium",
+    "title": "Complexity: Monolithic File",
+    "why": "File exceeds 500 lines (3489 lines).",
+    "fix": "Decompose into smaller, domain-specific modules."
   },
   {
     "file": "payments/src/settings_registry.ts",
     "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (594 lines).",
-    "fix": "Decompose into smaller, domain-specific modules."
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
     "file": "payments/src/settings_registry.ts",
@@ -1668,58 +478,9 @@
   {
     "file": "payments/src/settings_registry.ts",
     "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 's'",
-    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
     "title": "Code Quality: Unclear variable name 'p'",
     "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings_registry.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
   },
   {
     "file": "payments/src/settings_registry.ts",
@@ -1745,9 +506,16 @@
   {
     "file": "payments/src/settings_registry.ts",
     "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
+    "title": "Code Quality: Unclear variable name 's'",
+    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
+    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
+  },
+  {
+    "file": "payments/src/settings_registry.ts",
+    "severity": "low",
+    "title": "Code Quality: Unclear variable name 'u'",
+    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
+    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
   },
   {
     "file": "payments/src/settings_registry.ts",
@@ -1785,25 +553,11 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'c' → 'question', 'error', etc.)."
   },
   {
-    "file": "payments/src/settings.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/settings.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
+    "file": "payments/src/sale_snapshot.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
     "file": "payments/src/reports.ts",
@@ -1850,37 +604,9 @@
   {
     "file": "payments/src/reports.ts",
     "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/reports.ts",
-    "severity": "low",
     "title": "Code Quality: Unclear variable name 't'",
     "why": "Single-letter variable 't' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 't' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/reports.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'v'",
-    "why": "Single-letter variable 'v' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/reports.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/reports.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
   },
   {
     "file": "payments/src/reports.ts",
@@ -1897,32 +623,18 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 't' → 'question', 'error', etc.)."
   },
   {
-    "file": "payments/src/provider_router.ts",
-    "severity": "medium",
-    "title": "Code Quality: Redundant 'async' keyword (no await found)",
-    "why": "Function 'nextRail' is marked async but contains no await expressions. This may indicate copy-paste or incomplete refactoring.",
-    "fix": "Remove the 'async' keyword or add 'await' expression. If function returns a Promise, return it directly without 'async'."
-  },
-  {
-    "file": "payments/src/provider_router.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/provider.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'node:crypto' (thirdparty) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "payments/src/provider.ts",
     "severity": "medium",
     "title": "Code Quality: Unguarded 'Number(raw)' coercion",
     "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
     "fix": "Guard first: typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : fallback"
+  },
+  {
+    "file": "payments/src/provider.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(`${value}e4`)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof `${value}e4` === 'number' || typeof `${value}e4` === 'string' ? Number(`${value}e4`) : fallback"
   },
   {
     "file": "payments/src/provider.ts",
@@ -1970,7 +682,7 @@
     "file": "payments/src/ledger.ts",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (798 lines).",
+    "why": "File exceeds 500 lines (947 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
@@ -2010,38 +722,10 @@
   },
   {
     "file": "payments/src/ledger.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "high",
-    "title": "Security: authorization-relevant change with no sibling test in this scan",
-    "why": "File contains an authorization/entitlement marker ('bypass') but no test file matching this file's name was found in its directory (or its __tests__ subdirectory) in the current scan. A removed or changed authorization check with no regression test can be silently reintroduced later.",
-    "fix": "Add or update a test file for ledger.ts (e.g. __tests__/ledger.test.ts) asserting the specific authorization branch this change touches, in the same PR."
-  },
-  {
-    "file": "payments/src/ledger.ts",
     "severity": "low",
     "title": "Code Quality: Unclear variable name 'n'",
     "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
   },
   {
     "file": "payments/src/ledger.ts",
@@ -2051,27 +735,6 @@
     "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'v' → 'question', 'error', etc.)."
   },
   {
-    "file": "payments/src/ledger.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/launch_gate.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/launch_gate.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
     "file": "payments/src/launch_gate.ts",
     "severity": "medium",
     "title": "Code Quality: Unguarded 'Number(res.headers.get(\"content-range\")?.split(\"/\")[1])' coercion",
@@ -2079,32 +742,11 @@
     "fix": "Guard first: typeof res.headers.get(\"content-range\")?.split(\"/\")[1] === 'number' || typeof res.headers.get(\"content-range\")?.split(\"/\")[1] === 'string' ? Number(res.headers.get(\"content-range\")?.split(\"/\")[1]) : fallback"
   },
   {
-    "file": "payments/src/launch_gate.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/launch_gate.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/email.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/email.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
+    "file": "payments/src/delivery.ts",
+    "severity": "medium",
+    "title": "Complexity: Monolithic File",
+    "why": "File exceeds 500 lines (857 lines).",
+    "fix": "Decompose into smaller, domain-specific modules."
   },
   {
     "file": "payments/src/delivery.ts",
@@ -2112,13 +754,6 @@
     "title": "Code Quality: Catch variable 'err' forwarded without normalization",
     "why": "'err' is caught as 'unknown' and passed to Sentry/console/rethrow without an 'instanceof Error' guard or 'String()' coercion. Non-Error throws (strings, objects) render as '[object Object]' or lose their stack trace. (2026-09-11, mined from PR #268/#234 external review findings.)",
     "fix": "Normalize before forwarding: const message = err instanceof Error ? err.message : String(err);"
-  },
-  {
-    "file": "payments/src/delivery.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 's'",
-    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
   },
   {
     "file": "payments/src/delivery.ts",
@@ -2135,25 +770,11 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "payments/src/providers/payhip.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../provider.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "payments/src/providers/paddle.ts",
     "severity": "medium",
     "title": "Observability: Catch block without error logging",
     "why": "Error is caught but not logged, making debugging difficult.",
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/providers/paddle.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../provider.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
   },
   {
     "file": "payments/src/providers/paddle.ts",
@@ -2177,13 +798,6 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "payments/src/providers/lemonsqueezy.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../provider.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "payments/src/providers/fungies.ts",
     "severity": "medium",
     "title": "Observability: Catch block without error logging",
@@ -2191,13 +805,6 @@
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "payments/src/providers/fungies.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../provider.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
     "file": "payments/src/providers/fastspring.ts",
     "severity": "medium",
     "title": "Observability: Catch block without error logging",
@@ -2210,27 +817,6 @@
     "title": "Observability: Catch block without error logging",
     "why": "Error is caught but not logged, making debugging difficult.",
     "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/providers/fastspring.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../provider.ts' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "payments/src/providers/fastspring.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "payments/src/providers/fastspring.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
   },
   {
     "file": "src/use_cases/process_esign_webhook.ts",
@@ -2243,35 +829,14 @@
     "file": "src/use_cases/process_esign_webhook.ts",
     "severity": "low",
     "title": "Code Quality: Import ordering violated",
-    "why": "Import 'node:crypto' (thirdparty) comes after internal. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "src/use_cases/process_esign_webhook.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/create_esign_envelope.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '@supabase/supabase-js' (thirdparty) comes after internal. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "src/use_cases/create_esign_envelope.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 's'",
-    "why": "Single-letter variable 's' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 's' → 'question', 'error', etc.)."
+    "why": "External import 'node:crypto' comes after internal module imports. External imports should precede internal imports.",
+    "fix": "Move external package imports above internal ('./', '../', '@/') imports."
   },
   {
     "file": "src/use_cases/billing/process_billing_webhook.ts",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (560 lines).",
+    "why": "File exceeds 500 lines (893 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
@@ -2296,151 +861,67 @@
     "fix": "Normalize before forwarding: const message = err instanceof Error ? err.message : String(err);"
   },
   {
-    "file": "src/use_cases/billing/process_billing_webhook.ts",
+    "file": "src/infrastructure/redis/redis.client.ts",
     "severity": "medium",
     "title": "Code Quality: Catch variable 'err' forwarded without normalization",
     "why": "'err' is caught as 'unknown' and passed to Sentry/console/rethrow without an 'instanceof Error' guard or 'String()' coercion. Non-Error throws (strings, objects) render as '[object Object]' or lose their stack trace. (2026-09-11, mined from PR #268/#234 external review findings.)",
     "fix": "Normalize before forwarding: const message = err instanceof Error ? err.message : String(err);"
   },
   {
-    "file": "src/use_cases/billing/process_billing_webhook.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
+    "file": "src/infrastructure/redis/redis.client.ts",
+    "severity": "low",
+    "title": "Code Quality: Unclear variable name 'k'",
+    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
+    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
   },
   {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
+    "file": "src/adapters/storage/r2.adapter.ts",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (1599 lines).",
+    "why": "File exceeds 500 lines (668 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
   },
   {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'node:crypto' (thirdparty) comes after internal. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
+    "file": "src/adapters/payments/whop.adapter.ts",
     "severity": "medium",
-    "title": "Risk: non-null assertion on array index after sort/filter",
-    "why": "rows[1]! asserts a result exists after a .sort()/.filter() transform on 'rows'. A future refactor that changes the filter predicate (e.g. widening it to allow an empty result) will not be caught by the type system and can throw or silently produce 'undefined' at runtime.",
-    "fix": "Replace with an explicit check: const first = rows[0]; if (!first) { /* handle empty case */ }"
+    "title": "Complexity: Monolithic File",
+    "why": "File exceeds 500 lines (731 lines).",
+    "fix": "Decompose into smaller, domain-specific modules."
   },
   {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'p'",
-    "why": "Single-letter variable 'p' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'p' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'k'",
-    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'c'",
-    "why": "Single-letter variable 'c' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'c' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/infrastructure/redis/redis.client.ts",
+    "file": "src/adapters/payments/whop.adapter.ts",
     "severity": "medium",
-    "title": "Code Quality: Catch variable 'err' forwarded without normalization",
-    "why": "'err' is caught as 'unknown' and passed to Sentry/console/rethrow without an 'instanceof Error' guard or 'String()' coercion. Non-Error throws (strings, objects) render as '[object Object]' or lose their stack trace. (2026-09-11, mined from PR #268/#234 external review findings.)",
-    "fix": "Normalize before forwarding: const message = err instanceof Error ? err.message : String(err);"
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
-    "file": "src/infrastructure/redis/redis.client.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'k'",
-    "why": "Single-letter variable 'k' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'k' → 'question', 'error', etc.)."
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(raw)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : fallback"
   },
   {
-    "file": "src/infrastructure/matrix_router/matrix_router.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'a'",
-    "why": "Single-letter variable 'a' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'a' → 'question', 'error', etc.)."
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Code Quality: Unguarded 'Number(`${aUnits - bUnits}e-${dp}`)' coercion",
+    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
+    "fix": "Guard first: typeof `${aUnits - bUnits}e-${dp}` === 'number' || typeof `${aUnits - bUnits}e-${dp}` === 'string' ? Number(`${aUnits - bUnits}e-${dp}`) : fallback"
   },
   {
-    "file": "src/infrastructure/matrix_router/matrix_router.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'b'",
-    "why": "Single-letter variable 'b' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'b' → 'question', 'error', etc.)."
+    "file": "src/adapters/payments/whop.adapter.ts",
+    "severity": "medium",
+    "title": "Validation: Manual range check duplicates Zod schema",
+    "why": "Zod already enforces .min()/.max() bounds. Manual if-check after schema parse is redundant and can drift.",
+    "fix": "Remove manual range validation after schema.safeParse() — Zod handles it. Keep only post-parse semantic checks."
   },
   {
-    "file": "src/adapters/storage/r2.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import '../../../payments/src/settings_registry' (internal) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "src/adapters/storage/r2.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'n'",
-    "why": "Single-letter variable 'n' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'n' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/storage/r2.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'm'",
-    "why": "Single-letter variable 'm' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'm' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/storage/r2.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'd'",
-    "why": "Single-letter variable 'd' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'd' → 'question', 'error', etc.)."
+    "file": "src/adapters/payments/polar.adapter.ts",
+    "severity": "medium",
+    "title": "Observability: Catch block without error logging",
+    "why": "Error is caught but not logged, making debugging difficult.",
+    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
     "file": "src/adapters/payments/paddle.adapter.ts",
@@ -2460,8 +941,8 @@
     "file": "src/adapters/payments/paddle.adapter.ts",
     "severity": "low",
     "title": "Code Quality: Import ordering violated",
-    "why": "Import 'zod' (thirdparty) comes after internal. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
+    "why": "External import 'zod' comes after internal module imports. External imports should precede internal imports.",
+    "fix": "Move external package imports above internal ('./', '../', '@/') imports."
   },
   {
     "file": "src/adapters/payments/paddle.adapter.ts",
@@ -2478,13 +959,6 @@
     "fix": "Guard first: typeof validated.data.totals.total === 'number' || typeof validated.data.totals.total === 'string' ? Number(validated.data.totals.total) : fallback"
   },
   {
-    "file": "src/adapters/payments/paddle.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
     "file": "src/adapters/payments/legacy.adapter.ts",
     "severity": "medium",
     "title": "Observability: Catch block without error logging",
@@ -2499,109 +973,11 @@
     "fix": "Remove the 'async' keyword or add 'await' expression. If function returns a Promise, return it directly without 'async'."
   },
   {
-    "file": "src/adapters/payments/__tests__/paddle.adapter.test.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (601 lines).",
-    "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/legacy.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/audit-paddle.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/audit-paddle.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/audit-paddle.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/payments/__tests__/audit-paddle.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'r'",
-    "why": "Single-letter variable 'r' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'r' → 'question', 'error', etc.)."
-  },
-  {
     "file": "src/adapters/esign/firma.adapter.ts",
     "severity": "medium",
     "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (613 lines).",
+    "why": "File exceeds 500 lines (659 lines).",
     "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "src/adapters/esign/firma.adapter.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
   },
   {
     "file": "src/adapters/esign/firma.adapter.ts",
@@ -2634,13 +1010,6 @@
   {
     "file": "src/adapters/esign/firma.adapter.ts",
     "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
-  },
-  {
-    "file": "src/adapters/esign/firma.adapter.ts",
-    "severity": "medium",
     "title": "ARTAS V10: response body buffered whole without a byte cap",
     "why": "res.arrayBuffer() buffers the entire response in memory with no content-length check or counted reader loop — a large/endless body exhausts the runtime (ARTAS_REGISTRY V10; hex-expan ExpanPress arrayBuffer bypass).",
     "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole."
@@ -2660,83 +1029,6 @@
     "fix": "Check content-length against a cap before reading, or stream with a byte-counted reader loop; never buffer a user-influenced body whole."
   },
   {
-    "file": "src/adapters/esign/firma.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/firma.adapter.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'u'",
-    "why": "Single-letter variable 'u' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'u' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/esign.factory.ts",
-    "severity": "medium",
-    "title": "Error: .catch(() => {}) swallows promise rejection",
-    "why": "Empty .catch(() => {}) hides failures. User gets no feedback when action fails.",
-    "fix": "Replace with .catch(e => console.error('[context]', e)) or .catch(e => showToast('Error: ' + e.message))"
-  },
-  {
-    "file": "src/adapters/esign/esign.factory.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'e'",
-    "why": "Single-letter variable 'e' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'e' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (783 lines).",
-    "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Import ordering violated",
-    "why": "Import 'undici' (thirdparty) comes after types. Should follow order: framework → thirdparty → internal → types.",
-    "fix": "Reorganize imports to follow the correct order groups."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
-    "file": "src/adapters/esign/__tests__/firma.adapter.test.ts",
-    "severity": "low",
-    "title": "Code Quality: Unclear variable name 'h'",
-    "why": "Single-letter variable 'h' outside of loop context is unclear. Makes code harder to understand.",
-    "fix": "Rename to a descriptive name that explains the variable's purpose (e.g., 'h' → 'question', 'error', etc.)."
-  },
-  {
     "file": "supabase/migrations/20261009000000_launch_trigger_and_audit.sql",
     "severity": "high",
     "title": "Security: advisory-lock gate lacks an isolation-level guard (function public.enforce_launch_gate)",
@@ -2749,34 +1041,6 @@
     "title": "Security: advisory-lock gate lacks an isolation-level guard (function public.submit_consent)",
     "why": "The function takes pg_advisory_xact_lock but does not check transaction_isolation. Under REPEATABLE READ or SERIALIZABLE the snapshot is taken before the lock wait, so the gate can verify stale consents.",
     "fix": "At the top of the gated branch, raise when current_setting('transaction_isolation') <> 'read committed', and add a PGlite test that a REPEATABLE READ transaction is refused."
-  },
-  {
-    "file": "supabase/migrations/20261004000900_submit_consent_race_lock.sql",
-    "severity": "high",
-    "title": "SQL: SECURITY DEFINER function exposes a caller-controlled key/column parameter to untrusted callers",
-    "why": "Function submit_consent runs with elevated (SECURITY DEFINER) privileges, its EXECUTE grant reaches untrusted callers (authenticated, service_role), and it accepts caller-controlled key/column/path-shaped text parameter(s) 'p_evidence_path' with no allowlist guard. A caller can steer which field/path the definer writes or reads, turning the RPC into an arbitrary-field overwrite (real incident: PR #322's merge_analysis_payload_key accepted any payload key; fixed only after external review).",
-    "fix": "Either (a) drop the caller-controlled parameter(s) entirely, (b) hard-allowlist the permitted values inside the function body (e.g. IF p_evidence_path NOT IN ('allowed_key') THEN RAISE EXCEPTION), and/or (c) REVOKE EXECUTE ... FROM anon, authenticated, public and grant only to service_role."
-  },
-  {
-    "file": "supabase/migrations/20261004000300_submit_consent_evidence_envelope_tie.sql",
-    "severity": "high",
-    "title": "SQL: SECURITY DEFINER function exposes a caller-controlled key/column parameter to untrusted callers",
-    "why": "Function submit_consent runs with elevated (SECURITY DEFINER) privileges, its EXECUTE grant reaches untrusted callers (authenticated, service_role), and it accepts caller-controlled key/column/path-shaped text parameter(s) 'p_evidence_path' with no allowlist guard. A caller can steer which field/path the definer writes or reads, turning the RPC into an arbitrary-field overwrite (real incident: PR #322's merge_analysis_payload_key accepted any payload key; fixed only after external review).",
-    "fix": "Either (a) drop the caller-controlled parameter(s) entirely, (b) hard-allowlist the permitted values inside the function body (e.g. IF p_evidence_path NOT IN ('allowed_key') THEN RAISE EXCEPTION), and/or (c) REVOKE EXECUTE ... FROM anon, authenticated, public and grant only to service_role."
-  },
-  {
-    "file": "supabase/migrations/20261004000200_submit_consent_evidence_path_contract.sql",
-    "severity": "high",
-    "title": "SQL: SECURITY DEFINER function exposes a caller-controlled key/column parameter to untrusted callers",
-    "why": "Function submit_consent runs with elevated (SECURITY DEFINER) privileges, its EXECUTE grant reaches untrusted callers (authenticated, service_role), and it accepts caller-controlled key/column/path-shaped text parameter(s) 'p_evidence_path' with no allowlist guard. A caller can steer which field/path the definer writes or reads, turning the RPC into an arbitrary-field overwrite (real incident: PR #322's merge_analysis_payload_key accepted any payload key; fixed only after external review).",
-    "fix": "Either (a) drop the caller-controlled parameter(s) entirely, (b) hard-allowlist the permitted values inside the function body (e.g. IF p_evidence_path NOT IN ('allowed_key') THEN RAISE EXCEPTION), and/or (c) REVOKE EXECUTE ... FROM anon, authenticated, public and grant only to service_role."
-  },
-  {
-    "file": "supabase/migrations/20261002000000_audit_fixes_f2_f5.sql",
-    "severity": "high",
-    "title": "SQL: SECURITY DEFINER function exposes a caller-controlled key/column parameter to untrusted callers",
-    "why": "Function submit_consent runs with elevated (SECURITY DEFINER) privileges, its EXECUTE grant reaches untrusted callers (authenticated, service_role), and it accepts caller-controlled key/column/path-shaped text parameter(s) 'p_evidence_path' with no allowlist guard. A caller can steer which field/path the definer writes or reads, turning the RPC into an arbitrary-field overwrite (real incident: PR #322's merge_analysis_payload_key accepted any payload key; fixed only after external review).",
-    "fix": "Either (a) drop the caller-controlled parameter(s) entirely, (b) hard-allowlist the permitted values inside the function body (e.g. IF p_evidence_path NOT IN ('allowed_key') THEN RAISE EXCEPTION), and/or (c) REVOKE EXECUTE ... FROM anon, authenticated, public and grant only to service_role."
   },
   {
     "file": "supabase/migrations/20261001000000_submit_consent_strict_signer.sql",
@@ -2800,204 +1064,6 @@
     "fix": "Either (a) drop the caller-controlled parameter(s) entirely, (b) hard-allowlist the permitted values inside the function body (e.g. IF p_evidence_path NOT IN ('allowed_key') THEN RAISE EXCEPTION), and/or (c) REVOKE EXECUTE ... FROM anon, authenticated, public and grant only to service_role."
   },
   {
-    "file": "payments/src/ledger.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "payments/src/ledger.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);"
-  },
-  {
-    "file": "web/e2e/b2c-confinement.spec.ts",
-    "severity": "high",
-    "title": "Auth: localhost fallback in production route",
-    "why": "Environment variable missing fallback to localhost can redirect production users to localhost:3000.",
-    "fix": "Fail closed (return 500) when APP_URL is missing, or derive origin from request headers."
-  },
-  {
-    "file": "payments/src/delivery.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "Tracked debt per owner severity bar (medium = tracked, not blocking). Split planned after launch; see docs/handover/PROJECT_TODO.md.",
-    "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "src/adapters/storage/r2.adapter.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "Tracked debt per owner severity bar (medium = tracked, not blocking). Split planned after launch; see docs/handover/PROJECT_TODO.md.",
-    "fix": "Decompose into smaller, domain-specific modules."
-  },
-  {
-    "file": "scripts/ops/stuck_report.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "False positive. The catch in requireHttpsBase only rethrows a StuckCheckError with a fixed message, so the failure is not silent: the top-level handler writes that message to stderr and exits 2. The original URL parse error is dropped, accepted as minor: the message names the variable that is wrong and the URL text is never printed.",
-    "fix": "None required. Re-open this entry if the catch stops rethrowing or the top-level handler stops writing to stderr."
-  },
-  {
-    "file": "web/src/components/storefront/storefront.tsx",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines.",
-    "fix": "Decompose into smaller, domain-specific modules.",
-    "reason": "pre-existing on main 1abd4db; split tracked post-KYC"
-  },
-  {
-    "file": "web/__tests__/use-read-aloud.engine.test.ts",
-    "severity": "medium",
-    "title": "Syntax Error Risk: Reserved keyword 'type' used as identifier",
-    "why": "Using 'type' as a variable/test name causes parse errors. JavaScript reserves this keyword.",
-    "fix": "Rename to a non-reserved alternative: 'typetest', 'testType', etc.",
-    "reason": "false positive: 'type' is a contextual keyword, not reserved; flagged identifier is the callback parameter (type: string) at line 79, not the 'import type' modifier"
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "WhopUsdMoneySchema amount refine (USD Money.amount). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 123: USD amount must be a non-negative decimal with at most 2 decimals."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "WhopUsdMoneySchema currency refine (settlement currency). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 126: settlement currency must be USD after trim and uppercase."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "presentment Money schema amount refine (presentment Money.amount). Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only malformed values. The rule's premise (a field the caller may not send) does not apply. The suggested .optional() would let a missing value through, so it is not applied. Line 134: presentment amount must be a non-negative decimal string when the presentment object is present."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "critical",
-    "title": "Schema: Refinement on required field may reject valid requests",
-    "why": "z.refine() used without .optional() or .default() on the chained field. If a caller doesn't send this field, the entire request is rejected with 400.",
-    "fix": "Add .optional() or .default() before .refine() if the field isn't guaranteed from all call paths: .refine(...).optional()",
-    "reason": "customer_email refine (cited by field, not line, so an edit above it cannot stale the reason; the founder's list calls it line 151) must contain '@'. Founder-approved option A (08 Dec 2026). The field is required: z.string() rejects a missing value before this refine runs, and the refine rejects only addresses without '@'. The rule's premise does not apply, and the suggested .optional() would let a missing address through. Follow-up, KYC wave: OTP email verification (the industry norm, which catches typos by delivery) replaces the format check; a strict validator is not used in the meantime."
-  },
-  {
-    "file": "payments/src/providers/whop_quote.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "payments/src/providers/whop_quote.ts",
-    "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(quote.exchange_rate)' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof quote.exchange_rate === 'number' || typeof quote.exchange_rate === 'string' ? Number(quote.exchange_rate) : fallback",
-    "reason": "Reviewed: the coerced value is guarded before the call (regex match, then Number.isFinite on the result). Recorded false positive (08 Dec 2026)."
-  },
-  {
-    "file": "scripts/whop-sandbox-setup.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "src/adapters/payments/polar.adapter.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Complexity: Monolithic File",
-    "why": "File exceeds 500 lines (698 lines).",
-    "fix": "Decompose into smaller, domain-specific modules.",
-    "reason": "Scheduled wave item (732 lines), not a false positive: the adapter is one large file. Split after PR-2 in the KYC wave (08 Dec 2026 plan)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Observability: Catch block without error logging",
-    "why": "Error is caught but not logged, making debugging difficult.",
-    "fix": "Add error logging: console.error('[context]', error); or Sentry.captureException(error);",
-    "reason": "Reviewed: this catch logs or reports through reportPaymentFault (payments/src/fault_reporter.ts); the rule does not recognise the reporter wrapper. Recorded false positive (08 Dec 2026, founder accepted the catch-rule recommendation)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Code Quality: Unguarded 'Number(raw)' coercion",
-    "why": "'Number(null)' silently returns 0 and 'Number(undefined)' returns NaN — both pass a naive range check and produce silent wrong behavior instead of a visible error. External data (API responses, DB columns, registry values) should be type-narrowed before coercion. (2026-09-11, mined from PR #268 external review findings: a null highlight offset silently became 0 instead of its intended 2.5s fallback.)",
-    "fix": "Guard first: typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : fallback",
-    "reason": "Reviewed: the coerced value is guarded before the call (regex match, then Number.isFinite on the result). Recorded false positive (08 Dec 2026)."
-  },
-  {
-    "file": "src/adapters/payments/whop.adapter.ts",
-    "severity": "medium",
-    "title": "Validation: Manual range check duplicates Zod schema",
-    "why": "Zod already enforces .min()/.max() bounds. Manual if-check after schema parse is redundant and can drift.",
-    "fix": "Remove manual range validation after schema.safeParse() — Zod handles it. Keep only post-parse semantic checks.",
-    "reason": "Real duplication, accepted for this PR: a post-parse money bound repeats the Zod bound as defence in depth. Removal with a test is a KYC-wave item (08 Dec 2026 plan)."
-  },
-  {
-    "file": "web/app/api/billing/webhook/[route]/route.ts",
-    "severity": "low",
-    "title": "Data Quality: String truncation without ellipsis indicator",
-    "why": "Accepted 12 Dec 2026: the truncated value is a Sentry tag identifier (64 chars, restricted charset), not display text; an ellipsis would break the tag charset.",
-    "fix": "None: intentional."
-  },
-  {
     "file": ".claude/hooks/skill-gates.sh",
     "severity": "high",
     "title": "Shell: git lookup failure suppressed, then exit 0",
@@ -3012,14 +1078,6 @@
     "why": "Second flagged exit in the same hook (see the entry above).",
     "fix": "Keep (see the entry above).",
     "reason": "Same reviewed branch as the entry above."
-  },
-  {
-    "file": "payments/sync_book_identity.ts",
-    "severity": "medium",
-    "title": "Reliability: dotenv config() call omits override: true",
-    "why": "dotenv default lets an existing process environment variable win over .env.",
-    "fix": "Decision recorded: keep the dotenv default. The process environment wins, which matches 12-factor configuration. Revisit if a stale shell variable is ever found.",
-    "reason": "Deliberate decision, not an omission: the process environment wins by design (open item 'sync_book_identity dotenv precedence')."
   },
   {
     "file": "src/infrastructure/redis/redis.client.ts",

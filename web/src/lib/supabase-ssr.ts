@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import "server-only";
 import { jwtSkewRetryDelayMs } from "../../../payments/src/settings_registry";
+import { SESSION_COOKIE, safeSessionCookies } from "./session-cookies";
 import { createSkewRetryFetch } from "./skew-retry-fetch";
 
 /**
@@ -14,11 +15,9 @@ import { createSkewRetryFetch } from "./skew-retry-fetch";
  * and a JS-readable session token is the exact vulnerability Wave 5 exists
  * to eliminate. Secure only in production (local http dev would drop it).
  *
- * Cookie name matches supabase-server.ts (SSR_COOKIE) so getPortalSession
+ * Cookie name is shared with supabase-server.ts (SESSION_COOKIE) so getPortalSession
  * reads the same session. Publishable key only — no service role here.
  */
-const SSR_COOKIE = "sb-portal-auth";
-
 const SUPABASE_URL = process.env.SUPABASE_URL ?? "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
 
@@ -39,14 +38,14 @@ export async function createSsrClient() {
       fetch: createSkewRetryFetch(fetch, jwtSkewRetryDelayMs()),
     },
     cookieOptions: {
-      name: SSR_COOKIE,
+      name: SESSION_COOKIE,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
     },
     cookies: {
       getAll() {
-        return cookieStore.getAll();
+        return safeSessionCookies(cookieStore.getAll());
       },
       setAll(cookiesToSet) {
         for (const { name, value, options } of cookiesToSet) {

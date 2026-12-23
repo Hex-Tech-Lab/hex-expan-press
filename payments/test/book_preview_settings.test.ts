@@ -42,7 +42,7 @@ describe("loadStorefrontSection (settings_registry)", () => {
   it("validates a malformed b2c_landing_url once, so it is reported once (cubic P2, PR 170)", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const urlSpy = vi.spyOn(globalThis, "URL");
+    const urlSpy = vi.spyOn(URL, "canParse");
     const out = loadStorefrontSection({ b2c_landing_url: "https://exa mple.com/books" });
     expect(out.b2c_landing_url).toBe(DEFAULT_GLOBAL.storefront.b2c_landing_url);
     expect(urlSpy.mock.calls.filter(([input]) => input === "https://exa mple.com/books")).toHaveLength(1);

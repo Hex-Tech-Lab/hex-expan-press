@@ -55,7 +55,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-vi.mock("@supabase/ssr", () => ({
+vi.mock("@supabase/ssr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: (...args: unknown[]) => createServerClientMock(...(args as [])),
 }));
 
@@ -440,10 +441,12 @@ describe("proxy getUser outcome is pass-through", () => {
   });
 
   it("passes incoming chunked cookies (.0, .1) through getAll for client reassembly", async () => {
-    let capturedCookies: Array<{ name: string; value: string }> = [];
+    const chunks = ['{"access_token":"a.b.c","refresh_', 'token":"r","expires_at":1,"user":{}}'];
+    const session = chunks.join("");
+    let captured: Promise<Array<{ name: string; value: string }>> | undefined;
     createServerClientMock.mockImplementationOnce((_url, _key, options: unknown) => {
-      const opts = options as { cookies: { getAll: () => Array<{ name: string; value: string }> } };
-      capturedCookies = opts.cookies.getAll();
+      const opts = options as { cookies: { getAll: () => Promise<Array<{ name: string; value: string }>> } };
+      captured = opts.cookies.getAll();
       return {
         auth: {
           getSession: getSessionMock,
@@ -455,8 +458,8 @@ describe("proxy getUser outcome is pass-through", () => {
     const chunkRequest = {
       cookies: {
         getAll: () => [
-          { name: "sb-portal-auth.0", value: "token-part-1." },
-          { name: "sb-portal-auth.1", value: "token-part-2" },
+          { name: "sb-portal-auth.0", value: chunks[0] },
+          { name: "sb-portal-auth.1", value: chunks[1] },
         ],
         set: cookiesSetSpy,
       },
@@ -467,9 +470,10 @@ describe("proxy getUser outcome is pass-through", () => {
     const { proxy } = await import("../proxy");
     await proxy(chunkRequest as never);
 
+    const capturedCookies = (await captured) ?? [];
     expect(capturedCookies).toEqual([
-      { name: "sb-portal-auth.0", value: "token-part-1." },
-      { name: "sb-portal-auth.1", value: "token-part-2" },
+      { name: "sb-portal-auth.0", value: chunks[0] },
+      { name: "sb-portal-auth.1", value: chunks[1] },
     ]);
 
     const reassembled = capturedCookies
@@ -477,7 +481,7 @@ describe("proxy getUser outcome is pass-through", () => {
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
       .map((c) => c.value)
       .join("");
-    expect(reassembled).toBe("token-part-1.token-part-2");
+    expect(reassembled).toBe(session);
   });
 
   it("reassembles chunked cookies (.0, .1) into the expected token using real @supabase/ssr createServerClient", async () => {
@@ -791,7 +795,26 @@ describe("B2C/B2B routing matrix: host x path", () => {
     expect(blockedHtml.headers.get("content-type")).toContain("text/html");
     const htmlBody = await blockedHtml.text();
     expect(htmlBody).toContain("403 Forbidden");
+    expect(htmlBody).toContain("<code>country_not_supported</code>");
     expect(htmlBody).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
+  });
+
+  it.each([
+    ["the branded page to a browser form post", "text/html,application/xhtml+xml", "text/html"],
+    ["JSON to the script path", "application/json", "application/json"],
+  ])("answers a blocked checkout API post with %s, on both hosts", async (_name, accept, want) => {
+    const { proxy } = await import("../proxy");
+    for (const host of ["pay.expanpress.com", "expanpress.com"]) {
+      const res = await proxy({
+        cookies: { getAll: () => [], set: () => {} },
+        url: `https://${host}/api/billing/checkout`,
+        method: "POST",
+        headers: new Headers({ "x-vercel-ip-country": "DE", accept }),
+      } as never);
+      expect(res.status).toBe(403);
+      expect(res.headers.get("content-type")).toContain(want);
+      expect(await res.text()).toContain("country_not_supported");
+    }
   });
 
   it("sets X-Robots-Tag noindex, nofollow on service-provider pages", async () => {
