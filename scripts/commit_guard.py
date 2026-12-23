@@ -15,8 +15,9 @@ Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
   business_sensitive - pricing strategy, revenue split, contract terms, council decisions,
                        creator financial details, legal strategy
   secret_like        - looks like a credential, key or secret
-Limits come from commit_guard_settings.json; a missing or invalid file blocks, whatever the override. p >= block_at -> BLOCK
-(exit 1), even if the other score is unusable; p >= flag_at -> FLAG (printed, exit 0); below that -> PASS.
+Limits come from commit_guard_settings.json; a missing or invalid file blocks, whatever the override (--no-jev does not read
+it). p >= block_at -> BLOCK (exit 1), even if the other score is unusable; p >= flag_at -> FLAG (printed, exit 0); below that
+-> PASS.
 Transient Jev errors are retried. A hunk without two usable scores -> BLOCK, unless COMMIT_GUARD_ALLOW_UNCHECKED=1 lets it
 through (CLEAR-WITH-UNCHECKED). After outage_after such hunks in a row Jev counts as down: later hunks get no call, or one
 attempt each with the override. --no-jev -> UNCHECKED (deterministic checks only).
@@ -38,6 +39,7 @@ from jev import decide  # noqa: E402
 
 # Kept beside the script, not in the app's settings registry: the guard runs in git hooks and from an archived scripts/ in CI.
 SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
+MAX_ATTEMPTS = 3  # AGENTS.md: at most 3 attempts for one OpenRouter call
 SETTING_NAMES = {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
@@ -219,6 +221,8 @@ def load_settings():
         raise ValueError("timeout_seconds must be above 0 and at most 600")
     if not all(isinstance(s[k], int) and s[k] >= 1 for k in ("attempts", "outage_after")):
         raise ValueError("attempts and outage_after must be whole numbers from 1")
+    if s["attempts"] > MAX_ATTEMPTS:
+        raise ValueError(f"attempts must be at most {MAX_ATTEMPTS}")
     return s
 
 
@@ -297,6 +301,7 @@ def main():
             reason = exc.strerror if isinstance(exc, OSError) else exc
             say(f"BLOCK: guard settings missing or invalid: {SETTINGS.name}: {reason}")
             worst = 1
+    checked = 0  # hunks that got a verdict from Jev
     unanswered = 0  # hunks in a row without two usable scores; a hunk the rules above already blocked does not count
     for fname, adds in hunks(diff):
         blob = "\n".join(adds)
@@ -312,7 +317,7 @@ def main():
             continue
         for line in adds:
             if any(rx.search(line) for rx in DETERMINISTIC):
-                say(f"BLOCK: key-like string in {fname}: {line[:80]}")
+                say(f"BLOCK: key-like string in {fname} (text not shown: this output is public in CI logs)")
                 worst = 1
                 break
         else:
@@ -340,6 +345,7 @@ def main():
                     continue
             else:
                 unanswered = 0
+            checked += 1
             if p >= limits["block_at"]:
                 say(f"BLOCK: Jev p={p:.2f} on {fname}")
                 worst = 1
@@ -349,8 +355,7 @@ def main():
                 flags.append((fname, p, "PASS"))
     for fname, p, v in flags:
         say(f"{v}{'' if p is None else f' (p={p:.2f})'}: {fname}")
-    checked = sum(1 for _, p, _ in flags if p is not None)
-    unchecked = len(flags) - checked
+    unchecked = sum(1 for _, p, _ in flags if p is None)
     unavailable = sum(1 for _, _, v in flags if v == "UNCHECKED (Jev unavailable)")
     if unavailable:
         if allow_unchecked:

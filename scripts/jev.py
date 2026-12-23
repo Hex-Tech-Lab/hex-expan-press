@@ -65,7 +65,8 @@ def _key():
 
 
 def _is_transient(exc):
-    """True when a later attempt can succeed: a connection, timeout, TLS or broken HTTP response error, 408, 429 or 5xx."""
+    """True when a later attempt can succeed: a connection, timeout, TLS or broken HTTP response error, 408, 429 or 5xx. An
+    untrusted certificate is not transient."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in (408, 429) or exc.code >= 500
     cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc

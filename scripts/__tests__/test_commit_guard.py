@@ -251,7 +251,7 @@ class JevClientTests(unittest.TestCase):
     def test_backoff_doubles_up_to_the_shipped_attempts(self):
         attempts = commit_guard.load_settings()["attempts"]
         answer, calls, sleeps, _ = self._decide([TimeoutError("slow")] * attempts, attempts=attempts)
-        self.assertEqual((answer, calls, sleeps), (None, 4, [1, 2, 4]))
+        self.assertEqual((answer, calls, sleeps), (None, 3, [1, 2]))
 
     def test_default_is_a_single_attempt(self):
         answer, calls, _, _ = self._decide([TimeoutError("slow")])
@@ -279,7 +279,7 @@ class JevClientTests(unittest.TestCase):
 
     def test_guard_asks_for_retries_and_still_blocks_when_unchecked(self):
         code, out, decide = self._guard(self._file_diff("a.md", "hello"), [None])
-        self.assertEqual(decide.call_args.kwargs, {"timeout": 20, "attempts": 4})
+        self.assertEqual(decide.call_args.kwargs, {"timeout": 20, "attempts": 3})
         self.assertEqual(code, 1)
         self.assertIn("NOT checked by Jev", out)
 
@@ -304,6 +304,17 @@ class JevClientTests(unittest.TestCase):
                         code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
                         self.assertEqual(code, 1)
                         self.assertIn(f"BLOCK: Jev p={score:.2f} on a.md", out)
+
+    def test_guard_treats_a_middle_score_with_a_missing_answer_as_unchecked(self):
+        for score in (0.5, 0.6, 0.79):
+            for name in ("business_sensitive", "secret_like"):
+                for override, code_wanted, verdict in (("", 1, "BLOCK"), ("1", 0, "CLEAR-WITH-UNCHECKED")):
+                    with self.subTest(score=score, name=name, override=override), \
+                            contextlib.redirect_stderr(io.StringIO()):
+                        code, out, _ = self._guard(self._file_diff("a.md", "hello"), [{name: {"noul": score}}], override=override)
+                        self.assertEqual(code, code_wanted)
+                        self.assertIn("1 hunk(s) NOT checked by Jev", out)
+                        self.assertIn(f"COMMIT-GUARD: {verdict} (checked 0, unchecked 1)", out)
 
     def test_guard_recovers_through_the_real_client(self):
         ok = io.BytesIO(b'{"answers": {"business_sensitive": {"noul": 0.01}, "secret_like": {"noul": 0.02}}}')
@@ -336,6 +347,7 @@ class JevClientTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"BLOCK: {limit + 5} hunk(s) NOT checked by Jev", out)
         self.assertIn("BLOCK: key-like string in last.md", out)
+        self.assertNotIn("aaaa", out)  # the text itself stays out of the public log
 
     def test_guard_outage_count_restarts_after_an_answer(self):
         limit = commit_guard.load_settings()["outage_after"]
@@ -347,7 +359,7 @@ class JevClientTests(unittest.TestCase):
     def test_guard_goes_back_to_full_attempts_after_an_outage(self):
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(5))
         _, _, decide = self._guard(diff, [None] * 3 + [self.CLEAN] * 2, override="1")
-        self.assertEqual([c.kwargs["attempts"] for c in decide.call_args_list], [4, 4, 4, 1, 4])
+        self.assertEqual([c.kwargs["attempts"] for c in decide.call_args_list], [3, 3, 3, 1, 3])
 
     def test_guard_flags_a_middle_score_and_lets_the_commit_through(self):
         for score, verdict in ((0.49, "PASS"), (0.5, "FLAG"), (0.79, "FLAG")):
@@ -375,17 +387,17 @@ class JevClientTests(unittest.TestCase):
         # outage_after is 1, so the fourth hunk gets no call.
         self.assertEqual([c.kwargs for c in decide.call_args_list], [{"timeout": 7, "attempts": 2}] * 3)
         self.assertIn("Jev counts as down after 1 hunks", err.getvalue())
-        self.assertIn("COMMIT-GUARD: BLOCK (checked 1, unchecked 2)", out)
+        self.assertIn("COMMIT-GUARD: BLOCK (checked 2, unchecked 2)", out)
 
     def test_guard_blocks_when_its_settings_are_missing_or_invalid(self):
         good = commit_guard.load_settings()
-        self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 4, "outage_after": 3})
+        self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 3, "outage_after": 3})
         whole, wait, score = "must be whole numbers", "timeout_seconds must be", "flag_at must be"
         bad = [(None, "No such file"), ("not json", "Expecting value"), ("[]", "exactly these keys"), ("{}", "exactly these keys")]
         bad += [(json.dumps({**good, **change}), reason) for change, reason in (
             ({"attempts": 0}, whole), ({"attempts": True}, "must be a number"), ({"attempts": 2.5}, whole),
             ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": float("nan")}, wait),
-            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"block_at": 1.1}, score),
+            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"block_at": 1.1}, score),
             ({"extra": 1}, "exactly these keys"))]
         for text, reason in bad:
             for override in ("", "1"):
