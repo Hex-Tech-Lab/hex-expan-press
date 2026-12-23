@@ -14,8 +14,9 @@
  *    fx_rate_exact and collapse the interval to that exact rate; on any lookup or validation failure,
  *    report with reportPaymentFault, keep the derived interval, record the reason in saleSnapshot.fx_rate_source,
  *    and never refuse the sale.
- * 4. Provider mode: resolve providerMode from paymentProviderSetting("whop").provider_mode, failing closed
- *    (500) if missing/unknown. Whether the mode may book is decided by the shared billing engine (the booking gate), not here.
+ * 4. Provider mode: comes from the verifying secret's name (ADR-0078 Decision 1). The registry's provider_mode must agree
+ *    with it, failing closed (500) if missing, unknown or different. Whether the mode may book is decided by the shared
+ *    billing engine (the booking gate), not here.
  * 5. Money normalization: parse Whop Money.amount decimal strings with a strict decimal parser (no floats)
  *    to integer cents. Refuse non-string amounts, negative amounts, or >2 decimals for settlement USD.
  *    Require USD settlement for subtotal and total (and tax_amount / usd_total when present), and check
@@ -38,6 +39,7 @@ import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
 import { parseBuyerConsent } from "./buyer_consent.ts";
 import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
+import { credentialMode } from "../../../payments/src/credential_mode.ts";
 import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
@@ -553,6 +555,11 @@ export class WhopAdapter implements PaymentProviderPort {
       if (providerMode === null) {
         const error = `provider not configured: provider_mode for ${this.providerName} is missing or not live/sandbox in the settings registry`;
         reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode" } });
+        return { isValid: false, error, httpStatus: 500, reported: true };
+      }
+      if (credentialMode(secretEnv) !== providerMode) {
+        const error = `provider not configured: provider_mode ${providerMode} does not match the mode of the credential ${secretEnv}`;
+        reportPaymentFault(new Error(error), { area: "whop.adapter", level: "error", tags: { path: "config_provider_mode_conflict" } });
         return { isValid: false, error, httpStatus: 500, reported: true };
       }
       // The booking switches (S2, S3, I1) are NOT checked here. They are enforced once, in the shared billing engine

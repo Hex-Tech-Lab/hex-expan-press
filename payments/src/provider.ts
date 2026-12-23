@@ -29,8 +29,8 @@ export interface SaleEvent {
   // data/intel/canonical_attribution_id_2026-09-18.md). Optional: absent on providers where no
   // passthrough mechanism is wired yet, or on direct/organic sales with no captured source.
   attribution_id?: string;
-  // The provider's own live/test flag, read from an authenticated field. Absent when the parser found none:
-  // the sale is then refused (fail closed) before it is recorded. Set only from a verified field, never a default.
+  // The mode of the credential that verified the delivery (credential_mode.ts), never a payload flag. Absent when the
+  // credential's name carries no mode: the sale is then refused (fail closed) before it is recorded.
   provider_mode?: ProviderMode;
   // Full historical snapshot of the transaction at the moment of sale (amounts, tax rate, FX, billing country).
   // Recorded so any later question about the sale can be answered from the record, not from current rates.
@@ -49,7 +49,8 @@ export type ParseResult =
   | { ok: true; sale: SaleEvent }
   | { ok: true; refund: RefundEvent }
   | { ok: true; batch: ({ sale: SaleEvent } | { refund: RefundEvent })[] }
-  | { ok: false; status: number; error: string };
+  // reported: this refusal's Sentry event was already sent.
+  | { ok: false; status: number; error: string; reported?: true };
 
 export interface CheckoutProvider {
   name: ProviderName;
@@ -57,8 +58,9 @@ export interface CheckoutProvider {
    * Verify the webhook signature, then parse the raw body into a SaleEvent.
    * MUST read only the raw bytes (Buffer) for signature computation — never a re-serialized object.
    * Returns a rejected ParseResult (with an HTTP status to reply) on anything that must not be recorded.
+   * `mode` is the mode of the credential `secret` came from; undefined when its name carries none.
    */
-  parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined): ParseResult;
+  parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined, mode?: ProviderMode): ParseResult;
   /**
    * Optional. True only when the body is this provider's delivery. Used where the signature header alone cannot tell
    * providers apart (for example Standard Webhooks, which Whop and Polar both use). Without it, the header decides.

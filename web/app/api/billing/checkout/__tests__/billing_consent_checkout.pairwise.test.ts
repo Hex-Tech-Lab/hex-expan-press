@@ -61,8 +61,11 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
   return testRoutingConfig(actual);
 });
 
+// The routed provider is set up in the row's own mode, so the rows test consent and rails; rail_credential_mode.test.ts covers a mismatch.
+const routedMode = vi.hoisted(() => ({ value: "live" as "live" | "sandbox" }));
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   const { testRouting } = await import("./support/test_routing");
   return {
     ...actual,
@@ -72,7 +75,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
       if (testRouting.provider !== name) return real;
-      return real ? { ...real, provider_mode: "live" } : { route: name, provider_mode: "live" };
+      return providerInMode(name, real, routedMode.value);
     },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
@@ -90,7 +93,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -204,6 +207,7 @@ function buildAdminMock(row: PairwiseRow) {
           maybeSingle: async () => ({
             data: {
               id: PID,
+              store_product_id: PID, // the assertions below expect the product id as the sale metadata
               creator_id: "c0a80101-0000-4000-8000-000000000001",
               release_sha256: RELEASE_SHA, price_usd: "39.00",
               checkout_mode: row.checkout_mode,
@@ -322,6 +326,7 @@ function sendCheckout(row: PairwiseRow, productParam: string): Promise<Response>
   // Test world only: whop, paddle and creem rows are the routed provider for their case. Polar, Fungies and LemonSqueezy are
   // switched off, so their rail is not offered and checkout answers 503 (the oracle pins the status, not the code). See support/test_routing.ts.
   testRouting.provider = ROUTABLE_IN_TEST_WORLD.has(row.provider) ? row.provider : null;
+  routedMode.value = row.checkout_mode === "sandbox" ? "sandbox" : "live";
   const req = checkoutRequest(row, productParam);
   return row.provider_path === "overlay" ? POST(req) : GET(req);
 }
@@ -332,7 +337,7 @@ async function verifyPaddleWebhookConsent(
   mode: "sandbox" | "production",
   email: string,
 ): Promise<SaleCompletedEvent> {
-  vi.stubEnv("PADDLE_WEBHOOK_SECRET", PADDLE_WH_SECRET);
+  vi.stubEnv(mode === "sandbox" ? "PADDLE_SANDBOX_WEBHOOK_SECRET" : "PADDLE_LIVE_WEBHOOK_SECRET", PADDLE_WH_SECRET);
   vi.stubEnv("PADDLE_ENVIRONMENT", mode);
   vi.stubEnv("PADDLE_PRICE_MAP", JSON.stringify({ [PADDLE_PRICE_ID]: PID }));
   if (mode === "sandbox") vi.stubEnv("VERCEL_ENV", "preview");

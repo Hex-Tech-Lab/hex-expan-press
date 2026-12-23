@@ -291,6 +291,10 @@ export interface GlobalSettings {
     /** Switch for the buyer-country gate. Off (false) lets buyers from any country reach checkout. The list above is kept so the
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
+    /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). Off (false) makes zero calls to sale_contacts. */
+    sale_contacts_capture_enabled: boolean;
+    /** Minutes a creator_terms row must already have been in force before the TS launch gate allows launch (ADR 0100 (private register)). */
+    creator_terms_lead_minutes: number;
   };
   /** Buyer-facing storefront links, publisher name, card copy, and registry-driven asset paths. `b2c_landing_url` is the logo
    *  target on the thank-you page. `brand_name` is the publisher's name: a creator whose display name equals it is the house, and
@@ -418,6 +422,17 @@ product_slug: { min_length: number; max_length: number; separator: string };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
   usage_watch: UsageWatchSettings;
+  /** Buyer contact retention (payments/src/retention.ts). */
+  retention: {
+    /** Days a buyer's email (sale_contacts) is kept after the buyer's last purchase (or capture if later). */
+    buyer_contact_days: number;
+    /** Upstash QStash cron for the retention purge (evaluated in UTC). */
+    purge_cron: string;
+    /** Path of the retention purge route, shared by the route, signature check, and schedule script. */
+    purge_path: string;
+    /** Upstash QStash schedule id for the retention purge. */
+    purge_schedule_id: string;
+  };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
 }
@@ -690,6 +705,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     buyer_country_gate_enabled: false,
+    sale_contacts_capture_enabled: false,
+    creator_terms_lead_minutes: 60,
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
       js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js",
@@ -997,6 +1014,12 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     // monthly_bandwidth is the 200 GB PAYG free bandwidth (upstash.com/pricing/redis); memory is the API db_memory_threshold (3 GB).
     upstash: { monthly_commands: 500000, monthly_bandwidth_bytes: 214748364800, memory_bytes: 3221225472 },
   },
+  retention: {
+    buyer_contact_days: 365,
+    purge_cron: "0 1 * * *",
+    purge_path: "/api/privacy/retention-purge",
+    purge_schedule_id: "retention-purge-buyer-data",
+  },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
     model: "qwen3-tts",
@@ -1080,6 +1103,8 @@ export const PAYMENTS_LIMITS = {
   rail_label_log_max_chars: { min: 8, max: 512 },
   route_tag_max_chars: { min: 8, max: 512 },
   unknown_route_sentry_max_tags: { min: 1, max: 4096 },
+  // Minutes a creator_terms row must already have been in force before the TS launch gate allows launch.
+  creator_terms_lead_minutes: { min: 1, max: 1440 },
 } as const;
 
 function intInRange(value: unknown, min: number, max: number): value is number {
@@ -1201,6 +1226,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const railLabelLogMaxChars = num("rail_label_log_max_chars");
   const routeTagMaxChars = num("route_tag_max_chars");
   const unknownRouteSentryMaxTags = num("unknown_route_sentry_max_tags");
+  const creatorTermsLeadMinutes = num("creator_terms_lead_minutes");
   const paddleUrl = (v: unknown, expected: string, label: string, validateAndNormalize: (x: unknown) => string | null): string => {
     const normalized = v === undefined ? null : validateAndNormalize(v);
     if (normalized !== null) return normalized;
@@ -1258,6 +1284,11 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     if (typeof p.buyer_country_gate_enabled === "boolean") buyerCountryGateEnabled = p.buyer_country_gate_enabled;
     else fallbacks.push("buyer_country_gate_enabled");
   }
+  let saleContactsCaptureEnabled = defaults.sale_contacts_capture_enabled;
+  if (p.sale_contacts_capture_enabled !== undefined) {
+    if (typeof p.sale_contacts_capture_enabled === "boolean") saleContactsCaptureEnabled = p.sale_contacts_capture_enabled;
+    else fallbacks.push("sale_contacts_capture_enabled");
+  }
   let allowedBuyerCountries = defaults.allowed_buyer_countries;
   if (p.allowed_buyer_countries !== undefined) {
     const list = Array.isArray(p.allowed_buyer_countries)
@@ -1302,12 +1333,19 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     sandbox_database_ref: sandboxDatabaseRef,
     allowed_buyer_countries: allowedBuyerCountries,
     buyer_country_gate_enabled: buyerCountryGateEnabled,
+    sale_contacts_capture_enabled: saleContactsCaptureEnabled,
+    creator_terms_lead_minutes: creatorTermsLeadMinutes,
   };
 }
 
 /** True when the buyer-country gate refuses non-listed countries. Read by the checkout route, the pay-host proxy and the checkout helper. */
 export function buyerCountryGateOn(payments: Pick<GlobalSettings["payments"], "buyer_country_gate_enabled"> = GLOBAL.payments): boolean {
   return payments.buyer_country_gate_enabled === true;
+}
+
+/** True when the webhook saves the buyer's email beside each sale in public.sale_contacts (ADR-0067, Part 1). */
+export function saleContactsCaptureOn(payments: Pick<GlobalSettings["payments"], "sale_contacts_capture_enabled"> = GLOBAL.payments): boolean {
+  return payments.sale_contacts_capture_enabled === true;
 }
 
 export const STOREFRONT_PRODUCT_LAYOUT_LIMITS = {
@@ -1752,6 +1790,7 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
+    retention: loadRetentionSection(g.retention as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
 }
@@ -1957,6 +1996,49 @@ export function clampJwtSkewDelay(v: unknown): number {
 /** Clamped portal.jwt_clock_skew_retry_delay_ms from the loaded registry. */
 export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
+}
+
+/** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
+export const RETENTION_MAX_DAYS = 36_500;
+/** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */
+const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/;
+
+/** retention: bounded integer window, cron-shaped schedule and non-empty trimmed purge settings; invalid values report and fall back. */
+export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
+  const defaults = DEFAULT_GLOBAL.retention;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return sectionFallback("retention", raw, defaults);
+  }
+  const record = raw as Record<string, unknown>;
+  const fallbacks: string[] = [];
+  let buyerContactDays = defaults.buyer_contact_days;
+  if (record.buyer_contact_days !== undefined) {
+    const v = record.buyer_contact_days;
+    if (intInRange(v, 1, RETENTION_MAX_DAYS)) buyerContactDays = v;
+    else fallbacks.push("buyer_contact_days");
+  }
+  const matchingText = (key: "purge_cron" | "purge_schedule_id", shape: RegExp): string => {
+    if (record[key] === undefined) return defaults[key];
+    const v = record[key];
+    if (typeof v === "string" && shape.test(v.trim())) return v.trim();
+    fallbacks.push(key);
+    return defaults[key];
+  };
+  let purgePath = defaults.purge_path;
+  if (record.purge_path !== undefined) {
+    const v = record.purge_path;
+    const trimmed = typeof v === "string" ? v.trim() : "";
+    if (trimmed.startsWith("/") && !/\s/.test(trimmed)) purgePath = trimmed;
+    else fallbacks.push("purge_path");
+  }
+  const out = {
+    buyer_contact_days: buyerContactDays,
+    purge_cron: matchingText("purge_cron", CRON_SHAPE),
+    purge_path: purgePath,
+    purge_schedule_id: matchingText("purge_schedule_id", /\S/),
+  };
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);
+  return out;
 }
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined, sandboxRegistryRef = ""): GlobalSettings["delivery"] {
@@ -2795,7 +2877,7 @@ export interface PaymentProviderSetting {
   api_key_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
-  /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
+  /** The provider's environment, used for its API base. The sale's mode comes from the name of secret_env (ADR-0078); the Whop adapter refuses a value here that is missing, unknown or different. */
   provider_mode?: "live" | "sandbox";
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;

@@ -22,12 +22,13 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === "whop" || name === "creem",
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+      return name === "whop" ? providerInMode(name, real, "live") : real;
     },
   };
 });
@@ -35,7 +36,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({

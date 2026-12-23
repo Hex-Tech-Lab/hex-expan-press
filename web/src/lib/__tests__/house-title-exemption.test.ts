@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
 
 const migration = (name: string) => readFileSync(join(__dirname, "../../../../supabase/migrations", name), "utf8");
 const MIGRATIONS = [
@@ -12,6 +13,7 @@ const MIGRATIONS = [
   "20261011000000_launch_gate_rechecks_live_changes.sql",
   "20261116142329_consents_supersedes_set.sql",
   "20261119130000_house_title_exemption.sql",
+  "20261223200000_creator_split_launch_check.sql",
 ].map(migration);
 
 // Stand-ins for the tables the migrations depend on. The client roles mirror Supabase's anon/authenticated/service_role.
@@ -27,6 +29,7 @@ const SCHEMA = `
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
     decision text not null, document_sha256 text, supersedes uuid
   );
+  ${CREATOR_TERMS_TABLE_SQL}
 `;
 
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -48,6 +51,7 @@ async function reset(): Promise<void> {
     alter table public.audit_launch_events disable trigger user;
     truncate public.audit_launch_events;
     alter table public.audit_launch_events enable trigger user;
+    delete from public.creator_terms;
     delete from public.house_release_pins;
     delete from public.consents;
     delete from public.products;
@@ -58,6 +62,8 @@ async function reset(): Promise<void> {
   await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, 'gated')", [PH, HOUSE, SHA]);
   await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, 'gated')", [PC, CREATOR, SHA]);
   await db.query("insert into public.house_release_pins (product_id, sha256) values ($1, $2)", [PH, SHA]);
+  await insertCreatorTerms(db, { creatorId: HOUSE, productId: PH, value: TERM_BY_OWNER.house });
+  await insertCreatorTerms(db, { creatorId: CREATOR, productId: PC, value: TERM_BY_OWNER.creator });
 }
 
 async function giveAllConsents(creator: string, product: string, c2Sha: string): Promise<void> {

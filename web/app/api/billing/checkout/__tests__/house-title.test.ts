@@ -11,7 +11,7 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -25,11 +25,12 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+      return name === "whop" ? providerInMode(name, real, "live") : real;
     },
   };
 });
@@ -78,6 +79,7 @@ function buildClient(s: Scenario) {
           maybeSingle: async () => ({
             data: {
               id: PID,
+              store_product_id: "store_house_1",
               creator_id: OWNER,
               release_sha256: RELEASE_SHA, price_usd: "39.00",
               checkout_mode: "live",

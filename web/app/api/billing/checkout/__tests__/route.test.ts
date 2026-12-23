@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD, POST } from "../route";
+import { buildCheckoutRedirectUrl } from "../checkout-helpers";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { portRails } from "../../../../../../scripts/lib/heritage-rails";
 import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
@@ -64,6 +65,7 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   const { testRouting } = await import("./support/test_routing");
   return {
     ...actual,
@@ -79,7 +81,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       if (testRouting.provider !== name) return real;
       if (registryOverride.providerMode === null) return undefined;
       const mode = registryOverride.providerMode ?? "live";
-      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
+      return providerInMode(name, real, mode);
     },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
@@ -101,7 +103,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 
@@ -209,7 +211,7 @@ function railsTableMock(rails: DbResult) {
 }
 
 function gateAdminClient(
-  products: DbResult = { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null },
+  products: DbResult = { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null },
   consents: DbResult = { data: givenConsents(), error: null },
   rails: DbResult = { data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null },
 ) {
@@ -455,8 +457,9 @@ describe("billing/checkout wave85 sandbox + raw-URL fail-closed", () => {
     vi.stubEnv("VERCEL_ENV", undefined as unknown as string);
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
     );
@@ -674,7 +677,7 @@ describe("billing/checkout active consent gate (P1)", () => {
     adminModule.mockAdminClient = {
       from: (table: string) => {
         if (table === "products") {
-          return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "gated" }, error: null });
+          return productTableMock({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "gated", creators: { handle: "duane" } }, error: null });
         }
         throw new Error(`unexpected read of ${table} for a gated product`);
       },
@@ -829,7 +832,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     adminModule.mockAdminClient = {
       from: (table: string) => {
         if (table === "products") {
-          return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null }, { data: [{ id: PID }], error: null });
+          return productTableMock({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null }, { data: [{ id: PID }], error: null });
         }
         return consentsTableMock({ data: givenConsents(), error: null });
       },
@@ -854,7 +857,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     adminModule.mockAdminClient = {
       from: (table: string) => {
         if (table === "products") {
-          return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null }, undefined, eqCalls);
+          return productTableMock({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null }, undefined, eqCalls);
         }
         if (table === "product_rails") {
           return railsTableMock({ data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null });
@@ -877,7 +880,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
   });
 
   it("fails closed with 500 when the resolved product has no owner", async () => {
-    adminModule.mockAdminClient = gateAdminClient({ data: { id: PID, creator_id: null, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
+    adminModule.mockAdminClient = gateAdminClient({ data: { id: PID, store_product_id: "store_book_1", creator_id: null, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null });
     const res = await GET(request());
     expect(res.status).toBe(500);
     expect(res.headers.get("location")).toBeNull();
@@ -907,7 +910,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
         if (table === "product_rails") {
           return railsTableMock({ data: [{ provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: true }], error: null });
         }
-        return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
+        return productTableMock({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null });
       },
     };
     vi.stubEnv("VERCEL_ENV", "preview");
@@ -1043,7 +1046,7 @@ describe("billing/checkout DB-driven rails (Sprint 15 heritage eradication)", ()
     adminModule.mockAdminClient = {
       from: (table: string) => {
         if (table === "products") {
-          return productTableMock({ data: { id: "11111111-1111-1111-1111-111111111111", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
+          return productTableMock({ data: { id: "11111111-1111-1111-1111-111111111111", store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null });
         }
         if (table === "product_rails") {
           return railsTableMock({ data: [], error: null });
@@ -1079,7 +1082,7 @@ describe("billing/checkout sandbox-rail purge regression (Sprint 17)", () => {
             select: () => ({ eq: () => ({ order: async () => ({ data: railRows, error: null }) }) }),
           };
         }
-        if (table === "products") return productTableMock({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live" }, error: null });
+        if (table === "products") return productTableMock({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null });
         return consentsTableMock({ data: givenConsents(), error: null });
       },
     };
@@ -1127,7 +1130,7 @@ describe("billing/checkout release hash gate (Sprint 17)", () => {
 
   const withHashes = (release: unknown, approved: unknown) =>
     gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: release, price_usd: PRICE_USD, checkout_mode: "live" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: release, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null },
       { data: givenConsents().map((c) => (c.kind === "C2_release_approval" ? { ...c, document_sha256: approved } : c)), error: null },
     );
 
@@ -1222,7 +1225,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
   });
 
   const withMode = (mode: unknown) =>
-    gateAdminClient({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: mode }, error: null });
+    gateAdminClient({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: mode, creators: { handle: "duane" } }, error: null });
 
   it.each(["gated", "paddle", null, undefined, "LIVE"])("fails closed with 403 when checkout_mode is %s", async (mode) => {
     vi.stubEnv("VERCEL_ENV", "preview");
@@ -1424,13 +1427,14 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("NODE_ENV", "production");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = withMode("sandbox");
     const modeRes = await GET(request());
     expect(modeRes.status).toBe(500);
     expect(modeRes.headers.get("location")).toBeNull();
 
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
     );
@@ -1529,7 +1533,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     registryOverride.sandboxCheckoutEnabled = true;
     registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "whop", weight: 100, checkout_url: "https://sandbox-api.polar.sh/v1/checkout-links/x/redirect", active: true }], error: null },
     );
@@ -1717,7 +1721,7 @@ describe("billing/checkout HEAD handler", () => {
     expect(blockedCountryRes.status).toBe(403);
     expect(await blockedCountryRes.text()).toBe("");
 
-    adminModule.mockAdminClient = gateAdminClient({ data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "gated" }, error: null });
+    adminModule.mockAdminClient = gateAdminClient({ data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "gated", creators: { handle: "duane" } }, error: null });
     const gatedRes = await HEAD(new NextRequest(CHECKOUT_URL, { method: "HEAD" }));
     expect(gatedRes.status).toBe(403);
     expect(await gatedRes.text()).toBe("");
@@ -2123,13 +2127,14 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(parsed.searchParams.get("metadata[product_id]")).toBe("store_book_1");
     expect(parsed.searchParams.get("success_url")).toBe(`${GLOBAL.delivery.download_origin}/books/duane/thanks`);
 
-    adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, store_product_id: null, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "live", creators: { handle: "duane" } }, error: null },
-      undefined,
-      { data: [{ provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fcustom", active: true }], error: null },
-    );
-    const presetRes = await GET(new NextRequest(`${CHECKOUT_URL}&buyer_email=ann%40example.com&buyer_consent=true`));
-    const presetUrl = new URL(presetRes.headers.get("location")!);
+    // A product with no store id never reaches a redirect through the route (split_gate.test.ts), so the builder is asked directly.
+    const presetUrl = new URL(buildCheckoutRedirectUrl(
+      { provider: "creem", weight: 100, checkout_url: "https://creem.io/payment/prod_live?success_url=https%3A%2F%2Fexpanpress.com%2Fbooks%2Fcustom" },
+      { id: PID, store_product_id: null, creator_id: OWNER_ID },
+      "duane",
+      "",
+      { email: "ann@example.com", consent: true },
+    ));
     expect(presetUrl.searchParams.get("metadata[product_id]")).toBe(PID);
     expect(presetUrl.searchParams.get("success_url")).toBe("https://expanpress.com/books/custom");
   });
@@ -2346,7 +2351,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(consentReports).toHaveLength(1);
   });
 
-  it("reports overlay_product_unusable when the creator has no handle, and answers the redirect", async () => {
+  it("reports overlay_product_unusable when the creator has no handle, and then refuses: its sale could never be booked", async () => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     vi.stubEnv(o.environment_env, "production");
@@ -2363,8 +2368,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: false, src: "ig" }),
     }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect" });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, code: "split_unresolved" });
     expect(faultPaths()).toEqual(["overlay_product_unusable"]);
   });
 
@@ -2565,8 +2570,9 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
   it("allows a /test/ sandbox rail on a sandbox product in preview when sandbox_checkout_enabled is true", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "whop", weight: 100, checkout_url: "https://creem.io/test/payment/prod_123", active: true }], error: null },
     );
@@ -2579,7 +2585,7 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
     vi.stubEnv("VERCEL_ENV", "preview");
     registryOverride.sandboxCheckoutEnabled = true;
     adminModule.mockAdminClient = gateAdminClient(
-      { data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: null, checkout_mode: "sandbox" }, error: null },
+      { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: null, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
       { data: [{ provider: "whop", weight: 100, checkout_url: "https://creem.io/test/payment/prod_123", active: true }], error: null },
     );

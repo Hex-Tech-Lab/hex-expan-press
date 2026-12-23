@@ -3,7 +3,7 @@
 // pure loader directly — they must NEVER move, rename or delete the real data/settings
 // directory (an earlier version renamed it and left it stranded on 2026-10-01).
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, saleContactsCaptureOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -137,6 +137,21 @@ describe("settings registry: payments section", () => {
     it.each([0, 4097, -1, 2.5, "256", null])("rejects out-of-range or invalid %j and falls back to 256, with a console fault", (bad) => {
       const warn = vi.spyOn(console, "error").mockImplementation(() => {});
       expect(loadPaymentsSection({ unknown_route_sentry_max_tags: bad }).unknown_route_sentry_max_tags).toBe(256);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
+  describe("creator_terms_lead_minutes (registry key, ADR 0100 (private register))", () => {
+    it("defaults to 60 in DEFAULT_GLOBAL and accepts the min (1) and max (1440)", () => {
+      expect(DEFAULT_GLOBAL.payments.creator_terms_lead_minutes).toBe(60);
+      expect(GLOBAL.payments.creator_terms_lead_minutes).toBe(60);
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: 1 }).creator_terms_lead_minutes).toBe(1);
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: 1440 }).creator_terms_lead_minutes).toBe(1440);
+    });
+    it.each([0, 1441, -1, 1.5, "60", null])("rejects out-of-range or invalid %j and falls back to 60, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: bad }).creator_terms_lead_minutes).toBe(60);
       expect(warn).toHaveBeenCalled();
       warn.mockRestore();
     });
@@ -339,6 +354,23 @@ describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_
   it("buyerCountryGateOn reads the switch only", () => {
     expect(buyerCountryGateOn({ buyer_country_gate_enabled: true })).toBe(true);
     expect(buyerCountryGateOn({ buyer_country_gate_enabled: false })).toBe(false);
+  });
+});
+
+describe("settings registry: sale_contacts_capture_enabled (payments.sale_contacts_capture_enabled)", () => {
+  it("defaults off, reads a boolean, and reports/falls back to off on a non-boolean", () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(GLOBAL.payments.sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection(undefined).sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: true }).sale_contacts_capture_enabled).toBe(true);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: false }).sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: "yes" as unknown as boolean }).sale_contacts_capture_enabled).toBe(false);
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("saleContactsCaptureOn reads the switch only", () => {
+    expect(saleContactsCaptureOn({ sale_contacts_capture_enabled: true })).toBe(true);
+    expect(saleContactsCaptureOn({ sale_contacts_capture_enabled: false })).toBe(false);
   });
 });
 

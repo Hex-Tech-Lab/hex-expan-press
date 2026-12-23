@@ -6,6 +6,8 @@ import { bounded } from "./webhook_budget.ts";
 import { GLOBAL, isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { StaleFenceError } from "./delivery_errors.ts";
+import { reportPaymentFault } from "./fault_reporter.ts";
+import { hashEmail } from "./provider.ts";
 
 export { StaleFenceError };
 
@@ -689,6 +691,214 @@ function appendRecord(record: SaleRecord, salesFile: string): Promise<void> {
  *  ledger (what reports read) would stay short. A key already present locally is a no-op (appendRecord's check). */
 export function mirrorToLocalLedger(record: SaleRecord, salesFile: string = SALES_FILE): Promise<void> {
   return appendRecord(record, salesFile);
+}
+
+/** Raised (and reported, never thrown on an already-booked sale) when a contact conflicts with orders.email_hash or a stored row. */
+export class SaleContactConflictError extends OrderSchemaError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SaleContactConflictError";
+  }
+}
+
+export const SaleContactUpsertSchema = z.strictObject({
+  provider: z.string().min(1),
+  sale_id: z.string().min(1),
+  buyer_email: z
+    .string()
+    .min(1)
+    .refine((v) => v === v.trim().toLowerCase() && v.indexOf("@") > 0, {
+      message: "buyer_email must be trimmed, lowercase, and contain '@'",
+    }),
+  email_hash: z.string().regex(/^[0-9a-f]{64}$/, { message: "email_hash must be 64 lowercase hex characters" }),
+});
+
+export type SaleContactWriteOutcome = "inserted" | "unchanged" | "conflict" | "skipped";
+
+function isContactTimeoutError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (typeof err !== "object" || err === null) return false;
+  const name = (err as { name?: unknown }).name;
+  return name === "AbortError" || name === "TimeoutError";
+}
+
+function safeDbCode(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code) ? code : undefined;
+}
+
+function reportAndBuildRetryableContactError(
+  action: "client" | "read" | "write" | "confirm",
+  provider: string,
+  saleId: string,
+  err: unknown,
+  signal?: AbortSignal,
+): Error {
+  const timedOut = isContactTimeoutError(err, signal);
+  const code = safeDbCode(err);
+  const label = timedOut
+    ? `ledger: sale_contacts ${action} timed out`
+    : `ledger: sale_contacts ${action} failed${code ? ` (${code})` : ""}`;
+  // Never pass raw DB error text or buyer email into logs, Sentry, or callers.
+  const sanitized = new Error(label) as Error & { alreadyReported: boolean; httpStatus?: number; code?: string };
+  sanitized.alreadyReported = true;
+  if (timedOut) sanitized.httpStatus = 503;
+  if (code) sanitized.code = code;
+  reportPaymentFault(sanitized, {
+    area: `sale_contacts.${action}`,
+    level: "error",
+    tags: { path: timedOut ? "timeout" : action === "client" ? "client_error" : "db_error", provider },
+    extra: { saleId, ...(code ? { code } : {}) },
+  });
+  return sanitized;
+}
+
+function reportSaleContactConflict(
+  provider: string,
+  saleId: string,
+  reason: "hash_mismatch" | "email_changed" | "hash_changed" | "invalid_contact",
+): void {
+  reportPaymentFault(new SaleContactConflictError(`ledger: sale_contacts conflict (${reason}) for sale ${saleId}`), {
+    area: "sale_contacts.conflict",
+    level: "error",
+    tags: { path: reason, provider },
+    extra: { saleId, reason },
+  });
+}
+
+/** Validates and normalizes a buyer contact, computing email_hash with the same hashEmail helper as orders.email_hash. */
+export function parseSaleContact(input: {
+  provider: string;
+  saleId: string;
+  buyerEmail: string;
+}): z.infer<typeof SaleContactUpsertSchema> {
+  const normalized = input.buyerEmail.trim().toLowerCase();
+  const parsed = SaleContactUpsertSchema.safeParse({
+    provider: input.provider,
+    sale_id: input.saleId,
+    buyer_email: normalized,
+    email_hash: hashEmail(normalized),
+  });
+  if (!parsed.success) {
+    throw new OrderSchemaError(
+      `ledger: sale_contacts row failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  }
+  return parsed.data;
+}
+
+async function saleContactClient(
+  action: "write" | "confirm",
+  provider: string,
+  saleId: string,
+): Promise<Awaited<ReturnType<typeof getSupabaseAdmin>>> {
+  let supabase: Awaited<ReturnType<typeof getSupabaseAdmin>>;
+  try {
+    supabase = await getSupabaseAdmin();
+  } catch (err) {
+    throw reportAndBuildRetryableContactError("client", provider, saleId, err);
+  }
+  if (!supabase && isMoneyPath()) {
+    const err = new Error("ledger: sale contact store unavailable in a money-path runtime") as Error & { alreadyReported: boolean };
+    err.alreadyReported = true;
+    reportPaymentFault(err, {
+      area: `sale_contacts.${action}`,
+      level: "error",
+      tags: { path: "store_unavailable", provider },
+      extra: { saleId },
+    });
+    throw err;
+  }
+  return supabase;
+}
+
+/** Returns whether public.sale_contacts already holds a row for (provider, sale_id). */
+export async function saleContactRecorded(provider: string, saleId: string, signal?: AbortSignal): Promise<boolean> {
+  const supabase = await saleContactClient("confirm", provider, saleId);
+  if (!supabase) {
+    reportPaymentFault("Supabase not configured in this runtime; sale contact confirm reports recorded", {
+      area: "sale_contacts.confirm",
+      level: "warning",
+      extra: { provider, saleId },
+    });
+    return true;
+  }
+  try {
+    const query = supabase.from("sale_contacts").select("sale_id").eq("provider", provider).eq("sale_id", saleId);
+    const { data, error } = await bounded(query, signal).maybeSingle();
+    if (error) throw error;
+    return data !== null;
+  } catch (err) {
+    throw reportAndBuildRetryableContactError("confirm", provider, saleId, err, signal);
+  }
+}
+
+/**
+ * Saves buyer email beside an already-durable sale in public.sale_contacts (ADR-0067, Part 1).
+ * Never overwrites a stored contact and never leaks the buyer email in logs, Sentry, or errors.
+ */
+export async function persistSaleContact(input: {
+  sale: SaleRecord;
+  buyerEmail: string;
+  signal?: AbortSignal;
+}): Promise<SaleContactWriteOutcome> {
+  let contact: z.infer<typeof SaleContactUpsertSchema>;
+  try {
+    contact = parseSaleContact({ provider: input.sale.provider, saleId: input.sale.sale_id, buyerEmail: input.buyerEmail });
+  } catch (err) {
+    if (!(err instanceof OrderSchemaError)) throw err;
+    // The sale is already booked and delivered: report the bad contact, never turn the webhook into a terminal 400.
+    reportSaleContactConflict(input.sale.provider, input.sale.sale_id, "invalid_contact");
+    return "conflict";
+  }
+  const { provider, sale_id: saleId } = contact;
+  // A sale booked before its email arrived (deferred buyer email) has no hash to compare, so its contact is still saved.
+  if (input.sale.email_hash && input.sale.email_hash !== contact.email_hash) {
+    reportSaleContactConflict(provider, saleId, "hash_mismatch");
+    return "conflict";
+  }
+  const supabase = await saleContactClient("write", provider, saleId);
+  if (!supabase) {
+    reportPaymentFault("Supabase not configured in this runtime; sale contact not written", {
+      area: "sale_contacts.write",
+      level: "warning",
+      extra: { provider, saleId },
+    });
+    return "skipped";
+  }
+  let existing: { buyer_email: string; email_hash: string } | null;
+  try {
+    const query = supabase
+      .from("sale_contacts")
+      .select("buyer_email, email_hash")
+      .eq("provider", provider)
+      .eq("sale_id", saleId);
+    const { data, error } = await bounded(query, input.signal).maybeSingle();
+    if (error) throw error;
+    existing = data as { buyer_email: string; email_hash: string } | null;
+  } catch (err) {
+    throw reportAndBuildRetryableContactError("read", provider, saleId, err, input.signal);
+  }
+  if (existing) {
+    if (existing.buyer_email !== contact.buyer_email || existing.email_hash !== contact.email_hash) {
+      const reason = existing.buyer_email !== contact.buyer_email ? "email_changed" : "hash_changed";
+      reportSaleContactConflict(provider, saleId, reason);
+      return "conflict";
+    }
+    return "unchanged";
+  }
+  try {
+    // ignoreDuplicates keeps the first write if two workers race past the read.
+    const { error } = await bounded(
+      supabase.from("sale_contacts").upsert(contact, { onConflict: "provider,sale_id", ignoreDuplicates: true }),
+      input.signal,
+    );
+    if (error) throw error;
+  } catch (err) {
+    throw reportAndBuildRetryableContactError("write", provider, saleId, err, input.signal);
+  }
+  return "inserted";
 }
 
 /** Durable Supabase write of a sale, and nothing else. The first-sale webhook path calls this, delivers the receipt, and only

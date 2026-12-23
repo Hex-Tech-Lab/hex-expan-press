@@ -10,9 +10,9 @@ function signed(body: Record<string, unknown>) {
   return { raw, headers: { "x-fngs-signature": `sha256_${sig}` } as Record<string, string> };
 }
 
-function parse(body: Record<string, unknown>) {
+function parse(body: Record<string, unknown>, mode?: "live" | "sandbox") {
   const { raw, headers } = signed(body);
-  return fungiesProvider.parseWebhook(headers, raw, SECRET);
+  return fungiesProvider.parseWebhook(headers, raw, SECRET, mode);
 }
 
 function refundBody(saleId: string | undefined) {
@@ -84,14 +84,16 @@ describe("fungies provider_mode (F-09)", () => {
     };
   }
 
-  it("explicit testMode=false sets provider_mode to 'live'", () => {
+  it("testMode=false sets no mode by itself; the credential's mode does", () => {
     const r = parse(saleBody(false));
     expect(r.ok).toBe(true);
     if (!r.ok || !("sale" in r)) throw new Error("expected sale");
-    expect(r.sale.provider_mode).toBe("live");
+    expect("provider_mode" in r.sale).toBe(false);
+    const live = parse(saleBody(false), "live");
+    expect(live.ok && "sale" in live ? live.sale.provider_mode : undefined).toBe("live");
   });
 
-  it.each([undefined, null, "false", 0])("missing or non-boolean testMode (%j) leaves provider_mode unset", (testModeVal) => {
+  it.each([undefined, null, "false", 0])("credential with no mode: missing or non-boolean testMode (%j) leaves provider_mode unset", (testModeVal) => {
     const body = saleBody();
     if (testModeVal !== undefined) body.testMode = testModeVal;
     const r = parse(body);
@@ -102,7 +104,7 @@ describe("fungies provider_mode (F-09)", () => {
     expect("provider_mode" in r.sale).toBe(false);
   });
 
-  it("testMode=true is refused 202 and never emits a live sale", () => {
+  it("credential with no mode: testMode=true is refused 202 and never emits a live sale", () => {
     const r = parse(saleBody(true));
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected refusal");

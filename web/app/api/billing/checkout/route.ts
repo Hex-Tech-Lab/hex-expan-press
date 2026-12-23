@@ -25,7 +25,8 @@ import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import { buyerRead } from "../../../../src/lib/buyer-read";
 import { brandedForBuyer, settleCheckout } from "./buyer-error-page";
-import { carryConsent } from "./consent-carry";
+import { carryConsent, refuseUncarriedConsent, type ConsentCarryInput } from "./consent-carry";
+import { refuseUnresolvedSplit } from "./split-gate";
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
@@ -35,6 +36,7 @@ import {
   isHouseProduct,
   jsonError,
   liveRailReadinessProblem,
+  railCredentialProblem,
   noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
@@ -452,6 +454,13 @@ async function handleCheckout(
     return noActiveRailResponse();
   }
 
+  const credentialProblem = railCredentialProblem(resolvedProduct.checkout_mode, selectedRail.provider);
+  if (credentialProblem) {
+    const refusal = `checkout refused: provider '${selectedRail.provider}' webhook secret mode is ${credentialProblem.secretMode}, product mode is ${resolvedProduct.checkout_mode}`;
+    reportPaymentFault(new Error(refusal), { area: CHECKOUT_AREA, level: "error", tags: { path: "rail_credential_mode_mismatch", provider: selectedRail.provider } });
+    return noActiveRailResponse();
+  }
+
   // The label the buyer saw must be the rail that is charged. A rail set that changed since the page rendered (a rail added,
   // switched off, or re-weighted) makes the router pick another provider: refuse before any order or provider label.
   if (expectedRail && selectedRail.provider !== expectedRail) {
@@ -477,14 +486,20 @@ async function handleCheckout(
     : null;
   // F-1 (PR 171 review): a consent the buyer gave reaches the provider (overlay custom_data, link metadata, or a Whop checkout
   // configuration), or the checkout is refused here, before any redirect. It is never dropped on the way to the sale.
-  const carried = await carryConsent({
+  const consentInput: ConsentCarryInput = {
     rail: selectedRail,
     productId: resolvedProduct.id,
     redirectUrl,
     overlayCarries: overlayPayload !== null,
     consent: buyer.value.consent,
     probe,
-  });
+  };
+  const uncarried = refuseUncarriedConsent(consentInput);
+  if (uncarried) return uncarried;
+  // Last check of our own, before anything reaches a provider: no split in force means the paid sale could never be booked.
+  const splitRefusal = await refuseUnresolvedSplit(resolvedProduct, product);
+  if (splitRefusal) return splitRefusal;
+  const carried = await carryConsent(consentInput);
   if (!carried.ok) return carried.response;
   if (overlayRequested) {
     const body = overlayPayload

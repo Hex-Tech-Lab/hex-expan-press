@@ -12,7 +12,7 @@ const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null, paddle: "sandbox" as "sandbox" | "live" | null }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
@@ -35,6 +35,7 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === "whop" || actual.isEnabledPaymentProvider(name),
@@ -42,7 +43,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       const real = actual.paymentProviderSetting(name);
       if (name !== "whop" && name !== "paddle") return real;
       const mode = (name === "whop" ? providerMode.whop : providerMode.paddle) ?? undefined;
-      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
+      return mode ? providerInMode(name, real, mode) : { route: name, ...real, provider_mode: undefined };
     },
   };
 });
@@ -59,7 +60,7 @@ const LIVE_URL = "https://whop.com/checkout/plan_live";
 let touched: string[] = [];
 
 function adminClient(checkoutMode: "live" | "sandbox", checkoutUrl: string) {
-  const product = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: checkoutMode, price_usd: "39.00" };
+  const product = { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: checkoutMode, price_usd: "39.00", creators: { handle: "duane" } };
   const consents = [
     { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: PID, supersedes: null },
     { id: "c2", kind: "C2_release_approval", decision: "given", product_id: PID, supersedes: null, document_sha256: RELEASE_SHA },
