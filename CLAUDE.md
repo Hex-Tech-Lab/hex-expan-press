@@ -1,3 +1,7 @@
+## Rules of engagement (every session, read first)
+
+Before the first reply of a session, and after every compaction, read `rules/README.md` on branch `agents/channel` of the private companion repo. It holds the founder's priorities, the reply format, the six-point answer for decisions, and the list of solved-problem recipes. Do not copy those rules here. If you cannot reach that repo, say so.
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
