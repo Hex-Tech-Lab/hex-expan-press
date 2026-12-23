@@ -134,7 +134,12 @@ describe("billing webhook: a verified refund ends the download link", () => {
       const body: Record<string, unknown> = { data };
       if (r.event_field === "type") body.type = ev;
       else if (r.event_field === "event_type") body.event_type = ev;
-      else { body.type = ""; body.event_type = ev; }
+      else if (r.event_field === "both_nonempty") {
+        // When both fields are non-empty, `type` must win over `event_type`.
+        const isRef = r.event_class === "refund_lower" || r.event_class === "refund_upper" || r.event_class === "adjustment";
+        body.type = ev;
+        body.event_type = isRef ? "payment.succeeded" : "refund.created";
+      } else { body.type = ""; body.event_type = ev; }
 
       await post([rail(refusal())], [], JSON.stringify(body));
       const last = audit.last as { details: Record<string, unknown> } | undefined;

@@ -96,18 +96,17 @@ export function exitCodeForStuck(report: StuckReport): 0 | 1 {
 }
 
 function str(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function trimmedStr(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed !== "" ? trimmed : null;
 }
 
 function safeText(value: string): string {
-  let out = "";
-  for (const ch of value) {
-    const code = ch.charCodeAt(0);
-    out += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? "?" : ch;
-  }
-  return out;
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 }
 
 /** Same dedupe as payments/src/ledger.ts listManualReviewRefunds: one entry per (provider, sale_id); incomplete rows stay standalone. */
@@ -130,14 +129,14 @@ export function dedupeReviewRows(rows: Array<{ details: unknown }>): ReviewItem[
   return [...byPair.values(), ...standalone];
 }
 
-/** One WEBHOOK_TERMINAL_REJECT or WEBHOOK_PROVIDER_SWITCHED_OFF row. details.sale_id is absent when the body did not parse or when a refund named no payment; details.refund_id carries the refund's own id when present. */
+/** One WEBHOOK_TERMINAL_REJECT or WEBHOOK_PROVIDER_SWITCHED_OFF row. details.provider is absent when endpointProvider is undefined; details.sale_id is absent when the body did not parse or when a refund named no payment; details.refund_id carries the refund's own id when present. */
 export function terminalRejectFrom(row: Record<string, unknown>): TerminalReject {
   const details = typeof row.details === "object" && row.details !== null ? (row.details as Record<string, unknown>) : {};
   return {
-    provider: str(details.provider),
-    saleId: str(details.sale_id),
-    refundId: str(details.refund_id),
-    reason: str(details.reason),
+    provider: trimmedStr(details.provider),
+    saleId: trimmedStr(details.sale_id),
+    refundId: trimmedStr(details.refund_id),
+    reason: trimmedStr(details.reason),
     at: String(row.created_at),
   };
 }

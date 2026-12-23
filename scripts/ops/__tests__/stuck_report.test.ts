@@ -292,13 +292,15 @@ describe("exitCodeForStuck and renderStuck", () => {
     const rows = [
       { created_at: at, details: { provider: "whop", sale_id: "pay_1", refund_id: "rf_1", reason: "held" } },
       { created_at: at, details: { provider: "whop", refund_id: "rf_2", reason: "held" } },
-      { created_at: at, details: { provider: "whop", sale_id: "   ", refund_id: "\u001b[31mrf\n3", reason: "held" } },
+      { created_at: at, details: { provider: "whop", sale_id: "   ", refund_id: "\u001b[31mrf\n3\u202e\u2028x", reason: "held" } },
     ];
     const text = renderStuck({ ...empty, terminalRejects: rows.map(terminalRejectFrom) }, 900);
     expect(text).toContain("whop  sale pay_1  refund rf_1  reason held");
     expect(text).toContain("whop  sale (no sale_id)  refund rf_2  reason held");
-    expect(text).toContain("whop  sale (no sale_id)  refund ?[31mrf?3  reason held");
+    expect(text).toContain("whop  sale (no sale_id)  refund ?[31mrf?3??x  reason held");
     expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u202e");
+    expect(text).not.toContain("\u2028");
   });
 
   it("carries refund_id through collectStuck when listing terminal rejects", async () => {
@@ -308,6 +310,14 @@ describe("exitCodeForStuck and renderStuck", () => {
     const report = await collectStuck(ENV, fetchImpl, NOW, S);
     expect(report.terminalRejects[0]).toMatchObject({ provider: "whop", saleId: null, refundId: "rf_live_1" });
     expect(renderStuck(report, 900)).toContain("whop  sale (no sale_id)  refund rf_live_1  reason DeliveryBlockedError");
+  });
+
+  it("keeps raw untrimmed review-row keys in dedupeReviewRows to match listManualReviewRefunds", () => {
+    const items = dedupeReviewRows([
+      { details: { provider: "whop", sale_id: "pay_1" } },
+      { details: { provider: "whop", sale_id: " pay_1 " } },
+    ]);
+    expect(items).toHaveLength(2);
   });
 
   it("marks a count as a lower bound when a list cap is reached", () => {
