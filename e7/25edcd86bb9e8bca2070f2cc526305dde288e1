@@ -1,0 +1,21 @@
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_0b4862b3b4c62a 12
+web/app/api/billing/webhook/run_bounded.ts
+  s_39358bebae2990::t_b51d6f99d35b5d 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e725edcd86bb9e8bca2070f2cc526305dde288e1",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
