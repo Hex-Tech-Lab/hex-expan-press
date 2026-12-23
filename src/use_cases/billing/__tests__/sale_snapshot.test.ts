@@ -253,8 +253,13 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
   it("sends no book when the early refunds cannot be read, so the provider retries the sale", async () => {
     applyRecordedRefunds.mockReset().mockRejectedValueOnce(new Error("refund part: lookup failed: down"));
     delivery.deliverSaleForWebhook.mockClear();
-    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor({ ...BASE_SALE, saleSnapshot: WHOP_SNAPSHOT })])).rejects.toThrow("lookup failed");
+    const send = () => processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor({ ...BASE_SALE, saleSnapshot: WHOP_SNAPSHOT })]);
+    await expect(send()).rejects.toThrow("lookup failed");
     expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    await send();
+    expect(applyRecordedRefunds).toHaveBeenCalledTimes(2);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(applyRecordedRefunds.mock.invocationCallOrder[1]).toBeLessThan(delivery.deliverSaleForWebhook.mock.invocationCallOrder[0]!);
   });
 
   it("writes no snapshot row when saleSnapshot is absent", async () => {

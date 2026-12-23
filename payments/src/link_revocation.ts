@@ -1,6 +1,6 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
-import { markSaleRefunded, readRefundParts, recordRefundPart } from "./refund_mark.ts";
+import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
 /** What a verified refund returned: "full" when the ledger already checked it, or the provider's own amount. Absent when it sent none. */
@@ -24,11 +24,12 @@ const thousandths = (value: number | string): number => Math.round(Number.parseF
 
 /**
  * Compares the refunds of one sale, together, with what the buyer paid, tax included. Each part counts in the buyer's own currency
- * when it names it, else in US dollars, as a share of the total in that same currency. Dollars are converted on the refund day, so
- * on a sale in another currency a dollar amount below the total cannot prove the refund was partial.
- * Null when that, or a part in some other currency, leaves it open.
+ * when it names it, else in US dollars, and is compared with the total in that same currency. Two currencies are never added
+ * together: dollars are converted on the refund day, so there is no common rate. For the same reason a dollar amount below the total
+ * cannot prove the refund was partial on a sale in another currency.
+ * Null when that, a part in some other currency, or a part with no usable amount leaves it open.
  */
-export function isFullRefund(parts: readonly RefundPart[], totals: Totals | null): boolean | null {
+export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | null): boolean | null {
   if (parts.length === 0 || !totals) return null;
   const buyer = totals.presentment_currency?.toUpperCase();
   const foreign = buyer !== undefined && buyer !== "USD";
@@ -37,7 +38,7 @@ export function isFullRefund(parts: readonly RefundPart[], totals: Totals | null
   const back = new Map<string, number>();
   let certain = true;
   for (const part of parts) {
-    const amounts = [part.original, part].map((money) => ({ currency: money?.currency.toUpperCase(), value: money?.amount ?? Number.NaN }));
+    const amounts = [part?.original, part].map((money) => ({ currency: money?.currency.toUpperCase(), value: money?.amount ?? Number.NaN }));
     const used = amounts.find((m) => m.currency === buyer && paid.has(m.currency ?? "") && Number.isFinite(m.value)) ?? amounts.find((m) => m.currency === "USD" && Number.isFinite(m.value));
     if (!used?.currency || !Number.isFinite(paid.get(used.currency))) {
       certain = false;
@@ -46,14 +47,8 @@ export function isFullRefund(parts: readonly RefundPart[], totals: Totals | null
     if (used.currency === "USD" && foreign) certain = false;
     back.set(used.currency, (back.get(used.currency) ?? 0) + thousandths(used.value));
   }
-  let share = 0;
-  for (const [currency, value] of back) {
-    const total = paid.get(currency) ?? Number.NaN;
-    share += total > 0 ? value / total : 1;
-  }
-  // Parts that could not be compared only add to this, so they cannot undo a total that is already covered.
-  // The tolerance only absorbs float division when two currencies are added; one currency compares exactly.
-  if (back.size > 0 && share >= (back.size > 1 ? 1 - 1e-9 : 1)) return true;
+  // One currency covering its own total is enough. Any other part only adds to that, so it cannot undo it.
+  for (const [currency, value] of back) if (value >= (paid.get(currency) ?? Number.NaN)) return true;
   return certain ? false : null;
 }
 
@@ -86,7 +81,7 @@ function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(resul
 }
 
 /** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written. */
-async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RefundPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
+async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
   const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
   if (full === null) return reportUndecided("amount_unverified", notice);
   if (!full) return "partial_refund";
@@ -96,13 +91,12 @@ async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | reado
 }
 
 /** The refunds to judge: this notice alone, or every recorded refund of the sale once this one is recorded too. */
-async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RefundPart[]> {
+async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RecordedPart[]> {
   const { refunded, refundId } = notice;
   if (refunded === "full") return "full";
-  if (!refunded) return [];
-  if (!refundId) return [refunded];
+  if (!refundId) return refunded ? [refunded] : [];
   // Written before the sale total is read. A sale writes its total and then reads the refunds, so whichever runs second sees both.
-  await recordRefundPart(sb, notice.providerName, notice.saleId, refundId, refunded, signal);
+  await recordRefundPart(sb, notice.providerName, notice.saleId, refundId, refunded ?? null, signal);
   return await readRefundParts(sb, notice.providerName, notice.saleId, signal);
 }
 

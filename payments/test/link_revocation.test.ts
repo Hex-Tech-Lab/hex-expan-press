@@ -146,9 +146,11 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(active(links[0])).toBe(true);
   });
 
-  it("adds up parts paid back in different currencies", () => {
-    expect(isFullRefund([usd(5.13), { amount: 4.75, currency: "eur" }], PAID)).toBe(true);
-    expect(isFullRefund([usd(5.13), { amount: 4.74, currency: "eur" }], PAID)).toBeNull();
+  it("never adds two currencies together", () => {
+    // Half in dollars plus half in euros looks like all of it, but the dollar half may be worth less in euros on the refund day.
+    expect(isFullRefund([usd(5.13), { amount: 4.75, currency: "eur" }], PAID)).toBeNull();
+    expect(isFullRefund([usd(5), { ...usd(6.25), original: { amount: 4.75, currency: "eur" } }], PAID)).toBeNull();
+    expect(isFullRefund([usd(1), { amount: 9.5, currency: "eur" }], PAID)).toBe(true);
     expect(isFullRefund([{ amount: 4.75, currency: "eur" }, { amount: 1, currency: "egp" }], PAID)).toBeNull();
   });
 
@@ -161,6 +163,33 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(isFullRefund([usd(9)], noTotal)).toBeNull();
     expect(isFullRefund([{ amount: 9.5, currency: "eur" }], noTotal)).toBeNull();
     expect(isFullRefund([usd(10.26)], noTotal)).toBe(true);
+  });
+
+  it("remembers a refund whose amount could not be read, so a later partial refund is not taken for the whole story", async () => {
+    const links = [link()];
+    fakeDb(tables(links, { payment_sale_snapshots: [DOLLARS] }));
+    expect(await revokeDownloadLinks({ ...part("rf_1", 0), refunded: undefined })).toBe("amount_unverified");
+    expect(await revokeDownloadLinks(part("rf_2", 5))).toBe("amount_unverified");
+    expect(active(links[0])).toBe(true);
+  });
+
+  it.each([["first", 0], ["last", 1]])("uses the clearest notice of one refund, when it comes %s", async (_name, at) => {
+    const links = [link()];
+    const db = tables(links);
+    fakeDb(db);
+    const notices: Array<Parameters<typeof revokeDownloadLinks>[0]> = [{ ...part("rf_1", 0), refunded: undefined }, part("rf_1", 10.1)];
+    notices.splice(at * 2, 0, { ...part("rf_1", 0), refunded: { ...usd(10.1), original: { amount: 9.5, currency: "eur" } } });
+    for (const notice of notices) await revokeDownloadLinks(notice);
+    expect(marks(db)).toHaveLength(1);
+    expect(active(links[0])).toBe(false);
+  });
+
+  it("of two different amounts for one refund, counts the smaller once", async () => {
+    fakeDb(tables([link()], { payment_sale_snapshots: [DOLLARS] }));
+    await revokeDownloadLinks(part("rf_1", 12));
+    await revokeDownloadLinks(part("rf_1", 8));
+    expect(await revokeDownloadLinks(part("rf_2", 11.99))).toBe("partial_refund");
+    expect(await revokeDownloadLinks(part("rf_3", 0.01))).toBe("revoked");
   });
 
   it("a refund that arrives first is kept, and marks the sale once the sale is recorded", async () => {

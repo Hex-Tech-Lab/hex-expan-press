@@ -39,23 +39,39 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
   return (data ?? []).length > 0;
 }
 
-/** One settled refund of a sale: one audit_log row per refund id, so a sale's refunds can be added up. */
+/** Settled refunds of a sale, one audit_log row per refund id and amount, so a sale's refunds can be added up. */
 const PART_EVENT = "SALE_REFUND_PART";
 
-/** Records one settled refund. Its notice can arrive many times; the first row is kept. Throws on a database fault. */
-export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RefundPart, signal: AbortSignal): Promise<void> {
+/** What is known of one refund. Null when the provider sent no usable amount: the refund happened, so it must not be forgotten. */
+export type RecordedPart = RefundPart | null;
+
+const money = (sum: { amount: number; currency: string } | undefined): string => (sum ? `${sum.amount}${sum.currency.toUpperCase()}` : "none");
+
+/** The clearer record of one refund: the one naming the buyer's money, then any amount, then none. Of two alike, the smaller. */
+function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
+  const rank = (part: RecordedPart): number => (part ? (part.original ? 2 : 1) : 0);
+  if (rank(known) !== rank(next)) return rank(known) > rank(next) ? known : next;
+  const size = (part: RecordedPart): number => part?.original?.amount ?? part?.amount ?? 0;
+  return size(next) < size(known) ? next : known;
+}
+
+/**
+ * Records one settled refund. A repeated notice writes nothing; a later notice of the same refund with another amount is kept beside
+ * the first, because Whop can name the buyer's currency only later. Throws on a database fault.
+ */
+export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RecordedPart, signal: AbortSignal): Promise<void> {
   const { error } = await sb
     .from("audit_log")
     .upsert(
-      { event: PART_EVENT, details: { provider, sale_id: saleId, refund_id: refundId, refunded: part }, idempotency_key: `${PART_EVENT}:${provider}:${saleId}:${refundId}` },
+      { event: PART_EVENT, details: { provider, sale_id: saleId, refund_id: refundId, refunded: part }, idempotency_key: `${PART_EVENT}:${provider}:${saleId}:${refundId}:${money(part ?? undefined)}:${money(part?.original)}` },
       { onConflict: "idempotency_key", ignoreDuplicates: true },
     )
     .abortSignal(signal);
   if (error) throw new Error(`refund part: write failed: ${error.message}`);
 }
 
-/** Every settled refund recorded for a sale. The event column is indexed. Throws on a database fault. */
-export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<RefundPart[]> {
+/** Every settled refund recorded for a sale, each refund id once. The event column is indexed. Throws on a database fault. */
+export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<RecordedPart[]> {
   const { data, error } = await sb
     .from("audit_log")
     .select("details")
@@ -64,5 +80,11 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
     .eq("details->>sale_id", saleId)
     .abortSignal(signal);
   if (error) throw new Error(`refund part: lookup failed: ${error.message}`);
-  return (data ?? []).map((row) => (row.details as { refunded: RefundPart }).refunded);
+  const byRefund = new Map<string, RecordedPart>();
+  for (const row of data ?? []) {
+    const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };
+    const known = byRefund.get(id);
+    byRefund.set(id, known === undefined ? refunded : clearer(known, refunded));
+  }
+  return [...byRefund.values()];
 }
