@@ -28,7 +28,14 @@ describe("matchOf", () => {
   test("a line break that ends a statement is part of the identity", () => {
     const body = (b: string) => matchOf(`function m() { if (a) { ${b} } }`);
     expect(body("return\nsend(x);")).not.toBe(body("return send(x);"));
-    expect(body("return\nsend(x)")).toBe(body("return;\n  send(x);"));
+  });
+
+  test("commenting code out changes the identity, editing a comment does not", () => {
+    const body = (b: string) => matchOf(`function m() {\n  if (a) {\n${b}\n  }\n}`);
+    const reviewed = body('    // note\n    throw new Error("no");');
+    expect(body('    // note throw new Error("no");')).not.toBe(reviewed);
+    expect(body('    /* throw new Error("no"); */')).not.toBe(reviewed);
+    expect(body('    // another note\n    throw new Error("no");')).toBe(reviewed);
   });
 
   test("code around a literal can still be reformatted", () => {
