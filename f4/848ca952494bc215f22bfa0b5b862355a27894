@@ -1,0 +1,23 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_fb5b8be12b3a29 1111
+scripts/ops/__tests__/sale_contacts_rls.test.ts
+  s_39358bebae2990::t_04a965451747a0 2,40,43-56
+supabase/migrations/20261223210000_sale_contacts.sql
+  s_39358bebae2990::t_343e3a174e2c28 2,5,20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4848ca952494bc215f22bfa0b5b862355a27894",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
