@@ -335,6 +335,11 @@ async function fetchExactQuoteRate(
     reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
     return { ok: false, reason };
   }
+  if (credentialMode(apiKeyEnv) !== providerMode) {
+    const reason = `quote lookup skipped: the name ${apiKeyEnv} does not say ${providerMode}, the provider_mode`;
+    reportPaymentFault(new Error(reason), { area: "whop.quote", extra: { quoteId } });
+    return { ok: false, reason };
+  }
   const apiKey = process.env[apiKeyEnv];
   if (!apiKey) {
     const reason = `quote lookup skipped: missing ${apiKeyEnv}`;

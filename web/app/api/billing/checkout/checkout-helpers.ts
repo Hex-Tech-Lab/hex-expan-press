@@ -12,6 +12,7 @@ import {
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
 import { credentialMode } from "../../../../../payments/src/credential_mode";
+import { paddleServerEnvironment } from "../../../../../src/adapters/payments/paddle.adapter";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
@@ -139,9 +140,21 @@ export function liveRailReadinessProblem(
 
 /** The webhook takes a sale's mode from the name of the secret that verified it (ADR-0078) and refuses any other mode. A rail whose
  *  secret names no mode, or the other one, would take the buyer's money for a sale that cannot be booked, so checkout refuses it. */
-export function railCredentialProblem(checkoutMode: string | null | undefined, provider: string): { secretMode: string } | null {
-  const secretMode = credentialMode(paymentProviderSetting(provider)?.secret_env);
-  return secretMode !== undefined && secretMode === checkoutMode ? null : { secretMode: secretMode ?? "unnamed" };
+export function railCredentialProblem(checkoutMode: string | null | undefined, provider: string): string | null {
+  const setting = paymentProviderSetting(provider);
+  const secretEnv = setting?.secret_env;
+  const secretMode = credentialMode(secretEnv);
+  if (!secretEnv || secretMode === undefined || secretMode !== checkoutMode) return `webhook secret mode is ${secretMode ?? "unnamed"}`;
+  if (!process.env[secretEnv]?.trim()) return `${secretEnv} is not set`;
+  // provider_mode picks the provider's API address, and the API key's name must say the same mode: sandbox and live never mix.
+  if (setting.provider_mode !== undefined && setting.provider_mode !== checkoutMode) return `provider_mode is ${setting.provider_mode}`;
+  // Paddle has no provider_mode in the registry: its webhook takes the mode from PADDLE_ENVIRONMENT.
+  if (provider === "paddle" && paddleServerEnvironment() !== (checkoutMode === "live" ? "production" : "sandbox")) {
+    return `PADDLE_ENVIRONMENT is ${paddleServerEnvironment() ?? "missing or unknown"}`;
+  }
+  const keyEnv = setting.api_key_env;
+  if (keyEnv !== undefined && credentialMode(keyEnv) !== checkoutMode) return `API key mode is ${credentialMode(keyEnv) ?? "unnamed"}`;
+  return null;
 }
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {

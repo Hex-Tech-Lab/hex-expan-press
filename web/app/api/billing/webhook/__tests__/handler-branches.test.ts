@@ -258,6 +258,17 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(withheldMessageFault("plain secret text", 400).message).not.toContain("secret");
   });
 
+  it("drops message lines that look like stack frames, also when the message changed later", async () => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const raw = new Error("failed\n    at jane@example.com\r\n    at buyer (jane@example.com:1:2)");
+    const frames = withheldMessageFault(raw, 500).stack ?? "";
+    expect(frames).not.toContain("jane@example.com");
+    expect(frames).toMatch(/\n\s+at .*handler-branches/);
+    const changed = new Error("failed\n    at jane@example.com");
+    changed.message = "other";
+    expect(withheldMessageFault(changed, 500).stack).not.toContain("jane@example.com");
+  });
+
   it("keeps the cause chain's classes and frames, with every message withheld and the depth bounded (cubic, PR 175)", async () => {
     const { withheldMessageFault } = await import("../withheld_message_fault");
     const root = new RangeError("row for jane@example.com rejected");

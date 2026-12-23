@@ -172,9 +172,10 @@ export class PaddleAdapter implements PaymentProviderPort {
     }
 
     const mode = credentialMode(secretEnv);
-    if (mode !== undefined && mode !== (serverEnv === "production" ? "live" : "sandbox")) {
-      // A configuration fault, not a bad delivery: 500, so Paddle retries once the two agree.
-      const error = `PADDLE_ENVIRONMENT=${serverEnv} contradicts the ${mode} credential ${secretEnv}`;
+    if (mode !== (serverEnv === "production" ? "live" : "sandbox")) {
+      // A configuration fault, not a bad delivery: 500, so Paddle retries once the two agree. A secret whose name says no mode
+      // counts too: the sale could not be booked, and a terminal refusal would end Paddle's retries for a buyer who has paid.
+      const error = `PADDLE_ENVIRONMENT=${serverEnv} contradicts the ${mode ?? "unnamed"} credential ${secretEnv}`;
       reportPaymentFault(new Error(error), { area: "paddle.adapter", level: "error", tags: { path: "config_provider_mode_conflict" } });
       return { isValid: false, error, httpStatus: 500, reported: true };
     }

@@ -218,10 +218,11 @@ describe("Paddle: PADDLE_ENVIRONMENT does not decide the mode", () => {
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
-  it("a secret whose name carries no mode → PADDLE_ENVIRONMENT=production does not make the sale live", async () => {
+  it.each(["production", "sandbox"])("a secret whose name carries no mode with PADDLE_ENVIRONMENT=%s → 500 and reported, so Paddle retries the sale", async (env) => {
     useCredential("paddle", undefined);
-    vi.stubEnv("PADDLE_ENVIRONMENT", "production");
-    expect(saleMode(await paddle())).toBeUndefined();
+    vi.stubEnv("PADDLE_ENVIRONMENT", env);
+    expect(await paddle()).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
+    expect(reportFault).toHaveBeenCalledTimes(1);
   });
 });
 

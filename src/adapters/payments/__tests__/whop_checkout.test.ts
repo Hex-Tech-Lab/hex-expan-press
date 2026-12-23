@@ -167,11 +167,13 @@ describe("createWhopConsentCheckout", () => {
 describe("sdkWhopCheckoutApi", () => {
   it("refuses when a registry value or the key is missing, and never falls back", () => {
     expect(sdkWhopCheckoutApi(undefined)).toMatchObject({ ok: false });
-    const base = { api_key_env: "WHOP_UNIT_KEY_UNSET_123", provider_mode: "sandbox", base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1" } };
-    expect(sdkWhopCheckoutApi(base as never)).toEqual({ ok: false, reason: "missing WHOP_UNIT_KEY_UNSET_123" });
-    vi.stubEnv("WHOP_UNIT_KEY_UNSET_123", "unit-key");
+    const base = { api_key_env: "WHOP_SANDBOX_UNIT_KEY_UNSET_123", provider_mode: "sandbox", base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1" } };
+    expect(sdkWhopCheckoutApi(base as never)).toEqual({ ok: false, reason: "missing WHOP_SANDBOX_UNIT_KEY_UNSET_123" });
+    vi.stubEnv("WHOP_SANDBOX_UNIT_KEY_UNSET_123", "unit-key");
     try {
       expect(sdkWhopCheckoutApi({ ...base, provider_mode: "other" } as never)).toMatchObject({ ok: false });
+      // A sandbox key never calls the live API.
+      expect(sdkWhopCheckoutApi({ ...base, provider_mode: "live", base_urls: { live: "https://api.whop.com/api/v1" } } as never)).toMatchObject({ ok: false, reason: expect.stringContaining("does not say live") });
       expect(sdkWhopCheckoutApi({ ...base, base_urls: {} } as never)).toMatchObject({ ok: false });
       expect(sdkWhopCheckoutApi(base as never)).toMatchObject({ ok: true });
     } finally {

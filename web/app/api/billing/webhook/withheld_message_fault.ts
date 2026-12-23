@@ -20,12 +20,20 @@ export function withheldMessageFault(err: unknown, status: number): Error {
 
 const WITHHELD_CAUSE_DEPTH = 5;
 
+/** The frame lines only. The message is cut out first, because one of its own lines can start with "at". What is left must also end
+ *  like a frame (a position, "native" or "<anonymous>"), in case the message was changed after the stack was made. */
+function stackFrames(stack: string, message: string): string[] {
+  const start = message === "" ? -1 : stack.indexOf(message);
+  const rest = start === -1 ? stack : stack.slice(start + message.length);
+  return rest.split(/\r?\n/).filter((line) => /^\s+at .*(?::\d+:\d+|native|<anonymous>)\)?$/.test(line));
+}
+
 /** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
 function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split(/\r?\n/).filter((line) => /^\s+at /.test(line)) : [];
+  const frames = err instanceof Error && typeof err.stack === "string" ? stackFrames(err.stack, err.message) : [];
   copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
   return copy;
 }

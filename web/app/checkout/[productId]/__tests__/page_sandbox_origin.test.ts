@@ -24,11 +24,12 @@ vi.mock("next/headers", () => ({
 const providerMode = vi.hoisted(() => ({ value: "sandbox" as string | undefined }));
 vi.mock("../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
   return {
     ...actual,
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      return real ? { ...real, provider_mode: providerMode.value } : undefined;
+      return real ? { ...providerInMode(name, real, providerMode.value === "live" ? "live" : "sandbox"), provider_mode: providerMode.value } : undefined;
     },
   };
 });
@@ -131,6 +132,7 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
   });
 
   it("still shows the form for the same live product on the live origin (pay)", async () => {
+    providerMode.value = "live";
     requestHeaders.host = "pay.expanpress.com";
     const live = sandboxProduct("https://whop.com/checkout/plan_live");
     live.product = { ...live.product, checkout_mode: "live" };
@@ -140,9 +142,26 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
 
   it("applies no origin gate on another host, as the route does", async () => {
     requestHeaders.host = "preview.expanpress.vercel.app";
-    providerMode.value = "live";
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://whop.com/checkout/plan_1") as never);
     expect(formCount((await render()) as unknown as Node)).toBe(1);
+  });
+
+  it.each([
+    ["the provider's credentials are sandbox ones", "sandbox", "set"],
+    ["the live webhook secret is empty", "live", ""],
+  ])("shows no form and reports it for a live product when %s", async (_case, mode, secret) => {
+    requestHeaders.host = "pay.expanpress.com";
+    providerMode.value = mode;
+    vi.stubEnv(`WHOP_${mode.toUpperCase()}_WEBHOOK_SECRET`, secret);
+    const live = sandboxProduct("https://whop.com/checkout/plan_live");
+    live.product = { ...live.product, checkout_mode: "live" };
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(live as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" } }),
+    );
   });
 
   // PR 178 review (forwarded-host parity): a pay-test x-forwarded-host wins over a live Host, on the page as on the route. A live
@@ -161,6 +180,7 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
   });
 
   it("does not treat a lookalike x-forwarded-host as pay-test: the live origin keeps its form", async () => {
+    providerMode.value = "live";
     requestHeaders.host = "pay.expanpress.com";
     requestHeaders.forwardedHost = "evil-pay-test.expanpress.com";
     const live = sandboxProduct("https://whop.com/checkout/plan_live");

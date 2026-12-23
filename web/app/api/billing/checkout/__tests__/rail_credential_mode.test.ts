@@ -9,7 +9,7 @@ import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 type Mode = "live" | "sandbox";
 type Provider = "whop" | "paddle";
-const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop", mode: "live", secret: undefined as string | undefined }));
+const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop", mode: "live", secret: undefined as string | undefined, patch: {} as Record<string, unknown> }));
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => state.client) }));
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn(async () => state.provider) },
@@ -24,8 +24,12 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === state.provider,
-    // provider_mode always agrees with the product, so only the secret's name can cause a refusal here.
-    paymentProviderSetting: (name: string) => ({ ...actual.paymentProviderSetting(name), provider_mode: state.mode, secret_env: state.secret }),
+    // Everything agrees with the product except the secret's name and what a test patches.
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      const key = real?.api_key_env ? { api_key_env: `${name.toUpperCase()}_${state.mode.toUpperCase()}_API_KEY` } : {};
+      return { ...real, ...key, provider_mode: state.mode, secret_env: state.secret, ...state.patch };
+    },
   };
 });
 const spies = vi.hoisted(() => ({ whop: vi.fn(), fault: vi.fn() }));
@@ -45,7 +49,9 @@ const CONSENTS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"]
 }));
 
 function install(provider: Provider, mode: Mode, secret: string | undefined): void {
-  Object.assign(state, { provider, mode, secret });
+  Object.assign(state, { provider, mode, secret, patch: {} });
+  if (secret) vi.stubEnv(secret, "unit-test-webhook-secret");
+  vi.stubEnv("PADDLE_ENVIRONMENT", mode === "live" ? "production" : "sandbox");
   testRouting.provider = provider;
   const row = {
     id: PID, store_product_id: "store_book_1", creator_id: "c0a80101-0000-4000-8000-000000000001", release_sha256: SHA,
@@ -115,6 +121,32 @@ describe("checkout refuses a rail whose webhook secret cannot book the sale", ()
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toContain(new URL(RAIL[provider][mode]).host);
     expect(spies.fault).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the webhook secret is empty", {}, ""],
+    ["the webhook secret is only spaces", {}, "  "],
+    ["the API key is a sandbox one", { api_key_env: "WHOP_SANDBOX_API_KEY" }, "set"],
+    ["the API key's name says no mode", { api_key_env: "WHOP_API_KEY" }, "set"],
+  ])("a live Whop product with a live secret name is refused when %s", async (_case, patch, secret) => {
+    install("whop", "live", "WHOP_LIVE_WEBHOOK_SECRET");
+    state.patch = patch;
+    vi.stubEnv("WHOP_LIVE_WEBHOOK_SECRET", secret);
+    await expectRefused(await GET(get()), "whop");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).not.toContain("mode is live, product mode is live");
+  });
+
+  it.each([["live", "sandbox"], ["sandbox", "production"], ["live", ""]] as const)("a %s Paddle product is refused when PADDLE_ENVIRONMENT is '%s'", async (mode, env) => {
+    install("paddle", mode, `PADDLE_${mode.toUpperCase()}_WEBHOOK_SECRET`);
+    vi.stubEnv("PADDLE_ENVIRONMENT", env);
+    await expectRefused(await GET(get()), "paddle");
+  });
+
+  // A live product with a sandbox provider_mode is refused earlier, by the live readiness check.
+  it("a sandbox product is refused when provider_mode is live, which would call the live API", async () => {
+    install("whop", "sandbox", "WHOP_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: "live" };
+    await expectRefused(await GET(get()), "whop");
   });
 
   it("a consented Whop buyer is refused before the Whop API is called", async () => {
