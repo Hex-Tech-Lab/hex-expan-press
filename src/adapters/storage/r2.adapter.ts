@@ -639,6 +639,24 @@ export interface DeliveryStorageOptions {
   forceR2?: boolean;
 }
 
+/** The R2 half of the delivery storage, or null when R2 is not configured. It signs only a copy that matches the source file. */
+export function getR2StorageAdapter(sbAdmin: SupabaseStorageAdmin, bucket: string = GLOBAL.delivery.bucket): R2StorageAdapter | null {
+  const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY || process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
+  const r2Bucket = process.env.R2_BUCKET_NAME || process.env.CLOUDFLARE_R2_BUCKET;
+  if (!accountId || !accessKeyId || !secretAccessKey || !r2Bucket) return null;
+  return new R2StorageAdapter({
+    accountId,
+    accessKeyId,
+    secretAccessKey,
+    bucket: r2Bucket,
+    endpoint: process.env.R2_ENDPOINT,
+    region: process.env.R2_REGION,
+    resolveSourceEtag: (p) => resolveSupabaseSourceEtag(sbAdmin, bucket, p),
+  });
+}
+
 /**
  * Factory for the delivery storage adapter.
  * Prefers Cloudflare R2 when credentials (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
@@ -649,26 +667,9 @@ export function getDeliveryStorageAdapter(
   sbAdmin: SupabaseStorageAdmin,
   bucket: string = GLOBAL.delivery.bucket,
 ): StoragePort {
-  const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY || process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
-  const r2Bucket = process.env.R2_BUCKET_NAME || process.env.CLOUDFLARE_R2_BUCKET;
-
   const fallback = new SupabaseStorageAdapter(sbAdmin, bucket);
-
-  if (accountId && accessKeyId && secretAccessKey && r2Bucket) {
-    const r2Adapter = new R2StorageAdapter({
-      accountId,
-      accessKeyId,
-      secretAccessKey,
-      bucket: r2Bucket,
-      endpoint: process.env.R2_ENDPOINT,
-      region: process.env.R2_REGION,
-      resolveSourceEtag: (p) => resolveSupabaseSourceEtag(sbAdmin, bucket, p),
-    });
-
-    return new CompositeStorageAdapter(r2Adapter, fallback);
-  }
+  const r2 = getR2StorageAdapter(sbAdmin, bucket);
+  if (r2) return new CompositeStorageAdapter(r2, fallback);
 
   // R2 credentials or bucket unset: fallback to Supabase Storage
   return fallback;

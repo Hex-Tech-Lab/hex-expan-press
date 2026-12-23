@@ -1,0 +1,109 @@
+// launch_product.ts: the only supported way to put a book on live sale.
+//   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
+//   2. Checks that buyers would get the current release file from R2, not from the Supabase fallback.
+//   3. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
+//      the consents, the release and the terms again in the database.
+//
+// Dry run by default. --apply also needs --database <project ref>, so a launch cannot reach another database than the one meant.
+// Uses SUPABASE_URL, SUPABASE_SECRET_KEY and the R2_* names from the environment. Values are never printed.
+//
+// Exit codes: 0 = launched, already live, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
+// Usage: node --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
+
+import dotenv from "dotenv";
+import { getR2StorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
+import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
+import { GLOBAL } from "../../payments/src/settings_registry.ts";
+import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { isDirectRun } from "./stuck_report.ts";
+
+const USAGE = "usage: launch_product.ts <product id> [--apply --database <project ref>]";
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export interface LaunchArgs {
+  productId: string;
+  apply: boolean;
+  database?: string;
+}
+
+/** Null when the arguments are not exactly one of the two documented forms. */
+export function parseLaunchArgs(argv: readonly string[]): LaunchArgs | null {
+  const [productId, ...rest] = argv;
+  if (!productId || !UUID.test(productId)) return null;
+  if (rest.length === 0) return { productId, apply: false };
+  const [apply, flag, database] = rest;
+  if (rest.length !== 3 || apply !== "--apply" || flag !== "--database" || !database) return null;
+  return { productId, apply: true, database };
+}
+
+/** The project ref in SUPABASE_URL, or null when the URL is not a Supabase project address. */
+export function databaseRef(url: string | undefined): string | null {
+  if (!url || !URL.canParse(url)) return null;
+  return /^([a-z0-9]+)\.supabase\.co$/.exec(new URL(url).hostname)?.[1] ?? null;
+}
+
+type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
+interface Product {
+  release_path: string | null;
+  release_sha256: string | null;
+  checkout_mode: string;
+}
+
+async function readProduct(sb: Admin, id: string): Promise<Product> {
+  const { data, error } = await sb.from("products").select("release_path, release_sha256, checkout_mode").eq("id", id).maybeSingle();
+  if (error) throw new Error(`product lookup failed: ${error.message}`);
+  if (!data) throw new Error("product not found");
+  return data as Product;
+}
+
+/** The R2 adapter signs an address only when its copy matches the source file. */
+async function assertServedFromR2(sb: Admin, path: string | null): Promise<void> {
+  if (!path) throw new Error("product has no release_path");
+  const r2 = getR2StorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket);
+  if (!r2) throw new Error("the R2 settings are missing (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME)");
+  if (!(await r2.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds))) {
+    throw new Error("R2 gave no current copy of the release file; the lines above say why (to copy it, run scripts/sync-supabase-to-r2.ts for it first)");
+  }
+}
+
+/** Runs every check, then launches when asked. Returns the line to print. Throws when the launch is refused. */
+export async function launchProduct(args: LaunchArgs): Promise<string> {
+  const ref = databaseRef(process.env.SUPABASE_URL);
+  if (!ref) throw new Error("SUPABASE_URL is not a Supabase project address");
+  if (args.apply && args.database !== ref) throw new Error(`--database ${args.database} is not the configured database ${ref}`);
+  const sb = await getSupabaseAdmin();
+  if (!sb) throw new Error("SUPABASE_SECRET_KEY is not set");
+
+  // Read before the checks. The update below names this release, so a release changed in between is not launched unchecked.
+  const product = await readProduct(sb, args.productId);
+  await assertLaunchConsents(args.productId);
+  await assertServedFromR2(sb, product.release_path);
+  if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; every check passes.`;
+  if (!args.apply) return `${args.productId} can go live on ${ref}. Dry run: nothing was changed.`;
+
+  const { data, error } = await sb
+    .from("products")
+    .update({ checkout_mode: "live" })
+    .eq("id", args.productId)
+    .eq("release_sha256", product.release_sha256 as string)
+    .eq("release_path", product.release_path as string)
+    .eq("checkout_mode", product.checkout_mode)
+    .select("id");
+  if (error) throw new Error(`the database refused the launch: ${error.message}`);
+  if (data?.length !== 1) throw new Error("the product changed during the checks; nothing was launched, run it again");
+  return `${args.productId} is live on ${ref}.`;
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) {
+  dotenv.config({ quiet: true });
+  const args = parseLaunchArgs(process.argv.slice(2));
+  if (!args) {
+    console.error(USAGE);
+    process.exitCode = 2;
+  } else {
+    launchProduct(args).then(console.log, (err: unknown) => {
+      console.error(`launch refused: ${err instanceof Error ? err.message : String(err)}`);
+      process.exitCode = 1;
+    });
+  }
+}
