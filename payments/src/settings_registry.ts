@@ -1998,6 +1998,11 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
+/** The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. */
+export function retentionPurgeUrl(): string {
+  return `${GLOBAL.delivery.download_origin}${GLOBAL.retention.purge_path}`;
+}
+
 /** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
 export const RETENTION_MAX_DAYS = 36_500;
 /** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */

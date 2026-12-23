@@ -165,6 +165,7 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$ select current_user::text $$;
     create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
     create table public.creator_users (user_id uuid, creator_id uuid);
+    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
   `);
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
@@ -367,7 +368,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
       }
 
       // Retention purge check in real PGlite.
-      await pg.exec("truncate public.sale_contacts, public.orders");
+      await pg.exec("truncate public.sale_contacts, public.orders, public.audit_log");
       const saleId = `ret_${idx}`;
       await pg.query(
         "insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) values ('polar', $1, 'pw@example.test', $2, $3)",
@@ -381,7 +382,14 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
           [`${saleId}_p`, STORED_HASH, ageIso(row.latest_purchase)],
         );
       }
-      if (row.adjustment_hold !== "none") {
+      if (row.adjustment_hold !== "none" && row.adjustment_record !== "orders") {
+        // A Whop refund never reaches orders: it leaves the refund mark, or the refused webhook's row.
+        await pg.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
+          ageIso(row.adjustment_hold),
+          row.adjustment_record === "refund_mark" ? "SALE_REFUNDED" : "WEBHOOK_TERMINAL_REJECT",
+          JSON.stringify({ provider: "polar", sale_id: saleId }),
+        ]);
+      } else if (row.adjustment_hold !== "none") {
         await pg.query(
           `insert into public.orders
              (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, occurred_at)

@@ -1,0 +1,47 @@
+import { NextRequest, NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
+import { Receiver, SignatureError } from "@upstash/qstash";
+import { purgeExpiredBuyerData } from "../../../../../payments/src/retention";
+import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
+
+export const runtime = "nodejs";
+
+/**
+ * POST /api/privacy/retention-purge: daily retention purge invoked by an Upstash QStash schedule.
+ * Verifies the QStash signature with the official SDK against the registry origin and path.
+ * Register the schedule only after the sale_contacts migration is applied: until then every call fails and is reported.
+ * Never logs or returns buyer email addresses.
+ */
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const signature = request.headers.get("upstash-signature");
+  if (!signature) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  const body = await request.text();
+
+  const receiver = new Receiver({
+    currentSigningKey: process.env.QSTASH_CURRENT_SIGNING_KEY,
+    nextSigningKey: process.env.QSTASH_NEXT_SIGNING_KEY,
+  });
+  try {
+    await receiver.verify({ signature, body, url: retentionPurgeUrl() });
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    if (err instanceof SignatureError) {
+      console.error("[privacy] retention purge: invalid QStash signature");
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
+    // Missing signing keys (a plain Error from the SDK) is a deployment fault, not a caller fault.
+    console.error("[privacy] retention purge: signature verification could not run:", error.name);
+    Sentry.captureException(error, { tags: { surface: "privacy", reason: "retention_purge_verify_failed" } });
+    return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
+  }
+
+  try {
+    const purged = await purgeExpiredBuyerData(new Date());
+    return NextResponse.json({ ok: true, ...purged }, { status: 200 });
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    console.error("[privacy] retention purge failed:", error.name);
+    Sentry.captureException(error, { tags: { surface: "privacy", reason: "retention_purge_failed" } });
+    return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
+  }
+}

@@ -14,8 +14,8 @@ comment on table public.sale_contacts is
   'Buyer email per sale (personal data). Service role only. Joined to orders by (provider, sale_id); email_hash must match orders.email_hash.';
 
 alter table public.sale_contacts enable row level security;
-revoke all on table public.sale_contacts from public, anon, authenticated;
--- Explicit, so the write does not depend on the project's default privileges. No update: a stored contact is never overwritten.
+revoke all on table public.sale_contacts from public, anon, authenticated, service_role;
+-- Revoked first, because the project's default privileges give service_role everything. No update: a stored contact is never overwritten.
 grant select, insert, delete on table public.sale_contacts to service_role;
 
 -- The daily purge starts from captured_at.
@@ -24,6 +24,8 @@ create index if not exists sale_contacts_captured_at_idx on public.sale_contacts
 -- Single set-based purge for buyer contacts (does not touch orders.email_hash).
 -- Deletes contacts only when the contact and every sale for the same email_hash are older than p_retention_days,
 -- and the sale has no refund or refund_reversal (chargebacks use those event types) inside the window.
+-- Whop refunds never reach orders. They leave audit_log rows with the provider and the sale id, so those hold the contact too.
+-- A webhook refused for another reason leaves the same row and holds it as well: that keeps a contact longer, never shorter.
 -- No lock on orders: a purchase landing mid-purge can only cost an already expired contact row of an older sale; the new sale writes its own contact row.
 -- A refund landing mid-purge on a sale past the window ends as if it had arrived after the purge: the contact had already expired.
 create index if not exists orders_email_hash_occurred_at_sale_idx
@@ -69,6 +71,14 @@ begin
         and adj.sale_id = sc.sale_id
         and adj.event_type in ('refund', 'refund_reversal')
         and adj.occurred_at >= v_cutoff
+    )
+    and not exists (
+      select 1
+      from public.audit_log al
+      where al.event in ('SALE_REFUNDED', 'MANUAL_REVIEW_REQUIRED_REFUND', 'WEBHOOK_TERMINAL_REJECT')
+        and al.at >= v_cutoff
+        and al.details ->> 'provider' = sc.provider
+        and al.details ->> 'sale_id' = sc.sale_id
     );
 
   get diagnostics v_deleted = row_count;
