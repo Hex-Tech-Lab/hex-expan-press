@@ -416,21 +416,22 @@ async function resendStoredMessage(
   }
   const now = deps.now ? deps.now() : new Date();
   let live: boolean;
+  let refunded: boolean;
   try {
-    live = await deps.db.linkStillIssued({ saleId: input.saleId, tokenHash: message.tokenHash, now });
+    [live, refunded] = await Promise.all([
+      deps.db.linkStillIssued({ saleId: input.saleId, tokenHash: message.tokenHash, now }),
+      deps.db.saleRefunded(key.provider, key.saleId),
+    ]);
   } catch (err) {
     throw new DeliveryPendingError(input.saleId, err);
   }
+  // A full refund closes the sale, even in the moment before it expires the link. Nothing is owed to the buyer, so the claim and
+  // its stored message are closed and the provider is told to stop retrying.
+  if (refunded) {
+    await deps.db.releaseDeliverySend({ ...key, fence: input.fence });
+    return "refunded";
+  }
   if (!live) {
-    // A full refund ended the link. Nothing is owed to the buyer, so the claim and its stored message are closed and the provider
-    // is told to stop retrying. (A refund that has not ended the link yet is stopped by the download route's own check.)
-    const refunded = await deps.db.saleRefunded(key.provider, key.saleId).catch((err: unknown) => {
-      throw new DeliveryPendingError(input.saleId, err);
-    });
-    if (refunded) {
-      await deps.db.releaseDeliverySend({ ...key, fence: input.fence });
-      return "refunded";
-    }
     flagForManualReconciliation(
       input.provider,
       input.saleId,
@@ -605,11 +606,15 @@ export async function deliverSale(
     assertBudget(deadlineAt, input.saleId);
     // With the link row in place, a refund is either seen here or expires this row itself: it writes its mark before it expires
     // links. Asked together with the short link, so it adds no waiting time.
-    const [link, refunded] = await Promise.all([
+    // A refund wins over a failed short link: a refunded sale needs no link, so it must not be retried because of one.
+    const [shortLink, refund] = await Promise.allSettled([
       deps.createShortLink(`${deps.origin}/books/d/${token}`, budgetLeftMs(deadlineAt)),
       deps.db.saleRefunded(input.provider, input.saleId),
     ]);
-    if (refunded) throw new SaleRefundedError(input.saleId);
+    if (refund.status === "fulfilled" && refund.value) throw new SaleRefundedError(input.saleId);
+    if (shortLink.status === "rejected") throw shortLink.reason;
+    if (refund.status === "rejected") throw refund.reason;
+    const link = shortLink.value;
     if (input.fence !== undefined) {
       await deps.db.assertSendFence({
         provider: input.provider,

@@ -16,6 +16,9 @@ const saleIsRefunded = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => fal
 vi.mock("../../../../../../payments/src/refund_mark", () => ({ saleIsRefunded, markSaleRefunded: vi.fn() }));
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => fakeSb) }));
 
+const reportMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: reportMock }));
+
 const TOKEN = "A".repeat(43);
 const call = (token: string) =>
   HEAD(new NextRequest(`http://localhost/books/d/${token}`, { method: "HEAD" }), { params: Promise.resolve({ token }) });
@@ -48,7 +51,14 @@ describe("HEAD /books/d/[token] (non-logging)", () => {
     maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", expires_at: new Date(Date.now() + 3600e3).toISOString() }, error: null });
     saleIsRefunded.mockResolvedValueOnce(true);
     expect((await call(TOKEN)).status).toBe(410);
-    saleIsRefunded.mockRejectedValueOnce(new Error("down"));
+    expect(reportMock).not.toHaveBeenCalled();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    saleIsRefunded.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down"));
     expect((await call(TOKEN)).status).toBe(500);
+    expect((await call(TOKEN)).status).toBe(500);
+    expect(reportMock).toHaveBeenCalledTimes(1); // the second one inside the window is only logged
+    expect(reportMock.mock.calls[0]?.[1]).toMatchObject({ tags: { path: "head_refund_lookup_failed" } });
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });

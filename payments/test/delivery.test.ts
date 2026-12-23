@@ -417,3 +417,73 @@ describe("deliverSale fence and send_kind validation", () => {
     expect(f.sendEmail).not.toHaveBeenCalled();
   });
 });
+
+describe("deliverSale and a refund that lands while it runs", () => {
+  const down = async () => {
+    throw new Error("down");
+  };
+
+  it("a refunded sale is closed even when the short link fails, so the provider stops retrying", async () => {
+    const f = fakes();
+    f.deps.createShortLink = down;
+    f.deps.db.saleRefunded = async () => true;
+    expect(await deliverSale(sale, f.deps)).toBe("refunded");
+    expect(f.sendEmail).not.toHaveBeenCalled();
+    expect(f.releaseLinkIssued).toHaveBeenCalledTimes(1);
+    expect(f.sendClaims.size).toBe(0);
+  });
+
+  it.each(["short link", "refund lookup"])("a failed %s sends nothing, releases the claim and stays an error", async (which) => {
+    const f = fakes();
+    if (which === "short link") f.deps.createShortLink = down;
+    else f.deps.db.saleRefunded = down;
+    await expect(deliverSale(sale, f.deps)).rejects.toThrow("down");
+    expect(f.sendEmail).not.toHaveBeenCalled();
+    expect(f.sendClaims.size).toBe(0);
+  });
+
+  it.each([
+    ["the read-back", "readClaimMessage", "could not read back the claim message"],
+    ["the claim release", "releaseDeliverySend", "could not release the claim after a failed store"],
+  ] as const)("a failed store whose %s also fails: logged, nothing sent, retryable 503", async (_name, method, line) => {
+    const f = fakes();
+    f.deps.db.storeClaimMessage = down;
+    f.deps.db[method] = down;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(deliverSale(sale, f.deps)).rejects.toMatchObject({ httpStatus: 503 });
+    expect(logged.mock.calls.flat().join(" ")).toContain(line);
+    logged.mockRestore();
+    expect(f.sendEmail).not.toHaveBeenCalled();
+    expect(f.sendClaims.size).toBe(1);
+  });
+
+  it("a request that runs out of time before the send answers a retryable 503", async () => {
+    const f = fakes();
+    f.deps.createShortLink = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      throw new Error("aborted");
+    };
+    await expect(deliverSale({ ...sale, deadlineAt: Date.now() + 40 }, f.deps)).rejects.toMatchObject({ httpStatus: 503 });
+    expect(f.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sale id that would make the email idempotency key too long, before any write", async () => {
+    const f = fakes();
+    await expect(deliverSale({ ...sale, saleId: "s".repeat(300) }, f.deps)).rejects.toThrow("exceeds");
+    expect(f.sendClaims.size).toBe(0);
+    expect(f.recordLinkIssued).not.toHaveBeenCalled();
+  });
+
+  it("a worker that loses the message store reports the lost fence, even when removing its unused link fails", async () => {
+    const f = fakes();
+    f.deps.db.storeClaimMessage = async () => {
+      throw new StaleFenceError("delivery_sends", "k", 1, 2);
+    };
+    f.deps.db.releaseLinkIssued = down;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(deliverSale(sale, f.deps)).rejects.toBeInstanceOf(StaleFenceError);
+    expect(logged.mock.calls.flat().join(" ")).toContain("could not release link row");
+    logged.mockRestore();
+    expect(f.sendEmail).not.toHaveBeenCalled();
+  });
+});

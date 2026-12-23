@@ -884,6 +884,25 @@ describe("a refunded sale never keeps a working download link", () => {
     expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
   });
 
+  it.each(["marked but the link not yet expired", "lookup fails"])("retry of a held claim, %s: nothing is sent", async (when) => {
+    const sendEmail = vi.fn(async () => {
+      throw new EmailSendError("timeout", { definite: false } as never);
+    });
+    const deps = makeDeps(sendEmail);
+    await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
+    const sentBefore = sendEmail.mock.calls.length;
+    const marked = when !== "lookup fails";
+    deps.db.saleRefunded = async () => {
+      if (marked) return true;
+      throw new Error("down");
+    };
+    if (marked) expect(await deliverSale(SALE, deps)).toBe("refunded");
+    else await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
+    expect(await activeLinks()).toBe(1); // still live in the table, so only the refund check stopped the send
+    expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
+    expect((await pg.query("select 1 from public.delivery_sends")).rows).toHaveLength(marked ? 0 : 1);
+  });
+
   it("a refund of another provider's sale with the same id does not stop this delivery", async () => {
     await revokeDownloadLinks({ providerName: "paddle", saleId: SALE.saleId, refunded: "full" });
     expect(await deliverSale(SALE, makeDeps(vi.fn(async () => ({ id: "e" }))))).toBe("sent");

@@ -156,8 +156,6 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
     return expiredDownload(request);
   }
-  // A link issued around the time of a refund may not have been expired. A lookup fault throws, so nothing is served (failDownload).
-  if (await saleIsRefunded(sb, link.sale_id as string, buyerReadSignal())) return expiredDownload(request);
 
   const { data: product, error: prodErr } = await buyerRead(
     sb.from("products").select("release_path").eq("id", link.product_id as string),
@@ -180,6 +178,10 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
   if (!signedUrl) {
     return failDownload(request, "signed_url_failed", "signed download URL could not be created", link.sale_id as string);
   }
+
+  // Asked last, after every slower step, so a refund that lands while this request runs is still seen. A link issued around the
+  // time of a refund may not have been expired. A lookup fault throws, so nothing is served (failDownload).
+  if (await saleIsRefunded(sb, link.sale_id as string, buyerReadSignal())) return expiredDownload(request);
 
   const { error: logErr } = await buyerRead(
     sb.from("download_events").insert({
@@ -221,8 +223,19 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   try {
     return bare((await saleIsRefunded(sb, link.sale_id as string, buyerReadSignal())) ? 410 : 200);
   } catch (err) {
-    // Logged, not sent to Sentry: scanners send HEAD probes, and a failed probe costs no buyer a download. GET reports it.
-    console.error(`[${DOWNLOAD_AREA}] HEAD refund lookup failed: ${err instanceof Error ? err.message : "non-Error"}`);
+    // Reported under the same cap as GET, so a flood of scanner probes cannot flood Sentry.
+    const detail = err instanceof Error ? err.message : "non-Error";
+    const slot = takeReportSlot("head_refund_lookup_failed");
+    if (slot.report) {
+      reportPaymentFault(new Error(`HEAD refund lookup failed: ${detail}`), {
+        area: DOWNLOAD_AREA,
+        level: "error",
+        tags: { path: "head_refund_lookup_failed" },
+        extra: { sale_id: link.sale_id as string, ...(slot.suppressed ? { suppressed_since_last_report: slot.suppressed } : {}) },
+      });
+    } else {
+      console.error(`[${DOWNLOAD_AREA}] HEAD refund lookup failed: ${detail} (Sentry report throttled)`);
+    }
     return bare(500);
   }
 }

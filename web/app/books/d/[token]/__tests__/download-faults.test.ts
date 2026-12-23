@@ -196,21 +196,32 @@ describe("download route faults (audit H4)", () => {
 
   const liveLink = () => chain({ data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() + 3600e3).toISOString(), release_path: "r.pdf" }, error: null }, []);
 
-  it("a refunded sale gets 410 Gone on a link that has not expired: nothing is signed", async () => {
+  it("a refunded sale gets 410 Gone on a link that has not expired: even when the refund lands mid-request", async () => {
     admin = { from: liveLink };
-    saleIsRefunded.mockResolvedValueOnce(true);
+    let refunded = false;
+    // The refund lands after signing and before the redirect: the last step still sees it.
+    signMock.mockReset().mockImplementationOnce(async () => {
+      refunded = true;
+      return "https://files.example/secret";
+    });
+    saleIsRefunded.mockImplementationOnce(async () => refunded);
     const res = await GET(req(), ctx);
     expect(res.status).toBe(410);
-    expect(await res.text()).toContain("switched off after a full refund");
-    expect(signMock).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toBeNull();
+    const body = await res.text();
+    expect(body).toContain("switched off after a full refund");
+    expect(body).not.toContain("files.example");
     expect(saleIsRefunded).toHaveBeenLastCalledWith(admin, "s1", expect.any(AbortSignal));
   });
 
   it("a failed refund lookup serves nothing and is reported", async () => {
     admin = { from: liveLink };
     saleIsRefunded.mockRejectedValueOnce(new Error("refund mark: lookup failed: down"));
-    expect((await GET(req(), ctx)).status).toBe(500);
-    expect(signMock).not.toHaveBeenCalled();
+    signMock.mockResolvedValueOnce("https://files.example/secret");
+    const res = await GET(req(), ctx);
+    expect(res.status).toBe(500);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.text()).not.toContain("files.example");
     expect(reportMock).toHaveBeenCalledTimes(1);
   });
 });
