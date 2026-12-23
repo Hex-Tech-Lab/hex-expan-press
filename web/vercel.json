@@ -2,6 +2,26 @@
   "regions": [
     "cdg1"
   ],
+  "git": {
+    "deploymentEnabled": {
+      "backup/**": false,
+      "cc/**": false,
+      "cct/**": false,
+      "chore/**": false,
+      "ci/**": false,
+      "claude/**": false,
+      "dependabot/**": false,
+      "docs/**": false,
+      "feat/**": false,
+      "feature/**": false,
+      "fix/**": false,
+      "ops/**": false,
+      "review/**": false,
+      "split/**": false,
+      "test/**": false,
+      "wip/**": false
+    }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",
