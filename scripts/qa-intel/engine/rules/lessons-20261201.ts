@@ -21,6 +21,10 @@
  * Known gaps of the shell and Python rules: they read one line at a time (the fail-open rule also
  * looks at the next three), so a lookup in a subshell such as `$(cd dir && git ...)`, a command split
  * over several lines, or an exit further away is not flagged.
+ * The fail-open rule matches the shape of an empty-value check, not its logic: `[ -z "$X" ] || exit 1`
+ * counts as a guard although it is inverted.
+ * Known gaps of the SQL rule: nested block comments are not fully stripped, and a semicolon inside a
+ * string literal splits the statement, which can hide a table.
  */
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";

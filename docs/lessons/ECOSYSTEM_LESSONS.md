@@ -112,4 +112,4 @@ Portable lessons from running CI, cloud deploys, review bots and agent-driven wo
 - **What happened.** A table of buyer email addresses was added with no purge job, no erasure path and no retention window. Its own comment said the policy was still open.
 - **Why.** Stored personal data has no lawful end date unless one is written down. Storage limitation and erasure requests both need a mechanism in code, not a comment.
 - **Rule.** Add the retention rule and the erasure path in the same change that stores the data. Keep analytics on records with the identity removed. Confirm the retention period with counsel before production.
-- **Origin.** hex-expan, `supabase/migrations/20261128120000_sale_contacts.sql`, PR #167 (**CONFIRMED** by reading the migration header; the legal period is the 3-year minimum from IRS Publication 583).
+- **Origin.** hex-expan, `supabase/migrations/20261128120000_sale_contacts.sql`, PR #167 (**CONFIRMED** by reading the migration header).

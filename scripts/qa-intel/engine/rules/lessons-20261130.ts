@@ -77,139 +77,20 @@ export const RegExpCtorUnguardedRule: Rule = {
 };
 
 /**
- * The text that can exempt a comparison: the comparison plus its enclosing `&&`
- * chain and parentheses. An `||` ends the walk: `a || FLAG` does not gate `a`, so
- * the flag cannot exempt it. The enclosing statement is never read, so a body that
- * mentions localhost cannot exempt a protocol check (2026-12-01, audit F1).
- */
-function isOptInConjunct(node: Node): boolean {
-  let root: Node = node;
-  for (;;) {
-    const parent = root.getParent();
-    if (!parent) break;
-    const andChain = Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() === "&&";
-    if (andChain || Node.isParenthesizedExpression(parent)) {
-      root = parent;
-      continue;
-    }
-    break;
-  }
-  const conjuncts: Node[] = [];
-  const collect = (n: Node): void => {
-    if (Node.isParenthesizedExpression(n)) return collect(n.getExpression());
-    if (Node.isBinaryExpression(n) && n.getOperatorToken().getText() === "&&") {
-      collect(n.getLeft());
-      collect(n.getRight());
-      return;
-    }
-    conjuncts.push(n);
-  };
-  collect(root);
-  // The flag counts only as a whole conjunct: a bare name, a property access, or a
-  // comparison against the literal "true" (`FLAG === "true"` or `FLAG !== "true"`). A
-  // comparison against "false" never exempts: `FLAG === "false"` accepts http: while the
-  // opt-in is off. A negation (`!FLAG`) never exempts, because whether it guards or accepts
-  // depends on control flow the rule does not read. An `||` group (`(x || FLAG)`) never exempts.
-  // The opt-in must match what the condition is used for (see conditionUse). A positive flag
-  // (`FLAG`, `FLAG === "true"`) exempts only an accepting use: http: passes only when opted in.
-  // `FLAG !== "true"` exempts only a rejecting use: http: is refused unless opted in. The
-  // opposite pairings let http: through while the opt-in is off, so they are reported. A
-  // condition the rule cannot read, such as a negated one, is reported too.
-  const COMPARISON_OPS = ["===", "==", "!==", "!="];
-  const NEGATIVE_OPS = ["!==", "!="];
-  return conjuncts.some((c) => {
-    if (!OPT_IN_FLAG.test(c.getText())) return false;
-    if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return conditionUse(c) === "accepts";
-    if (!Node.isBinaryExpression(c) || !COMPARISON_OPS.includes(c.getOperatorToken().getText())) return false;
-    const comparesTrue = [c.getLeft(), c.getRight()].some(
-      (side) =>
-        Node.isTrueLiteral(side) ||
-        ((Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
-          side.getLiteralText() === "true"),
-    );
-    if (!comparesTrue) return false;
-    return conditionUse(c) === (NEGATIVE_OPS.includes(c.getOperatorToken().getText()) ? "rejects" : "accepts");
-  });
-}
-
-/**
- * A return is a rejection only when it returns nothing or a literal false, null or undefined.
- * A return that carries a value (`return send(secret)`, `return true`, `return url`,
- * `return []`) may hand the accepted scheme onward, so it does not reject.
- */
-function isRejectingReturn(ret: Node): boolean {
-  if (!Node.isReturnStatement(ret)) return false;
-  const value = ret.getExpression();
-  if (!value) return true;
-  return (
-    Node.isFalseLiteral(value) ||
-    Node.isNullLiteral(value) ||
-    (Node.isIdentifier(value) && value.getText() === "undefined")
-  );
-}
-
-/** True when the then branch of an if statement begins by rejecting: throw, a rejecting return, or process.exit(...). */
-function branchRejects(thenBranch: Node): boolean {
-  const first = Node.isBlock(thenBranch) ? thenBranch.getStatements()[0] : thenBranch;
-  if (!first) return false;
-  return (
-    Node.isThrowStatement(first) ||
-    isRejectingReturn(first) ||
-    (Node.isExpressionStatement(first) && /^process\.exit\(/.test(first.getText()))
-  );
-}
-
-/**
- * How the condition that holds an opt-in is used. The walk goes up through `&&`, `||` and
- * parentheses only, so the condition is never negated on the way:
- * - "rejects": it is the condition of an if statement whose then branch rejects.
- * - "accepts": it is any other if condition, or a value (an assignment, a returned value, an argument).
- * - "unreadable": something else changes its meaning first, such as `!(...)` or `(...) === false`.
- */
-function conditionUse(optIn: Node): "rejects" | "accepts" | "unreadable" {
-  let node: Node = optIn;
-  for (;;) {
-    const parent = node.getParent();
-    if (!parent) return "unreadable";
-    const logical = Node.isBinaryExpression(parent) && ["&&", "||"].includes(parent.getOperatorToken().getText());
-    if (logical || Node.isParenthesizedExpression(parent)) {
-      node = parent;
-      continue;
-    }
-    if (Node.isIfStatement(parent)) return branchRejects(parent.getThenStatement()) ? "rejects" : "accepts";
-    const changesMeaning =
-      Node.isPrefixUnaryExpression(parent) ||
-      Node.isConditionalExpression(parent) ||
-      (Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() !== "=");
-    return changesMeaning ? "unreadable" : "accepts";
-  }
-}
-
-/**
- * The only exemption is a named, explicit insecure opt-in (for example
- * R2_ALLOW_INSECURE_HTTP), and only inside an && chain. A loopback check is not an
- * exemption: a text match cannot prove it restricts the scheme. Loopback dev
- * exceptions are recorded in .qa-intel/baseline.json with a reason.
- */
-// The lookbehinds refuse the opposite names, DISALLOW_INSECURE and disallowInsecure.
-const OPT_IN_FLAG = /(?<!DIS)ALLOW_INSECURE|(?<!dis)allowInsecure/;
-
-/**
  * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that
  * accepts `"http:"` lets a secret-bearing request go out in plaintext.
  * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
- * Exempt: only a named, explicit insecure opt-in (OPT_IN_FLAG) that is a direct conjunct
- * of the enclosing && chain, and only when it matches the use (see conditionUse): a positive
- * flag on an accepting condition, or `FLAG !== "true"` on an if statement whose then branch
- * rejects. The same opt-in rule applies to the includes() allowlist path. A loopback check is
- * not an exemption; a reviewed loopback dev exception is a baseline entry with a reason.
- * A `return` in the rejecting branch counts only when bare or returning false, null or
- * undefined; `return send(secret)` or `return true` does not reject and is reported.
+ * There is no exemption in code, not even for a named opt-in such as R2_ALLOW_INSECURE_HTTP:
+ * whether a flag really guards the request depends on control flow, and every attempt to read
+ * that from the syntax could be bypassed. A reviewed exception (an explicit opt-in guard, a
+ * loopback development host) is an entry in .qa-intel/baseline.json with a reason.
  * The other operand must be an identifier or property access, so a rule that
  * merely contains the literal in a comparison against a call is not flagged.
  * A rejection (`!== "https:"`) is correct and is not flagged. Gap: does not
  * judge whether the request carries credentials; a bare `=== "http:"` in a
  * non-network helper is still reported and must be reviewed.
+ * Further gaps: an allowlist held in a named constant (`ALLOWED.includes(p)`), and a
+ * `switch` with `case "http:"`, are not flagged.
  */
 export const HttpSchemeAcceptRule: Rule = {
   name: "http-scheme-accepted",
@@ -229,8 +110,7 @@ export const HttpSchemeAcceptRule: Rule = {
         if (op !== "===" && op !== "==") return;
         const other = isHttpLiteral(node.getLeft()) ? node.getRight() : node.getLeft();
         const protocolLike = Node.isIdentifier(other) || Node.isPropertyAccessExpression(other);
-        const optInGuarded = isOptInConjunct(node);
-        if (protocolLike && !optInGuarded && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
+        if (protocolLike && (isHttpLiteral(node.getLeft()) || isHttpLiteral(node.getRight()))) {
           findings.push({
             file: filePath,
             severity: "high",
@@ -250,8 +130,7 @@ export const HttpSchemeAcceptRule: Rule = {
         const arrayHasHttp =
           Node.isArrayLiteralExpression(receiver) &&
           receiver.getElements().some((el) => isHttpLiteral(el));
-        // The same named opt-in exempts the allowlist path as the comparison path (see isOptInConjunct).
-        if (((first && isHttpLiteral(first)) || arrayHasHttp) && !isOptInConjunct(node)) {
+        if ((first && isHttpLiteral(first)) || arrayHasHttp) {
           findings.push({
             file: filePath,
             severity: "high",

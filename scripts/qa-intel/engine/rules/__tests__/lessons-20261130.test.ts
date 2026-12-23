@@ -96,9 +96,9 @@ describe("HttpSchemeAcceptRule (PR #130)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
-  test("passes an http: accept only when the opt-in flag is a direct conjunct", () => {
+  test("flags an http: accept gated by an opt-in flag: a reviewed exception belongs in the baseline", () => {
     const code = `export function ok(p: string) { return p === "http:" && R2_ALLOW_INSECURE_HTTP; }`;
-    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
   test("flags an http: accept gated by a negated flag (the flag being off must not exempt)", () => {
