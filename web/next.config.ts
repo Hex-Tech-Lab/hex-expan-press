@@ -53,7 +53,6 @@ const nextConfig: NextConfig = {
       __SENTRY_EXCLUDE_REPLAY_WORKER__: true,
     },
   },
-  eslint: { ignoreDuringBuilds: false },
   // ADR 0061: creator storefronts moved from /c/ to /books/. Old links keep working through 301s.
   // Redirects run before proxy.ts, so each one excludes both pay hosts (missing host conditions; Next applies a
   // redirect only when no missing item matches). On pay and pay-test these paths must reach proxy.ts and return

@@ -1,0 +1,7 @@
+{
+  "flag_at": 0.5,
+  "block_at": 0.8,
+  "timeout_seconds": 20,
+  "attempts": 3,
+  "outage_after": 3
+}

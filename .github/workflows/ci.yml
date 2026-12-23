@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # qa-intel diffs against the pull request's base branch or the commit before a push, so full history is fetched.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
@@ -44,7 +46,35 @@ jobs:
       - run: pnpm --dir web run lint
       - run: pnpm exec tsc --noEmit
       - run: pnpm --dir web exec tsc --noEmit
-      - run: pnpm test
+      # Audit H6 (2026-12-19): the gates CLAUDE.md and AGENTS.md call standing now run here.
+      # Root pipeline scripts and scripts/ (outside the root tsconfig); qa-intel's own strict typecheck.
+      - run: pnpm run typecheck:scripts
+      - run: pnpm run typecheck:qa-intel
+      # Exact npm pins from tech-freeze.json; the machine binaries in that file are not on a runner.
+      - run: pnpm run freeze:check:packages
+      # Fails on any critical not in scripts/contract-auditor.baseline.json (criticals block only when CI is set).
+      - run: pnpm exec tsx scripts/contract-auditor.ts
+      # Diff mode against .qa-intel/baseline.json: new or changed issues in the files this change touches. The base follows the
+      # event: a pull request diffs against its own target branch, a push against the commit before it (HEAD~1 if that is
+      # unknown, as on a new branch).
+      - name: qa-intel diff scan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            base="$BEFORE_SHA"
+          else
+            base="HEAD~1"
+          fi
+          echo "qa-intel base: $base"
+          pnpm exec tsx scripts/qa-intel.ts --mode diff --base "$base" --compare
+      # Unit tests with coverage. vitest.coverage-ci.config.ts keeps the 70% floor and ratchets the money-path files
+      # (target 100% in vitest.config.ts) at their measured whole-point floor, so coverage cannot fall below it.
+      - run: pnpm exec vitest run --config vitest.coverage-ci.config.ts --coverage
       # Latency summarizer tests use node:test, not vitest (vitest.config.ts globs only .ts).
       # A file with no test() calls still exits 0, so require at least 22 passing tests and none failing.
       - name: Latency summarizer tests (at least 22 passing)

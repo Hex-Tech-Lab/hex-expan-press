@@ -187,13 +187,13 @@ export async function ensureWebhook(
         id: item.id,
         enabled: true,
         // Widen the hook: keep every event it already has and add the missing ones, so no other subscription is dropped.
-        events: [...new Set([...(item.events as string[]), ...events])] as typeof item.events,
+        events: [...new Set([...(item.events as string[]), ...events])] as Parameters<typeof client.webhooks.update>[0]["events"],
       });
     }
   }
   return client.webhooks.create({
     url: webhookUrl,
-    events: events as Whop.WebhookCreateParams["events"],
+    events: events as Parameters<typeof client.webhooks.create>[0]["events"],
   });
 }
 
