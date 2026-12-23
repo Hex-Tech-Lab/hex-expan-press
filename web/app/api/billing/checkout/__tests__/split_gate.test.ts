@@ -20,10 +20,11 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 });
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === state.provider,
-    paymentProviderSetting: (name: string) => ({ ...actual.paymentProviderSetting(name), provider_mode: "live" }),
+    paymentProviderSetting: (name: string) => providerInMode(name, actual.paymentProviderSetting(name), "live"),
   };
 });
 const spies = vi.hoisted(() => ({ whop: vi.fn(), sentry: vi.fn(), fault: vi.fn() }));

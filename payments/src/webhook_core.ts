@@ -20,6 +20,7 @@ const FALLBACK_SECRET_ENV: Partial<Record<ProviderName, string>> = {
   paddle: "PADDLE_WEBHOOK_SECRET",
   fungies: "FUNGIES_WEBHOOK_SECRET",
   fastspring: "FASTSPRING_WEBHOOK_SECRET",
+  creem: "CREEM_WEBHOOK_SECRET",
 };
 
 export function getSecret(provider: ProviderName): string | undefined {

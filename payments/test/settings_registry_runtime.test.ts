@@ -142,6 +142,21 @@ describe("settings registry: payments section", () => {
     });
   });
 
+  describe("creator_terms_lead_minutes (registry key, ADR 0100 (private register))", () => {
+    it("defaults to 60 in DEFAULT_GLOBAL and accepts the min (1) and max (1440)", () => {
+      expect(DEFAULT_GLOBAL.payments.creator_terms_lead_minutes).toBe(60);
+      expect(GLOBAL.payments.creator_terms_lead_minutes).toBe(60);
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: 1 }).creator_terms_lead_minutes).toBe(1);
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: 1440 }).creator_terms_lead_minutes).toBe(1440);
+    });
+    it.each([0, 1441, -1, 1.5, "60", null])("rejects out-of-range or invalid %j and falls back to 60, with a console fault", (bad) => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(loadPaymentsSection({ creator_terms_lead_minutes: bad }).creator_terms_lead_minutes).toBe(60);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
   describe("allowed_currencies validation", () => {
     it.each([
       [["usd"]],

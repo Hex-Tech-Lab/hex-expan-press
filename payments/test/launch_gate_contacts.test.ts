@@ -24,6 +24,7 @@ const baseFetch = (saleContactsRes: () => Response | Promise<Response>): typeof 
     if (target.includes("/rest/v1/products")) return ok([{ id: "p1", creator_id: "cr1", release_sha256: SHA }]);
     if (target.includes("/rest/v1/creators")) return ok([{ is_house: true }]);
     if (target.includes("/rest/v1/house_release_pins")) return ok([{ sha256: SHA }]);
+    if (target.includes("/rest/v1/creator_terms")) return ok([{ creator_split_pct: "0.00", effective_from: "2026-01-01T00:00:00Z" }]);
     throw new Error(`unexpected URL: ${target}`);
   }) as unknown as typeof fetch;
 

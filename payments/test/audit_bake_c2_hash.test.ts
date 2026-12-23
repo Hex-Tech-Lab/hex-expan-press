@@ -7,6 +7,7 @@ vi.mock("../src/settings_registry.ts", async (importOriginal) => {
   return { ...orig, saleContactsCaptureOn: () => true };
 });
 import { assertLaunchConsents } from "../src/launch_gate.ts";
+import { creatorTermsRow, TERM_BY_OWNER } from "../../web/src/lib/__tests__/support/creator_terms.ts";
 
 const OLD = "a".repeat(64), CURRENT = "b".repeat(64);
 const ZERO = "0".repeat(64);
@@ -31,14 +32,20 @@ const fullRows = (c2Sha: string | null) => [
   row("3", "C3_revenue_split", null),
 ];
 
+const defaultTerms = [creatorTermsRow("cr1", "p1", TERM_BY_OWNER.creator)];
+
 const fetchFor = (
   productsBody: unknown,
   consentsBody: unknown = fullRows(OLD),
+  termsBody: unknown = defaultTerms,
 ) =>
   (async (url: string) => {
     if (String(url).includes("/sale_contacts")) return ok([]);
-    const body = String(url).includes("/products") ? productsBody : consentsBody;
-    return ok(body);
+    const u = String(url);
+    if (u.includes("/products")) return ok(productsBody);
+    if (u.includes("/creators")) return ok([{ is_house: false }]);
+    if (u.includes("/creator_terms")) return ok(termsBody);
+    return ok(consentsBody);
   }) as unknown as typeof fetch;
 
 describe("F6 launch gate vs rebuilt release PDF", () => {
@@ -141,11 +148,18 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
     if (!cols || !Array.isArray(body)) return body;
     return body.map((r: Record<string, unknown>) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]])));
   };
-  const projectingFetch = (productsBody: unknown, consentsBody: unknown) =>
+  const projectingFetch = (productsBody: unknown, consentsBody: unknown, termsBody: unknown = defaultTerms) =>
     (async (url: string) => {
       if (String(url).includes("/sale_contacts")) return ok([]);
-      const body = String(url).includes("/products") ? productsBody : consentsBody;
-      return ok(project(String(url), body));
+      const u = String(url);
+      const body = u.includes("/products")
+        ? productsBody
+        : u.includes("/creators")
+          ? [{ is_house: false }]
+          : u.includes("/creator_terms")
+            ? termsBody
+            : consentsBody;
+      return ok(project(u, body));
     }) as unknown as typeof fetch;
 
   it("allows launch when C2 matches the current release, with select honoured", async () => {
@@ -162,6 +176,8 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
       const u = String(url);
       if (u.includes("/sale_contacts")) return ok([]);
       if (u.includes("/products")) return ok([{ id: "p1", release_sha256: CURRENT, creator_id: "cr1" }]);
+      if (u.includes("/creators")) return ok([{ is_house: false }]);
+      if (u.includes("/creator_terms")) return ok(project(u, defaultTerms));
       seenOrder = new URL(u).searchParams.get("order");
       return ok(project(u, fullRows(CURRENT)));
     }) as unknown as typeof fetch;
@@ -202,6 +218,8 @@ describe("Sprint 17 parity: creator-wide supersession (matches the checkout rout
       const u = String(url);
       if (u.includes("/sale_contacts")) return ok([]);
       if (u.includes("/products")) return ok(PRODUCT);
+      if (u.includes("/creators")) return ok([{ is_house: false }]);
+      if (u.includes("/creator_terms")) return ok(defaultTerms);
       consentsUrl = u;
       return ok(fullRows(CURRENT));
     }) as unknown as typeof fetch;
@@ -219,7 +237,9 @@ describe("Sprint 17: complete consent history", () => {
     env();
     const f = (async (url: string) => {
       if (String(url).includes("/sale_contacts")) return ok([]);
-      if (String(url).includes("/products")) return ok(PRODUCT);
+      const u = String(url);
+      if (u.includes("/products")) return ok(PRODUCT);
+      if (u.includes("/creators")) return ok([{ is_house: false }]);
       const headers: Record<string, string> = range ? { "content-range": range } : {};
       return new Response(JSON.stringify(fullRows(CURRENT)), { status: 200, headers });
     }) as unknown as typeof fetch;

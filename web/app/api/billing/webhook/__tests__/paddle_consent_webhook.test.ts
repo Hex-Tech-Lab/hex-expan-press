@@ -82,6 +82,7 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOrig
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import { createWebhookHandler } from "../handler";
 import { webhookEndpoint } from "../verifiers";
+import { useCredential } from "../../../../../../src/adapters/payments/__tests__/support/credential";
 
 const PADDLE_SECRET = crypto.randomBytes(16).toString("hex");
 const POST = createWebhookHandler(() => [webhookEndpoint("paddle")!.adapter]);
@@ -98,7 +99,7 @@ describe("Paddle webhook handler -> orders.buyer_email_consent persistence", () 
     db.upserts = [];
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
-    vi.stubEnv("PADDLE_WEBHOOK_SECRET", PADDLE_SECRET);
+    useCredential("paddle", "live", PADDLE_SECRET);
     vi.stubEnv("PADDLE_ENVIRONMENT", "production");
     vi.stubEnv("PADDLE_PRICE_MAP", JSON.stringify({ pri_consent_1: "prod_paddle_consent" }));
   });

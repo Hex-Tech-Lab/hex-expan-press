@@ -36,6 +36,7 @@ import {
   isHouseProduct,
   jsonError,
   liveRailReadinessProblem,
+  railCredentialProblem,
   noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
@@ -450,6 +451,13 @@ async function handleCheckout(
   if (liveProblem) {
     console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
     reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider: selectedRail.provider } });
+    return noActiveRailResponse();
+  }
+
+  const credentialProblem = railCredentialProblem(resolvedProduct.checkout_mode, selectedRail.provider);
+  if (credentialProblem) {
+    const refusal = `checkout refused: provider '${selectedRail.provider}' webhook secret mode is ${credentialProblem.secretMode}, product mode is ${resolvedProduct.checkout_mode}`;
+    reportPaymentFault(new Error(refusal), { area: CHECKOUT_AREA, level: "error", tags: { path: "rail_credential_mode_mismatch", provider: selectedRail.provider } });
     return noActiveRailResponse();
   }
 

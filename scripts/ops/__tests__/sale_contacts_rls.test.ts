@@ -15,6 +15,8 @@ let db: PGlite;
 beforeEach(async () => {
   db = new PGlite();
   await db.exec("create role anon nologin; create role authenticated nologin; create role service_role nologin;");
+  // The migration also indexes orders, so the columns it names must exist.
+  await db.exec("create table public.orders (email_hash text, event_type text, occurred_at timestamptz);");
   await db.exec(readFileSync(MIGRATION, "utf8"));
 });
 

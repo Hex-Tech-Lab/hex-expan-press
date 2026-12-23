@@ -18,9 +18,9 @@
 //     RETURN|ALERT|CHARGEBACK}. PARTIAL refunds (totalReturn < original.total) are REFUSED
 //     loudly — ledger event_type=refund is a full-reversal record; recording a partial as full
 //     would under-report income.
-//   - Test gate: data.live === false → 202, never recorded (webhook container can be configured
-//     live/test/both; production secret must never record test orders) — same posture as the
-//     Fungies testMode gate.
+//   - Mode: comes from the credential (ADR-0078 Decision 1). data.live only has to agree: a present flag that
+//     contradicts it refuses the whole delivery (422). With a credential that carries no mode, live === false
+//     is ignored (202) and any other sale has no mode, so the billing engine refuses it.
 //   - JSON mode is the default (XML notification service is the legacy alternative — we accept
 //     JSON only).
 //
@@ -30,6 +30,7 @@
 import { createHmac } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import type { CheckoutProvider, ParseResult, ProviderName, RefundEvent, SaleEvent } from "../provider.ts";
+import { refuseModeConflict } from "../credential_mode.ts";
 import { hashEmail, safeEqualBytes, strictAmount } from "../provider.ts";
 import { getPath, isAllowedCurrency, paymentProviderSetting } from "../settings_registry.ts";
 
@@ -70,7 +71,7 @@ function isoTs(...vals: unknown[]): string {
 
 export const fastspringProvider: CheckoutProvider = {
   name: NAME,
-  parseWebhook(headers, rawBody, secret): ParseResult {
+  parseWebhook(headers, rawBody, secret, mode): ParseResult {
     if (!secret) return { ok: false, status: 500, error: `provider not configured: missing ${SECRET_ENV}` };
     const sig = headers[SIG_HEADER];
     if (typeof sig !== "string" || !sig) return { ok: false, status: 401, error: `missing ${SIG_HEADER} header` };
@@ -80,11 +81,11 @@ export const fastspringProvider: CheckoutProvider = {
 
     let body: Record<string, unknown> | null;
     try {
-      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown> | null;
     } catch {
       return { ok: false, status: 400, error: "invalid JSON body" };
     }
-    const events: Record<string, unknown>[] = Array.isArray(body?.events) ? (body.events as Record<string, unknown>[]) : [];
+    const events: (Record<string, unknown> | null)[] = Array.isArray(body?.events) ? (body.events as (Record<string, unknown> | null)[]) : [];
     if (events.length === 0) {
       return { ok: false, status: 400, error: "missing events[] array (JSON webhook mode)" };
     }
@@ -97,10 +98,16 @@ export const fastspringProvider: CheckoutProvider = {
       const original = data?.original as Record<string, unknown> | undefined;
       // field_map / live_gate paths are EVENT-ENVELOPE-relative ("data.id", "data.live") —
       // resolve against evt, with the raw data object as the fallback source.
-      const liveFlag = getPath(evt, LIVE_GATE) ?? data?.live ?? evt?.live;
+      // The envelope and its data can both carry the flag: every one present has to agree with the credential.
+      const liveFlags = [getPath(evt, LIVE_GATE), data.live, evt?.live].filter((flag) => flag !== undefined && flag !== null);
+      const liveFlag = liveFlags[0];
+      const isMoneyEvent = REFUND_EVENTS.includes(eventName) || SALE_EVENTS.includes(eventName);
+      if (isMoneyEvent && mode !== undefined && liveFlags.some((flag) => flag !== (mode === "live"))) {
+        return { ok: false, ...refuseModeConflict(NAME, mode) };
+      }
 
       if (REFUND_EVENTS.includes(eventName)) {
-        if (liveFlag === false) {
+        if (mode === undefined && liveFlag === false) {
           return { ok: false, status: 202, error: `test event (${eventName}, live=false) — not recorded (production secret must never record test orders)` };
         }
         const saleId = String(getPath(evt, FM.refund_sale_id) ?? original?.order ?? original?.id ?? "");
@@ -127,7 +134,7 @@ export const fastspringProvider: CheckoutProvider = {
         ignored.push(eventName);
         continue;
       }
-      if (liveFlag === false) {
+      if (mode === undefined && liveFlag === false) {
         return { ok: false, status: 202, error: `test event (${eventName}, live=false) — not recorded (production secret must never record test orders)` };
       }
 
@@ -157,8 +164,7 @@ export const fastspringProvider: CheckoutProvider = {
           ts,
           email_hash: hashEmail(email),
           buyer_email: email,
-          // Only an explicit live:true is a live sale; live=false was refused above, and a missing flag stays unset (refused).
-          ...(liveFlag === true ? { provider_mode: "live" as const } : {}),
+          ...(mode !== undefined ? { provider_mode: mode } : {}),
         },
       });
     }

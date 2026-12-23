@@ -7,6 +7,7 @@ import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import crypto, { createHash } from "node:crypto";
 import { PaddleAdapter, PADDLE_WEBHOOK_TOLERANCE_SECONDS, loadPaddlePriceMap, paddleServerEnvironment } from "../paddle.adapter.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
+import { useCredential } from "./support/credential.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
 
@@ -311,25 +312,10 @@ describe("PaddleAdapter server environment & price map hardening", () => {
     vi.stubEnv("PADDLE_ENVIRONMENT", "sandbox");
     vi.stubEnv("VERCEL_ENV", "production");
     const body = validBody();
+    useCredential("paddle", "sandbox", SECRET);
     const res = await parse(body, freshSig(body));
     expect(res.isValid).toBe(true);
     expect((res as { event: SaleCompletedEvent }).event.providerMode).toBe("sandbox");
-  });
-
-  it('sets providerMode to "live" when serverEnv is production and "sandbox" otherwise', async () => {
-    const body = validBody();
-
-    vi.stubEnv("PADDLE_ENVIRONMENT", "production");
-    vi.stubEnv("VERCEL_ENV", "production");
-    const liveRes = await parse(body, freshSig(body));
-    expect(liveRes.isValid).toBe(true);
-    expect((liveRes as { event: SaleCompletedEvent }).event.providerMode).toBe("live");
-
-    vi.stubEnv("PADDLE_ENVIRONMENT", "sandbox");
-    vi.stubEnv("VERCEL_ENV", "preview");
-    const sandboxRes = await parse(body, freshSig(body));
-    expect(sandboxRes.isValid).toBe(true);
-    expect((sandboxRes as { event: SaleCompletedEvent }).event.providerMode).toBe("sandbox");
   });
 });
 
