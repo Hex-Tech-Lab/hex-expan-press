@@ -14,7 +14,7 @@
 // Every registry read carries an inline fallback mirroring the committed registry file
 // (standing rule) — standalone execution behaves identically.
 import { existsSync, readFileSync } from "node:fs";
-import { GLOBAL, dataProviderSetting } from "@payments/settings_registry";
+import { GLOBAL, dataProviderSetting } from "./payments/src/settings_registry.ts";
 
 export interface CreatorScanConfig {
   niches: string[];

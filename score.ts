@@ -1,7 +1,7 @@
 // score.ts — PHASE 3 dual-engine qualification. Run ONLY after GLM candidate list exists.
 // Usage: pnpm score -- candidates.json [--no-jev]
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from "node:fs";
-import { fetchSerpAdDensity, fetchDecodo } from "@/harvest";
+import { fetchSerpAdDensity, fetchDecodo } from "./harvest.ts";
 import { decide as jevDecide, type JevAnswers } from "./jev.js";
 
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");

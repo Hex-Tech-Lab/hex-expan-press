@@ -23,8 +23,8 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import path from "node:path";
 import dotenv from "dotenv";
-import { appendRun, upsertCreators } from "@/registry";
-import { getTrendingNiches } from "@/trends";
+import { appendRun, upsertCreators } from "./registry.ts";
+import { getTrendingNiches } from "./trends.ts";
 import {
   loadCreatorScanConfig,
   instagramRecentPosts,
@@ -35,7 +35,7 @@ import {
   hikerapiAuthHeader,
   youtubeEndpoint,
   type CreatorScanConfig,
-} from "@/creator_scan_settings";
+} from "./creator_scan_settings.ts";
 
 dotenv.config({ override: true });
 

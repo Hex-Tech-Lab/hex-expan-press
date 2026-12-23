@@ -23,6 +23,8 @@ import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { buyerRead } from "../../../../src/lib/buyer-read";
+import { brandedForBuyer, settleCheckout } from "./buyer-error-page";
 import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
@@ -68,28 +70,23 @@ function lookupFailed(product: string, message: string): ProductLookup {
 
 async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<ProductLookup> {
   if (guidSchema.safeParse(product).success) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`)
-      .eq("id", product)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`).eq("id", product),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
   if (product.includes("/")) {
     const [handle, slug] = product.split("/");
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`)
-      .eq("slug", slug)
-      .eq("creators.handle", handle)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`).eq("slug", slug).eq("creators.handle", handle),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
-  const { data: matches, error } = await supabase.from("products").select("id").eq("slug", product).limit(2);
+  const { data: matches, error } = await buyerRead(supabase.from("products").select("id").eq("slug", product).limit(2));
   if (error) return lookupFailed(product, error.message);
   const count = (matches ?? []).length;
   if (count > 1) {
@@ -112,11 +109,13 @@ async function checkCreatorConsents(
   resolvedProduct: ProductRow,
   ownerId: string,
 ): Promise<NextResponse | null> {
-  const { data: consentRows, error: consentErr, count: consentCount } = await supabase
-    .from("consents")
-    .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
-    .eq("creator_id", ownerId)
-    .in("kind", GATE_CONSENT_KINDS);
+  const { data: consentRows, error: consentErr, count: consentCount } = await buyerRead(
+    supabase
+      .from("consents")
+      .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
+      .eq("creator_id", ownerId)
+      .in("kind", GATE_CONSENT_KINDS),
+  );
 
   if (consentErr) {
     console.error(`[billing/checkout] failed to query consents for '${product}': ${consentErr.message}`);
@@ -169,11 +168,9 @@ async function checkCreatorConsents(
  */
 async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedProduct: ProductRow): Promise<NextResponse | null> {
   const releaseSha = normalizeSha256(resolvedProduct.release_sha256);
-  const { data: pinRow, error: pinErr } = await supabase
-    .from("house_release_pins")
-    .select("sha256")
-    .eq("product_id", resolvedProduct.id)
-    .maybeSingle();
+  const { data: pinRow, error: pinErr } = await buyerRead(
+    supabase.from("house_release_pins").select("sha256").eq("product_id", resolvedProduct.id),
+  ).maybeSingle();
   if (pinErr) {
     console.error(`[billing/checkout] failed to read the house release pin for '${product}': ${pinErr.message}`);
     // A failed house-pin read is a database outage on a revenue path: report it.
@@ -308,11 +305,13 @@ async function handleCheckout(
       : await checkCreatorConsents(supabase, product, resolvedProduct, ownerId);
     if (refusal) return refusal;
 
-    const { data: railRows, error: railErr } = await supabase
-      .from("product_rails")
-      .select("provider, weight, checkout_url, active")
-      .eq("product_id", resolvedProduct.id)
-      .order("weight", { ascending: false });
+    const { data: railRows, error: railErr } = await buyerRead(
+      supabase
+        .from("product_rails")
+        .select("provider, weight, checkout_url, active")
+        .eq("product_id", resolvedProduct.id)
+        .order("weight", { ascending: false }),
+    );
     if (railErr) {
       console.error(`[billing/checkout] rails query failed for '${product}': ${railErr.message}`);
       // A rails-table outage on a paid product is a transient database read: report it, and answer 503 with Retry-After.
@@ -516,16 +515,29 @@ function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse
 }
 
 // Next passes a context object as the second argument, so GET takes only the request.
-export function GET(request: NextRequest): Promise<NextResponse> {
-  return getCheckout(request, false);
+// A browser navigation or form post (Accept: text/html) gets the branded page for any error, never raw JSON (audit H2).
+// An unexpected rejection becomes a reported JSON 500 first, so it is branded too.
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const sp = request.nextUrl.searchParams;
+  const res = await settleCheckout(() => getCheckout(request, false), CHECKOUT_AREA);
+  return brandedForBuyer(request, res, sp.get("product"), { src: sp.get("src"), dub_id: sp.get("dub_id") });
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // Country-blocked and malformed posts carry no usable product here: the proxy already answers a blocked browser with the
+  // branded 403, and an unparsed body has no product to link back to, so both get the catalog link.
   const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
-  const parsed = await parsePostBody(request);
-  if (!parsed.ok) return parsed.response;
-  return handleCheckout(request, parsed.value, 303);
+  if (geoErr) return brandedForBuyer(request, geoErr);
+  let product: string | null = null;
+  let attribution: { src: string | null; dub_id: string | null } | undefined;
+  const res = await settleCheckout(async () => {
+    const parsed = await parsePostBody(request);
+    if (!parsed.ok) return parsed.response;
+    product = parsed.value.product;
+    attribution = { src: parsed.value.getAttr("src"), dub_id: parsed.value.getAttr("dub_id") };
+    return handleCheckout(request, parsed.value, 303);
+  }, CHECKOUT_AREA);
+  return brandedForBuyer(request, res, product, attribution);
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {

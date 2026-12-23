@@ -9,8 +9,12 @@ overrides:
   "zod@>=4.0.0 <4.6.6": "4.6.6"
   "brace-expansion@<1.1.21": "1.1.21"
   "undici@>=6.0.0 <6.29.1": "6.29.1"
+  "tar@>=7.0.0 <7.5.24": "7.5.24"
 allowBuilds:
   esbuild: true
   "@rolldown/binding-linux-x64-gnu": true
   "@astryxdesign/core": true
   unrs-resolver: true
+  # koffi: optional, from the vercel CLI (@vercel/cli-auth). It loads from its prebuilt @koromix package, so its source build stays
+  # refused on every OS. Its hardware-key path (macOS, Windows, a TPM) was not exercised; whoami, api and env ls work on Linux.
+  koffi: false

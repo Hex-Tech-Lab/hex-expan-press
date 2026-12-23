@@ -82,6 +82,23 @@ describe("createWhopConsentCheckout", () => {
     );
   });
 
+  // A sandbox buyer must not be returned to the live site, which has no record of the sale (PR 187).
+  it.each([
+    ["a live redirect", "https://expanpress.com/books/duane/thanks", undefined],
+    ["its own redirect", "https://hex-pay-sandbox.vercel.app/books/duane/thanks", "https://hex-pay-sandbox.vercel.app/books/duane/thanks"],
+  ])("on the sandbox database, %s is copied only when it is this deployment's own", async (_name, redirect_url, want) => {
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref");
+    vi.stubEnv("SUPABASE_URL", "https://testref.supabase.co");
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "https://hex-pay-sandbox.vercel.app");
+    try {
+      const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url })) });
+      await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
+      expect((whop.create.mock.calls[0]?.[0] as { redirect_url?: string }).redirect_url).toBe(want);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("does not copy a non-https redirect from the rail's configuration", async () => {
     const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url: "http://example.com" })) });
     await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
