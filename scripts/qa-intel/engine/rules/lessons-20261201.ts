@@ -1,6 +1,7 @@
 /**
  * Rules mined from the cubic review of PRs #165 (commit-guard installer, merged),
- * #166 (series recorder schedule) and #167 (dependency bumps), 2026-12-01.
+ * #166 (series recorder schedule) and #167 (dependency bumps and the sale_contacts
+ * migration), 2026-12-01.
  * Classification: docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md (P24-P31) and
  * ECOSYSTEM_LESSONS.md (E13-E15). Vectors: scripts/lessons/vectors.ts (V3 fail-open,
  * V9 shell and quoting, V11 retention).
@@ -59,15 +60,17 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       const following = lines.slice(i + 1, i + 4).filter((l) => !isComment(l));
       // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
       // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
-      // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count.
+      // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count, and neither
+      // does ${FOO:-x}, whose default hides the empty value.
       // The assignment may carry a declaration keyword: `local X=`, `export X=`, `declare X=`, `readonly X=`.
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
-      const reference = assigned === undefined ? undefined : new RegExp(`\\$\\{?${assigned}\\}?(?!\\w)`);
+      const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}\\})`);
       const guarded =
         reference !== undefined &&
         following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
-      // `|| exit 0` on the lookup's own line fails open just as a following exit 0 does.
-      if (!guarded && [line, ...following].some((l) => /\bexit\s+0\b/.test(l))) {
+      // An exit 0 on the lookup's own line runs before any later check, so a guard cannot excuse it.
+      const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
+      if (exitsZero(line) || (!guarded && following.some(exitsZero))) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",

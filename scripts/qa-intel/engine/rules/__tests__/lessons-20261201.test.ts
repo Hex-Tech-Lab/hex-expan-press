@@ -52,6 +52,24 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
   });
 
+  it("flags an exit 0 on the lookup's own line even when a later line checks for empty", () => {
+    // The first line exits before the check can run.
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0',
+      'if [ -z "$X" ]; then exit 1; fi',
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
+  it("does not accept a check on a defaulted expansion, which is never empty", () => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      '[ -z "${X:-fallback}" ] && exit 1',
+      "exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
   it("does not let a comment line satisfy the empty-value guard", () => {
     // The only -z check sits in a comment, so the lookup is unguarded and the exit 0 fails open.
     const sh = [
