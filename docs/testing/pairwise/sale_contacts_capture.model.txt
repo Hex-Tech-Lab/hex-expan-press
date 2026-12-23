@@ -1,0 +1,11 @@
+# Pairwise (PICT) model for buyer contact capture, retention purge, and launch refusal (ADR-0067).
+# Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/sale_contacts_capture.model.txt > docs/testing/pairwise/sale_contacts_capture.rows.tsv
+
+switch: off, on
+contact_store: ok, fails, times_out
+sale: new, replayed
+email: same, changed, missing
+contact_age: inside, exact, past
+latest_purchase: none, inside, exact, past
+adjustment_hold: none, inside, exact, past
+launch_contacts: ok, missing, unreadable

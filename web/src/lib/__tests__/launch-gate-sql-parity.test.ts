@@ -2,11 +2,22 @@
 // agree with strictActiveConsentKinds / strictChainHead (the checkout route's
 // resolver). Runs the real migration in an in-process Postgres (pglite) — no
 // network, no keys.
+//
+// Deliberate SQL/TS difference: payments/src/launch_gate.ts (assertLaunchConsents)
+// also refuses launch when GLOBAL.payments.sale_contacts_capture_enabled is off
+// or when public.sale_contacts is missing or unreadable. SQL launch_block_reason
+// does NOT check that because Postgres cannot read the TypeScript settings registry.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Capture is on here, so the parity cases compare the rules both gates share (the switch is covered in launch_gate_contacts.test.ts).
+vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../../../payments/src/settings_registry.ts")>();
+  return { ...orig, saleContactsCaptureOn: () => true };
+});
 import { assertLaunchConsents } from "../../../../payments/src/launch_gate";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { strictActiveConsentKinds } from "../consent-chain";
@@ -339,6 +350,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     };
     return (async (url: string) => {
       const parsed = new URL(String(url));
+      if (parsed.pathname.endsWith("/rest/v1/sale_contacts")) return ok([]);
       if (parsed.pathname.endsWith("/rest/v1/products")) return ok([{ id: P1, creator_id: ownerId, release_sha256: SHA }]);
       if (parsed.pathname.endsWith("/rest/v1/creators")) return ok([{ is_house: isHouse }]);
       if (parsed.pathname.endsWith("/rest/v1/house_release_pins")) return ok(isHouse ? [{ sha256: SHA }] : []);

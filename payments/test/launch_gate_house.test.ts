@@ -1,6 +1,11 @@
 // House title exemption at the operator launch gate (founder decision, 2026-11-19). Mirrors launch_block_reason in
 // supabase/migrations/20261223200000_creator_split_launch_check.sql and ADR 0100 (private register).
 import { describe, it, expect, vi, afterEach } from "vitest";
+// House tests assume buyer contact capture is on and sale_contacts is readable (covered in launch_gate_contacts.test.ts).
+vi.mock("../src/settings_registry.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../src/settings_registry.ts")>();
+  return { ...orig, saleContactsCaptureOn: () => true };
+});
 import { assertLaunchConsents } from "../src/launch_gate.ts";
 import { GLOBAL } from "../src/settings_registry.ts";
 import { creatorTermsRow, DEFAULT_TERMS_EFFECTIVE_FROM, TERM_BY_OWNER } from "../../web/src/lib/__tests__/support/creator_terms.ts";
@@ -30,6 +35,7 @@ function routed(routes: Record<string, unknown>, asked: string[]): typeof fetch 
   return (async (url: string) => {
     const target = String(url);
     asked.push(target);
+    if (target.includes("/rest/v1/sale_contacts?")) return ok([]);
     const parsed = new URL(target);
     const table = Object.keys(routes).find((t) => parsed.pathname.endsWith(`/rest/v1/${t}`));
     if (!table) throw new Error(`unexpected lookup ${target}`);

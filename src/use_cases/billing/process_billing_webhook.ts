@@ -8,7 +8,7 @@
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
-import { persistSale, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
+import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
@@ -26,6 +26,7 @@ import {
   invalidBookingEnv,
   reportAbsentBookingKey,
   resolveBookingSwitches,
+  saleContactsCaptureOn,
   supabaseUrlInvalid,
 } from "../../../payments/src/settings_registry.ts";
 
@@ -745,7 +746,11 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // A sale that carries a snapshot is acknowledged only when its snapshot row exists. Otherwise a failed snapshot
           // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
           (!saleEvent.saleSnapshot ||
-            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
+            (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))) &&
+          // Short-circuit when capture is off so production makes zero calls to sale_contacts before the table exists.
+          (!saleContactsCaptureOn() ||
+            !saleEvent.buyerEmail ||
+            (await saleContactRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
         ),
       async (fenceToken) => {
         // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:
@@ -801,6 +806,10 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,
           });
+          // Save buyer contact after delivery so a contact-store fault never stops delivery; retry heals it without a second email.
+          if (saleContactsCaptureOn() && saleEvent.buyerEmail) {
+            await persistSaleContact({ sale: existing, buyerEmail: saleEvent.buyerEmail, signal: readSignal });
+          }
           // Then heal a lost local append: the sale may be durable in Supabase only, and reports read the local file.
           // A failure here rethrows (500); the provider retries, delivery returns duplicate (no second email), and the mirror is retried.
           await mirrorToLocalLedger(existing);
@@ -902,6 +911,10 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
           deadlineAt,
         });
+        // Save buyer contact after delivery so a contact-store fault never stops delivery; retry heals it without a second email.
+        if (saleContactsCaptureOn() && saleEvent.buyerEmail) {
+          await persistSaleContact({ sale: saleRecord, buyerEmail: saleEvent.buyerEmail, signal: readSignal });
+        }
         // Then the local mirror, the same order as the duplicate path above. A failure here rethrows (500); the provider retries,
         // delivery returns duplicate (no second email), and the mirror is retried.
         await mirrorToLocalLedger(saleRecord);
