@@ -9,6 +9,7 @@ import { budgetLeftMs, requestSignal, webhookDeadlineAt } from "../../../../../p
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { claimUnknownRouteReport } from "./unknown_route_dedupe";
+import { runBounded } from "./run_bounded";
 
 // Fault reporter areas for the webhook handler (labels, not tunable values).
 const WEBHOOK_AUDIT_AREA = "webhook.audit";
@@ -42,23 +43,6 @@ async function record503Audit(details: AuditContext & { reason: string }, signal
   } catch (err) {
     reportPaymentFault(err, { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_exception" } });
   }
-}
-
-/** Run `work` with an AbortSignal for at most `timeoutMs`. On timeout, abort the signal and settle to `onTimeout` so a
- *  stalled call cannot pile up open requests. The race keeps the response bounded even if the abort doesn't settle promptly. */
-function runBounded<T>(
-  work: (signal: AbortSignal) => Promise<T>,
-  timeoutMs: number,
-  onTimeout: T,
-): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(onTimeout); }, timeoutMs);
-  });
-  // .finally, not try/finally: eslint-plugin-security-node crashes on a TryStatement with no catch.
-  // The async wrapper turns a synchronous throw from work into a rejection, so .finally still clears the timer.
-  return Promise.race([(async () => work(controller.signal))(), timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Run the 503 audit for at most `timeoutMs` (default payments.http_timeout_ms), then abort the insert so a stalled Supabase
