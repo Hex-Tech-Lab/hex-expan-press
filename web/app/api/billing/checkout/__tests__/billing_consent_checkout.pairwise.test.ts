@@ -724,7 +724,8 @@ describe("billing / consent / checkout: explicit valid paths", () => {
         provider_path: "overlay",
         checkout_mode: "live",
         sandbox_flag: "false",
-        sandbox_identity: "matches",
+        // A live sale is not on the sandbox database; there, the live return URL is left out (link-origin.test.ts).
+        sandbox_identity: "mismatch",
         vercel_env: "production",
         product_state: "active_rail",
         rail_mode: "live",

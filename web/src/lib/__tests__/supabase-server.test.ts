@@ -23,7 +23,8 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: ((...args: unknown[]) => createClientMock(...(args as []))) as never,
 }));
 
-vi.mock("@supabase/ssr", () => ({
+vi.mock("@supabase/ssr", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: ((...args: unknown[]) => createServerClientMock(...(args as []))) as never,
 }));
 
@@ -88,6 +89,19 @@ describe("getPortalSession (Wave 5 ssr-only authorization branches)", () => {
     const result = await getPortalSession();
     expect(result).toBeNull();
     expect(getUserMock).not.toHaveBeenCalled();
+  });
+
+  it("gives the ssr client a well-formed session cookie, and an empty one in place of a malformed session", async () => {
+    const wellFormed = JSON.stringify({ access_token: "a.b.c", refresh_token: "r", expires_at: 1, user: {} });
+    getSessionMock.mockResolvedValue({ data: { session: null } });
+    const { getPortalSession } = await import("../supabase-server");
+    for (const [sent, read] of [[wellFormed, wellFormed], [wellFormed.replace("{}", '"x"'), ""]]) {
+      setCookie("sb-portal-auth", sent);
+      createServerClientMock.mockClear();
+      expect(await getPortalSession()).toBeNull();
+      const [, , options] = createServerClientMock.mock.calls[0] as unknown as [string, string, { cookies: { getAll: () => Promise<unknown> } }];
+      expect(await options.cookies.getAll()).toEqual([{ name: "sb-portal-auth", value: read }]);
+    }
   });
 
   it("validates the ssr session server-side and authorizes queries under it", async () => {

@@ -7,13 +7,19 @@ log the reason to stderr, so every call site must keep a fallback path.
                "criteria": {"true": "...", "false": "..."}}})
     if a and a["adds_fact"]["noul"] > 0.8: ...
 
+Pass attempts=N for up to N tries in total on transient failures; the default is one.
+
 Requires OPENROUTER_API_KEY in .env and "TypeSafe" in the account's allowed providers.
 """
+import http.client
 import json
 import os
 import pathlib
+import ssl
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 
 URL = "https://openrouter.ai/api/alpha/decisions"
@@ -58,24 +64,49 @@ def _key():
     return None
 
 
-def decide(state, questions, timeout=5.0):
+def _is_transient(exc):
+    """True when a later attempt can succeed: a connection, timeout, TLS or broken HTTP response error, 408, 429 or 5xx. An
+    untrusted certificate is not transient."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (408, 429) or exc.code >= 500
+    cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return False  # a certificate failure does not clear on retry
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError,
+                            http.client.HTTPException))
+
+
+def decide(state, questions, timeout=5.0, attempts=1):
     """state: str | dict | list; questions: {name: {type: noul|choice|score, instructions, criteria}}.
-    Returns the `answers` dict, or None on any failure."""
+    Returns the `answers` dict, or None when there is no key or on any call or response failure. attempts > 1 retries transient
+    failures only, waiting 1, 2, 4... seconds between them; anything but a whole number from 1
+    raises ValueError. timeout is the socket timeout of each attempt, not a deadline."""
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("attempts must be a whole number from 1")
     key = _key()
     if not key:
         print("jev: no OPENROUTER_API_KEY found; returning None", file=sys.stderr)
         return None
-    body = json.dumps({"model": MODEL, "state": state, "questions": questions}).encode()
-    req = urllib.request.Request(URL, data=body, headers={
+    payload = json.dumps({"model": MODEL, "state": state, "questions": questions}).encode()
+    req = urllib.request.Request(URL, data=payload, headers={
         "Authorization": "Bearer " + key, "Content-Type": "application/json",
         "HTTP-Referer": "https://github.com/Hex-Tech-Lab/hex-expan-press", "X-Title": "ExpanPress Jev"})
-    try:
-        return json.load(urllib.request.urlopen(req, timeout=timeout)).get("answers")
-    except Exception as exc:  # any failure is a None the caller must treat as unchecked; the reason is logged
-        status = getattr(exc, "code", None)
-        print(f"jev: call failed: {type(exc).__name__}" + (f" HTTP {status}" if status else "") + f": {exc}",
-              file=sys.stderr)
-        return None
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.load(resp)
+            answers = body.get("answers") if isinstance(body, dict) else None
+            if not isinstance(answers, dict):
+                raise ValueError("response has no answers object")
+            return answers
+        except Exception as exc:  # any failure is a None the caller must treat as unchecked; the reason is logged
+            status = getattr(exc, "code", None)
+            print(f"jev: call failed: {type(exc).__name__}" + (f" HTTP {status}" if status else "")
+                  + f": {exc} (attempt {attempt} of {attempts})", file=sys.stderr)
+            if attempt == attempts or not _is_transient(exc):
+                return None
+            time.sleep(2 ** (attempt - 1))
+    return None
 
 
 if __name__ == "__main__":

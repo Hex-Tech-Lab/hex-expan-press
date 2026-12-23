@@ -49,9 +49,20 @@ export function buyerEmailState(
  * The wording is the founder's text and must not be reworded.
  */
 export function buyerConsentText(typicalMinutes: number, supportAfterHours: number, supportEmail: string): string {
-  const window = supportAfterHours === 1 ? "1 hour" : `${supportAfterHours} hours`;
-  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand. We may also email you about this purchase and related updates. You can unsubscribe at any time.`;
+  return `${buyerDeliveryNotice(typicalMinutes, supportAfterHours, supportEmail)} ${BUYER_UPDATES_CONSENT_LABEL}`;
 }
+
+/**
+ * The delivery promise alone (the first two sentences of buyerConsentText, verbatim). Audit H3 (2026-12-19): the checkout shows
+ * it as plain text, because delivery is not something the buyer opts into.
+ */
+export function buyerDeliveryNotice(typicalMinutes: number, supportAfterHours: number, supportEmail: string): string {
+  const window = supportAfterHours === 1 ? "1 hour" : `${supportAfterHours} hours`;
+  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand.`;
+}
+
+/** The optional updates consent (the last two sentences of buyerConsentText, verbatim): its own box, unticked by default. */
+export const BUYER_UPDATES_CONSENT_LABEL = "We may also email you about this purchase and related updates. You can unsubscribe at any time.";
 
 /**
  * Thank-you page delivery body, using the same registry timing and support address as buyerConsentText.

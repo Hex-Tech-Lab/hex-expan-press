@@ -1,3 +1,4 @@
+import type { OnionLayerResult } from "../audio_qa_layers";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -212,7 +213,7 @@ describe("5-layer Onion Audio QA Gate", () => {
     expect(l4.failures.some((f) => f.includes("Stale MP3 files present"))).toBe(true);
     expect(l4.failures.some((f) => f.includes("audio file missing on disk"))).toBe(true);
 
-    const cleanLayers = [
+    const cleanLayers: OnionLayerResult[] = [
       { layer: "L1_TEXT_LEXICON" as const, passed: true, failures: [], warnings: [], metrics: { requiredLandmarks: 2, presentLandmarks: 2 } },
       { layer: "L2_THESIS_GAP" as const, passed: true, failures: [], warnings: [], metrics: {} },
       { layer: "L3_ACOUSTIC_F0" as const, passed: true, failures: [], warnings: [], metrics: { maxOnsetPeakHz: 132.6 } },
