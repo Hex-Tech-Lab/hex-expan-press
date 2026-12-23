@@ -1069,7 +1069,8 @@
     "title": "Shell: git lookup failure suppressed, then exit 0",
     "why": "Reviewed 2026-12-23: the flagged exit is the no-merge-base branch of .claude/hooks/skill-gates.sh (line 76, after `base=$(git merge-base ...)` on line 73). For a plain commit it exits 0. For a PR command it denies at line 75 (fail closed).",
     "fix": "Keep. Revisit if the hook gains a shared code path for non-hex repos.",
-    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 75. Reviewed, not a fail-open gap for the protected repo."
+    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 75. Reviewed, not a fail-open gap for the protected repo.",
+    "match": "18bf5576fdfb8c08"
   },
   {
     "file": ".claude/hooks/skill-gates.sh",
@@ -1077,7 +1078,8 @@
     "title": "Shell: git lookup failure suppressed, then exit 0",
     "why": "Second flagged exit: the failed git diff branch (line 80, after `committed=$(git diff --name-only ...)` on line 78). For a plain commit it exits 0. For a PR command it denies at line 79 (fail closed).",
     "fix": "Keep (see the entry above).",
-    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 79. Same reviewed pattern as the entry above."
+    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 79. Same reviewed pattern as the entry above.",
+    "match": "8756f5ac12244496"
   },
   {
     "file": "src/infrastructure/redis/redis.client.ts",
@@ -1085,7 +1087,8 @@
     "title": "Plaintext http: accepted by a protocol check",
     "why": "The check accepts http: when the host is localhost or 127.0.0.1.",
     "fix": "Keep the loopback exception for local development only. Production hosts must be https.",
-    "reason": "Reviewed loopback dev exception: the http: accept applies only when the URL host is localhost or 127.0.0.1, so a request never leaves the machine in plaintext. The rule no longer exempts loopback by text (audit F1), so the exception is recorded here instead."
+    "reason": "Reviewed loopback dev exception: the http: accept applies only when the URL host is localhost or 127.0.0.1, so a request never leaves the machine in plaintext. The rule no longer exempts loopback by text (audit F1), so the exception is recorded here instead.",
+    "match": "9a82b9b569eb9554"
   },
   {
     "file": "src/adapters/storage/r2.adapter.ts",
@@ -1093,7 +1096,8 @@
     "title": "Plaintext http: accepted by a protocol check",
     "why": "Reviewed 2026-12-23: guard 1 of 3. The branch throws when the endpoint is http: and R2_ALLOW_INSECURE_HTTP is not \"true\", before any request is sent.",
     "fix": "Keep the guard. A new http: check in this file needs its own review and entry.",
-    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.adapter.test.ts."
+    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.adapter.test.ts.",
+    "match": "9ac2994f8b1f53da"
   },
   {
     "file": "src/adapters/storage/r2.adapter.ts",
@@ -1101,7 +1105,8 @@
     "title": "Plaintext http: accepted by a protocol check",
     "why": "Reviewed 2026-12-23: guard 2 of 3. The branch throws when the endpoint is http: and R2_ALLOW_INSECURE_HTTP is not \"true\", before any request is sent.",
     "fix": "Keep the guard. A new http: check in this file needs its own review and entry.",
-    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.adapter.test.ts."
+    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.adapter.test.ts.",
+    "match": "9ac2994f8b1f53da"
   },
   {
     "file": "src/adapters/storage/r2.adapter.ts",
@@ -1109,7 +1114,8 @@
     "title": "Plaintext http: accepted by a protocol check",
     "why": "Reviewed 2026-12-23: guard 3 of 3. The branch throws when the endpoint is http: and R2_ALLOW_INSECURE_HTTP is not \"true\", before any request is sent.",
     "fix": "Keep the guard. A new http: check in this file needs its own review and entry.",
-    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.freshness.test.ts."
+    "reason": "This check rejects http: unless the explicit opt-in is set; pinned by src/adapters/storage/__tests__/r2.freshness.test.ts.",
+    "match": "9ac2994f8b1f53da"
   },
   {
     "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
@@ -1117,7 +1123,8 @@
     "title": "catch swallows the error and returns an empty array",
     "why": "Reviewed 2026-12-23: test helper 1 of 2, booked(). It reads the temporary sales file and returns [] when the read fails, normally because no sale was written.",
     "fix": "Keep the helper. A new catch that returns [] in this file needs its own review and entry.",
-    "reason": "Test code only, no production path. The catch is broader than a missing file: a read or parse error would also look like no sales."
+    "reason": "Test code only, no production path. The catch is broader than a missing file: a read or parse error would also look like no sales.",
+    "match": "1c085d9d9df8c1ef"
   },
   {
     "file": "src/use_cases/billing/__tests__/process_billing_webhook.test.ts",
@@ -1125,6 +1132,7 @@
     "title": "catch swallows the error and returns an empty array",
     "why": "Reviewed 2026-12-23: test helper 2 of 2, localRows(). It reads the temporary sales file and returns [] when the read fails, normally because no sale was written.",
     "fix": "Keep the helper. A new catch that returns [] in this file needs its own review and entry.",
-    "reason": "Test code only, no production path. The catch is broader than a missing file: any read error would also look like no sales."
+    "reason": "Test code only, no production path. The catch is broader than a missing file: any read error would also look like no sales.",
+    "match": "512ad3461ffdcf20"
   }
 ]

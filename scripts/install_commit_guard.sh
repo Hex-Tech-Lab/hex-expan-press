@@ -103,9 +103,18 @@ GUARD=\"\$TOP/scripts/commit_guard.py\"
 python3 \"\$GUARD\" \"\$@\" || exit 1
 "
 if [ "${1:-}" = "--install" ]; then
+  # Another tool's hook is not ours to replace: git runs one pre-commit file, so overwriting it would switch that check off.
+  if { [ -e "$HOOK" ] || [ -L "$HOOK" ]; } && ! grep -qs '^# T37-W1c commit guard' "$HOOK"; then
+    echo "install_commit_guard: '$HOOK' exists and is not this guard; refusing to overwrite it. Move it away, or call scripts/commit_guard.py from it." >&2
+    exit 1
+  fi
   mkdir -p "$(dirname "$HOOK")"
-  printf '%s\n' "$BODY" > "$HOOK"
-  chmod +x "$HOOK"
+  # Written beside the hook and renamed into place, so a failed write leaves the installed hook as it was.
+  NEW_HOOK="$(mktemp "$HOOK.XXXXXX")"
+  trap 'rm -f "$NEW_HOOK"' EXIT
+  printf '%s\n' "$BODY" > "$NEW_HOOK"
+  chmod 755 "$NEW_HOOK"
+  mv -f "$NEW_HOOK" "$HOOK"
   echo "installed: $HOOK"
 else
   printf '%s\n' "$BODY"
