@@ -284,7 +284,7 @@ class JevClientTests(unittest.TestCase):
         self.assertIn("NOT checked by Jev", out)
 
     def test_guard_treats_a_bad_probability_as_unchecked(self):
-        for bad in (float("nan"), float("inf"), -1, 1.5, "0.9", None, True, [0.1]):
+        for bad in (float("nan"), float("-inf"), -1, "0.9", None, False, [0.1]):
             for broken, other in (("business_sensitive", "secret_like"), ("secret_like", "business_sensitive")):
                 with self.subTest(bad=bad, broken=broken):
                     answer = {broken: {"noul": bad}, other: {"noul": 0.01}}
@@ -304,6 +304,16 @@ class JevClientTests(unittest.TestCase):
                         code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
                         self.assertEqual(code, 1)
                         self.assertIn(f"BLOCK: Jev p={score:.2f} on a.md", out)
+
+    def test_guard_blocks_on_a_score_of_one_or_more_even_with_the_override(self):
+        for score in (1, 1.0, 1.5, 99, float("inf"), True):
+            for name, other in (("business_sensitive", "secret_like"), ("secret_like", "business_sensitive")):
+                for override in ("", "1"):
+                    with self.subTest(score=score, name=name, override=override):
+                        answer = {name: {"noul": score}, other: {"noul": 0.01}}
+                        code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
+                        self.assertEqual(code, 1)
+                        self.assertIn("BLOCK: Jev p=1.00 on a.md", out)
 
     def test_guard_treats_a_middle_score_with_a_missing_answer_as_unchecked(self):
         for score in (0.5, 0.6, 0.79):

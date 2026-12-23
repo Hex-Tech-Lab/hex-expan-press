@@ -239,6 +239,8 @@ def _probability(answers, name, fname):
         return None
     answer = answers.get(name) if isinstance(answers, dict) else None
     value = answer.get("noul") if isinstance(answer, dict) else None
+    if isinstance(value, (int, float)) and value >= 1:
+        return 1.0  # also True and out-of-range values: the strongest signal, so the hunk blocks even with the override
     if _is_number(value) and 0 <= value <= 1:  # NaN compares false to everything
         return value
     say(f"commit-guard: unusable {name} score in {fname}: {type(value).__name__}", file=sys.stderr)
