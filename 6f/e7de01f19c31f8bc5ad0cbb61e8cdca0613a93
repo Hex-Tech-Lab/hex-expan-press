@@ -1,0 +1,18 @@
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1102-1103
+scripts/ops/__tests__/stuck_report.test.ts
+  h_e6b68dcbbd0983 319,321-331
+scripts/ops/stuck_report.ts
+  h_e6b68dcbbd0983 235,238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fe7de01f19c31f8bc5ad0cbb61e8cdca0613a93",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
