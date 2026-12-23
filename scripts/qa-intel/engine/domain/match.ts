@@ -1,26 +1,46 @@
 import { createHash } from "node:crypto";
+import { SyntaxKind, type Node } from "ts-morph";
+
+/** Syntax whose text is a value: white space inside it is part of what the code does. */
+const LITERAL_KINDS = new Set<SyntaxKind>([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateHead,
+  SyntaxKind.TemplateMiddle,
+  SyntaxKind.TemplateTail,
+  SyntaxKind.RegularExpressionLiteral,
+  SyntaxKind.JsxText,
+]);
 
 function hash(normalized: string): string {
   return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
 }
 
 /**
- * A short identity for TypeScript code a finding is about. Whitespace is collapsed, so reformatting keeps it; any other change to
- * the code gives a new one. A finding that carries it is accepted only by a baseline entry for the same code (compare.ts).
+ * A short identity for TypeScript code a finding is about. Whitespace outside literals is collapsed, so reformatting keeps it;
+ * any other change, white space inside a string, template or regex included, gives a new one. A finding that carries it is accepted only by a baseline entry for the same code (compare.ts).
  */
-export function matchOf(code: string): string {
-  return hash(code.replace(/\s+/g, " ").trim());
+export function matchOf(node: Node): string {
+  const code = node.getSourceFile().getFullText();
+  let position = node.getStart();
+  let normalized = "";
+  for (const part of [node, ...node.getDescendants()]) {
+    if (!LITERAL_KINDS.has(part.getKind())) continue;
+    normalized += code.slice(position, part.getStart()).replace(/\s+/g, " ") + part.getText();
+    position = part.getEnd();
+  }
+  return hash((normalized + code.slice(position, node.getEnd()).replace(/\s+/g, " ")).trim());
 }
 
 /**
- * A short identity for shell lines a finding is about. Spaces and tabs within each line are collapsed and each line is trimmed,
- * while line order and line breaks are kept so separate commands cannot hash alike.
+ * A short identity for shell lines a finding is about. Each line is trimmed, so indentation does not count. Spaces inside a line
+ * are kept, because they can sit in a quoted argument; line order and line breaks are kept so separate commands cannot hash alike.
  */
 export function matchOfLines(code: string): string {
   const normalized = code
     .replace(/\r\n/g, "\n")
     .split("\n")
-    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .map((line) => line.trim())
     .join("\n");
   return hash(normalized);
 }

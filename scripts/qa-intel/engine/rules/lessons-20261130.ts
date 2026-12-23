@@ -18,7 +18,7 @@ import { normalizePosixPath } from "../infra/PosixPath";
  * such as the definition of a flag it reads, is not part of it.
  */
 function enclosingStatementMatch(node: Node): string {
-  return matchOf((node.getFirstAncestor((a) => Node.isStatement(a)) ?? node).getText());
+  return matchOf(node.getFirstAncestor((a) => Node.isStatement(a)) ?? node);
 }
 
 /** True for a regex literal, with or without parentheses around it. */
@@ -218,7 +218,7 @@ export const CatchReturnsEmptyRule: Rule = {
         title: "catch swallows the error and returns an empty array",
         why: "The failure becomes a clean empty result, so a crashed check reads as a pass (PR #129 cubic P2).",
         fix: "Record the failure (log plus counted error) before returning, or rethrow.",
-        match: matchOf(node.getText()),
+        match: matchOf(node),
       });
     });
     return findings;

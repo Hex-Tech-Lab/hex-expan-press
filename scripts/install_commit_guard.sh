@@ -126,10 +126,20 @@ if [ "${1:-}" = "--install" ]; then
   mkdir -p "$(dirname "$HOOK")"
   # Written beside the hook and renamed into place, so a failed write leaves the installed hook as it was.
   NEW_HOOK="$(mktemp "$HOOK.XXXXXX")"
-  trap 'rm -f "$NEW_HOOK"' EXIT
+  KEPT=""
+  trap 'rm -f "$NEW_HOOK" ${KEPT:+"$KEPT"}' EXIT
   printf '%s\n' "$BODY" > "$NEW_HOOK"
   chmod 755 "$NEW_HOOK"
+  # Our own hook may be an older version or carry lines someone added: keep a copy of anything that differs.
+  if [ -e "$HOOK" ] && ! cmp -s "$HOOK" "$NEW_HOOK"; then
+    KEPT="$(mktemp "$HOOK.replaced.XXXXXX")"
+    cp -p "$HOOK" "$KEPT"
+  fi
   mv -f "$NEW_HOOK" "$HOOK"
+  if [ -n "$KEPT" ]; then
+    echo "install_commit_guard: the hook that was there differed; kept a copy at $KEPT" >&2
+    KEPT=""
+  fi
   echo "installed: $HOOK"
 else
   printf '%s\n' "$BODY"

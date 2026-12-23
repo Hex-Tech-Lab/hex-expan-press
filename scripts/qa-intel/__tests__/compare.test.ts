@@ -42,7 +42,8 @@ const scan = (code: string) => {
 const GUARD = (name: string) => `if (${name}.protocol === "http:" && process.env.OPT_IN !== "true") { throw new Error("no http"); }`;
 
 describe("an accepted exception covers only the code that was reviewed", () => {
-  const accepted = scan([GUARD("a"), GUARD("a"), GUARD("a")].join("\n"));
+  const found = scan([GUARD("a"), GUARD("a"), GUARD("a")].join("\n"));
+  const accepted = found.map((finding) => ({ ...finding, reason: "reviewed" }));
 
   test("unchanged guards stay accepted, reformatted ones too", () => {
     expect(accepted).toHaveLength(3);
@@ -58,6 +59,14 @@ describe("an accepted exception covers only the code that was reviewed", () => {
   test("a guard whose body no longer rejects is reported", () => {
     const now = scan([GUARD("a"), GUARD("a"), GUARD("a").replace('throw new Error("no http");', "")].join("\n"));
     expect(newFindingsAgainstBaseline(now, accepted)).toEqual([now[2]]);
+  });
+
+  test("a refresh after a code change does not accept the changed code: it has no reason yet", () => {
+    const changed = scan(GUARD("b"));
+    const refreshed = refreshedBaseline(changed, accepted);
+    expect(newFindingsAgainstBaseline(changed, refreshed)).toEqual(changed);
+    expect(newFindingsAgainstBaseline(changed, refreshed.map((entry) => ({ ...entry, reason: " " })))).toEqual(changed);
+    expect(newFindingsAgainstBaseline(changed, refreshed.map((entry) => ({ ...entry, reason: "loopback only" })))).toEqual([]);
   });
 
   test("an old entry that names no code does not cover a finding that does", () => {

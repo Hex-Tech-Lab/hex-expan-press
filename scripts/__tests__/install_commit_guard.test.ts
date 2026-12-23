@@ -131,7 +131,7 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(body).not.toContain("GUARD-RAN"); // the body is the hook, not the stub
   });
 
-  it("reinstalling replaces its own older hook, makes it executable and leaves no temporary file", () => {
+  it("reinstalling replaces its own older hook, makes it executable and keeps one copy of the old one", () => {
     const repo = makeRepo(join(SCRATCH, "reinstall repo"));
     const hook = hookPathOf(repo);
     mkdirSync(dirname(hook), { recursive: true });
@@ -144,7 +144,14 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(install.status, install.stderr).toBe(0);
     expect(readFileSync(hook, "utf8")).not.toContain("\nexit 0\n");
     expect(statSync(hook).mode & 0o777).toBe(0o755);
-    expect(readdirSync(dirname(hook)).filter((f) => f.startsWith("pre-commit."))).toEqual(["pre-commit.sample"].filter((f) => existsSync(join(dirname(hook), f))));
+    const extra = () => readdirSync(dirname(hook)).filter((f) => f.startsWith("pre-commit.") && f !== "pre-commit.sample");
+    expect(extra()).toHaveLength(1);
+    expect(extra()[0]).toMatch(/^pre-commit\.replaced\./);
+    expect(readFileSync(join(dirname(hook), extra()[0]!), "utf8")).toMatch(/\nexit 0\n$/);
+    expect(install.stderr).toContain("kept a copy at");
+    // The same hook again: nothing to keep.
+    expect(installerRun(repo, ["--install"]).status).toBe(0);
+    expect(extra()).toHaveLength(1);
   });
 
   it.each(["chmod", "mv"])("a failure in %s keeps the installed hook, bytes and mode, and leaves no temporary file", (tool) => {
