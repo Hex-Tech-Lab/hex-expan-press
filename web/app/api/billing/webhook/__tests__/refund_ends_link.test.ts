@@ -62,7 +62,8 @@ describe("billing webhook: a verified refund ends the download link", () => {
     ["the dated Whop shape", { type: "refund.created", data: { id: "rf_1", payment_id: "pay_1" } }, { sale_id: "pay_1", refund_id: "rf_1" }],
     ["the older Whop shape", { type: "refund.updated", data: { id: "rf_1", payment: { id: "pay_1" } } }, { sale_id: "pay_1", refund_id: "rf_1" }],
     ["a Paddle adjustment", { event_type: "adjustment.created", data: { id: "adj_1", transaction_id: "txn_1" } }, { sale_id: "txn_1", refund_id: "adj_1" }],
-    ["a refund that names no payment", { type: "refund.created", data: { id: "rf_1", payment: null } }, { sale_id: "rf_1" }],
+    ["a refund that names no payment", { type: "refund.created", data: { id: "rf_1", payment: null } }, { sale_id: undefined, refund_id: "rf_1" }],
+    ["a refund with several references", { type: "refund.created", data: { id: "rf_1", transaction_id: "txn_1", payment_id: "pay_1", payment: { id: "pay_2" } } }, { sale_id: "txn_1", refund_id: "rf_1" }],
     ["a payment", { type: "payment.succeeded", data: { id: "pay_1" } }, { sale_id: "pay_1" }],
   ])("the audit row names the payment, and the refund beside it: %s", async (_name, body, expected) => {
     await post([rail(refusal())], [], JSON.stringify(body));

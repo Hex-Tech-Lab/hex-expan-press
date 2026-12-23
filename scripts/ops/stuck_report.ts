@@ -53,6 +53,8 @@ export interface ReviewItem {
 export interface TerminalReject {
   provider: string | null;
   saleId: string | null;
+  /** The refund's own id at the provider. With no sale id, it is the only way to find the payment. */
+  refundId: string | null;
   reason: string | null;
   at: string;
 }
@@ -123,6 +125,7 @@ export function terminalRejectFrom(row: Record<string, unknown>): TerminalReject
   return {
     provider: str(details.provider),
     saleId: str(details.sale_id),
+    refundId: str(details.refund_id),
     reason: str(details.reason),
     at: String(row.created_at),
   };
@@ -230,7 +233,7 @@ export function renderStuck(report: StuckReport, afterSeconds: number): string {
       `Terminal webhook rejects (WEBHOOK_TERMINAL_REJECT, WEBHOOK_PROVIDER_SWITCHED_OFF, last ${report.terminalRejectLookbackHours} h, newest first): ${capRejects ? "at least " : ""}${report.terminalRejects.length}`,
     );
     for (const r of report.terminalRejects.slice(0, 20)) {
-      lines.push(`  ${r.provider ?? "(no provider)"}  sale ${r.saleId ?? "(no sale_id)"}  reason ${r.reason ?? "(no reason)"}  at ${r.at}`);
+      lines.push(`  ${r.provider ?? "(no provider)"}  sale ${r.saleId ?? "(no sale_id)"}${r.refundId ? `  refund ${r.refundId}` : ""}  reason ${r.reason ?? "(no reason)"}  at ${r.at}`);
     }
     if (report.terminalRejects.length > 20) lines.push(`  ... ${report.terminalRejects.length - 20} more not shown`);
     if (capRejects) lines.push(`  list cap reached (limit ${report.terminalRejectLimit}): rows beyond the cap are not listed, so the report stays at exit 1`);

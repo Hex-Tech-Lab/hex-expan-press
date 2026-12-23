@@ -480,10 +480,11 @@ function auditContext(
     const data = parsed?.data;
     const ownId = id(data?.id);
     // A refund notice has its own id and names the payment it refunds. The person reversing the sale needs the payment, so that
-    // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment.
-    const saleId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? ownId;
+    // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment. A refund that names
+    // no payment gets no sale id, so its own id is never mistaken for one.
+    const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id);
     const isRefund = /refund|adjustment/.test(String(parsed?.type ?? parsed?.event_type ?? ""));
-    return { provider, sale_id: saleId, ...(isRefund && ownId !== undefined && ownId !== saleId ? { refund_id: ownId } : {}) };
+    return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };
   }
