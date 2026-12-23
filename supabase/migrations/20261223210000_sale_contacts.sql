@@ -20,6 +20,7 @@ revoke all on table public.sale_contacts from public, anon, authenticated;
 -- Deletes contacts only when the contact and every sale for the same email_hash are older than p_retention_days,
 -- and the sale has no refund or refund_reversal (chargebacks use those event types) inside the window.
 -- No lock on orders: a purchase landing mid-purge can only cost an already expired contact row of an older sale; the new sale writes its own contact row.
+-- A refund landing mid-purge on a sale past the window ends as if it had arrived after the purge: the contact had already expired.
 create index if not exists orders_email_hash_occurred_at_sale_idx
   on public.orders (email_hash, occurred_at)
   where event_type = 'sale';

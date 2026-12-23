@@ -427,18 +427,18 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
   });
 
   it("replay with different email is NOT overwritten, reported to Sentry (no email), and does NOT throw 400", async () => {
-    state.orderLookup = orderRow(LEAK_HASH);
+    // The sale and the new address agree, so only the stored row can refuse it.
     state.existingContact = { buyer_email: LEAK_EMAIL, email_hash: LEAK_HASH };
 
     const res = await persistSaleContact({
-      sale: recordedSale({ email_hash: LEAK_HASH }),
+      sale: recordedSale({ email_hash: OTHER_HASH }),
       buyerEmail: OTHER_EMAIL,
     });
     expect(res).toBe("conflict");
     expect(state.saleContactUpserts).toHaveLength(0);
     expect(faultState.calls).toHaveLength(1);
     expect(faultState.calls[0]!.err).toBeInstanceOf(SaleContactConflictError);
-    expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", level: "error" });
+    expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", level: "error", tags: { path: "email_changed", provider: "polar" } });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
     expect(serializeAll(faultState.calls)).not.toContain(OTHER_EMAIL);
   });
