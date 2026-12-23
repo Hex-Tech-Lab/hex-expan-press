@@ -29,7 +29,7 @@
  */
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
-import { matchOf } from "../domain/match";
+import { matchOfLines } from "../domain/match";
 import { normalizePosixPath as posix } from "../infra/PosixPath";
 
 type TextAst = { getText(): string };
@@ -237,7 +237,7 @@ export const ShellSubstitutionFailOpenRule: Rule = {
           title: "Shell: git lookup failure suppressed, then exit 0",
           why: "A failed `git` lookup inside $(...) with 2>/dev/null produces an empty value, and an exit 0 on that line or in the next three lets the check pass. The gate fails open (PR #165 F1).",
           fix: "Capture the failure and exit nonzero, or name the reason on stderr. Test the failure path with a marker file that proves the guarded step did not run.",
-          match: matchOf([line, ...following].join("\n")),
+          match: matchOfLines([line, ...following].join("\n")),
         });
       }
     });

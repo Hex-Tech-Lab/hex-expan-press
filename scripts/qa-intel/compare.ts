@@ -31,7 +31,8 @@ export function newFindingsAgainstBaseline<T extends ComparableFinding>(findings
  * reason included. A finding whose code changed has no reviewed entry and is written without a reason.
  */
 export function refreshedBaseline<T extends ComparableFinding>(findings: readonly T[], previous: readonly BaselineEntry[]): (T | BaselineEntry)[] {
-  const reviewed = byKey(previous.filter((entry) => entry.reason !== undefined));
+  // Only a non-blank string reason marks an entry as reviewed.
+  const reviewed = byKey(previous.filter((entry) => typeof entry.reason === "string" && entry.reason.trim().length > 0));
   return findings.map((finding) => reviewed.get(findingKey(finding))?.shift() ?? finding);
 }
 

@@ -81,4 +81,15 @@ describe("refreshedBaseline", () => {
   test("an entry without a reason is replaced by the current finding", () => {
     expect(refreshedBaseline([f("a.ts", "T", "new")], [f("a.ts", "T", "old")])).toEqual([f("a.ts", "T", "new")]);
   });
+
+  test.each([
+    ["empty string", ""],
+    ["whitespace only", "   \t\n  "],
+    ["non-string null", null],
+    ["non-string number", 123],
+  ])("an entry whose reason is %s is not treated as reviewed", (_label, reason) => {
+    const current = { ...f("a.ts", "T", "new"), match: "m1" };
+    const previous = { ...f("a.ts", "T", "old"), match: "m1", reason: reason as unknown as string };
+    expect(refreshedBaseline([current], [previous])).toEqual([current]);
+  });
 });

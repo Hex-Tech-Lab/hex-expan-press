@@ -106,8 +106,20 @@ GUARD=\"\$TOP/scripts/commit_guard.py\"
 python3 \"\$GUARD\" \"\$@\" || exit 1
 "
 if [ "${1:-}" = "--install" ]; then
-  # Another tool's hook is not ours to replace: git runs one pre-commit file, so overwriting it would switch that check off.
-  if { [ -e "$HOOK" ] || [ -L "$HOOK" ]; } && ! grep -qs '^# T37-W1c commit guard' "$HOOK"; then
+  # Refuse symlinks explicitly so we never overwrite a link or follow it to another file.
+  if [ -L "$HOOK" ]; then
+    echo "install_commit_guard: '$HOOK' is a symlink; refusing to overwrite it. Move it away, or call scripts/commit_guard.py from it." >&2
+    exit 1
+  fi
+  # Another tool's hook is not ours to replace: compare the first two lines against BODY.
+  is_our_hook() {
+    [ -f "$1" ] || return 1
+    local expected actual
+    expected="$(printf '%s\n' "$BODY" | sed -n '1,2p')"
+    actual="$(sed -n '1,2p' "$1")"
+    [ "$actual" = "$expected" ]
+  }
+  if [ -e "$HOOK" ] && ! is_our_hook "$HOOK"; then
     echo "install_commit_guard: '$HOOK' exists and is not this guard; refusing to overwrite it. Move it away, or call scripts/commit_guard.py from it." >&2
     exit 1
   fi

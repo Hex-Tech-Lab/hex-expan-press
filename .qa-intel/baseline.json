@@ -1070,7 +1070,7 @@
     "why": "Reviewed 2026-12-23: the flagged exit is the no-merge-base branch of .claude/hooks/skill-gates.sh (line 76, after `base=$(git merge-base ...)` on line 73). For a plain commit it exits 0. For a PR command it denies at line 75 (fail closed).",
     "fix": "Keep. Revisit if the hook gains a shared code path for non-hex repos.",
     "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 75. Reviewed, not a fail-open gap for the protected repo.",
-    "match": "18bf5576fdfb8c08"
+    "match": "0cb2d7812a7010d9"
   },
   {
     "file": ".claude/hooks/skill-gates.sh",
@@ -1079,7 +1079,7 @@
     "why": "Second flagged exit: the failed git diff branch (line 80, after `committed=$(git diff --name-only ...)` on line 78). For a plain commit it exits 0. For a PR command it denies at line 79 (fail closed).",
     "fix": "Keep (see the entry above).",
     "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 79. Same reviewed pattern as the entry above.",
-    "match": "8756f5ac12244496"
+    "match": "b3f0bdf3449b6d4c"
   },
   {
     "file": "src/infrastructure/redis/redis.client.ts",
