@@ -145,6 +145,14 @@ describe("the delivery env override still applies when the delivery section is m
     loadDeliverySection("bad" as never, "wmagphohfsbjolssqctf");
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("sandbox deployment sends buyers the live download origin"));
   });
+
+  it.each([["a valid", {}], ["a malformed", "bad"], ["no", undefined]])("loadGlobalFrom passes the sandbox ref of global.json on, with %s delivery section", (_label, delivery) => {
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    loadGlobalFrom({ payments: { sandbox_database_ref: "wmagphohfsbjolssqctf" }, ...(delivery === undefined ? {} : { delivery }) });
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("sandbox deployment sends buyers the live download origin"));
+  });
 });
 
 describe("env overrides still apply when the admin section is a scalar", () => {
