@@ -38,7 +38,7 @@
  * A store that failed and was read back as landed nowhere releases its claim, so the retry starts clean.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
+import { buyerLinkOrigin, DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
 import { EmailSendError, sendEmail as realSendEmail } from "./email.ts";
 import { DeliveryBlockedError, DeliveryPendingError, StaleFenceError } from "./delivery_errors.ts";
 import { createDeliverySendsStore, type DeliverySendClaim } from "./delivery_sends_store.ts";
@@ -159,7 +159,8 @@ export interface DeliveryDeps {
   }) => Promise<unknown>;
   /** `timeoutMs` is the time left in the request budget: the link call must not outlast it. */
   createShortLink: (targetUrl: string, timeoutMs?: number) => Promise<string>;
-  origin: string;
+  /** Origin of the download link, or null when this deployment must not send one (buyerLinkOrigin): the sale is refused, retryable. */
+  origin: string | null;
   replyTo: string;
   /** Dedicated billing/refund inquiry address (`GLOBAL.email.billing`), shown when distinct from `replyTo`. */
   billingEmail?: string;
@@ -479,6 +480,14 @@ export async function deliverSale(
     throw new Error("delivery: delivery.send_kind is missing in settings registry");
   }
   if (!input.buyerEmail) return "no_email";
+  // Before any claim or link row: a sandbox deployment with no origin of its own never emails a live link. Retryable (503), so
+  // the provider's retry delivers the sale once DELIVERY_DOWNLOAD_ORIGIN is set.
+  if (deps.origin === null) {
+    throw new DeliveryPendingError(
+      input.saleId,
+      new Error("this sandbox deployment has no download origin of its own (set DELIVERY_DOWNLOAD_ORIGIN); no live link is sent"),
+    );
+  }
   const key = { provider: input.provider, saleId: input.saleId, sendKind };
   const idempotencyKey = claimKey(input.provider, input.saleId, sendKind);
   if (idempotencyKey.length > RESEND_IDEMPOTENCY_KEY_MAX_CHARS) {
@@ -720,7 +729,7 @@ function withFreshCleanupSignals(budgeted: DeliveryDb): DeliveryDb {
 
 /** Production wiring: Supabase for persistence, Resend for mail, Dub for the short link. */
 export function productionDeps(deadlineAt?: number): DeliveryDeps {
-  const origin = GLOBAL.delivery.download_origin;
+  const origin = buyerLinkOrigin();
   const replyTo = GLOBAL.email.support;
   const billingEmail = GLOBAL.email.billing;
   return {
