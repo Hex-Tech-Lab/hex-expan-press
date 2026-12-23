@@ -1,0 +1,26 @@
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1101
+docs/testing/pairwise/refund_audit_context.model.txt
+  h_e6b68dcbbd0983 1,4
+docs/testing/pairwise/refund_audit_context.rows.tsv
+  h_e6b68dcbbd0983 2-24
+scripts/ops/__tests__/stuck_report.test.ts
+  h_e6b68dcbbd0983 295,300,302-303,315-322
+scripts/ops/stuck_report.ts
+  h_e6b68dcbbd0983 99-102,109,132,136-139
+web/app/api/billing/webhook/__tests__/refund_ends_link.test.ts
+  h_e6b68dcbbd0983 137-142
+web/app/api/billing/webhook/handler.ts
+  h_e6b68dcbbd0983 493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b668654a312fbbfe3645e48d42a41491a9bb68e1",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
