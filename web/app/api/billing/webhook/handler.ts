@@ -469,11 +469,21 @@ function auditContext(
   _headers: Record<string, string | string[] | undefined>,
   body: string,
   provider: string | undefined,
-): { provider?: string; sale_id?: string } {
+): { provider?: string; sale_id?: string; refund_id?: string } {
   try {
-    const parsed = JSON.parse(body) as { data?: { id?: unknown; transaction_id?: unknown } };
-    const saleId = typeof parsed?.data?.transaction_id === "string" ? parsed.data.transaction_id : typeof parsed?.data?.id === "string" ? parsed.data.id : undefined;
-    return { provider, sale_id: saleId?.slice(0, 128) };
+    const parsed = JSON.parse(body) as {
+      type?: unknown;
+      event_type?: unknown;
+      data?: { id?: unknown; transaction_id?: unknown; payment_id?: unknown; payment?: { id?: unknown } | null };
+    };
+    const id = (value: unknown): string | undefined => (typeof value === "string" ? value.slice(0, 128) : undefined);
+    const data = parsed?.data;
+    const ownId = id(data?.id);
+    // A refund notice has its own id and names the payment it refunds. The person reversing the sale needs the payment, so that
+    // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment.
+    const saleId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? ownId;
+    const isRefund = /refund|adjustment/.test(String(parsed?.type ?? parsed?.event_type ?? ""));
+    return { provider, sale_id: saleId, ...(isRefund && ownId !== undefined && ownId !== saleId ? { refund_id: ownId } : {}) };
   } catch {
     return { provider };
   }

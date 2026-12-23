@@ -5,12 +5,12 @@ import type { NextRequest } from "next/server";
 const revokeDownloadLinks = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
 vi.mock("../../../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
-const audit = vi.hoisted(() => ({ rows: 0 }));
+const audit = vi.hoisted(() => ({ rows: 0, last: undefined as { details: Record<string, unknown> } | undefined }));
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: () => ({
       insert: () => ({ abortSignal: async () => ({ error: null }) }),
-      upsert: () => ({ abortSignal: async () => ((audit.rows += 1), { error: null }) }),
+      upsert: (row: { details: Record<string, unknown> }) => ({ abortSignal: async () => ((audit.rows += 1), (audit.last = row), { error: null }) }),
     }),
   }),
 }));
@@ -21,8 +21,8 @@ const refusal = (over: Record<string, unknown> = {}) => ({
   isValid: false, error: "refund.created recorded for manual review", httpStatus: 422, reported: true, refund: { saleId: "pay_1", refunded: { amount: 9, currency: "usd" } }, ...over,
 });
 const rail = (result: unknown, claims = true) => ({ providerName: "whop", canHandleWebhook: () => claims, parseAndValidateWebhook: async () => result }) as never;
-const post = (on: never[], off: never[] = []) =>
-  createWebhookHandler(() => on, () => off, "whop")(new Request("https://expanpress.com/api/billing/webhook/whop", { method: "POST", body: "{}" }) as unknown as NextRequest);
+const post = (on: never[], off: never[] = [], body = "{}") =>
+  createWebhookHandler(() => on, () => off, "whop")(new Request("https://expanpress.com/api/billing/webhook/whop", { method: "POST", body }) as unknown as NextRequest);
 
 describe("billing webhook: a verified refund ends the download link", () => {
   beforeEach(() => {
@@ -56,5 +56,17 @@ describe("billing webhook: a verified refund ends the download link", () => {
     expect((await post([rail(refusal({ refund: undefined }))])).status).toBe(200);
     expect((await post([rail(refusal({ httpStatus: 401 }))])).status).toBe(401);
     expect(revokeDownloadLinks).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the dated Whop shape", { type: "refund.created", data: { id: "rf_1", payment_id: "pay_1" } }, { sale_id: "pay_1", refund_id: "rf_1" }],
+    ["the older Whop shape", { type: "refund.updated", data: { id: "rf_1", payment: { id: "pay_1" } } }, { sale_id: "pay_1", refund_id: "rf_1" }],
+    ["a Paddle adjustment", { event_type: "adjustment.created", data: { id: "adj_1", transaction_id: "txn_1" } }, { sale_id: "txn_1", refund_id: "adj_1" }],
+    ["a refund that names no payment", { type: "refund.created", data: { id: "rf_1", payment: null } }, { sale_id: "rf_1" }],
+    ["a payment", { type: "payment.succeeded", data: { id: "pay_1" } }, { sale_id: "pay_1" }],
+  ])("the audit row names the payment, and the refund beside it: %s", async (_name, body, expected) => {
+    await post([rail(refusal())], [], JSON.stringify(body));
+    const { sale_id, refund_id } = audit.last?.details ?? {};
+    expect({ sale_id, refund_id }).toEqual({ refund_id: undefined, ...expected });
   });
 });
