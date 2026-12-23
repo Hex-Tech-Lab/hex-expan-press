@@ -1,0 +1,13 @@
+# Pairwise model for the launch gate creator_terms check (ADR 0100 (private register)).
+# Enforced by public.launch_block_reason (supabase/migrations/20261223200000_creator_split_launch_check.sql)
+# and assertLaunchConsents (payments/src/launch_gate.ts).
+#
+# Parameters:
+#   house : creators.is_house (yes or no)
+#   terms : creator_terms row state for (creator_id, product_id)
+#           missing, zero, mid, max, or future_only
+#
+# Run: /usr/local/bin/pict docs/testing/pairwise/launch_gate.model.txt > docs/testing/pairwise/launch_gate.rows.tsv
+
+house: yes, no
+terms: missing, zero, mid, max, future_only
