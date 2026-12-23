@@ -7,6 +7,18 @@ export const FULL_MODE_CODE_GLOBS: readonly string[] = ["{web,worker}/**/*.{ts,t
 const normalizePath = (p: string): string => p.replace(/\\/g, "/");
 
 /**
+ * True when a TS/TSX path lies inside FULL_MODE_CODE_GLOBS. Diff mode applies it so a change is judged against the same file set
+ * the baseline covers (audit H6, 2026-12-19): root pipeline scripts and scripts/ sit outside the full scan, so the baseline holds
+ * none of their findings, and a diff scan that read them reported every old finding there as new. Keep in step with the globs.
+ */
+export function codeFileInFullScope(file: string): boolean {
+  const normalized = normalizePath(file);
+  // glob.sync skips dot-prefixed paths and the full scan ignores node_modules, so diff mode skips them too.
+  if (normalized.split("/").some((segment) => segment === "node_modules" || segment.startsWith("."))) return false;
+  return /^(web|worker)\/.+\.tsx?$/.test(normalized) || /^(payments|src)\/.+\.ts$/.test(normalized);
+}
+
+/**
  * Diff filter for name-only scans. R (renamed) is included: a file that was moved and edited keeps its defects,
  * and git reports it under status R, so ACM alone would drop it from the scan.
  */

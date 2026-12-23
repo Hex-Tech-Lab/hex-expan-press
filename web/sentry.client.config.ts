@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { redactDownloadTokens } from "./src/lib/download-faults";
+import { MINIMAL_DATA_COLLECTION } from "./src/lib/sentry-data-collection";
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -13,4 +14,6 @@ Sentry.init({
   // Same masking as the server and edge configs.
   beforeSend: redactDownloadTokens,
   beforeSendSpan: redactDownloadTokens,
+  // Wave 3: errors first, keep the footprint minimal (Sentry 11 replaced sendDefaultPii with dataCollection).
+  dataCollection: { ...MINIMAL_DATA_COLLECTION, httpBodies: [...MINIMAL_DATA_COLLECTION.httpBodies] },
 });

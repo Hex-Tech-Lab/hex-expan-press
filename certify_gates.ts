@@ -425,7 +425,7 @@ interface VisionVerdict {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function visionOverlapCheck(pngPath: string, model: string, timeoutMs: number): Promise<{ overlap: boolean | null; region: string; raw: string; provider?: string; gen_id?: string }> {
+async function visionOverlapCheck(pngPath: string, model: string, timeoutMs: number): Promise<{ overlap: boolean | null; region: string; raw: string; provider?: string; gen_id?: string; error?: string }> {
   const b64 = readFileSync(pngPath).toString("base64");
   const body = {
     model,
