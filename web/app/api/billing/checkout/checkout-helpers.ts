@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   bookingAllowed,
+  buyerLinkOrigin,
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
   buyerCountryGateOn,
+  onSandboxDatabase,
   paymentProviderSetting,
   resolveBookingSwitches,
   type PaymentProviderSetting,
@@ -242,12 +244,18 @@ export function buildCheckoutRedirectUrl(
   }
   const wantsSuccessUrl = Boolean(caps?.success_url_param && creatorHandle);
   const wantsTheme = Boolean(caps?.theme_param);
-  if (params.length === 0 && !wantsSuccessUrl && !wantsTheme) return target;
+  // On the sandbox database a return URL already on the rail's link could be the live one, so it is never kept.
+  const presetToDrop = onSandboxDatabase() ? caps?.success_url_param : undefined;
+  if (params.length === 0 && !wantsSuccessUrl && !wantsTheme && !presetToDrop) return target;
 
   const url = new URL(target);
   for (const [key, value] of params) url.searchParams.set(key, value);
-  if (caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
-    const origin = GLOBAL.delivery.download_origin.replace(/\/$/, "");
+  if (presetToDrop) url.searchParams.delete(presetToDrop);
+  // No origin (a sandbox deployment that names none of its own): send no return URL, so the provider shows its own receipt page and
+  // the buyer never lands on the live site.
+  const linkOrigin = buyerLinkOrigin();
+  if (linkOrigin !== null && caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
+    const origin = linkOrigin.replace(/\/$/, "");
     const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle));
     url.searchParams.set(caps.success_url_param, `${origin}${thanks}`);
   }

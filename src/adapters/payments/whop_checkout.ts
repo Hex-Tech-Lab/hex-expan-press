@@ -22,7 +22,7 @@
  * The Whop calls are injectable, so tests run without the network. The read and the create share one time budget.
  */
 import { WhopClient } from "@whop/sdk";
-import { GLOBAL, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, buyerLinkOrigin, onSandboxDatabase, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 
 export type WhopThreeDsLevel = "mandate_challenge" | "mandate_if_required" | "frictionless_if_required";
@@ -112,6 +112,10 @@ export function isWhopPurchaseUrl(raw: unknown): raw is string {
   return url.protocol === "https:" && url.username === "" && url.password === "" && (host === "whop.com" || host.endsWith(".whop.com"));
 }
 
+function sameOrigin(url: string, origin: string | null): boolean {
+  return origin !== null && URL.canParse(url) && new URL(url).origin === origin;
+}
+
 function refused(reason: string, level: "error" | "warning" = "error"): WhopConsentCheckout {
   reportPaymentFault(new Error(`whop consent checkout refused: ${reason}`), { area: AREA, level, tags: { path: "consent_checkout_refused" } });
   return { ok: false, reason };
@@ -177,8 +181,12 @@ export async function createWhopConsentCheckout(
       const accountId = existing?.account_id;
       if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's checkout configuration has no account id");
       request = { variant_id: planId, account_id: accountId, metadata };
-      // Keep where the rail's own configuration sends the buyer after paying; only an https URL is copied.
-      if (typeof existing?.redirect_url === "string" && existing.redirect_url.startsWith("https://")) request.redirect_url = existing.redirect_url;
+      // Keep where the rail's own configuration sends the buyer after paying; only an https URL is copied. On the sandbox database
+      // it is copied only when it is this deployment's own origin: the live site has no record of a sandbox sale.
+      const redirect = existing?.redirect_url;
+      if (typeof redirect === "string" && redirect.startsWith("https://") && (!onSandboxDatabase() || sameOrigin(redirect, buyerLinkOrigin()))) {
+        request.redirect_url = redirect;
+      }
       // Keep the rail's own checkout settings, so a consenting buyer gets the same checkout as one who does not consent.
       if (typeof existing?.affiliate_code === "string" && existing.affiliate_code !== "") request.affiliate_code = existing.affiliate_code;
       if (existing?.payment_method_configuration && typeof existing.payment_method_configuration === "object") {
