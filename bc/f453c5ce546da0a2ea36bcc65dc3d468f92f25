@@ -1,0 +1,129 @@
+docs/adr/0078-sandbox-live-separation-by-credential.md
+  s_39358bebae2990::t_083144fbae9ed0 14,18,20
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_c23a1cf451b665 1088-1089
+docs/testing/pairwise/launch_gate.model.txt
+  s_39358bebae2990::t_060aebf61b92c9 1-13
+docs/testing/pairwise/launch_gate.rows.tsv
+  s_39358bebae2990::t_91043eb0bd822d 1-11
+payments/src/credential_mode.ts
+  s_39358bebae2990::t_13010ab2602f0d 1-24
+payments/src/launch_gate.ts
+  s_39358bebae2990::t_1e2ee5404acb3b 19,116-161,163,177,203
+payments/src/provider.ts
+  s_39358bebae2990::t_4a82296ac37774 32-33,52-53,61,63
+payments/src/providers/fastspring.ts
+  s_39358bebae2990::t_fc59a29bd6e4d0 21-23,33,74,84,88,101-107,110,137,167
+payments/src/providers/fungies.ts
+  s_39358bebae2990::t_c5d0587b0edd22 3,88,98,105-111,181
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_e9f4bc2d49e6bd 296-297,709,1106-1107,1229,1337,2875
+payments/src/webhook_core.ts
+  s_39358bebae2990::t_23741d7d7717f4 23
+payments/test/amount_strict_parse.test.ts
+  s_39358bebae2990::t_e9466747ac0a1c 21,24,189,193-195,198,213
+payments/test/audit_bake_c2_hash.test.ts
+  s_39358bebae2990::t_1645694771aaca 10,35-36,40,44-48,151,154-162,179-180,221-222,240-242
+payments/test/fungies_refund.test.ts
+  s_39358bebae2990::t_b220f92a904092 13,15,87,91-93,96,107
+payments/test/launch_gate_contacts.test.ts
+  s_39358bebae2990::t_49453d9ad7d768 27
+payments/test/launch_gate_house.test.ts
+  s_39358bebae2990::t_9bb37398ffbe60 2,10-11,22-25,39-40,42-61,68,74-83,88-108,153-241
+payments/test/settings_registry_runtime.test.ts
+  s_39358bebae2990::t_1326d9d657ab59 145-159
+payments/test/terms.test.ts
+  s_39358bebae2990::t_d04f7282324faa 1-133
+scripts/ops/__tests__/sale_contacts_hash_hex.test.ts
+  s_39358bebae2990::t_3a4247aa54b92f 23-24
+scripts/ops/__tests__/sale_contacts_rls.test.ts
+  s_39358bebae2990::t_f93db8cb78e389 18-19
+src/adapters/payments/__tests__/creem.provider_mode.test.ts
+  s_39358bebae2990::t_4067718579f341 1-2,5-6,30,39-41,50
+src/adapters/payments/__tests__/legacy.adapter.test.ts
+  s_39358bebae2990::t_a3eb907224e531 13,129,140,155,163-164
+src/adapters/payments/__tests__/paddle.adapter.test.ts
+  s_39358bebae2990::t_77ee90e0c62a1f 10,315
+src/adapters/payments/__tests__/provider_mode_from_credential.test.ts
+  s_39358bebae2990::t_084e24ea0b1a4f 1-255
+src/adapters/payments/__tests__/support/credential.ts
+  s_39358bebae2990::t_1fef1f9a49a5ee 1-14
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_39358bebae2990::t_c9aa9d4a7f9d67 871-872,876
+src/adapters/payments/creem.adapter.ts
+  s_39358bebae2990::t_8ea4cda9a3d784 4-6,10-13,16-20,76-79,109-113,115,169
+src/adapters/payments/legacy.adapter.ts
+  s_39358bebae2990::t_50ee3ef58b4233 25,70-71,82,136
+src/adapters/payments/paddle.adapter.ts
+  s_39358bebae2990::t_2994d6779361c3 31-34,106-107,129-131,174-181,368
+src/adapters/payments/whop.adapter.ts
+  s_39358bebae2990::t_d0f88cb20d6a91 17-19,42,560-564
+src/domain/payments/payments.port.ts
+  s_39358bebae2990::t_2dea2977d68bca 100,111,113,289
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_39358bebae2990::t_b2e7e3cc4a6960 12,504
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_39358bebae2990::t_5758a8a4ed743f 21,1816,1860,2320,2357,2363
+supabase/migrations/20261223200000_creator_split_launch_check.sql
+  s_39358bebae2990::t_a5203aa67eaed8 1-86
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_39358bebae2990::t_a5b19c5a57054d 64-65,68,78,329,340
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_39358bebae2990::t_4390ab3ae52c76 28,33
+web/app/api/billing/checkout/__tests__/rail_credential_mode.test.ts
+  s_39358bebae2990::t_fa7a6a35efec74 1-137
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_39358bebae2990::t_1d2e173bfc2390 40,45
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_39358bebae2990::t_6ced0531ef2568 25,31
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_ec9a6500cf17ac 68,84,460,1430,2573
+web/app/api/billing/checkout/__tests__/sandbox_origin.test.ts
+  s_39358bebae2990::t_f155cfc25e0f39 38,46
+web/app/api/billing/checkout/__tests__/split_gate.test.ts
+  s_39358bebae2990::t_6227779ca98776 23,27
+web/app/api/billing/checkout/__tests__/support/provider_in_mode.ts
+  s_39358bebae2990::t_a1aee57ea40d7e 1-4
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_39358bebae2990::t_3e37ab8ef5869e 29,34
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_39358bebae2990::t_20a29f395aacfa 36,41
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_39c2e4c087f67c 14,140-146
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_549dc06242ddc5 39,457-463
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_39358bebae2990::t_2b612cf970e207 251,262
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_39358bebae2990::t_2ad1495996417c 85,102
+web/app/api/billing/webhook/__tests__/single_report.test.ts
+  s_39358bebae2990::t_575917d61caeb0 68-77
+web/app/api/billing/webhook/__tests__/whop_deployment_settings_mode.test.ts
+  s_39358bebae2990::t_0f70e26cc2ad7e 1-101
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_53a0696f098bea 11,280-286,313-320
+web/app/api/billing/webhook/withheld_message_fault.ts
+  s_39358bebae2990::t_86f90acfd3519e 1-31
+web/src/lib/__tests__/house-title-exemption.test.ts
+  s_39358bebae2990::t_f614c811ce4981 8,16,32,54,65-66
+web/src/lib/__tests__/launch-gate-sql-parity.test.ts
+  s_39358bebae2990::t_340bc7b5ee9757 10,14-22,24-31,42,58,119-120,125,127-128,131,310-500
+web/src/lib/__tests__/support/creator_terms.ts
+  s_39358bebae2990::t_9ee1122411c97d 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcf453c5ce546da0a2ea36bcc65dc3d468f92f25",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
