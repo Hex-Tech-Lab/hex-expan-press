@@ -12,6 +12,7 @@ import {
   renderStuck,
   type StuckReport,
   type StuckSettings,
+  terminalRejectFrom,
 } from "../stuck_report.ts";
 import { DEFAULT_GLOBAL } from "../../../payments/src/settings_registry.ts";
 
@@ -146,8 +147,8 @@ describe("terminal webhook rejects", () => {
     const { fetchImpl } = fakeFetch([], [], 200, [REJECT, REJECT_SWITCHED_OFF]);
     const r = await collectStuck(ENV, fetchImpl, NOW, S);
     expect(r.terminalRejects).toEqual([
-      { provider: "paddle", saleId: "txn_1", reason: "DeliveryBlockedError", at: REJECT.created_at },
-      { provider: "polar", saleId: "sale_off_1", reason: "provider_switched_off", at: REJECT_SWITCHED_OFF.created_at },
+      { provider: "paddle", saleId: "txn_1", refundId: null, reason: "DeliveryBlockedError", at: REJECT.created_at },
+      { provider: "polar", saleId: "sale_off_1", refundId: null, reason: "provider_switched_off", at: REJECT_SWITCHED_OFF.created_at },
     ]);
     const out = renderStuck(r, 900);
     expect(out).toContain(
@@ -229,7 +230,7 @@ describe("terminal webhook rejects", () => {
   it("prints a row with no provider, sale or reason with placeholders, not an empty field", async () => {
     const { fetchImpl } = fakeFetch([], [], 200, [REJECT_BARE]);
     const r = await collectStuck(ENV, fetchImpl, NOW, S);
-    expect(r.terminalRejects).toEqual([{ provider: null, saleId: null, reason: null, at: REJECT_BARE.created_at }]);
+    expect(r.terminalRejects).toEqual([{ provider: null, saleId: null, refundId: null, reason: null, at: REJECT_BARE.created_at }]);
     expect(renderStuck(r, 900)).toContain("  (no provider)  sale (no sale_id)  reason (no reason)  at 2026-11-18T11:30:00.000Z");
   });
 
@@ -277,7 +278,7 @@ describe("exitCodeForStuck and renderStuck", () => {
   it("exits 1 for a stuck claim alone, a review item alone, a terminal reject alone, and an older reject alone", () => {
     const claimOnly = { ...empty, stuckClaims: [{ provider: "paddle", saleId: "s", sendKind: "download_link", claimedAt: "x" }] };
     const reviewOnly = { ...empty, reviewItems: [{ provider: "paddle", saleId: "s", occurrences: 1 }] };
-    const rejectOnly = { ...empty, terminalRejects: [{ provider: "paddle", saleId: "s", reason: "DeliveryBlockedError", at: "x" }] };
+    const rejectOnly = { ...empty, terminalRejects: [{ provider: "paddle", saleId: "s", refundId: null, reason: "DeliveryBlockedError", at: "x" }] };
     const olderOnly = { ...empty, olderRejectsBeyondWindow: true };
     expect(exitCodeForStuck(claimOnly)).toBe(1);
     expect(exitCodeForStuck(reviewOnly)).toBe(1);
@@ -286,10 +287,54 @@ describe("exitCodeForStuck and renderStuck", () => {
     expect(renderStuck(claimOnly, 900)).toContain("Stuck delivery claims (state=claimed, older than 900 s): 1");
   });
 
+  it("prints the refund id of a rejected refund, also when it names no payment", () => {
+    const at = "2026-12-23T13:32:02.000Z";
+    const rows = [
+      { created_at: at, details: { provider: "whop", sale_id: "pay_1", refund_id: "rf_1", reason: "held" } },
+      { created_at: at, details: { provider: "whop", refund_id: "rf_2", reason: "held" } },
+      { created_at: at, details: { provider: "whop", sale_id: "   ", refund_id: "\u001b[31mrf\n3\u202e\u2028x", reason: "held" } },
+    ];
+    const text = renderStuck({ ...empty, terminalRejects: rows.map(terminalRejectFrom) }, 900);
+    expect(text).toContain("whop  sale pay_1  refund rf_1  reason held");
+    expect(text).toContain("whop  sale (no sale_id)  refund rf_2  reason held");
+    expect(text).toContain("whop  sale (no sale_id)  refund ?[31mrf?3??x  reason held");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u202e");
+    expect(text).not.toContain("\u2028");
+  });
+
+  it("carries refund_id through collectStuck when listing terminal rejects", async () => {
+    const at = "2026-12-23T13:32:02.000Z";
+    const row = { created_at: at, details: { provider: "whop", refund_id: "rf_live_1", reason: "DeliveryBlockedError" } };
+    const { fetchImpl } = fakeFetch([], [], 200, [row]);
+    const report = await collectStuck(ENV, fetchImpl, NOW, S);
+    expect(report.terminalRejects[0]).toMatchObject({ provider: "whop", saleId: null, refundId: "rf_live_1" });
+    expect(renderStuck(report, 900)).toContain("whop  sale (no sale_id)  refund rf_live_1  reason DeliveryBlockedError");
+  });
+
+  it("keeps raw untrimmed review-row keys in dedupeReviewRows to match listManualReviewRefunds", () => {
+    const items = dedupeReviewRows([
+      { details: { provider: "whop", sale_id: "pay_1" } },
+      { details: { provider: "whop", sale_id: " pay_1 " } },
+      { details: { provider: "wh\u001bop", sale_id: "pay\u202e\n2" } },
+    ]);
+    expect(items).toHaveLength(3);
+    const text = renderStuck({
+      ...empty,
+      stuckClaims: [{ provider: "wh\u001bop", saleId: "s\u20281", sendKind: "link\n", claimedAt: "2026-12-23T00:00:00Z" }],
+      reviewItems: items,
+    }, 900);
+    expect(text).toContain("wh?op  sale s?1  link?  claimed 2026-12-23T00:00:00Z");
+    expect(text).toContain("wh?op  sale pay??2  rows 1");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u202e");
+    expect(text).not.toContain("\u2028");
+  });
+
   it("marks a count as a lower bound when a list cap is reached", () => {
     const capped = { ...empty, stuckClaims: [{ provider: "p", saleId: "s", sendKind: "k", claimedAt: "x" }], claimLimit: 1 };
     expect(renderStuck(capped, 900)).toContain("at least 1");
-    const cappedRejects = { ...empty, terminalRejects: [{ provider: "p", saleId: "s", reason: "r", at: "x" }], terminalRejectLimit: 1 };
+    const cappedRejects = { ...empty, terminalRejects: [{ provider: "p", saleId: "s", refundId: null, reason: "r", at: "x" }], terminalRejectLimit: 1 };
     expect(renderStuck(cappedRejects, 900)).toContain("newest first): at least 1");
   });
 

@@ -1,0 +1,10 @@
+# Pairwise (PICT) model for billing webhook auditContext.
+# Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/refund_audit_context.model.txt > docs/testing/pairwise/refund_audit_context.rows.tsv
+
+event_field: type, event_type, empty_type_with_event_type, both_nonempty
+event_class: refund_lower, refund_upper, adjustment, non_refund_substring, payment
+own_id: present, whitespace, absent
+transaction_id: present, empty, absent
+payment_id: present, whitespace, absent
+payment_nested: obj_id, null, array, absent
+order_id: present, absent
