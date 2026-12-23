@@ -19,6 +19,10 @@ function formatAmount(details: Record<string, unknown>): string {
   return refund ?? sale ?? "—";
 }
 
+function nonEmpty(value: unknown): string | null {
+  return value === null || value === undefined || value === "" ? null : String(value);
+}
+
 function formatDate(iso: string): string {
   if (!iso) return "—";
   try {
@@ -182,6 +186,7 @@ export default async function AdminDashboardPage({
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Reason</th>
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Provider</th>
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Sale ID</th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Refund ID</th>
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Refund of sale</th>
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Details</th>
                   </tr>
@@ -191,7 +196,8 @@ export default async function AdminDashboardPage({
                     const details = (row.details ?? {}) as Record<string, unknown>;
                     const reason = String(details.reason ?? details.error ?? "—");
                     const provider = String(details.provider ?? "—");
-                    const saleId = String(details.sale_id ?? details.saleId ?? details.order_id ?? "—");
+                    const saleId = nonEmpty(details.sale_id) ?? nonEmpty(details.saleId) ?? nonEmpty(details.order_id) ?? "—";
+                    const refundId = nonEmpty(details.refund_id) ?? "—";
                     const amountFormatted = formatAmount(details);
 
                     return (
@@ -212,6 +218,9 @@ export default async function AdminDashboardPage({
                         </td>
                         <td className="px-4 py-3 font-mono text-[13px] text-[#2B2520] whitespace-nowrap">
                           {saleId}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[13px] text-[#2B2520] whitespace-nowrap">
+                          {refundId}
                         </td>
                         <td className="px-4 py-3 font-mono text-[14px] font-semibold text-[#296E50] whitespace-nowrap">
                           {amountFormatted}

@@ -121,7 +121,7 @@ export function dedupeReviewRows(rows: Array<{ details: unknown }>): ReviewItem[
       standalone.push({ provider, saleId, occurrences: 1 });
       continue;
     }
-    const key = `${provider}|${saleId}`;
+    const key = `${provider}\u0000${saleId}`;
     const hit = byPair.get(key);
     if (hit) hit.occurrences += 1;
     else byPair.set(key, { provider, saleId, occurrences: 1 });

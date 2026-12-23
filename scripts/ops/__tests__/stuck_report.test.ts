@@ -78,6 +78,17 @@ describe("dedupeReviewRows", () => {
       { provider: "paddle", saleId: null, occurrences: 1 },
     ]);
   });
+
+  it("keeps rows separate when provider and sale_id contain the old pipe delimiter", () => {
+    const out = dedupeReviewRows([
+      { details: { provider: "a|b", sale_id: "c" } },
+      { details: { provider: "a", sale_id: "b|c" } },
+    ]);
+    expect(out).toEqual([
+      { provider: "a|b", saleId: "c", occurrences: 1 },
+      { provider: "a", saleId: "b|c", occurrences: 1 },
+    ]);
+  });
 });
 
 describe("collectStuck", () => {
