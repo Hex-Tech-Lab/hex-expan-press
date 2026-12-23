@@ -11,7 +11,7 @@ const stalled = vi.hoisted(() => {
   function hangingBuilder(): Record<string, unknown> {
     let signal: AbortSignal | undefined;
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "gt", "lte", "is", "or", "order", "limit", "maybeSingle", "insert", "upsert", "update", "delete"]) {
+    for (const m of ["select", "in", "eq", "neq", "gt", "lte", "is", "or", "order", "limit", "maybeSingle", "insert", "upsert", "update", "delete"]) {
       b[m] = () => b;
     }
     b.abortSignal = (s: AbortSignal) => {

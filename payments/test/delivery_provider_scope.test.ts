@@ -17,6 +17,7 @@ function providerScopedDeps() {
       recordLinkIssued: vi.fn(async () => true),
       releaseLinkIssued: vi.fn(async () => undefined),
       linkStillIssued: vi.fn(async () => true),
+      saleRefunded: async () => false,
       deliveryConfirmed: vi.fn(async (provider: string, saleId: string) => confirmed.has(`${provider}:${saleId}`)),
       confirmDelivery: vi.fn(async ({ provider, saleId }: { provider: string; saleId: string }) => {
         confirmed.add(`${provider}:${saleId}`);

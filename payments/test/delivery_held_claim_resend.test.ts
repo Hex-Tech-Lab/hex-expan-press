@@ -81,6 +81,7 @@ function fakeDb() {
     linkStillIssued: vi.fn(async ({ tokenHash: hash, now }: { saleId: string; tokenHash: string; now: Date }) =>
       links.some((l) => l.tokenHash === hash && l.expiresAt.getTime() > now.getTime()),
     ),
+    saleRefunded: async () => false,
     deliveryConfirmed: vi.fn(async (provider: string, saleId: string) => confirmed.has(`${provider}|${saleId}`)),
     confirmDelivery: vi.fn(async ({ provider, saleId }: { provider: string; saleId: string }) => {
       confirmed.add(`${provider}|${saleId}`);

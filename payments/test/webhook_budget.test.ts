@@ -54,6 +54,7 @@ function fakeDb() {
       if (i >= 0) links.splice(i, 1);
     },
     linkStillIssued: async ({ tokenHash, now }) => links.some((l) => l.tokenHash === tokenHash && l.expiresAt.getTime() > now.getTime()),
+    saleRefunded: async () => false,
     deliveryConfirmed: async (provider, saleId) => confirmed.has(`${provider}|${saleId}`),
     confirmDelivery: async ({ provider, saleId }) => {
       confirmed.add(`${provider}|${saleId}`);

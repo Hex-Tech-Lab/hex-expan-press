@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry";
 import { deliverSale, StaleFenceError, type DeliveryDeps } from "../../payments/src/delivery";
 
+const saleIsRefunded = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
+vi.mock("../../payments/src/refund_mark", () => ({ saleIsRefunded, markSaleRefunded: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
@@ -166,6 +168,7 @@ function makeDeliveryFakes(title: string, billingEmail?: string): { deps: Delive
       recordLinkIssued: vi.fn(async () => true),
       releaseLinkIssued: vi.fn(async () => undefined),
       linkStillIssued: vi.fn(async () => true),
+      saleRefunded: async () => false,
       deliveryConfirmed: vi.fn(async () => false),
       confirmDelivery: vi.fn(async () => undefined),
       claimDeliverySend: vi.fn(async ({ provider, saleId, sendKind, fence }) => {
