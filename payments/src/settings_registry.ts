@@ -232,6 +232,11 @@ export interface GlobalSettings {
      *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
      *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
     whop_checkout_timeout_ms: number;
+    /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
+     *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
+     *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
+     *  existing 503 or 500 page, never a hang; the proxy stops waiting, reports once, and renders the page. */
+    buyer_db_read_timeout_ms: number;
     /** One overall deadline per webhook request, in ms, counted from the request start. The sale write is never cut short;
      *  the buyer lookup, the download link and the receipt send get only what is left. Past it, delivery answers 503
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
@@ -661,6 +666,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_timeout_ms: 1000,
     whop_quote_budget_reserve_ms: 1000,
     whop_checkout_timeout_ms: 3000,
+    buyer_db_read_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
     review_queue_page_size: 200,
@@ -1045,6 +1051,8 @@ export const PAYMENTS_LIMITS = {
   whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
   // A buyer waits on this call before the redirect, so it stays short; a failure refuses with Retry-After.
   whop_checkout_timeout_ms: { min: 500, max: 8000 },
+  // A buyer waits on each of these reads, so it stays short; a timeout answers the route's existing 503 or 500.
+  buyer_db_read_timeout_ms: { min: 500, max: 10000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
   review_queue_page_size: { min: 1, max: 1000 },
   retry_after_seconds: { min: 1, max: 600 },
@@ -1164,6 +1172,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
   const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
+  const buyerDbReadTimeoutMs = num("buyer_db_read_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
   const reviewQueuePageSize = num("review_queue_page_size");
@@ -1257,6 +1266,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_timeout_ms: whopQuoteTimeoutMs,
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
     whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
+    buyer_db_read_timeout_ms: buyerDbReadTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
     retry_after_seconds: retryAfterSeconds,
@@ -1663,14 +1673,19 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
     // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
     registryFault("global.json is missing or unusable: inline fallbacks in effect", missingSettingsLevel(), "file_missing");
+    const payments = loadPaymentsSection(undefined);
     return {
       ...DEFAULT_GLOBAL,
-      payments: loadPaymentsSection(undefined),
+      payments,
+      // The env override and the sandbox check apply with no global.json too (audit H7).
+      delivery: loadDeliverySection(undefined, payments.sandbox_database_ref),
       branding: loadBrandingSection(undefined),
       admin: loadAdminSection(undefined),
     };
   }
   const g = raw as Partial<GlobalSettings> & Record<string, unknown>;
+  // Parsed once: delivery reads the sandbox ref from it, and a second parse would report every fallback twice.
+  const payments = loadPaymentsSection(g.payments as Record<string, unknown> | undefined);
   return {
     ...DEFAULT_GLOBAL,
     ...g,
@@ -1679,8 +1694,8 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...sectionOverlay("tool_paths", g.tool_paths) },
     server: { ...DEFAULT_GLOBAL.server, ...sectionOverlay("server", g.server) },
     defaults: { ...DEFAULT_GLOBAL.defaults, ...sectionOverlay("defaults", g.defaults) },
-    payments: loadPaymentsSection(g.payments as Record<string, unknown> | undefined),
-    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined),
+    payments,
+    delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined, payments.sandbox_database_ref),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
@@ -1900,9 +1915,14 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
-export function loadDeliverySection(raw: Record<string, unknown> | undefined): GlobalSettings["delivery"] {
+export function loadDeliverySection(raw: Record<string, unknown> | undefined, sandboxRegistryRef = ""): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("delivery", raw, defaults);
+  // No usable delivery section (no global.json on a deployment, or a malformed one): the env override and the sandbox check still
+  // apply (audit H7).
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    const fallback = sectionFallback("delivery", raw, defaults);
+    return { ...fallback, download_origin: deliveryOriginFor(fallback.download_origin, defaults.download_origin, sandboxRegistryRef) };
+  }
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1969,7 +1989,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined): G
     terminal_reject_list_limit: posInt("terminal_reject_list_limit", 1, 1000),
     link_key_env: validLinkKeyEnv ? linkKeyEnv : defaults.link_key_env,
     link_key_id: validLinkKeyId ? linkKeyId : defaults.link_key_id,
-    download_origin: validDownloadOrigin ? downloadOrigin : defaults.download_origin,
+    download_origin: deliveryOriginFor(validDownloadOrigin ? downloadOrigin : defaults.download_origin, defaults.download_origin, sandboxRegistryRef),
     stored_message_since: validStoredSince ? storedSince : defaults.stored_message_since,
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
@@ -3128,6 +3148,69 @@ function overlayDescriptor(
 
 // Every registry fault goes through the one fault reporter: console always, Sentry when the host initialises it.
 // Only web/ initialises Sentry, so the CLI scripts that import this registry report to the console only (see src/infrastructure/fault_reporter.ts).
+/**
+ * The buyer link origin for this deployment (audit H7, 2026-12-19). Env DELIVERY_DOWNLOAD_ORIGIN wins over the settings value,
+ * so the separate sandbox deployment can point download and thank-you links at its own host without its own global.json. A
+ * sandbox deployment (one that names a sandbox database, PAYMENTS_SANDBOX_DATABASE_REF) that would still send buyers the live
+ * origin is reported as an error: its links would open the live project, which has no record of a sandbox sale.
+ */
+function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxRegistryRef = ""): string {
+  let origin = fromSettings;
+  const fromEnv = process.env.DELIVERY_DOWNLOAD_ORIGIN?.trim();
+  if (fromEnv) {
+    const host = httpsOriginHost(fromEnv);
+    if (host !== null) origin = `https://${host}`;
+    else registryFault("DELIVERY_DOWNLOAD_ORIGIN is not an https origin with a valid host only — ignored", "error", "delivery_origin_env_invalid");
+  }
+  // The same sandbox ref resolveBookingSwitches reads: the env var first, then payments.sandbox_database_ref.
+  const envRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim();
+  const sandboxRef = envRef !== "" ? envRef : sandboxRegistryRef.trim();
+  if (sandboxRef !== "" && isLiveBuyerHost(httpsOriginHost(origin))) {
+    registryFault(
+      `a sandbox deployment sends buyers the live download origin ${liveDefault}; set DELIVERY_DOWNLOAD_ORIGIN to this deployment's own host`,
+      "error",
+      "delivery_origin_live_on_sandbox",
+    );
+  }
+  return origin;
+}
+
+/**
+ * The origin for a link a buyer receives (download email, thank-you return), or null when this deployment must not send one.
+ * A deployment running on its registered sandbox database (sandboxDatabaseMatches) sends only the origin named by its own
+ * DELIVERY_DOWNLOAD_ORIGIN, and never the live host: the live project has no record of a sandbox sale. The settings value is not
+ * trusted there, because it can be the live one under any name. The condition is the database in use, not the sandbox ref alone, so
+ * a stray ref on the live project never stops live delivery. It refuses the link and not the registry load, because a throw at
+ * import would take down every page of the deployment over one missing variable.
+ */
+export function buyerLinkOrigin(): string | null {
+  if (!onSandboxDatabase()) return GLOBAL.delivery.download_origin;
+  const host = httpsOriginHost((process.env.DELIVERY_DOWNLOAD_ORIGIN ?? "").trim());
+  return host === null || isLiveBuyerHost(host) ? null : `https://${host}`;
+}
+
+/** True when this deployment runs on its registered sandbox database (env ref first, then the settings ref). */
+export function onSandboxDatabase(): boolean {
+  const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
+  return sandboxDatabaseMatches(sandboxRef.toLowerCase());
+}
+
+/** The live buyer host, with or without www (both serve the live site). */
+function isLiveBuyerHost(host: string | null): boolean {
+  return host !== null && host.replace(/^www\./, "") === httpsOriginHost(DEFAULT_GLOBAL.delivery.download_origin);
+}
+
+/** The lowercased host of an https origin with no path, port, query or credentials, when every DNS label is valid; else null. */
+function httpsOriginHost(raw: string): string | null {
+  // Scheme and host are case-insensitive (RFC 3986 section 3.1 and 3.2.2), so HTTPS://EXPANPRESS.COM is still the live host.
+  if (!/^https:\/\/[a-z0-9.-]+\/?$/i.test(raw)) return null;
+  // A trailing dot is the same host (the DNS root), so it is dropped before the comparison.
+  const host = raw.replace(/^https:\/\//i, "").replace(/\/$/, "").replace(/\.$/, "").toLowerCase();
+  const label = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+  const labels = host.split(".");
+  return host.length <= 253 && labels.length >= 2 && labels.every((l) => label.test(l)) ? host : null;
+}
+
 function registryFault(message: string, level: "error" | "warning", path: string, provider?: string): void {
   reportPaymentFault(new Error(message), {
     area: "settings_registry.providers",

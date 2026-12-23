@@ -130,6 +130,23 @@ describe.each(LOADERS)("%s", (_name, load, section) => {
   });
 });
 
+describe("the delivery env override still applies when the delivery section is malformed (audit H7)", () => {
+  it.each(SCALARS)("takes DELIVERY_DOWNLOAD_ORIGIN for %s, and reports the section", (_label, value) => {
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "https://hex-pay-sandbox.vercel.app");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(loadDeliverySection(value as never).download_origin).toBe("https://hex-pay-sandbox.vercel.app");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("section delivery is not an object"));
+  });
+
+  it("still reports a sandbox deployment that would send the live origin", () => {
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    loadDeliverySection("bad" as never, "wmagphohfsbjolssqctf");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("sandbox deployment sends buyers the live download origin"));
+  });
+});
+
 describe("env overrides still apply when the admin section is a scalar", () => {
   it("reads ADMIN_USER_IDS from the env, and reports the scalar section", () => {
     process.env.ADMIN_USER_IDS = "11111111-1111-4111-8111-111111111111";
