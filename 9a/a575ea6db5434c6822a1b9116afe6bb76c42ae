@@ -1,0 +1,25 @@
+.github/workflows/commit-guard.yml
+  s_39358bebae2990::t_2046d23a83e1b0 71-72,74-76
+scripts/__tests__/test_commit_guard.py
+  s_39358bebae2990::t_59bb1e93499225 251-255,352-379,383-390,399-400,419-427
+scripts/commit_guard.py
+  s_39358bebae2990::t_e3f5d1c1b39491 18-19,21-23,41,209-221,226-227,229,240-244,292-300,353,366
+scripts/jev.py
+  s_39358bebae2990::t_ac0b5220a6b18a 80-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9aa575ea6db5434c6822a1b9116afe6bb76c42ae",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
