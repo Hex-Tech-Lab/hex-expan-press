@@ -6,6 +6,8 @@
  * the provider retry contract. Classification now runs on this class;
  * messages are for humans only.
  */
+
+import type { SettledRefund } from "../payments/payments.port.ts";
 export class WebhookValidationError extends Error {
   /**
    * Whether the SENDER was cryptographically verified before this error was
@@ -23,7 +25,7 @@ export class WebhookValidationError extends Error {
   alreadyReported?: boolean;
 
   /** A verified, settled refund behind this refusal: the route ends the buyer's download link before it answers. */
-  refund?: { saleId: string; refunded?: { amount: number; currency: string } };
+  refund?: SettledRefund;
 
   constructor(
     message: string,
