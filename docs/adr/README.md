@@ -19,3 +19,4 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0063](0063-r2-sync-freshness-contract.md) | R2 sync freshness and overwrite contract (source-ETag marker, conditional writes) |
 | [0064](0064-remove-immutable-cover-cache.md) | Remove the immutable cover cache rule (reinstatement conditions recorded) |
 | [0078](0078-sandbox-live-separation-by-credential.md) | Sandbox and live separation by provider credential and database |
+| [0102](0102-vercel-deploys-only-main.md) | Vercel deploys only main; previews are made by hand |
