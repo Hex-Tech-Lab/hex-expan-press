@@ -1,4 +1,5 @@
 import { reportPaymentFault } from "./fault_reporter.ts";
+import { markSaleRefunded } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
 /** What a verified refund returned: "full" when the ledger already checked it, or the provider's own amount. Absent when it sent none. */
@@ -50,8 +51,7 @@ async function soldByAnotherProvider(sb: Admin, notice: RefundNotice, signal: Ab
 }
 
 /**
- * Ends every active download link of a fully refunded sale by setting its expiry to now, which the download route already
- * enforces. Repeating it is harmless. A partial refund leaves the link working. A refund that cannot be compared with the sale,
+ * Marks a fully refunded sale, so no link can be issued or used from now on, and ends its active links by setting their expiry to now. Repeating it is harmless. A partial refund leaves the link working. A refund that cannot be compared with the sale,
  * or a sale id shared by two providers, also leaves it working and is reported, because a person must decide.
  * Throws on any database fault, so the webhook answers 503 and the provider sends the notice again.
  */
@@ -70,6 +70,9 @@ export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSig
   if (full === null) return undecided("amount_unverified");
   if (!full) return "partial_refund";
   if (await soldByAnotherProvider(sb, notice, signal)) return undecided("ambiguous_sale");
+  // The mark goes first. Delivery inserts its link and then looks for the mark, so whichever runs second sees the other's row,
+  // and the download route checks the mark again when a link is used.
+  await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
   const now = new Date().toISOString();
   const { data, error } = await sb
     .from("download_events")

@@ -31,6 +31,8 @@ function chain(result: () => unknown): Chain {
 }
 
 const fakeSb = vi.hoisted(() => ({ from: vi.fn(), storage: { from: vi.fn() } }));
+const saleIsRefunded = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
+vi.mock("../../payments/src/refund_mark", () => ({ saleIsRefunded, markSaleRefunded: vi.fn() }));
 vi.mock("../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => fakeSb),
 }));

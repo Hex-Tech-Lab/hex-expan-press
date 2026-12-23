@@ -8,7 +8,7 @@ vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault }));
 import { isFullRefund, revokeDownloadLinks } from "../src/link_revocation.ts";
 
 type Row = Record<string, unknown>;
-type Tables = { download_events: Row[]; payment_sale_snapshots: Row[]; orders: Row[] };
+type Tables = { download_events: Row[]; payment_sale_snapshots: Row[]; orders: Row[]; audit_log: Row[] };
 
 /** In-memory tables that apply the filters the module sends. `failing` names a table whose query returns an error. */
 function fakeDb(tables: Tables, failing?: keyof Tables) {
@@ -27,6 +27,7 @@ function fakeDb(tables: Tables, failing?: keyof Tables) {
         limit: () => q,
         abortSignal: () => q,
         update: (p: Row) => ((patch = p), q),
+        upsert: (r: Row) => (table === failing || tables[table].push(r), q),
         eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
         neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
         gt: (k: string, v: string) => (filters.push((r) => String(r[k]) > v), q),
@@ -46,7 +47,7 @@ const PAST = "2020-01-01T00:00:00.000Z";
 const link = (over: Row = {}): Row => ({ id: 1, sale_id: "pay_1", event_type: "link_issued", expires_at: FUTURE, ...over });
 // A 9.00 USD book with 1.26 USD tax. The buyer paid 9.50 EUR in all.
 const PAID = { provider: "whop", sale_id: "pay_1", total_usd: "10.26", presentment_currency: "EUR", presentment_total: "9.500" };
-const tables = (links: Row[], over: Partial<Tables> = {}): Tables => ({ download_events: links, payment_sale_snapshots: [PAID], orders: [{ provider: "whop", sale_id: "pay_1" }], ...over });
+const tables = (links: Row[], over: Partial<Tables> = {}): Tables => ({ download_events: links, payment_sale_snapshots: [PAID], orders: [{ provider: "whop", sale_id: "pay_1" }], audit_log: [], ...over });
 const NOTICE = { providerName: "whop", saleId: "pay_1" };
 const usd = (amount: number) => ({ amount, currency: "usd" });
 const active = (r: Row) => Date.parse(String(r.expires_at)) > Date.now();
@@ -74,8 +75,11 @@ describe("revokeDownloadLinks", () => {
     ["an amount the ledger already checked", "full" as const, "revoked"],
   ])("refund of %s", async (_name, refunded, want) => {
     const links = [link()];
-    fakeDb(tables(links));
+    const db = tables(links);
+    fakeDb(db);
     expect(await revokeDownloadLinks({ ...NOTICE, refunded })).toBe(want);
+    // Only a full refund marks the sale: a partial or unclear one must leave later downloads working.
+    expect(db.audit_log).toHaveLength(want === "revoked" ? 1 : 0);
     expect(active(links[0])).toBe(want !== "revoked");
     // A link kept because nothing could be compared needs a person, so it is reported. A partial refund is normal.
     expect(reportPaymentFault).toHaveBeenCalledTimes(want === "amount_unverified" ? 1 : 0);
@@ -91,7 +95,7 @@ describe("revokeDownloadLinks", () => {
     expect(reportPaymentFault).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["payment_sale_snapshots", "orders", "download_events"] as const)("throws when %s cannot be read or written, so the provider retries", async (table) => {
+  it.each(["payment_sale_snapshots", "orders", "audit_log", "download_events"] as const)("throws when %s cannot be read or written, so the provider retries", async (table) => {
     fakeDb(tables([link()]), table);
     await expect(revokeDownloadLinks({ ...NOTICE, refunded: usd(10.26) })).rejects.toThrow("down");
   });

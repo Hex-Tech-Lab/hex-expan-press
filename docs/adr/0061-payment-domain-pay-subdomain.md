@@ -90,9 +90,9 @@ Decision 3 asks for a merchant-of-record line. Whop's Seller Terms (14 July 2026
 
 8. Nothing is hard-coded (founder, 2026-12-23). The seller name (`storefront.seller_name`), refund days (`delivery.refund_window_days`) and link days (`delivery.link_ttl_days`) are settings. `scripts/sync_legal_settings.ts` writes them into the legal pages at each web build. Who sells on a rail is the provider's `seller_role`.
 9. The format shown to the buyer comes from the release file: PDF, EPUB, audiobook or bundle (`storefront.format_labels`).
-10. A full refund ends the download link (`payments/src/link_revocation.ts`).
+10. A full refund ends the download link and blocks any later one for that sale (`payments/src/link_revocation.ts`, `payments/src/refund_mark.ts`).
 
-**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, the online withdrawal function, and legal review of these pages.
+**Open items for EU and UK buyers:** trader name and address disclosure, the online withdrawal function, and legal review of these pages. They do not block KYC and do not restrict where we sell (decision 5). They are legal duties to close early, and the owner accepted selling before they are closed by keeping the country check off.
 
 ## Sources
 

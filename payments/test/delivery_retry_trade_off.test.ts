@@ -108,6 +108,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         }),
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async (_provider: string, saleId: string) => confirmed.has(saleId)),
         confirmDelivery: vi.fn(async ({ saleId }: { provider: string; saleId: string }) => {
           confirmed.add(saleId);
@@ -166,6 +167,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
           throw new Error("link release failed");
         }),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async (_provider: string, saleId: string) => confirmed.has(saleId)),
         confirmDelivery: vi.fn(async ({ saleId }: { provider: string; saleId: string }) => {
           confirmed.add(saleId);
@@ -223,6 +225,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         }),
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async () => false),
         confirmDelivery: vi.fn(async () => undefined),
         ...sendGuardHandlers(),
@@ -249,6 +252,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         recordLinkIssued: vi.fn(async () => false), // persistent collision
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async () => false),
         confirmDelivery: vi.fn(async () => undefined),
         ...sendGuardHandlers(),
@@ -276,6 +280,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         }),
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async () => confirmed),
         confirmDelivery: vi.fn(async () => undefined),
         ...sendGuardHandlers(),
@@ -310,6 +315,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         }),
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async () => confirmed),
         confirmDelivery: vi.fn(async () => undefined),
         ...guard,
@@ -354,6 +360,7 @@ describe("retry after ambiguous vs definite send failures (Option A single-send 
         releaseLinkIssued: vi.fn(async () => undefined),
         linkStillIssued: vi.fn(async () => true),
         // False on pre-loop and all 3 in-loop checks; true only on the post-loop !linkInserted check.
+        saleRefunded: async () => false,
         deliveryConfirmed: vi.fn(async () => ++confirmedCalls === 5),
         confirmDelivery: vi.fn(async () => undefined),
         ...guard,

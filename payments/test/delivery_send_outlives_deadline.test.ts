@@ -23,6 +23,7 @@ function fakeDb() {
     recordLinkIssued: vi.fn(async () => true),
     releaseLinkIssued: vi.fn(async () => undefined),
     linkStillIssued: vi.fn(async () => true),
+    saleRefunded: async () => false,
     deliveryConfirmed: vi.fn(async () => false),
     confirmDelivery: vi.fn(async () => undefined),
     assertSendFence: vi.fn(async () => undefined),
