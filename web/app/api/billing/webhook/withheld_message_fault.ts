@@ -25,7 +25,7 @@ function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
+  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split(/\r?\n/).filter((line) => /^\s+at /.test(line)) : [];
   copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
   return copy;
 }
