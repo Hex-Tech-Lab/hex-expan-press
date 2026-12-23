@@ -65,6 +65,7 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   const { testRouting } = await import("./support/test_routing");
   return {
     ...actual,
@@ -80,7 +81,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       if (testRouting.provider !== name) return real;
       if (registryOverride.providerMode === null) return undefined;
       const mode = registryOverride.providerMode ?? "live";
-      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
+      return providerInMode(name, real, mode);
     },
     GLOBAL: new Proxy(actual.GLOBAL, {
       get(target, prop, receiver) {
@@ -456,6 +457,7 @@ describe("billing/checkout wave85 sandbox + raw-URL fail-closed", () => {
     vi.stubEnv("VERCEL_ENV", undefined as unknown as string);
     vi.stubEnv("NODE_ENV", "test");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,
@@ -1425,6 +1427,7 @@ describe("billing/checkout launch state + complete consent history (Sprint 17)",
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("NODE_ENV", "production");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = withMode("sandbox");
     const modeRes = await GET(request());
     expect(modeRes.status).toBe(500);
@@ -2567,6 +2570,7 @@ describe("billing/checkout F-03 test/stage/path-based sandbox guard & F-06 US-on
   it("allows a /test/ sandbox rail on a sandbox product in preview when sandbox_checkout_enabled is true", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     registryOverride.sandboxCheckoutEnabled = true;
+    registryOverride.providerMode = "sandbox";
     adminModule.mockAdminClient = gateAdminClient(
       { data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: PRICE_USD, checkout_mode: "sandbox", creators: { handle: "duane" } }, error: null },
       undefined,

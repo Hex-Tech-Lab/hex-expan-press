@@ -33,11 +33,12 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      return name === "whop" && real ? { ...real, provider_mode: "live" } : real;
+      return name === "whop" ? providerInMode(name, real, "live") : real;
     },
   };
 });
