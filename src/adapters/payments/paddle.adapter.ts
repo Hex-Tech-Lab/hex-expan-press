@@ -29,6 +29,7 @@ import { z } from "zod";
 import crypto from "crypto";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { credentialMode } from "../../../payments/src/credential_mode.ts";
+import { getSecret } from "../../../payments/src/webhook_core.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
@@ -126,7 +127,7 @@ export class PaddleAdapter implements PaymentProviderPort {
     options?: { deadlineAt?: number },
   ): Promise<WebhookParseResult> {
     const secretEnv = paymentProviderSetting(this.providerName)?.secret_env ?? "PADDLE_WEBHOOK_SECRET";
-    const secret = process.env[secretEnv];
+    const secret = getSecret(this.providerName);
     if (!secret) return { isValid: false, error: `${secretEnv} not configured`, httpStatus: 500 };
 
     const serverEnv = paddleServerEnvironment();

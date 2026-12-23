@@ -8,6 +8,7 @@ import { z } from "zod";
 import { constructWebhookEvent, WebhookVerificationError } from "creem/webhooks";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
 import { credentialMode, refuseModeConflict } from "../../../payments/src/credential_mode.ts";
+import { getSecret } from "../../../payments/src/webhook_core.ts";
 import { GLOBAL, paymentProviderSetting, readProviderField } from "../../../payments/src/settings_registry.ts";
 import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent } from "../../domain/payments/payments.port.ts";
 import { parseBuyerConsent } from "./buyer_consent.ts";
@@ -73,7 +74,7 @@ export class CreemAdapter implements PaymentProviderPort {
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
     const secretEnv = paymentProviderSetting(this.providerName)?.secret_env ?? "CREEM_WEBHOOK_SECRET";
-    const secret = process.env[secretEnv];
+    const secret = getSecret(this.providerName);
     if (!secret) return { isValid: false, error: `${secretEnv} not configured`, httpStatus: 500 };
     const mode = credentialMode(secretEnv);
 
