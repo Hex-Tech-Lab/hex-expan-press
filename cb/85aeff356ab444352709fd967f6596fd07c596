@@ -1,0 +1,377 @@
+.gitignore
+  s_39358bebae2990::t_d92d4f2469112a 103-105
+.qa-intel/baseline.json
+  s_39358bebae2990::t_cc9df6f4edc0cd 2880-2998
+docs/adr/0061-payment-domain-pay-subdomain.md
+  s_39358bebae2990::t_46f9680e8e7030 7,31-67
+docs/adr/0062-payment-rail-launch-switch.md
+  s_39358bebae2990::t_8e7f600bd4dd41 14-16,18
+docs/adr/0069-webhook-per-provider-endpoint.md
+  s_39358bebae2990::t_dd39d210e7e031 1-54
+docs/adr/0078-sandbox-live-separation-by-credential.md
+  s_39358bebae2990::t_7740a0dfd25b36 1,3-6,8,10,12,14-18,20-22,24,26-32,34,36-40,42,44-47
+docs/adr/README.md
+  s_39358bebae2990::t_15798cbea604df 17,21
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_18188f1c909adc 261,565,572,576,995-1056
+docs/handover/PR2_BODY_NOTES.md
+  s_39358bebae2990::t_fee181ef66e2ce 1-52
+docs/handover/PR2_DEPLOY_PRECONDITIONS.md
+  s_39358bebae2990::t_a2059743ab3fc4 1-51
+docs/qa-intel/PLAN_B_STATUS.md
+  s_39358bebae2990::t_ac2b5caa8b1824 21
+docs/specs/payment-environment-switches.md
+  s_39358bebae2990::t_4c8e8c185911a4 1-82
+docs/specs/payment-routing-phase1.html
+  s_39358bebae2990::t_e743827479c168 1-125
+docs/specs/payment-routing-phase1.md
+  s_39358bebae2990::t_dcf1d247329acd 1-139
+docs/specs/whop-webhook-connector.md
+  s_39358bebae2990::t_f933e4aeb9406b 1-54
+docs/testing/pairwise/billing_consent_checkout.coverage.html
+  s_39358bebae2990::t_728ec9b092272c 7,106,170,172-173,179,185-190,192,194-199,202,204-220,223,231,238,244,247-248,251-254,259,263,266-267,270-272,278-279,282,286,288,290,294,297-298,301,303,305,307,309-314,316,320,323-324,327-328,330-333,335-336,339,341-342,344-351,354-355,358,360-367,369-370,372-374,377,379-381,383-386,389-390,392-393,396,398-400,404,406,408,410-412,415,418-419,423-425,427,429-431,434,436,438,440,442-444,447-450,453,456-457,461,463-465,468,470,472-473,476,478,480-482,484-485,487-507,510,512,518,522-523,525-526,529,531,533,535,537,539-541,543-545,548,550-552,554-564,567,569-571,573,575,577,579,581-583,586,588,592,594-595,598-602,605,608-609,613-615,618-621,624,626-628,630,632,635-640,643,645-646,649-653,658-659,662,664-666,670-672,674,677,681,683-685,687-691,693,695-697,700,703-704,707-710,714-715,719,721-723,725,727-729,732-734,738,740-742,744-746,748,752-754,757,759-760,764-766,772,776,778,780,783-788,790-792,795,798,801-805,807,810-811,814,816-818,821-823,825-826,828-830,833,835-837,839-843,847-848,852,855-856,858-862,864,866-868,871,874-875,877-879,881,883,886-887,890,892,894,897-900,902,904-906,909,912,914,916-921,923-925,928,930-931,934,936-938,940-941,943-944,947,951,953,955-956,958-959,962-963,966,968-969,972,974-975,977,979,981,985,987-989,993-996,998-1001,1004,1006,1008,1011-1015,1017-1019,1023,1026,1028,1031-1033,1035-1039,1042,1044-1045,1047-1065,1068-1071,1075-1078,1080-1082,1088-1126,1132-1135,1137-1138,1140,1143,1145,1148-1166,1168-1187,1189-1192,1198,1220-1224
+docs/testing/pairwise/billing_consent_checkout.coverage.md
+  s_39358bebae2990::t_0b231c34f7725b 1,4,7-8,10,12-13,17-68,72,80-81
+docs/testing/pairwise/billing_consent_checkout.model.txt
+  s_39358bebae2990::t_b9355b40355ba4 3-4,12-13,16-17,22,28,32,41-42,47-54
+docs/testing/pairwise/billing_consent_checkout.rows.tsv
+  s_39358bebae2990::t_bcfe99f9a21890 1-51
+package.json
+  s_39358bebae2990::t_435ba4809cbcef 44,47,52-53,62
+payments/config/routing.ts
+  s_39358bebae2990::t_b3ffa5f42eff6d 1-12,14,16-25,27,29-31,34-50,52-61
+payments/src/checkout_routes.ts
+  s_39358bebae2990::t_2c5cfe2635648f 1-123
+payments/src/fault_reporter.ts
+  s_39358bebae2990::t_a1bda94b93c6ae 1-6
+payments/src/provider.ts
+  s_39358bebae2990::t_bc8a05bc5652d5 35-37,62-66,99-119
+payments/src/sale_snapshot.ts
+  s_39358bebae2990::t_f4939d952c1009 1-272
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_16183d9673c38f 4-7,10-11,21-67,72-73,77,79-80,87,90-98,112-121,208-219,242-248,255-269,271-273,645-648,657-658,661,663,1025-1032,1040-1041,1060-1061,1079-1080,1092-1099,1104,1153-1156,1165-1166,1194-1195,1203-1223,1235,1246-1249,1257-1259,1263-1264,1266,1270-1274,1368,1376,1381,1386,1391,1397,1408-1412,1427,1432,1437,1442,1468,1515,1557-1558,1580-1581,1604,1621-1624,1626-1627,1635-1638,1729-1731,1765,1797,1799,1812-1813,1819-1820,1823-1824,1828-1829,1923,1936,1949,1959,1963,1973,1978,1982,1986,2089,2097,2105,2112,2119,2132,2151,2179,2319,2459,2508-2649,2666,2669-2670,2763-2765,2790-2833,2904-2905,2964,2969-2978,2982-2985,2987-2988,2993-2994,3003-3177,3179,3182-3185,3188,3193,3196,3202,3253,3383,3479
+payments/src/webhook_budget.ts
+  s_39358bebae2990::t_9f97294ac5b8eb 37-52,59-65
+payments/test/book_preview_settings.test.ts
+  s_39358bebae2990::t_702f0627b725d6 42-53,525-533,541-542
+payments/test/booking_switches.test.ts
+  s_39358bebae2990::t_06bba64dce477d 1-272
+payments/test/checkout_routes.test.ts
+  s_39358bebae2990::t_f6504b32f29196 1-138
+payments/test/checkout_routes_drop.test.ts
+  s_39358bebae2990::t_51c5fa6d6109d9 1-71
+payments/test/delivery_send_outlives_deadline.test.ts
+  s_39358bebae2990::t_af683685f1c638 1,7-9,13-15,91-92,96-99,104-107,114,128-131,135-137,145
+payments/test/delivery_single_send_and_fence.test.ts
+  s_39358bebae2990::t_b1b3af7f1b2bdc 330
+payments/test/fault_reporter.test.ts
+  s_39358bebae2990::t_190e84a3819d22 1-163
+payments/test/global_fixture.test.ts
+  s_39358bebae2990::t_4ae31792d39b08 1-22
+payments/test/provider_launch_switch.test.ts
+  s_39358bebae2990::t_9433fe884b285b 3-4,7-24,32-33,40,43
+payments/test/providers_fixture.test.ts
+  s_39358bebae2990::t_41952e53ed3b4d 1-34
+payments/test/providers_loader.test.ts
+  s_39358bebae2990::t_f6fb4562c8376e 1-5,8-10,18-31,34-39,41-45,52-110,112-113,115-116,118-124,133-136,138-142,164,166-167,172,175,178-181,184,187-192,195-196,206,210,213-449,460-1086
+payments/test/rate4.test.ts
+  s_39358bebae2990::t_f78ba0284b383d 1-18
+payments/test/sale_snapshot.test.ts
+  s_39358bebae2990::t_e29c7d9c9844c1 1-565
+payments/test/sample_listing_prod_sql.test.ts
+  s_39358bebae2990::t_44569f890e10ab 73
+payments/test/settings_admin.test.ts
+  s_39358bebae2990::t_4515626485798e 40-43
+payments/test/settings_fallback_report.test.ts
+  s_39358bebae2990::t_3be7cd9467a0f0 1-85
+payments/test/settings_registry_runtime.test.ts
+  s_39358bebae2990::t_ad4c03acab9601 6,115-144,330-344,419,423-427
+payments/test/wave1_budget_lock_rails.test.ts
+  s_39358bebae2990::t_ee0cf57ef93158 25-29
+payments/test/webhook_alias_provider_scope.test.ts
+  s_39358bebae2990::t_58433658870301 29-33
+payments/test/webhook_budget.test.ts
+  s_39358bebae2990::t_2fb78fad437157 179-215
+payments/test/webhook_budget_signal.test.ts
+  s_39358bebae2990::t_7e5cac1915a7c6 1-30
+payments/test/webhook_resolve_provider_mode.test.ts
+  s_39358bebae2990::t_c402f6c0b51c1c 8-12
+pnpm-lock.yaml
+  s_39358bebae2990::t_64b7102939b55c 108-116,121-123,130-132,138,146-147,149-150,166,170-172,184,243-244,1091,2867-2870,3055-3056,3058-3059,3763,4974-4975,5275-5276,5279-5280,5283-5284,5537,5543,5548-5549,6152,6156,6165,6175-6176,6182-6183,6918,7258,7261,7288,7295,7297,7312,7317,7329,7332,7343,7346-7348,7361,7364,7373,7377,7413,7416,7425,7428-7429,7451,7454,7463,7466,7475,7478,7484,7486,7503,7511,7559,7562,7573,7577,7611,7613,7680-7683,7861,7865,7877,7882,7952,8004,8006,8008,8032,8071,8075,8472-8473,8618,8620-8621,8626,8629,8634,8639,8650-8652,8709,8711,8908,8911,9148,9352,9397,9401,9751,9757,9942,9944,9977,9981,9983,10005,10007,10023,10028,10136,10484,10486,10488,10535,10537,10544-10547,10549-10550,10552-10555,10559-10560,10569,10573,10765,10767,10769,10771,10775
+pnpm-workspace.yaml
+  s_39358bebae2990::t_f147384bd685b3 3-11
+scripts/__tests__/test_commit_guard.py
+  s_39358bebae2990::t_8782887f256e44 212-338
+scripts/__tests__/whop-sandbox-setup.test.ts
+  s_39358bebae2990::t_fbed48486e4222 1-150
+scripts/commit_guard_moved_fingerprints.txt
+  s_39358bebae2990::t_31900eae1c776c 1-161
+scripts/ops/__tests__/payment_sale_snapshots_hardening.test.ts
+  s_39358bebae2990::t_f88360d04f470c 1-84
+scripts/qa-intel/engine/__tests__/quality-error-rules.test.ts
+  s_39358bebae2990::t_e1328a575157c3 188-198
+scripts/qa-intel/engine/__tests__/schema-refine-required.test.ts
+  s_39358bebae2990::t_1679edcb987164 1-447
+scripts/qa-intel/engine/__tests__/zod-absent-input-runtime.test.ts
+  s_39358bebae2990::t_1343a8451dc271 1-197
+scripts/qa-intel/engine/rules/architecture.ts
+  s_39358bebae2990::t_51aabc683f141d 198-201,222-453,458,460,462-463,476-503
+scripts/qa-intel/engine/rules/quality.ts
+  s_39358bebae2990::t_2464c0a55f332c 368-371
+scripts/set-whop-sandbox-keys.sh
+  s_39358bebae2990::t_32f7bb0f954fbb 1-64
+scripts/whop-sandbox-setup.ts
+  s_39358bebae2990::t_47e6bbcab286a7 1-277
+src/adapters/esign/__tests__/esign.factory.test.ts
+  s_39358bebae2990::t_15efc67d816c98 2-3,8-12,60-94,97,119-183,186,206,209-221,223,240-296,313-319,335,338-340,343-347
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_39358bebae2990::t_34554e4bde2cc1 17,791-1026
+src/adapters/esign/esign.factory.ts
+  s_39358bebae2990::t_a9843299357ff9 3,5-6,10-43,51-53,70-108,112-127,143-145,162-171
+src/adapters/esign/firma.adapter.ts
+  s_39358bebae2990::t_894a8a58bfe4cf 10,130-133,166,314,401,545-576,579-580,586-591
+src/adapters/payments/__tests__/creem.adapter.test.ts
+  s_39358bebae2990::t_18854421e10d56 6-12
+src/adapters/payments/__tests__/paddle.adapter.test.ts
+  s_39358bebae2990::t_6a1bc245d4e9ea 207-209,307,310,315-316
+src/adapters/payments/__tests__/polar.adapter.test.ts
+  s_39358bebae2990::t_5422870b63d626 7-12,15,217-266
+src/adapters/payments/__tests__/polar_routing_whop.test.ts
+  s_39358bebae2990::t_84ce215a223880 1-66
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_39358bebae2990::t_1581a46c31e243 1-968
+src/adapters/payments/__tests__/whop_checkout.test.ts
+  s_39358bebae2990::t_48292d6cc90676 1-164
+src/adapters/payments/__tests__/whop_webhook.pairwise.rows.txt
+  s_39358bebae2990::t_bcd82ef5a1ce7b 1-26
+src/adapters/payments/__tests__/whop_webhook.pairwise.test.ts
+  s_39358bebae2990::t_c3400f8275bf3b 1-145
+src/adapters/payments/__tests__/whop_webhook.pict
+  s_39358bebae2990::t_3bb3e553092a09 1-13
+src/adapters/payments/legacy.adapter.ts
+  s_39358bebae2990::t_33b79bf6373f66 52-57
+src/adapters/payments/paddle.adapter.ts
+  s_39358bebae2990::t_6c7e4cfbf3c2f8 103-104,106,131
+src/adapters/payments/polar.adapter.ts
+  s_39358bebae2990::t_42782de98c4974 21,81-95,99-105,152-170,218-219,222-232
+src/adapters/payments/whop.adapter.ts
+  s_39358bebae2990::t_af1074e50af5d0 1-765
+src/adapters/payments/whop_checkout.ts
+  s_39358bebae2990::t_10909e82a8eeb6 1-205
+src/adapters/settings/__tests__/env_settings.adapter.test.ts
+  s_39358bebae2990::t_3f2020d56bb6af 1,3,5-6,8,11-13,15-19,22-24,26-27,30-31,33-41
+src/adapters/settings/env_settings.adapter.ts
+  s_39358bebae2990::t_ba513b47bddcbc 2,4,7-10,14-15,17-20
+src/config/esign.ts
+  s_39358bebae2990::t_8d1a054c67bed6 1-24
+src/domain/payments/payments.port.ts
+  s_39358bebae2990::t_ee6dae2acf330e 132-142,239-240
+src/domain/settings/settings.port.ts
+  s_39358bebae2990::t_353ab897b222ae 1,4,8-9,15-16,19
+src/domain/webhook/webhook_errors.ts
+  s_39358bebae2990::t_4fbea3f2b4c626 19-24,33-45
+src/infrastructure/fault_reporter.ts
+  s_39358bebae2990::t_bce1df32b6f4cc 1-57
+src/infrastructure/matrix_router/__tests__/matrix_router.test.ts
+  s_39358bebae2990::t_b55cbeb89f23ae 311-370
+src/infrastructure/matrix_router/matrix_router.ts
+  s_39358bebae2990::t_628be78577de3b 4,53-65,91-94,143-146,197-200
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_39358bebae2990::t_96ade2a6eb2a5d 11,437-438,457
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_39358bebae2990::t_40198867acf378 7,13-16,31-45,273-274,344-426,1959-2020
+src/use_cases/billing/__tests__/sale_snapshot.test.ts
+  s_39358bebae2990::t_00338a59a3c2ee 1-302
+src/use_cases/billing/__tests__/support/booking_switches.ts
+  s_39358bebae2990::t_d993030de79ec2 1-19
+src/use_cases/billing/process_billing_webhook.ts
+  s_39358bebae2990::t_318c1ebba563f7 10,12-13,20-29,246-247,272,276-277,732-736,748-770,778-783,818-844,879-881
+supabase/migrations/20261203153130_payment_sale_snapshots.sql
+  s_39358bebae2990::t_2381d2639f5fc3 1-46
+supabase/migrations/20261204000000_payment_sale_snapshots_hardening.sql
+  s_39358bebae2990::t_985d4a505eb095 1-11,13,15-26
+supabase/migrations/20261213120000_payment_sale_snapshots_minor_units.sql
+  s_39358bebae2990::t_cd6fafd5566008 1-42
+tech-freeze.json
+  s_39358bebae2990::t_664a08a7f81b72 3,6
+tests/fixtures/global.fixture.json
+  s_39358bebae2990::t_f43a54f4bca334 1-3
+tests/fixtures/providers.fixture.json
+  s_39358bebae2990::t_5ae437b99393fa 1-12
+tests/setup/providers.setup.ts
+  s_39358bebae2990::t_b296d417cdfbf4 1-11
+vitest.config.ts
+  s_39358bebae2990::t_180771d0a8d454 19-21,23-24
+web/__tests__/backlink-pay-hosts.test.ts
+  s_39358bebae2990::t_634982e3b0a7e4 1-25
+web/__tests__/checkout-rails.test.ts
+  s_39358bebae2990::t_31f5515f3485b8 147-161
+web/__tests__/consistency_surfaces.pairwise.test.ts
+  s_39358bebae2990::t_9fd81db4caa361 202-203
+web/__tests__/next-config-redirects.test.ts
+  s_39358bebae2990::t_dca2fe219d25bd 3,12-14,18-27,30,35-38,49-83
+web/__tests__/pay_root.pairwise.test.ts
+  s_39358bebae2990::t_f4d126851638b0 11-13
+web/__tests__/proxy-pay-host-confinement.test.ts
+  s_39358bebae2990::t_95c8537669e4ae 7,10-14,111-146
+web/__tests__/proxy-pay-test-host.test.ts
+  s_39358bebae2990::t_2e585296be88b1 1-135
+web/__tests__/proxy.test.ts
+  s_39358bebae2990::t_f09bc35f115dcb 6-9
+web/__tests__/storefront-active-rail-count.test.ts
+  s_39358bebae2990::t_2a6176a25d6602 62,70,77,88,95,103
+web/__tests__/storefront_listing_and_legal.pairwise.test.ts
+  s_39358bebae2990::t_4a0addb315a7e5 18-21
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.oracle.ts
+  s_39358bebae2990::t_892d2fa9a786d2 14,28,32,52-53,89-90,92-93,121,123,132-138
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_39358bebae2990::t_e895ffec34864e 3,5,25,38-39,42-63,66,69-76,79,82-83,103-107,111-113,276-283,322-324,372,377-380,384-400,413,458,493,507-530,540,563,588,611,635,650,660,671-697,700-711,727
+web/app/api/billing/checkout/__tests__/checkout_responses.test.ts
+  s_39358bebae2990::t_b7c609ce770d39 1-57
+web/app/api/billing/checkout/__tests__/consent_carried_by_rail.test.ts
+  s_39358bebae2990::t_a694dcd51d6940 1-26
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_39358bebae2990::t_1e56fdcd9e6817 4,18-41,116,142-143,172-182
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_39358bebae2990::t_211a00359bbc35 4,22-28,30,33-48,56,100,103-104,124-134,190,195-198,367,372-375,397,402,404
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_39358bebae2990::t_534a8b67c0c7c5 6,18-22,25-32,42,57,105,108-109,131,138
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_a230b011fa0d24 8-17,24-27,30-34,37-64,67,71-73,77-83,86-88,91-93,111-124,186-195,197-201,233-234,236,238,253-254,259-270,378,388-400,426,461,487-489,558,576,947-1005,1011,1091,1108,1169-1207,1235-1385,1388-1393,1435,1442,1446,1448,1452,1463,1472-1541,1589,1593,1604,1644,1656,1711,1747,1753,1759,1779,1905,1931-2032,2048,2054,2063,2077,2092,2101,2108,2139,2159,2171,2194,2207,2236-2427,2485,2530,2564,2577,2586-2628,2630,2658,2671
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  s_39358bebae2990::t_e72edcbc048df6 2,42,53,96-97,103,139,144,152,157
+web/app/api/billing/checkout/__tests__/sandbox_origin.test.ts
+  s_39358bebae2990::t_0329a74380a870 1-325
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_39358bebae2990::t_a5891cbf4f4199 6,24,73-75,83,135,140-143,146,151-154
+web/app/api/billing/checkout/__tests__/support/live_switch.ts
+  s_39358bebae2990::t_f4e6451ce09ffc 1-14
+web/app/api/billing/checkout/__tests__/support/test_routing.ts
+  s_39358bebae2990::t_5b048a06cad7b6 1-62
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_39358bebae2990::t_e109bf1a681583 4,19-42,97,107,114-115,131-141,164
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_39358bebae2990::t_f65de9e7ca3355 10,26,29-44,119,146,149-150
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_3a954412ed7197 3,6,8,12,62-63,68-96,99,118-121,124-134,139-150,278-288,290-305
+web/app/api/billing/checkout/consent-carry.ts
+  s_39358bebae2990::t_b2ba09db8e0d45 1-65
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_c16f84d2f8dcd0 4,6-19,26,35-36,39,41-42,46,49,58-59,142-147,156-160,186-190,200-203,205-207,234-235,238-284,290-294,329-334,354-358,360-362,390-411,414,447-455,465-470,475-490,493,498,503,514,518-522,532
+web/app/api/billing/checkout/sandbox-origin.ts
+  s_39358bebae2990::t_7a256770543346 1-92
+web/app/api/billing/webhook/[route]/route.ts
+  s_39358bebae2990::t_e23fa05dc17cd1 1-54
+web/app/api/billing/webhook/__tests__/audit-503.test.ts
+  s_39358bebae2990::t_7c906d7d6d0a5c 29-30
+web/app/api/billing/webhook/__tests__/creem-switched-off.test.ts
+  s_39358bebae2990::t_df0b6dab4fcc39 64,66-67
+web/app/api/billing/webhook/__tests__/endpoint_identity.test.ts
+  s_39358bebae2990::t_d8f3ed0387501b 1-74
+web/app/api/billing/webhook/__tests__/fault_reporting.test.ts
+  s_39358bebae2990::t_d866278208b3d2 1-352
+web/app/api/billing/webhook/__tests__/fungies-refund-dlq.test.ts
+  s_39358bebae2990::t_76654f4e99d548 11-12,40-41,43-44,149
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_39358bebae2990::t_0a48f552beb14f 148,150-154,165,182,186,188,190,248-283
+web/app/api/billing/webhook/__tests__/in-flight.test.ts
+  s_39358bebae2990::t_1e47160ba974ce 6,18-19,24-35,52
+web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts
+  s_39358bebae2990::t_31c5be9b76c3c5 71
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_39358bebae2990::t_a786980d305c43 3,84,87,94-95
+web/app/api/billing/webhook/__tests__/polar-partial-refund.test.ts
+  s_39358bebae2990::t_9606787e612c60 11-12,42-43,45-46,148
+web/app/api/billing/webhook/__tests__/polar-switched-off.test.ts
+  s_39358bebae2990::t_6e5907e8d508ed 6-7,52-54,57-58
+web/app/api/billing/webhook/__tests__/provider_allowlist.test.ts
+  s_39358bebae2990::t_0b57a0dc794475 17-22,143,152,161,170,191
+web/app/api/billing/webhook/__tests__/retry-after-503.test.ts
+  s_39358bebae2990::t_6566178d6336ec 15-16
+web/app/api/billing/webhook/__tests__/route.test.ts
+  s_39358bebae2990::t_4b0b1142544f54 19,22-23,54-65,90,196-200
+web/app/api/billing/webhook/__tests__/signature-status.test.ts
+  s_39358bebae2990::t_2df667cdc4877b 16-17
+web/app/api/billing/webhook/__tests__/single_report.test.ts
+  s_39358bebae2990::t_466de868cda982 1-68
+web/app/api/billing/webhook/__tests__/support/audit_store.ts
+  s_39358bebae2990::t_ab378077f88a96 1-38
+web/app/api/billing/webhook/__tests__/switched_off_manual_review.test.ts
+  s_39358bebae2990::t_951fc651c12322 6-7,9,12-17,62-63,100,112-133
+web/app/api/billing/webhook/__tests__/total-budget.test.ts
+  s_39358bebae2990::t_20e50e74bafe1a 5,97-98
+web/app/api/billing/webhook/__tests__/transient_classification.test.ts
+  s_39358bebae2990::t_4bde1ac0e65bf7 3,51-62,76,81
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_39358bebae2990::t_f85672ff3faab7 5,22-29,98-99,118,150
+web/app/api/billing/webhook/__tests__/verifiers.test.ts
+  s_39358bebae2990::t_7b9214a9446409 9-13,16,19-20
+web/app/api/billing/webhook/__tests__/whop_route_e2e.test.ts
+  s_39358bebae2990::t_f2e1b29ca548fb 1-21,23-62,64-68,72-77,79-91,93-94,96-108,110,112-114,116-159,161-178,180-183,185-193,195-200
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_97fe5f7abe0109 8-14,28-32,38-40,42,68-71,125,127,130-135,160,166-167,178,195,206-222,228-259,278,289-293,297-312,315,317-323,326-331,335-361,372,380,390,397-400,407,415,420,432,434,444-450
+web/app/api/billing/webhook/unknown_route_dedupe.ts
+  s_39358bebae2990::t_bae9da94f5c2ea 1-23
+web/app/api/billing/webhook/verifiers.ts
+  s_39358bebae2990::t_009d863738b38a 4,16-20,26,33-35,43-55,60-78,81-85,88-97,100-130,132-152
+web/app/api/esign/webhook/route.ts
+  s_39358bebae2990::t_3750ff6f32e4b4 7,9,16-21,25-31,45-52,54-85,128-130,151-163,168-183,186-187
+web/app/checkout/[productId]/__tests__/checkout_page_rails.pairwise.test.ts
+  s_39358bebae2990::t_10e9e96a350157 35-39
+web/app/checkout/[productId]/__tests__/page.test.ts
+  s_39358bebae2990::t_45b974b3be7f76 13-17
+web/app/checkout/[productId]/__tests__/page_sandbox_origin.test.ts
+  s_39358bebae2990::t_d50133ed397b89 1-172
+web/app/checkout/[productId]/page.tsx
+  s_39358bebae2990::t_43d9359f58e68d 3,22-24,76-112,123-124,127,211
+web/e2e/consistency-high.spec.ts
+  s_39358bebae2990::t_f4c8be39129f8b 4-7,122-131,137
+web/next.config.ts
+  s_39358bebae2990::t_7a2d3d458e1ee7 5-8,16-21,31-36,58-60,63
+web/package.json
+  s_39358bebae2990::t_9fcaa74295b95d 36
+web/proxy.ts
+  s_39358bebae2990::t_c92f7d3387fdb9 3,5,22,25-26,28,58-61,63,110-112,120,128-140,150
+web/public/assets/backlink.js
+  s_39358bebae2990::t_c740f5210d23e5 4,6-7
+web/src/components/billing/paddle-checkout-button.tsx
+  s_39358bebae2990::t_41342e056f1daa 38
+web/src/lib/__tests__/consents-submit-supersedes-set.sql.test.ts
+  s_39358bebae2990::t_9a11935af65286 104
+web/src/lib/__tests__/esign-webhook.test.ts
+  s_39358bebae2990::t_426da39e7c8d24 43-49,510,515-518,552-553,700-915
+web/src/lib/__tests__/house-title-exemption.test.ts
+  s_39358bebae2990::t_2a4b33e6d79abf 85
+web/src/lib/__tests__/launch-gate-sql-parity.test.ts
+  s_39358bebae2990::t_b6cadc69996c9c 115
+web/src/lib/__tests__/paddle-env.test.ts
+  s_39358bebae2990::t_b05be6c9cb3613 1-2,15,20-23,26-27
+web/src/lib/__tests__/paddle-overlay.test.ts
+  s_39358bebae2990::t_c81bf839219359 27,37
+web/src/lib/checkout-rails.ts
+  s_39358bebae2990::t_8f5bb589add32e 91,93
+web/src/lib/paddle-env.ts
+  s_39358bebae2990::t_e5693ba5c615d4 2-3,12
+web/src/lib/paddle-overlay-server.ts
+  s_39358bebae2990::t_e8967e2dc168ca 22
+web/src/lib/pay-hosts.ts
+  s_39358bebae2990::t_fd3de2f11e6f0d 1-6
+web/src/lib/product-purchasable.ts
+  s_39358bebae2990::t_9ba24be1031096 4-5,9,35-38,42,44-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb85aeff356ab444352709fd967f6596fd07c596",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
