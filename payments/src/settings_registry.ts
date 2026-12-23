@@ -1793,12 +1793,35 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
 }
 
 /** consent: merged over its defaults. evidence_path is nested, so it gets the same guard as the top-level sections: a present
- *  non-object is reported and the default object is kept, and a partial object merges over the default keys. */
+ *  non-object is reported and the default object is kept, and a partial object merges over the default keys. A present value that
+ *  is not usable text is reported and falls back; null counts as absent. */
 export function loadConsentSection(raw: unknown): GlobalSettings["consent"] {
   const defaults = DEFAULT_GLOBAL.consent;
   const consent = sectionOverlay("consent", raw);
   const evidence = sectionOverlay("consent.evidence_path", consent.evidence_path);
-  return { ...defaults, ...consent, evidence_path: { ...defaults.evidence_path, ...evidence } } as GlobalSettings["consent"];
+  const refused: string[] = [];
+  const text = (name: string, value: unknown, fallback: string): string => {
+    if (typeof value === "string" && value.trim().length > 0) return value;
+    if (value !== undefined && value !== null) refused.push(name);
+    return fallback;
+  };
+  const out = {
+    ...defaults,
+    ...consent,
+    text_version: text("consent.text_version", consent.text_version, defaults.text_version),
+    evidence_path: {
+      ...defaults.evidence_path,
+      ...evidence,
+      user_id_pattern: text("consent.evidence_path.user_id_pattern", evidence.user_id_pattern, defaults.evidence_path.user_id_pattern),
+      envelope_id_pattern: text(
+        "consent.evidence_path.envelope_id_pattern",
+        evidence.envelope_id_pattern,
+        defaults.evidence_path.envelope_id_pattern,
+      ),
+    },
+  };
+  if (refused.length > 0) faultFallback("global.json", `${refused.join(", ")} must be non-empty text`);
+  return out;
 }
 
 export function consentTextVersion(): string {

@@ -10,7 +10,6 @@ vi.mock("../src/fault_reporter", async (importOriginal) => {
 import { reportPaymentFault } from "../src/fault_reporter";
 import {
   DEFAULT_GLOBAL,
-  consentEvidencePathRules,
   loadAdminSection,
   loadBookPreviewSection,
   loadBrandingSection,
@@ -364,6 +363,40 @@ describe("consent.evidence_path: a present non-object keeps the default and is r
     const out = loadGlobalFrom({ consent: { evidence_path: { user_id_pattern: "^abc$" } } });
     expect(out.consent.evidence_path).toEqual({ ...DEFAULT_GLOBAL.consent.evidence_path, user_id_pattern: "^abc$" });
     expect(fallbackReports()).toEqual([]);
+  });
+});
+
+describe("consent text values: a present value that is not usable text is reported and falls back", () => {
+  it.each([
+    ["a number", 7],
+    ["an empty string", ""],
+    ["blank text", "  "],
+    ["an object", {}],
+  ])("%s keeps every default and is named in one report", (_label, value) => {
+    const out = loadGlobalFrom({
+      consent: { text_version: value, evidence_path: { user_id_pattern: value, envelope_id_pattern: value } },
+    });
+    expect(out.consent).toEqual(DEFAULT_GLOBAL.consent);
+    expect(fallbackReports()).toHaveLength(1);
+    for (const name of ["consent.text_version", "consent.evidence_path.user_id_pattern", "consent.evidence_path.envelope_id_pattern"]) {
+      expect(fallbackReports()[0].message).toContain(name);
+    }
+  });
+
+  it("null counts as absent: the defaults apply without a report", () => {
+    const out = loadGlobalFrom({ consent: { text_version: null, evidence_path: { user_id_pattern: null } } });
+    expect(out.consent).toEqual(DEFAULT_GLOBAL.consent);
+    expect(fallbackReports()).toEqual([]);
+  });
+
+  it("only the unusable value falls back; the valid ones are kept", () => {
+    const out = loadGlobalFrom({ consent: { text_version: "v9", evidence_path: { user_id_pattern: 5, envelope_id_pattern: "^x$" } } });
+    expect(out.consent).toEqual({
+      text_version: "v9",
+      evidence_path: { user_id_pattern: DEFAULT_GLOBAL.consent.evidence_path.user_id_pattern, envelope_id_pattern: "^x$" },
+    });
+    expect(fallbackReports()).toHaveLength(1);
+    expect(fallbackReports()[0].message).not.toContain("text_version");
   });
 });
 
