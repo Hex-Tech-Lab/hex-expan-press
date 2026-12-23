@@ -1,0 +1,21 @@
+pnpm-lock.yaml
+  s_39358bebae2990::t_cbaa92f50f7903 116,5206-5207,6324,7552,7614,10513
+pnpm-workspace.yaml
+  s_39358bebae2990::t_3969c10ceada5a 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "673361680295b9cd3577a49750d5c11de87a8a85",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
