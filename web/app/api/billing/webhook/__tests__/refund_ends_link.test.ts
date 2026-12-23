@@ -69,5 +69,10 @@ describe("billing webhook: a verified refund ends the download link", () => {
     await post([rail(refusal())], [], JSON.stringify(body));
     const { sale_id, refund_id } = audit.last?.details ?? {};
     expect({ sale_id, refund_id }).toEqual({ refund_id: undefined, ...expected });
+    // What PostgREST stores: supabase-js sends the row through JSON.stringify, so an undefined id is dropped, not written as null.
+    const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
+    const want = expected as { sale_id?: string; refund_id?: string };
+    expect(Object.hasOwn(stored, "sale_id")).toBe(want.sale_id !== undefined);
+    expect(stored.refund_id).toBe(want.refund_id);
   });
 });
