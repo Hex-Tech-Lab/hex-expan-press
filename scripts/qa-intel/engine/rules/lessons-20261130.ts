@@ -133,7 +133,8 @@ function isOptInConjunct(node: Node): boolean {
  * exemption: a text match cannot prove it restricts the scheme. Loopback dev
  * exceptions are recorded in .qa-intel/baseline.json with a reason.
  */
-const OPT_IN_FLAG = /ALLOW_INSECURE|allowInsecure/;
+// The lookbehinds refuse the opposite names, DISALLOW_INSECURE and disallowInsecure.
+const OPT_IN_FLAG = /(?<!DIS)ALLOW_INSECURE|(?<!dis)allowInsecure/;
 
 /**
  * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that

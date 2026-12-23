@@ -19,6 +19,13 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
   });
 
+  test.each(['process.env.DISALLOW_INSECURE === "true"', "opts.disallowInsecure === true", "disallowInsecure"])(
+    "does not exempt the opposite flag: %s",
+    (flag) => {
+      expect(run(HttpSchemeAcceptRule, `if (parsedUrl.protocol === "http:" && ${flag}) { send(secret); }`)).toHaveLength(1);
+    },
+  );
+
   test("does not exempt a bare http: accept just because its body mentions localhost", () => {
     const code = `
       if (parsedUrl.protocol === "http:") {
