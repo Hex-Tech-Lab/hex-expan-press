@@ -16,6 +16,7 @@
  */
 
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead, type ConsentChainRow } from "../../web/src/lib/consent-chain.ts";
+import { saleContactsCaptureOn } from "./settings_registry.ts";
 
 export type ConsentKind = "C1_data_accuracy" | "C2_release_approval" | "C3_revenue_split";
 const CONSENT_KINDS: ConsentKind[] = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
@@ -40,6 +41,38 @@ export const assertLaunchConsents = async (
     blocked("missing consent(s): SUPABASE_URL/SUPABASE_SECRET_KEY not configured");
   }
   const doFetch = fetchImpl ?? fetch;
+  // Launch refusal: SQL launch_block_reason cannot read the settings registry, so this lives in the TS pre-launch gate.
+  if (!saleContactsCaptureOn()) {
+    blocked("buyer contact capture is off (payments.sale_contacts_capture_enabled is false)");
+  }
+  // Probe without selecting any email address so a missing or unreadable table blocks launch clearly.
+  let probeRes: Response;
+  try {
+    probeRes = await doFetch(`${base}/rest/v1/sale_contacts?select=sale_id&limit=1`, {
+      headers: { apikey: key!, Authorization: `Bearer ${key}` },
+    });
+  } catch (e) {
+    return blocked(`sale_contacts table is unreadable: ${(e as Error).message}`);
+  }
+  if (!probeRes.ok) {
+    let rawErr = "";
+    try {
+      rawErr = await probeRes.text();
+    } catch (err) {
+      console.error("[launch_gate] failed to read sale_contacts error body:", err instanceof Error ? err.name : "unknown");
+      rawErr = "";
+    }
+    const missing = probeRes.status === 404 || rawErr.includes("PGRST205") || rawErr.includes("42P01");
+    if (missing) blocked(`sale_contacts table is missing (HTTP ${probeRes.status})`);
+    blocked(`sale_contacts table is unreadable (HTTP ${probeRes.status})`);
+  }
+  try {
+    const probeBody = await probeRes.json();
+    if (!Array.isArray(probeBody)) blocked("sale_contacts table is unreadable: unexpected response shape");
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith(`launch blocked: ${dbProductId}: `)) throw e;
+    blocked(`sale_contacts table is unreadable: ${(e as Error).message}`);
+  }
   const getJson = async <T>(url: string, label: string, requireComplete = false): Promise<T> => {
     let res: Response;
     try {

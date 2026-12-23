@@ -1,6 +1,5 @@
--- ADR-0067 (option A, Part 1): buyer email stored beside each sale's email_hash on orders.
+-- ADR-0067 (option A): buyer email stored beside each sale's email_hash on orders, plus retention purge.
 -- Service role only (RLS on, no policies, all grants revoked from public, anon, authenticated).
--- Holds personal data: retention purge, erasure, privacy copy, and production apply are Part 2.
 
 create table if not exists public.sale_contacts (
   provider     text        not null,
@@ -16,3 +15,60 @@ comment on table public.sale_contacts is
 
 alter table public.sale_contacts enable row level security;
 revoke all on table public.sale_contacts from public, anon, authenticated;
+
+-- Single set-based purge for buyer contacts (does not touch orders.email_hash).
+-- Deletes contacts only when the contact and every sale for the same email_hash are older than p_retention_days,
+-- and the sale has no refund or refund_reversal (chargebacks use those event types) inside the window.
+-- No lock on orders: a purchase landing mid-purge can only cost an already expired contact row of an older sale; the new sale writes its own contact row.
+create index if not exists orders_email_hash_occurred_at_sale_idx
+  on public.orders (email_hash, occurred_at)
+  where event_type = 'sale';
+
+create or replace function public.purge_expired_sale_contacts(
+  p_retention_days integer,
+  p_now            timestamptz default now()
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cutoff  timestamptz;
+  v_deleted integer;
+begin
+  if p_retention_days is null or p_retention_days <= 0 then
+    raise exception 'purge_expired_sale_contacts requires a positive retention window (got %)', p_retention_days;
+  end if;
+  if p_now is null then
+    raise exception 'purge_expired_sale_contacts requires a non-null reference timestamp';
+  end if;
+
+  -- Exact 24-hour days to match JS retentionCutoffIso regardless of session time zone.
+  v_cutoff := p_now - (interval '86400 seconds' * p_retention_days);
+
+  delete from public.sale_contacts sc
+  where sc.captured_at < v_cutoff
+    and not exists (
+      select 1
+      from public.orders o
+      where o.email_hash = sc.email_hash
+        and o.event_type = 'sale'
+        and o.occurred_at >= v_cutoff
+    )
+    and not exists (
+      select 1
+      from public.orders adj
+      where adj.provider = sc.provider
+        and adj.sale_id = sc.sale_id
+        and adj.event_type in ('refund', 'refund_reversal')
+        and adj.occurred_at >= v_cutoff
+    );
+
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
+$$;
+
+revoke all on function public.purge_expired_sale_contacts(integer, timestamptz) from public, anon, authenticated;
+grant execute on function public.purge_expired_sale_contacts(integer, timestamptz) to service_role;

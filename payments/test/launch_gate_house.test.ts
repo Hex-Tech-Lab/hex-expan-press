@@ -1,6 +1,11 @@
 // House title exemption at the operator launch gate (founder decision, 2026-11-19). Mirrors launch_block_reason in
 // supabase/migrations/20261119130000_house_title_exemption.sql: a house creator skips C1-C3 and must match the pinned release digest.
 import { describe, it, expect, vi, afterEach } from "vitest";
+// House tests assume buyer contact capture is on and sale_contacts is readable (covered in launch_gate_contacts.test.ts).
+vi.mock("../src/settings_registry.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../src/settings_registry.ts")>();
+  return { ...orig, saleContactsCaptureOn: () => true };
+});
 import { assertLaunchConsents } from "../src/launch_gate.ts";
 
 const SHA = "a".repeat(64);
@@ -25,6 +30,7 @@ function routed(routes: Record<string, unknown>, asked: string[]): typeof fetch 
   return (async (url: string) => {
     const target = String(url);
     asked.push(target);
+    if (target.includes("/rest/v1/sale_contacts?")) return ok([]);
     const table = Object.keys(routes).find((t) => target.includes(`/rest/v1/${t}?`));
     if (!table) throw new Error(`unexpected lookup ${target}`);
     return ok(routes[table]);

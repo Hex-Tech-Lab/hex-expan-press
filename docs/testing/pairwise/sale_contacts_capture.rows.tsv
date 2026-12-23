@@ -1,10 +1,17 @@
-switch	contact_store	sale	email
-off	fails	replayed	same
-on	fails	new	changed
-off	times_out	new	same
-on	fails	replayed	missing
-off	times_out	replayed	changed
-off	ok	new	missing
-on	ok	replayed	changed
-on	times_out	replayed	missing
-on	ok	replayed	same
+switch	contact_store	sale	email	contact_age	latest_purchase	adjustment_hold	launch_contacts
+on	times_out	new	missing	exact	inside	past	missing
+off	times_out	replayed	same	inside	none	none	ok
+off	ok	new	changed	past	past	inside	ok
+on	fails	replayed	changed	exact	inside	none	unreadable
+off	fails	replayed	same	past	inside	inside	missing
+off	fails	new	missing	inside	past	past	unreadable
+on	times_out	replayed	missing	past	none	inside	unreadable
+on	ok	replayed	changed	inside	past	inside	missing
+on	fails	new	same	exact	none	past	ok
+off	ok	new	changed	past	none	none	missing
+off	ok	replayed	same	exact	inside	past	unreadable
+on	times_out	replayed	changed	inside	inside	past	ok
+off	ok	replayed	missing	exact	past	inside	ok
+on	times_out	new	same	past	past	none	missing
+off	ok	new	changed	past	past	past	missing
+on	fails	replayed	missing	past	past	none	unreadable

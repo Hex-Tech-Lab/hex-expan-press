@@ -1,8 +1,10 @@
+import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaymentProviderPort, SaleCompletedEvent } from "../../src/domain/payments/payments.port.ts";
 import { hashEmail } from "../src/provider.ts";
 import { bookingSwitchesOn } from "../../src/use_cases/billing/__tests__/support/booking_switches.ts";
@@ -125,6 +127,8 @@ vi.mock("../src/webhook_core.ts", async (importOriginal) => {
 });
 
 import { processBillingWebhookUseCase } from "../../src/use_cases/billing/process_billing_webhook.ts";
+import { assertLaunchConsents } from "../src/launch_gate.ts";
+import { GLOBAL } from "../src/settings_registry.ts";
 
 const STORED_EMAIL = "stored-buyer@example.test";
 const STORED_HASH = hashEmail(STORED_EMAIL);
@@ -140,6 +144,59 @@ function adapter(event: SaleCompletedEvent): PaymentProviderPort {
 }
 
 bookingSwitchesOn();
+
+bookingSwitchesOn();
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const mig = (name: string) => readFileSync(path.resolve(here, "../../supabase/migrations", name), "utf8");
+const DAY_MS = 86_400_000;
+const PW_NOW = new Date("2029-06-01T12:00:00.000Z");
+const WINDOW_DAYS = GLOBAL.retention.buyer_contact_days;
+const PW_SHA = "a".repeat(64);
+let pg: PGlite;
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await pg.exec(`
+    create role anon nologin;
+    create role authenticated nologin;
+    create role service_role nologin;
+    create schema if not exists auth;
+    create function auth.role() returns text language sql as $$ select current_user::text $$;
+    create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
+    create table public.creator_users (user_id uuid, creator_id uuid);
+  `);
+  await pg.exec(mig("20260927000200_orders_ledger.sql"));
+  await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
+  await pg.exec(mig("20261223210000_sale_contacts.sql"));
+});
+
+afterAll(async () => {
+  await pg.close();
+});
+
+const ageIso = (kind: string): string => {
+  if (kind === "inside") return new Date(PW_NOW.getTime() - 10 * DAY_MS).toISOString();
+  if (kind === "exact") return new Date(PW_NOW.getTime() - WINDOW_DAYS * DAY_MS).toISOString();
+  return new Date(PW_NOW.getTime() - (WINDOW_DAYS + 1) * DAY_MS).toISOString();
+};
+
+const launchFetchFor = (mode: string): typeof fetch => {
+  const okJson = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "content-range": Array.isArray(body) && body.length ? `0-${body.length - 1}/${body.length}` : "*/0" } });
+  return (async (url: string | URL | Request) => {
+    const target = String(url);
+    if (target.includes("/rest/v1/sale_contacts")) {
+      if (mode === "missing") return new Response(JSON.stringify({ code: "PGRST205" }), { status: 404 });
+      if (mode === "unreadable") return new Response("boom", { status: 500 });
+      return okJson([]);
+    }
+    if (target.includes("/rest/v1/products")) return okJson([{ id: "p1", creator_id: "cr1", release_sha256: PW_SHA }]);
+    if (target.includes("/rest/v1/creators")) return okJson([{ is_house: true }]);
+    if (target.includes("/rest/v1/house_release_pins")) return okJson([{ sha256: PW_SHA }]);
+    throw new Error(`unexpected URL: ${target}`);
+  }) as unknown as typeof fetch;
+};
 
 describe("sale_contacts_capture pairwise (PICT)", () => {
   beforeEach(() => {
@@ -245,8 +302,8 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
       // Switch on: delivery always runs before contact write.
       expect(state.delivered, label).toBe(1);
 
-      // New sale with mismatched orders.email_hash is caught before DB read, reported, and does not throw.
-      if (row.sale === "new" && row.email === "changed") {
+      // Any mismatched orders.email_hash (new or replayed) is caught before DB read, reported, and does not throw.
+      if (row.email === "changed") {
         expect(thrown, label).toBeNull();
         expect(state.saleContactReads, label).toBe(0);
         expect(state.saleContactUpserts, label).toBe(0);
@@ -281,6 +338,60 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         expect(state.saleContactUpserts, label).toBe(1);
         expect(faultCalls, label).toHaveLength(0);
       }
+    }
+  });
+
+  it("satisfies retention and launch-refusal factors for every generated row", async () => {
+    const tsvPath = fileURLToPath(new URL("../../docs/testing/pairwise/sale_contacts_capture.rows.tsv", import.meta.url));
+    const [headerLine, ...lines] = readFileSync(tsvPath, "utf8").trim().split(/\r?\n/);
+    const cols = headerLine.split("\t");
+    const rows = lines.map((line) => Object.fromEntries(line.split("\t").map((v, i) => [cols[i], v])));
+    vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+
+    for (const [idx, row] of rows.entries()) {
+      const label = JSON.stringify(row);
+      // Launch refusal check.
+      switchState.enabled = row.switch === "on";
+      if (row.switch === "off") {
+        await expect(assertLaunchConsents("p1", launchFetchFor(row.launch_contacts)), label).rejects.toThrow(/buyer contact capture is off/);
+      } else if (row.launch_contacts === "missing") {
+        await expect(assertLaunchConsents("p1", launchFetchFor(row.launch_contacts)), label).rejects.toThrow(/sale_contacts table is missing/);
+      } else if (row.launch_contacts === "unreadable") {
+        await expect(assertLaunchConsents("p1", launchFetchFor(row.launch_contacts)), label).rejects.toThrow(/sale_contacts table is unreadable/);
+      } else {
+        await expect(assertLaunchConsents("p1", launchFetchFor(row.launch_contacts)), label).resolves.toBeUndefined();
+      }
+
+      // Retention purge check in real PGlite.
+      await pg.exec("truncate public.sale_contacts, public.orders");
+      const saleId = `ret_${idx}`;
+      await pg.query(
+        "insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) values ('polar', $1, 'pw@example.test', $2, $3)",
+        [saleId, STORED_HASH, ageIso(row.contact_age)],
+      );
+      if (row.latest_purchase !== "none") {
+        await pg.query(
+          `insert into public.orders
+             (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, occurred_at)
+           values ('polar', $1, 'p1', 'c1', 39, 50, 19.5, 19.5, 'usd', 'sale', $2, $3)`,
+          [`${saleId}_p`, STORED_HASH, ageIso(row.latest_purchase)],
+        );
+      }
+      if (row.adjustment_hold !== "none") {
+        await pg.query(
+          `insert into public.orders
+             (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, occurred_at)
+           values ('polar', $1, 'p1', 'c1', 39, 50, -19.5, -19.5, 'usd', 'refund', $2, $3)`,
+          [saleId, STORED_HASH, ageIso(row.adjustment_hold)],
+        );
+      }
+      const expectedDeleted =
+        row.contact_age === "past" && row.latest_purchase !== "inside" && row.adjustment_hold !== "inside" ? 1 : 0;
+      const res = await pg.query<{ n: number }>("select public.purge_expired_sale_contacts($1, $2) as n", [WINDOW_DAYS, PW_NOW.toISOString()]);
+      expect(res.rows[0].n, label).toBe(expectedDeleted);
+      // orders.email_hash is never cleared by the purge.
+      const orderHashes = await pg.query<{ email_hash: string | null }>("select email_hash from public.orders");
+      for (const o of orderHashes.rows) expect(o.email_hash, label).toBe(STORED_HASH);
     }
   });
 });

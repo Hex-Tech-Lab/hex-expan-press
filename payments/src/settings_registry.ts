@@ -420,6 +420,17 @@ product_slug: { min_length: number; max_length: number; separator: string };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
   usage_watch: UsageWatchSettings;
+  /** Buyer contact retention (payments/src/retention.ts). */
+  retention: {
+    /** Days a buyer's email (sale_contacts) is kept after the buyer's last purchase (or capture if later). */
+    buyer_contact_days: number;
+    /** Upstash QStash cron for the retention purge (evaluated in UTC). */
+    purge_cron: string;
+    /** Path of the retention purge route, shared by the route, signature check, and schedule script. */
+    purge_path: string;
+    /** Upstash QStash schedule id for the retention purge. */
+    purge_schedule_id: string;
+  };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
 }
@@ -999,6 +1010,12 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     // Upstash pay-as-you-go (no hard cap). monthly_commands is the 500K Free-tier quota kept as a spend trip-wire;
     // monthly_bandwidth is the 200 GB PAYG free bandwidth (upstash.com/pricing/redis); memory is the API db_memory_threshold (3 GB).
     upstash: { monthly_commands: 500000, monthly_bandwidth_bytes: 214748364800, memory_bytes: 3221225472 },
+  },
+  retention: {
+    buyer_contact_days: 365,
+    purge_cron: "0 1 * * *",
+    purge_path: "/api/privacy/retention-purge",
+    purge_schedule_id: "retention-purge-buyer-data",
   },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
@@ -1766,6 +1783,7 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
+    retention: loadRetentionSection(g.retention as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
 }
@@ -1971,6 +1989,44 @@ export function clampJwtSkewDelay(v: unknown): number {
 /** Clamped portal.jwt_clock_skew_retry_delay_ms from the loaded registry. */
 export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
+}
+
+/** retention: positive integer window and non-empty trimmed purge settings; invalid values report and fall back. */
+export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
+  const defaults = DEFAULT_GLOBAL.retention;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return sectionFallback("retention", raw, defaults);
+  }
+  const record = raw as Record<string, unknown>;
+  const fallbacks: string[] = [];
+  let buyerContactDays = defaults.buyer_contact_days;
+  if (record.buyer_contact_days !== undefined) {
+    const v = record.buyer_contact_days;
+    if (typeof v === "number" && Number.isInteger(v) && v > 0) buyerContactDays = v;
+    else fallbacks.push("buyer_contact_days");
+  }
+  const nonEmptyText = (key: "purge_cron" | "purge_schedule_id"): string => {
+    if (record[key] === undefined) return defaults[key];
+    const v = record[key];
+    if (typeof v === "string" && v.trim() !== "") return v.trim();
+    fallbacks.push(key);
+    return defaults[key];
+  };
+  let purgePath = defaults.purge_path;
+  if (record.purge_path !== undefined) {
+    const v = record.purge_path;
+    const trimmed = typeof v === "string" ? v.trim() : "";
+    if (trimmed.startsWith("/") && !/\s/.test(trimmed)) purgePath = trimmed;
+    else fallbacks.push("purge_path");
+  }
+  const out = {
+    buyer_contact_days: buyerContactDays,
+    purge_cron: nonEmptyText("purge_cron"),
+    purge_path: purgePath,
+    purge_schedule_id: nonEmptyText("purge_schedule_id"),
+  };
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);
+  return out;
 }
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined, sandboxRegistryRef = ""): GlobalSettings["delivery"] {

@@ -2,6 +2,11 @@
 // agree with strictActiveConsentKinds / strictChainHead (the checkout route's
 // resolver). Runs the real migration in an in-process Postgres (pglite) — no
 // network, no keys.
+//
+// Deliberate SQL/TS difference: payments/src/launch_gate.ts (assertLaunchConsents)
+// also refuses launch when GLOBAL.payments.sale_contacts_capture_enabled is off
+// or when public.sale_contacts is missing or unreadable. SQL launch_block_reason
+// does NOT check that because Postgres cannot read the TypeScript settings registry.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";

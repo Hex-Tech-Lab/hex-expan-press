@@ -1,6 +1,11 @@
 // AUDIT 2026-10-02 (F6): the launch gate accepts a C2 approval bound to a
 // release PDF hash that is no longer products.release_sha256.
 import { describe, it, expect, vi, afterEach } from "vitest";
+// Existing C2-hash tests assume buyer contact capture is on and sale_contacts is readable (covered in launch_gate_contacts.test.ts).
+vi.mock("../src/settings_registry.ts", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../src/settings_registry.ts")>();
+  return { ...orig, saleContactsCaptureOn: () => true };
+});
 import { assertLaunchConsents } from "../src/launch_gate.ts";
 
 const OLD = "a".repeat(64), CURRENT = "b".repeat(64);
@@ -31,6 +36,7 @@ const fetchFor = (
   consentsBody: unknown = fullRows(OLD),
 ) =>
   (async (url: string) => {
+    if (String(url).includes("/sale_contacts")) return ok([]);
     const body = String(url).includes("/products") ? productsBody : consentsBody;
     return ok(body);
   }) as unknown as typeof fetch;
@@ -98,6 +104,7 @@ describe("F6 launch gate vs rebuilt release PDF", () => {
   it("blocks when the products fetch fails (fetch error)", async () => {
     env();
     const fetchImpl = (async (url: string) => {
+      if (String(url).includes("/sale_contacts")) return ok([]);
       if (String(url).includes("/products")) throw new Error("ECONNRESET");
       return ok(fullRows(CURRENT));
     }) as unknown as typeof fetch;
@@ -107,6 +114,7 @@ describe("F6 launch gate vs rebuilt release PDF", () => {
   it("blocks when the products fetch returns a non-200 status", async () => {
     env();
     const fetchImpl = (async (url: string) => {
+      if (String(url).includes("/sale_contacts")) return ok([]);
       if (String(url).includes("/products")) return new Response("{}", { status: 500 });
       return ok(fullRows(CURRENT));
     }) as unknown as typeof fetch;
@@ -116,6 +124,7 @@ describe("F6 launch gate vs rebuilt release PDF", () => {
   it("blocks when the products fetch returns an unparseable body", async () => {
     env();
     const fetchImpl = (async (url: string) => {
+      if (String(url).includes("/sale_contacts")) return ok([]);
       if (String(url).includes("/products"))
         return new Response("<html>gateway</html>", { status: 200 });
       return ok(fullRows(CURRENT));
@@ -134,6 +143,7 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
   };
   const projectingFetch = (productsBody: unknown, consentsBody: unknown) =>
     (async (url: string) => {
+      if (String(url).includes("/sale_contacts")) return ok([]);
       const body = String(url).includes("/products") ? productsBody : consentsBody;
       return ok(project(String(url), body));
     }) as unknown as typeof fetch;
@@ -150,6 +160,7 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
     let seenOrder: string | null = null;
     const orderProbeFetch = (async (url: string | URL | Request) => {
       const u = String(url);
+      if (u.includes("/sale_contacts")) return ok([]);
       if (u.includes("/products")) return ok([{ id: "p1", release_sha256: CURRENT, creator_id: "cr1" }]);
       seenOrder = new URL(u).searchParams.get("order");
       return ok(project(u, fullRows(CURRENT)));
@@ -189,6 +200,7 @@ describe("Sprint 17 parity: creator-wide supersession (matches the checkout rout
     let consentsUrl = "";
     const probe = (async (url: string) => {
       const u = String(url);
+      if (u.includes("/sale_contacts")) return ok([]);
       if (u.includes("/products")) return ok(PRODUCT);
       consentsUrl = u;
       return ok(fullRows(CURRENT));
@@ -206,6 +218,7 @@ describe("Sprint 17: complete consent history", () => {
   ])("blocks when the consent response is %s", async (_label, range) => {
     env();
     const f = (async (url: string) => {
+      if (String(url).includes("/sale_contacts")) return ok([]);
       if (String(url).includes("/products")) return ok(PRODUCT);
       const headers: Record<string, string> = range ? { "content-range": range } : {};
       return new Response(JSON.stringify(fullRows(CURRENT)), { status: 200, headers });
