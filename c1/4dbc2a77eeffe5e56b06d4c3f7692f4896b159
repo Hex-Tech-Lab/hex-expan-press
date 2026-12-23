@@ -1,0 +1,23 @@
+payments/src/webhook_core.ts
+  s_39358bebae2990::t_834c563d8d3386 23
+src/adapters/payments/creem.adapter.ts
+  s_39358bebae2990::t_9df6580c74c0ed 11,77
+src/adapters/payments/paddle.adapter.ts
+  s_39358bebae2990::t_76f7fefab6f7cf 32,130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c14dbc2a77eeffe5e56b06d4c3f7692f4896b159",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
