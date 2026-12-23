@@ -12,6 +12,13 @@ import { normalizePosixPath } from "../infra/PosixPath";
  * Precision is the priority: a rule that cries wolf gets ignored.
  */
 
+/** True for a regex literal, with or without parentheses around it. */
+function isRegExpLiteral(expr: Node | undefined): boolean {
+  let inner = expr;
+  while (inner !== undefined && Node.isParenthesizedExpression(inner)) inner = inner.getExpression();
+  return inner !== undefined && Node.isRegularExpressionLiteral(inner);
+}
+
 /**
  * True when the expression is a regex literal, or an identifier whose declaration
  * is initialised with a regex literal. Only these receivers make `.source` valid.
@@ -21,9 +28,7 @@ function isKnownRegExp(expr: Node): boolean {
   if (Node.isRegularExpressionLiteral(expr)) return true;
   if (Node.isIdentifier(expr)) {
     return (expr.getSymbol()?.getDeclarations() ?? []).some(
-      (decl) =>
-        Node.isVariableDeclaration(decl) &&
-        (decl.getInitializer() ? Node.isRegularExpressionLiteral(decl.getInitializer()!) : false),
+      (decl) => Node.isVariableDeclaration(decl) && isRegExpLiteral(decl.getInitializer()),
     );
   }
   return false;
@@ -58,7 +63,10 @@ export const RegExpCtorUnguardedRule: Rule = {
       if (arg.getName() === "source" && isKnownRegExp(arg.getExpression())) return;
       // Exempt only inside an enclosing try block that has a catch clause. try/finally with no
       // catch lets the SyntaxError escape, so it is not a guard.
-      const caught = node.getAncestors().some((a) => {
+      // A function between the two runs later, after the try has ended, so the search stops there.
+      const ancestors = node.getAncestors();
+      const boundary = ancestors.findIndex((a) => Node.isFunctionLikeDeclaration(a) || Node.isFunctionExpression(a));
+      const caught = (boundary === -1 ? ancestors : ancestors.slice(0, boundary)).some((a) => {
         if (!Node.isTryStatement(a) || a.getCatchClause() === undefined) return false;
         const block = a.getTryBlock();
         return block.getPos() <= node.getPos() && node.getEnd() <= block.getEnd();

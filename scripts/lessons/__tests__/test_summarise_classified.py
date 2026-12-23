@@ -50,6 +50,17 @@ class RenderTests(unittest.TestCase):
         self.assertIn("0.93", lines[1])
         self.assertNotIn("0.9312345678", lines[1])
 
+    def test_whole_number_probabilities_also_show_two_places(self):
+        line = summ.render([dict(ROW, defect=1, reusable=0)])[1]
+        self.assertIn("1.00", line)
+        self.assertIn("0.00", line)
+
+    def test_an_id_or_sev_that_would_break_the_line_is_refused(self):
+        for key in ("id", "sev"):
+            for value in ("a\nG2 V1", "a\u2028b", "a\x1b[2K"):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, f"row 0: {key}"):
+                    summ.render([dict(ROW, **{key: value})])
+
     def test_a_null_row_is_a_named_value_error_not_a_type_error(self):
         with self.assertRaises(ValueError) as ctx:
             summ.render([ROW, None])
@@ -126,6 +137,16 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("V99", err)
+
+    def test_malformed_json_and_a_missing_file_exit_1_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "bad.json")
+            _write_atomic_text(path, "{not json")
+            for target in (path, os.path.join(d, "absent.json")):
+                err = io.StringIO()
+                with self.subTest(target=target), contextlib.redirect_stderr(err):
+                    self.assertEqual(summ.main(["x", target]), 1)
+                self.assertTrue(err.getvalue().startswith("summarise_classified: "))
 
     def test_bad_usage_exits_two(self):
         err = io.StringIO()

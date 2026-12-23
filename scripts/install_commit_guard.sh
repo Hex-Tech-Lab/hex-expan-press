@@ -36,7 +36,8 @@ fi
 git_value "git worktree list failed for $TOP" git -C "$TOP" worktree list --porcelain
 WT_LIST="$VALUE"
 MAIN_WT="$(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p' | sed -n '1p')"
-if [ -z "$MAIN_WT" ]; then
+# A path with a line break is cut short by the line above, so the result must be a real directory.
+if [ -z "$MAIN_WT" ] || [ ! -d "$MAIN_WT" ]; then
   echo "install_commit_guard: cannot resolve the main worktree for $TOP" >&2
   exit 1
 fi

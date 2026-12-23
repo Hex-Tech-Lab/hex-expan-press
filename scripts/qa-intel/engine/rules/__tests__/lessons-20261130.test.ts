@@ -53,6 +53,20 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
     expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
   });
 
+  test("flags a constructor in a function returned from the try block: it runs after the catch is gone", () => {
+    const code = `export function m(s: { x: string }) { try { return () => new RegExp(s.x); } catch { return null; } }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(1);
+  });
+
+  test("passes when the deferred function has its own try/catch", () => {
+    const code = `export const m = (s: { x: string }) => () => { try { return new RegExp(s.x); } catch { return null; } };`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
+  });
+
+  test("passes a .source read from a parenthesised regex literal", () => {
+    expect(run(RegExpCtorUnguardedRule, `const re = (/a/); export const r = new RegExp(re.source);`)).toHaveLength(0);
+  });
+
   test("flags a constructor inside try/finally with no catch: the SyntaxError still escapes", () => {
     const code = `export function m(s: { x: string }) {
       try { return new RegExp(s.x); } finally { cleanup(); }

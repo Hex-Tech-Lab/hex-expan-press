@@ -41,6 +41,22 @@ function isComment(line: string): boolean {
   return /^\s*#/.test(line);
 }
 
+/**
+ * The line without its shell comment. A # starts a comment only outside quotes, at the start of a word.
+ * Quotes are followed within one line, so a string that spans lines is not tracked.
+ */
+function stripShellComment(line: string): string {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "\\" && quote !== "'") i++;
+    else if (quote !== "") quote = c === quote ? "" : quote;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line[i - 1]))) return line.slice(0, i);
+  }
+  return line;
+}
+
 /** Remove SQL line comments and block comments so a comment cannot satisfy a rule. */
 function stripSqlComments(sql: string): string {
   return sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
@@ -51,13 +67,12 @@ export const ShellSubstitutionFailOpenRule: Rule = {
   languages: ["sh"],
   check: (ctx: RuleContext) => {
     if (!/\.sh$/.test(ctx.filePath)) return [];
-    const lines = textOf(ctx).split("\n");
+    // Comments are not code: they cannot guard the lookup or exit for it.
+    const lines = textOf(ctx).split("\n").map(stripShellComment);
     const findings: Finding[] = [];
     lines.forEach((line, i) => {
-      if (isComment(line)) return;
       if (!/\$\(\s*git\b[^)]*2>\/dev\/null/.test(line)) return;
-      // Comment lines are not code: they cannot guard the lookup or exit for it.
-      const following = lines.slice(i + 1, i + 4).filter((l) => !isComment(l));
+      const following = lines.slice(i + 1, i + 4);
       // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
       // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
       // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count. ${FOO:-} still

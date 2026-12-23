@@ -34,6 +34,25 @@ describe("classifyVector: representative findings for the 2026-12-01 vectors (au
   });
 });
 
+describe("classifyVector: words that also have an everyday meaning", () => {
+  test.each([
+    ["the webhook trigger fires on every order", "V14"],
+    ["a deployment rollback restores the old build", "V12"],
+    ["the cache purge and log retention run nightly", "V11"],
+    ["a retry hits the same failure", "V13"],
+  ] as const)("%s is not %s", (text, vector) => {
+    expect(vectorScores(text)[vector]).toBe(0);
+  });
+
+  test.each([
+    ["the workflow trigger is missing", "V14"],
+    ["the transaction rollback is skipped", "V12"],
+    ["purge of old emails never runs", "V11"],
+  ] as const)("%s is %s", (text, vector) => {
+    expect(vectorScores(text)[vector]).toBeGreaterThan(0);
+  });
+});
+
 describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");

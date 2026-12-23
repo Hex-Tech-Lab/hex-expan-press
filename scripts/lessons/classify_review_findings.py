@@ -13,7 +13,6 @@ finds the key in that checkout without printing it.
 """
 import argparse
 import json
-import math
 import os
 import sys
 import tempfile
@@ -98,7 +97,7 @@ def is_probability(value):
     NaN and infinity are not answers."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return math.isfinite(value) and 0.0 <= value <= 1.0
+    return 0 <= value <= 1  # false for NaN and infinity, and safe for an integer too large for a float
 
 
 def is_known_vector(value):
@@ -199,6 +198,9 @@ def main():
     from jev import decide  # the repo's JEV client; reads OPENROUTER_API_KEY from its checkout .env
     with open(args.input, encoding="utf-8") as fh:
         items = json.load(fh)
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        print("classify_review_findings: the input must be a list of objects", file=sys.stderr)
+        return 2
     rows = classify(items, decide)
     write_atomic(args.output, rows)
     unchecked = sum(1 for r in rows if r["classifier"] == "UNCHECKED")

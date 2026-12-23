@@ -21,10 +21,10 @@ const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
   ["V8", /timeout|time ?out|unbounded|\bhang\b|no deadline|\babort|indefinite|never resolves|wait(s|ing)? (forever|indefinitely)/g],
   ["V9", /shell|bash|installer|\binstall\b|quot(e|ing)|set -e|posix|argv|spaces in (path|file)|cli arg/g],
   ["V10", /unused|dead code|never called|unreachable|unwired|not wired|not (called|used|referenced)|orphan|vacuous|tautolog|always passes|inflated|100% (coverage|on empty)/g],
-  ["V11", /retention|erasure|erase|purge|gdpr|data subject|storage limitation|personal data|buyer email|plaintext (email|pii)/g],
-  ["V12", /atomic|partial (write|failure|state|completion)|written before|mis-?ordered|ordering|half[- ]written|rollback|non-?atomic/g],
-  ["V13", /duplicate (sentry|report|event|alert)|reported twice|double[- ]report|alert noise|reports? the same|same failure/g],
-  ["V14", /workflow_dispatch|\bcron\b|schedule trigger|trigger|rollout|apply before|migration (order|sequenc)|deploy order|change control|runbook/g],
+  ["V11", /gdpr|data subject|storage limitation|personal data|(buyer|customer) (email|data)|plaintext (email|pii)|\b(e-?mails?|pii)\b[^.]{0,60}\b(retention|erasure|erased?|purged?)\b|\b(retention|erasure|erased?|purged?)\b[^.]{0,60}\b(e-?mails?|pii)\b/g],
+  ["V12", /atomic|partial (write|failure|state|completion)|written before|mis-?ordered|ordering|half[- ]written|\b(transaction|row|record|write|state)s? rollback|rollback of (the |a )?(transaction|row|record|write|state)|non-?atomic/g],
+  ["V13", /duplicate (sentry|report|event|alert)|reported twice|double[- ]report|alert noise|reports? the same/g],
+  ["V14", /workflow_dispatch|\bcron\b|(schedule|workflow|ci|pipeline) triggers?|rollout|apply before|migration (order|sequenc)|deploy order|change control|runbook/g],
 ];
 
 /** Hit count per vector. Exposed so every classification can be audited. */

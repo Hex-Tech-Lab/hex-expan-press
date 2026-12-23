@@ -31,6 +31,7 @@ export function rulesForScriptFile<R extends { languages?: readonly string[] }>(
 
 /**
  * Runs the script pass: each shell or Python file, read once, through the rules for its language.
+ * Every rule sees the whole list it was given as allFiles, not only the scripts.
  * The reader is passed in, so the runner's dispatch is tested without touching the disk.
  */
 export function runScriptPass<F>(
@@ -41,7 +42,7 @@ export function runScriptPass<F>(
   const scripts = files.filter((f) => scriptLanguageOf(f) !== undefined);
   return scripts.flatMap((filePath) => {
     const text = readText(filePath);
-    const ctx = { filePath, ast: { getText: () => text }, graph: undefined, allFiles: scripts };
+    const ctx = { filePath, ast: { getText: () => text }, graph: undefined, allFiles: files };
     return rulesForScriptFile(filePath, rules).flatMap((rule) => rule.check(ctx as never));
   });
 }

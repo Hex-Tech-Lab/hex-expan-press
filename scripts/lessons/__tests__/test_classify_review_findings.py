@@ -71,7 +71,7 @@ class ClassifyTests(unittest.TestCase):
     def test_non_probability_noul_values_are_unchecked(self):
         # Booleans are ints in Python, so True would pass a naive number check; NaN and infinity are
         # numbers too. Strings, out-of-range numbers and None are not answers.
-        bad_values = [True, False, "yes", None, float("nan"), float("inf"), -0.1, 1.5]
+        bad_values = [True, False, "yes", None, float("nan"), float("inf"), -0.1, 1.5, 10 ** 400]
         for bad in bad_values:
             with self.subTest(value=bad):
                 rows = crf.classify([ITEM], lambda state, qs, timeout, b=bad: dict(FULL, defect={"noul": b}))
@@ -194,6 +194,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertEqual(written[0]["classifier"], "UNCHECKED")
         self.assertIn("UNCHECKED 1", proc.stdout)
+
+    def test_input_that_is_not_a_list_of_objects_is_refused_and_writes_nothing(self):
+        for bad in ({"id": "X1"}, [None], ["text"]):
+            with self.subTest(value=bad):
+                proc, written = self._run_main("ok", bad)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIsNone(written)
 
     def test_exit_code_is_0_when_every_row_is_jev(self):
         proc, written = self._run_main("ok", [ITEM])

@@ -79,6 +79,24 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
   });
 
+  it("does not let a trailing comment satisfy the empty-value guard", () => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', 'echo hi # [ -z "$X" ] && exit 1', "exit 0"].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
+  it("does not report an exit 0 that sits only in a trailing comment", () => {
+    const sh = 'X="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1 # never exit 0 here';
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(0);
+  });
+
+  it.each(['echo "a # b"; exit 0', "echo 'a # b'; exit 0", "echo ${#X}; exit 0", 'echo "\\" # b"; exit 0'])(
+    "reads code after a # that is not a comment: %s",
+    (code) => {
+      const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', code].join("\n");
+      expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+    },
+  );
+
   it("does not let a comment line satisfy the empty-value guard", () => {
     // The only -z check sits in a comment, so the lookup is unguarded and the exit 0 fails open.
     const sh = [

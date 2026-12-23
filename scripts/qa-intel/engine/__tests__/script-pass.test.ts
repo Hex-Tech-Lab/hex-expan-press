@@ -68,7 +68,7 @@ describe("runScriptPass (the dispatch the runner calls)", () => {
       [rule("sh", ["sh"]), rule("py", ["py"]), rule("ts", ["ts"]), rule("none")],
       (f) => { read.push(f); return `text of ${f}`; },
     );
-    expect(out).toEqual(["sh:a.sh:text of a.sh:2", "py:b.py:text of b.py:2"]);
+    expect(out).toEqual(["sh:a.sh:text of a.sh:4", "py:b.py:text of b.py:4"]);
     expect(read).toEqual(["a.sh", "b.py"]);
   });
 
