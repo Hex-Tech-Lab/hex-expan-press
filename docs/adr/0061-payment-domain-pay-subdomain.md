@@ -63,6 +63,17 @@ Order: checks 1 to 6 first. Then attach the domain to `hex-pay-sandbox` and poin
 | 9 | A live product on `pay-test` returns 403 with JSON `code` `live_product_on_sandbox_origin` (another 403, such as the country or consent gate, does not pass); a sandbox product returns 302 to the provider's sandbox host. | GET, not HEAD, since HEAD drops the body: `curl -s -w ' %{http_code} %{redirect_url}' "https://pay-test.expanpress.com/api/billing/checkout?product=<id>"`. |
 | 10 | One sandbox sale end to end writes its order row to `hex-expan-test`, and none to production `public.orders`. | Row count in both databases before and after. |
 
+**Gate result, 2026-12-23 (Cairo): all ten checks closed.**
+
+| # | Result | Checked by |
+|---|--------|------------|
+| 1, 2 | Pass. PRs #173, #171 and #174 are merged and deployed to `hex-pay-sandbox`. | cloud session |
+| 3 | Retired by ADR-0078. | cloud session |
+| 4 | Pass, by variable names and targets. | cloud session, local session |
+| 5 | Pass. The two `WHOP_SANDBOX_*` names were removed from Production and Preview after the founder's yes. | local session |
+| 6, 7, 8, 9 | Pass. | cloud session |
+| 10 | Pass. One sandbox sale at 12:55:41 is in `hex-expan-test`; production `public.orders` held 0 rows at 14:17:34. | local session |
+
 **Consequences.** A provider sees two hostnames: `pay-test` for sandbox review and `pay` for live approval. The industry norm (separate sandbox and live endpoints on separate data, for example a provider's own sandbox API host) is followed. The cost is one more host to keep in step with `pay.` (legal pages, footer, robots).
 
 ## Amendment 2026-12-23: seller wording per provider
