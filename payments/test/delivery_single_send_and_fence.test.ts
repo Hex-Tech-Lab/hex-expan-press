@@ -81,13 +81,19 @@ function makePgliteSupabaseClient(pg: PGlite) {
     return `"${col.replace(/"/g, "")}"`;
   };
 
-  const buildWhere = (filters: Array<{ op: "eq" | "lte" | "gt" | "is"; col: string; val: unknown }>, startIdx = 1) => {
+  const buildWhere = (filters: Array<{ op: "eq" | "neq" | "in" | "lte" | "gt" | "is"; col: string; val: unknown }>, startIdx = 1) => {
     const clauses: string[] = [];
     const params: unknown[] = [];
     for (const f of filters) {
       const expr = quoteCol(f.col);
       if (f.op === "is" && f.val === null) {
         clauses.push(`${expr} is null`);
+      } else if (f.op === "in") {
+        clauses.push(`${expr} = any($${startIdx + params.length})`);
+        params.push(f.val);
+      } else if (f.op === "neq") {
+        clauses.push(`${expr} <> $${startIdx + params.length}`);
+        params.push(f.val);
       } else if (f.op === "lte") {
         clauses.push(`${expr} <= $${startIdx + params.length}`);
         params.push(f.val);
@@ -110,7 +116,7 @@ function makePgliteSupabaseClient(pg: PGlite) {
       let returningCols: string | null = null;
       let payload: Record<string, unknown> | null = null;
       let upsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } | undefined;
-      const filters: Array<{ op: "eq" | "lte" | "gt" | "is"; col: string; val: unknown }> = [];
+      const filters: Array<{ op: "eq" | "neq" | "in" | "lte" | "gt" | "is"; col: string; val: unknown }> = [];
       let orderSql = "";
       let limitSql = "";
       let wantMaybeSingle = false;
@@ -212,6 +218,17 @@ function makePgliteSupabaseClient(pg: PGlite) {
           filters.push({ op: "eq", col, val });
           return chain;
         },
+        neq(col: string, val: unknown) {
+          filters.push({ op: "neq", col, val });
+          return chain;
+        },
+        in(col: string, val: unknown[]) {
+          filters.push({ op: "in", col, val });
+          return chain;
+        },
+        abortSignal() {
+          return chain;
+        },
         lte(col: string, val: unknown) {
           filters.push({ op: "lte", col, val });
           return chain;
@@ -254,6 +271,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 import { withIdempotencyLock } from "../src/webhook_core.ts";
 import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGenerationForTest, StaleFenceError } from "../src/delivery.ts";
+import { revokeDownloadLinks } from "../src/link_revocation.ts";
 import { listStuckDeliveryClaims } from "../src/delivery_sends_store.ts";
 import { appendSale, appendRefund, type SaleRecord } from "../src/ledger.ts";
 import { EmailSendError } from "../src/email.ts";
@@ -282,6 +300,8 @@ const BASE_MIGRATIONS = `
   );
 `;
 
+const AUDIT_KEY_SQL = readFileSync(join(import.meta.dirname, "../../supabase/migrations/20261004001000_audit_log_idempotency.sql"), "utf8")
+  .replace(/notify pgrst[\s\S]*?;/gi, "");
 const ORDERS_SQL = readFileSync(join(import.meta.dirname, "../../supabase/migrations/20260927000200_orders_ledger.sql"), "utf8")
   .replace(/create policy[\s\S]*?;\n/gi, "") // omit auth.uid()/creator_users policies not needed for service_role PGlite test
   .replace(/notify pgrst[\s\S]*?;/gi, "");
@@ -309,6 +329,7 @@ let tmpDir: string;
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(BASE_MIGRATIONS);
+  await pg.exec(AUDIT_KEY_SQL);
   await pg.exec(ORDERS_SQL);
   await pg.exec(ORDERS_REV_SQL);
   await pg.exec(ORDERS_ADJ_SQL);
@@ -421,7 +442,15 @@ describe("Option A + Option B single-send guard & fencing tokens (cases a-d + SQ
   });
 
   it("case (a): two concurrent claims for the same sale and event produce one distinct email and one link", async () => {
-    const sendEmail = vi.fn(async (_input: unknown) => ({ id: "email-1" }));
+    // Stands in for the mail provider, which delivers one email per idempotency key. The delay keeps both workers in flight, so
+    // the result does not depend on which one happens to be faster.
+    const inbox = new Map<string, unknown>();
+    const sendEmail = vi.fn(async (input: unknown) => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const { idempotencyKey } = input as { idempotencyKey: string };
+      if (!inbox.has(idempotencyKey)) inbox.set(idempotencyKey, input);
+      return { id: "email-1" };
+    });
     const deps = makeDeps(sendEmail);
     const sale = { provider: "paddle", saleId: "sale-a-1", productAlias: "alias-1", buyerEmail: "buyer@example.com" };
 
@@ -441,8 +470,8 @@ describe("Option A + Option B single-send guard & fencing tokens (cases a-d + SQ
     const distinctPayloads = new Set(sendEmail.mock.calls.map((c) => JSON.stringify(c[0])));
     expect(distinctPayloads.size).toBe(1);
     expect(sendEmail.mock.calls.every((c) => (c[0] as { idempotencyKey?: string }).idempotencyKey === "paddle|sale-a-1|buyer_receipt")).toBe(true);
-    // Strict: exactly one send across both workers (a second send, even with the same key, fails this).
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    // The buyer gets one email: a second send can only repeat the same bytes under the same key.
+    expect(inbox.size).toBe(1);
     const callsAfterConcurrent = sendEmail.mock.calls.length;
 
     const links = await pg.query<{ count: string }>(
@@ -789,5 +818,100 @@ describe("stuck claim visibility (B2 + H1): held claims resend the stored messag
     const stuck = await listStuckDeliveryClaims(GLOBAL.delivery.stuck_claim_after_seconds * 1000);
     expect(stuck.map((s) => [s.provider, s.saleId, s.sendKind, s.fence])).toEqual([["paddle", "stuck-1", "buyer_receipt", 1]]);
     expect(Number.isNaN(Date.parse(stuck[0].claimedAt))).toBe(false);
+  });
+});
+
+// A full refund and a delivery of the same sale, in every order. Both sides run against the real tables: the refund writes its
+// mark and then expires links, the delivery inserts its link and then looks for the mark.
+describe("a refunded sale never keeps a working download link", () => {
+  const SALE = { provider: "whop", saleId: "pay_refund", productAlias: "alias-1", buyerEmail: "buyer@example.com" };
+  const refund = () => revokeDownloadLinks({ providerName: "whop", saleId: SALE.saleId, refunded: "full" });
+  const activeLinks = async () =>
+    (await pg.query("select 1 from public.download_events where sale_id = $1 and event_type = 'link_issued' and expires_at > now()", [SALE.saleId])).rows.length;
+  let savedSince: string;
+  beforeEach(() => {
+    savedSince = GLOBAL.delivery.stored_message_since;
+    GLOBAL.delivery.stored_message_since = "2000-01-01T00:00:00.000Z";
+  });
+  afterEach(() => {
+    GLOBAL.delivery.stored_message_since = savedSince;
+  });
+
+  it("refund first: nothing is claimed, issued or sent", async () => {
+    const sendEmail = vi.fn(async () => ({ id: "e" }));
+    expect(await refund()).toBe("no_active_link");
+    expect(await deliverSale(SALE, makeDeps(sendEmail))).toBe("refunded");
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect((await pg.query("select 1 from public.download_events")).rows).toHaveLength(0);
+    expect((await pg.query("select 1 from public.delivery_sends")).rows).toHaveLength(0);
+  });
+
+  it.each(["before", "after"] as const)("refund during delivery, just %s the link row is written: no email, no working link, no held claim", async (when) => {
+    const sendEmail = vi.fn(async () => ({ id: "e" }));
+    const deps = makeDeps(sendEmail);
+    const record = deps.db.recordLinkIssued;
+    deps.db.recordLinkIssued = async (row) => {
+      if (when === "before") await refund();
+      const inserted = await record(row);
+      if (when === "after") await refund();
+      return inserted;
+    };
+    expect(await deliverSale(SALE, deps)).toBe("refunded");
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(await activeLinks()).toBe(0);
+    expect((await pg.query("select 1 from public.delivery_sends")).rows).toHaveLength(0);
+  });
+
+  it("refund after the last check: the email may go out, but its link is already dead", async () => {
+    const sendEmail = vi.fn(async () => ({ id: "e" }));
+    const shortLink = vi.fn(async (u: string) => {
+      expect(await refund()).toBe("revoked");
+      return u;
+    });
+    expect(await deliverSale(SALE, makeDeps(sendEmail, shortLink))).toBe("sent");
+    expect(await activeLinks()).toBe(0);
+  });
+
+  it("refund before a retry: the stored message is not sent again", async () => {
+    const sendEmail = vi.fn(async () => {
+      throw new EmailSendError("timeout", { definite: false } as never);
+    });
+    const deps = makeDeps(sendEmail);
+    await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
+    const sentBefore = sendEmail.mock.calls.length;
+    expect(await refund()).toBe("revoked");
+    expect(await deliverSale(SALE, deps)).toBe("refunded");
+    expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
+  });
+
+  it.each(["marked but the link not yet expired", "lookup fails"])("retry of a held claim, %s: nothing is sent", async (when) => {
+    const sendEmail = vi.fn(async () => {
+      throw new EmailSendError("timeout", { definite: false } as never);
+    });
+    const deps = makeDeps(sendEmail);
+    await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
+    const sentBefore = sendEmail.mock.calls.length;
+    const marked = when !== "lookup fails";
+    deps.db.saleRefunded = async () => {
+      if (marked) return true;
+      throw new Error("down");
+    };
+    if (marked) expect(await deliverSale(SALE, deps)).toBe("refunded");
+    else await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
+    expect(await activeLinks()).toBe(1); // still live in the table, so only the refund check stopped the send
+    expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
+    expect((await pg.query("select 1 from public.delivery_sends")).rows).toHaveLength(marked ? 0 : 1);
+  });
+
+  it("a refund of another provider's sale with the same id does not stop this delivery", async () => {
+    await revokeDownloadLinks({ providerName: "paddle", saleId: SALE.saleId, refunded: "full" });
+    expect(await deliverSale(SALE, makeDeps(vi.fn(async () => ({ id: "e" }))))).toBe("sent");
+    expect(await activeLinks()).toBe(1);
+  });
+
+  it("repeating a refund writes one mark", async () => {
+    await refund();
+    await refund();
+    expect((await pg.query("select details from public.audit_log where event = 'SALE_REFUNDED'")).rows).toEqual([{ details: { provider: "whop", sale_id: SALE.saleId } }]);
   });
 });

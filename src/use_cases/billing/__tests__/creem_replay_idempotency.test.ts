@@ -88,7 +88,7 @@ const pgliteRef = vi.hoisted(() => ({
 }));
 
 type FilterOp =
-  | { op: "eq" | "lte" | "gt" | "is"; col: string; val: unknown }
+  | { op: "eq" | "in" | "lte" | "gt" | "is"; col: string; val: unknown }
   | { op: "or"; arms: Array<{ col: string; val: string }> };
 
 function makePgliteSupabaseClient(pg: PGlite) {
@@ -129,6 +129,9 @@ function makePgliteSupabaseClient(pg: PGlite) {
       const expr = quoteCol(f.col, alias);
       if (f.op === "is" && f.val === null) {
         clauses.push(`${expr} is null`);
+      } else if (f.op === "in") {
+        clauses.push(`${expr} = any($${startIdx + params.length})`);
+        params.push(f.val);
       } else if (f.op === "lte") {
         clauses.push(`${expr} <= $${startIdx + params.length}`);
         params.push(f.val);
@@ -292,6 +295,10 @@ function makePgliteSupabaseClient(pg: PGlite) {
         },
         eq(col: string, val: unknown) {
           filters.push({ op: "eq", col, val });
+          return chain;
+        },
+        in(col: string, val: unknown[]) {
+          filters.push({ op: "in", col, val });
           return chain;
         },
         lte(col: string, val: unknown) {
