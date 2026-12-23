@@ -101,7 +101,7 @@ export function buyerCountryError(request: NextRequest): NextResponse | null {
   if (!buyerCountryGateOn(GLOBAL.payments) || !ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
   return jsonError(
     403,
-    "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.",
+    "At launch I sell only to buyers in the United States, its territories, and the District of Columbia.",
     "country_not_supported",
   );
 }

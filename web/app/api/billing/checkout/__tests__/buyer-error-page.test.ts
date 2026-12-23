@@ -33,7 +33,7 @@ describe("brandedForBuyer (audit H2: no raw JSON page for a buyer)", () => {
   it("shows the route's own buyer-facing message for a 4xx", async () => {
     const json = NextResponse.json({ ok: false, error: "Product not found", code: "product_not_found" }, { status: 404 });
     const html = await (await brandedForBuyer(req(BROWSER_ACCEPT), json, "missing")).text();
-    expect(html).toContain("We could not find that book");
+    expect(html).toContain("I could not find that book");
     expect(html).toContain("Product not found");
   });
 

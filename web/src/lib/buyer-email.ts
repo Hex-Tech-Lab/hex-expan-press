@@ -58,11 +58,11 @@ export function buyerConsentText(typicalMinutes: number, supportAfterHours: numb
  */
 export function buyerDeliveryNotice(typicalMinutes: number, supportAfterHours: number, supportEmail: string): string {
   const window = supportAfterHours === 1 ? "1 hour" : `${supportAfterHours} hours`;
-  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand.`;
+  return `ExpanPress will email your e-book to this address, usually within ${typicalMinutes} minutes. If it has not arrived within ${window}, email ${supportEmail} and I will send it by hand.`;
 }
 
 /** The optional updates consent (the last two sentences of buyerConsentText, verbatim): its own box, unticked by default. */
-export const BUYER_UPDATES_CONSENT_LABEL = "We may also email you about this purchase and related updates. You can unsubscribe at any time.";
+export const BUYER_UPDATES_CONSENT_LABEL = "I may also email you about this purchase and related updates. You can unsubscribe at any time.";
 
 /**
  * Thank-you page delivery body, using the same registry timing and support address as buyerConsentText.
@@ -70,7 +70,7 @@ export const BUYER_UPDATES_CONSENT_LABEL = "We may also email you about this pur
 export function buyerDeliveryPromiseText(typicalMinutes: number, supportAfterHours: number, supportEmail: string): string {
   const mins = typicalMinutes === 1 ? "1 minute" : `${typicalMinutes} minutes`;
   const window = supportAfterHours === 1 ? "1 hour" : `${supportAfterHours} hours`;
-  return `Your e-book is on its way to the email you used at checkout, usually within ${mins}. If it has not arrived within ${window}, email ${supportEmail} and we will send it by hand.`;
+  return `Your e-book is on its way to the email you used at checkout, usually within ${mins}. If it has not arrived within ${window}, email ${supportEmail} and I will send it by hand.`;
 }
 
 /** Attribution parameters read from storage (with optional query-param fallback). The storage key for each parameter comes from ATTRIBUTION_KEYS (attribution.ts). */

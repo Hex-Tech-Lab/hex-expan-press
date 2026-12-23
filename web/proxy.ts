@@ -70,7 +70,7 @@ function buyerCountryBlocked(request: NextRequest, path: string): NextResponse |
   if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
   // 403 Forbidden: HEAD stays bodyless, API stays JSON, browser HTML requests get the branded 403 Forbidden page.
   if (request.method === "HEAD") return new NextResponse(null, { status: 403 });
-  const msg = "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.";
+  const msg = "At launch I sell only to buyers in the United States, its territories, and the District of Columbia.";
   // A browser that posts the checkout form to the API asks for HTML and gets the branded page too (audit H2); the JavaScript
   // path sends Accept: application/json and keeps the JSON body.
   if (isPayCheckoutApi(path) && !acceptsHtml(request.headers)) {

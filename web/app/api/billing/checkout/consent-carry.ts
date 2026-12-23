@@ -44,7 +44,7 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
     return {
       ok: false,
       response: retryAfterUnavailable(
-        "We could not record your email preference with the payment provider just now. Please try again shortly, or untick the box about email updates to continue.",
+        "I could not record your email preference with the payment provider just now. Please try again shortly, or untick the box about email updates to continue.",
         "consent_checkout_unavailable",
         GLOBAL.payments.checkout_no_rail_retry_after_seconds,
       ),

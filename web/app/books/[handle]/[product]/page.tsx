@@ -182,7 +182,7 @@ export default async function StoreProductPage({
             </p>
           )}
 
-          <p className="shrink-0 text-xs text-gray-600">Secure checkout hosted by our payment partners &middot; A download link is emailed after purchase</p>
+          <p className="shrink-0 text-xs text-gray-600">Secure checkout hosted by my payment partners &middot; A download link is emailed after purchase</p>
           <p className="shrink-0 text-xs text-gray-600">Any sales tax or VAT added to your order is shown before you pay.</p>
 
           {(p.disclaimers ?? []).map((d, i) => (

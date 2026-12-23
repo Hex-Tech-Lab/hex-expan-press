@@ -40,16 +40,16 @@ function copyFor(status: number, message: string): { kicker: string; heading: st
       kicker: `${status} · Checkout paused`,
       heading: "Checkout is not available right now",
       // A 5xx message names an internal cause; the buyer gets a plain one. Nothing is charged before the provider's page opens.
-      body: "Something went wrong on our side before any payment was taken, so nothing was charged. Please try again in a few minutes.",
+      body: "Something went wrong on my side before any payment was taken, so nothing was charged. Please try again in a few minutes.",
     };
   }
   if (status === 404) {
-    return { kicker: "404 · Not found", heading: "We could not find that book", body: message };
+    return { kicker: "404 · Not found", heading: "I could not find that book", body: message };
   }
   if (status === 409) {
     return { kicker: "409 · Please try again", heading: "Your checkout needs a fresh start", body: message };
   }
-  return { kicker: `${status} · Checkout`, heading: "We could not start your checkout", body: message };
+  return { kicker: `${status} · Checkout`, heading: "I could not start your checkout", body: message };
 }
 
 export async function brandedForBuyer(

@@ -83,7 +83,7 @@ function unavailableDownload(request: NextRequest, errorId?: string): NextRespon
     title: "500 Internal Server Error · Download unavailable",
     kicker: "500 Internal Server Error",
     heading: "Download temporarily unavailable",
-    body: "We could not prepare your download right now. Please try again shortly or contact support.",
+    body: "I could not prepare your download right now. Please try again shortly or contact support.",
     plainText: errorId ? `Download unavailable. Please try again shortly (ref ${errorId}).` : "Download unavailable",
     referenceId: errorId,
   });
