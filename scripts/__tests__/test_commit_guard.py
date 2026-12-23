@@ -291,9 +291,12 @@ class JevClientTests(unittest.TestCase):
                     err = io.StringIO()
                     with contextlib.redirect_stderr(err):
                         code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer])
+                        overridden, warned, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override="1")
                     self.assertEqual(code, 1)
                     self.assertIn("1 hunk(s) NOT checked by Jev", out)
                     self.assertIn(f"unusable {broken} score in a.md", err.getvalue())
+                    self.assertEqual(overridden, 0)
+                    self.assertIn("WARNING: 1 hunk(s) NOT checked by Jev", warned)
 
     def test_guard_blocks_on_one_high_score_even_if_the_other_answer_is_bad(self):
         for override in ("", "1"):

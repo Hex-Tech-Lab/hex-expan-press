@@ -42,7 +42,7 @@ SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
 # The guard reads the settings file from the working tree, where the author of the commit can edit it. These bounds keep it
 # from loosening the guard: no higher flag or block limit, and no shorter wait, which would leave more hunks unchecked.
 MAX_FLAG_AT, MAX_BLOCK_AT = 0.5, 0.8
-MIN_TIMEOUT, MAX_TIMEOUT = 20, 600  # seconds, for each attempt
+MIN_TIMEOUT, MAX_TIMEOUT = 20, 600  # seconds, for each attempt; a longer wait only gives a real answer more time to arrive
 MAX_ATTEMPTS = 3  # AGENTS.md: at most 3 attempts for one OpenRouter call
 SETTING_NAMES = {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
@@ -233,14 +233,15 @@ def load_settings():
 
 
 def _probability(answers, name, fname):
-    """The probability Jev gave for one question, or None when it is missing or not a number from 0 to 1. An unusable score is
-    logged here. When there are no answers at all, decide() or the outage line has already said why."""
+    """The probability Jev gave for one question, from 0 to 1. A score of 1 or more counts as 1.0, so it blocks. None means
+    unusable: missing, NaN, negative or not a number. That is logged here, except when there are no answers at all: decide()
+    or the outage line has already said why."""
     if answers is None:
         return None
     answer = answers.get(name) if isinstance(answers, dict) else None
     value = answer.get("noul") if isinstance(answer, dict) else None
     if isinstance(value, (int, float)) and value >= 1:
-        return 1.0  # also True and out-of-range values: the strongest signal, so the hunk blocks even with the override
+        return 1.0  # also True, infinity and out-of-range values; the hunk blocks even with the override
     if _is_number(value) and 0 <= value <= 1:  # NaN compares false to everything
         return value
     say(f"commit-guard: unusable {name} score in {fname}: {type(value).__name__}", file=sys.stderr)
