@@ -1,0 +1,31 @@
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201-http-optin.test.ts
+  s_39358bebae2990::t_2c6ccad9e160ac 63-80
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201.test.ts
+  s_39358bebae2990::t_5f1e7132f2e5f7 228-289
+  s_39358bebae2990::t_00665cb7b48e7e 10
+  s_39358bebae2990::t_ffe7ed85863d6a 73-99
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_39358bebae2990::t_f1af20b34ce673 60
+  s_39358bebae2990::t_ca0c2b78c8bfbf 210,212
+  s_39358bebae2990::t_0ddd6897037cc7 55-56
+  s_39358bebae2990::t_74c64014399d91 124-148,150-153,159-161,166-174
+  s_39358bebae2990::t_0768a2223d78a2 175
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_39358bebae2990::t_3c005a929ccd5a 122-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "374c518b48073ea090be388c4ca5bf03f9137ecd",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
