@@ -392,12 +392,13 @@ class JevClientTests(unittest.TestCase):
     def test_guard_blocks_when_its_settings_are_missing_or_invalid(self):
         good = commit_guard.load_settings()
         self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 3, "outage_after": 3})
-        whole, wait, score = "must be whole numbers", "timeout_seconds must be", "flag_at must be"
+        whole, wait, score = "must be whole numbers", "timeout_seconds must be", "flag_at must be above"
+        limit = "flag_at must be at most 0.5 and block_at at most 0.8"
         bad = [(None, "No such file"), ("not json", "Expecting value"), ("[]", "exactly these keys"), ("{}", "exactly these keys")]
         bad += [(json.dumps({**good, **change}), reason) for change, reason in (
             ({"attempts": 0}, whole), ({"attempts": True}, "must be a number"), ({"attempts": 2.5}, whole),
             ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": float("nan")}, wait),
-            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"block_at": 1.1}, score),
+            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"block_at": 0.81}, limit), ({"flag_at": 0.51}, limit), ({"block_at": 1.1}, limit),
             ({"extra": 1}, "exactly these keys"))]
         for text, reason in bad:
             for override in ("", "1"):
@@ -427,6 +428,12 @@ class JevClientTests(unittest.TestCase):
                 commit_guard.main()
             self.assertEqual(exit_.exception.code, 1)
             self.assertIn("BLOCK: git could not list the staged changes", out.getvalue())
+
+    def test_no_jev_makes_no_call_and_does_not_read_the_settings(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(commit_guard, "SETTINGS", Path(tmp) / "missing.json"):
+            code, out, decide = run_guard(self._file_diff("a.md", "hello"), decide_result=None, extra_args=("--no-jev",))
+        self.assertEqual((code, decide.call_count), (0, 0))
+        self.assertIn("COMMIT-GUARD: CLEAR (deterministic checks only: --no-jev)", out)
 
     def test_guard_blocks_when_git_is_not_installed(self):
         out = io.StringIO()

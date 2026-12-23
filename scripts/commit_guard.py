@@ -39,6 +39,8 @@ from jev import decide  # noqa: E402
 
 # Kept beside the script, not in the app's settings registry: the guard runs in git hooks and from an archived scripts/ in CI.
 SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
+# The settings file is part of the commit it judges, so it may make the guard stricter than these values, never looser.
+MAX_FLAG_AT, MAX_BLOCK_AT = 0.5, 0.8
 MAX_ATTEMPTS = 3  # AGENTS.md: at most 3 attempts for one OpenRouter call
 SETTING_NAMES = {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
@@ -215,8 +217,10 @@ def load_settings():
         raise ValueError(f"expected exactly these keys: {', '.join(sorted(SETTING_NAMES))}")
     if not all(_is_number(v) for v in s.values()):
         raise ValueError("every value must be a number")
-    if not 0 < s["flag_at"] < s["block_at"] <= 1:
-        raise ValueError("flag_at must be above 0 and below block_at, and block_at at most 1")
+    if not 0 < s["flag_at"] < s["block_at"]:
+        raise ValueError("flag_at must be above 0 and below block_at")
+    if s["flag_at"] > MAX_FLAG_AT or s["block_at"] > MAX_BLOCK_AT:
+        raise ValueError(f"flag_at must be at most {MAX_FLAG_AT} and block_at at most {MAX_BLOCK_AT}")
     if not 0 < s["timeout_seconds"] <= 600:
         raise ValueError("timeout_seconds must be above 0 and at most 600")
     if not all(isinstance(s[k], int) and s[k] >= 1 for k in ("attempts", "outage_after")):
