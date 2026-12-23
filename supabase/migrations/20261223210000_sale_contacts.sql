@@ -1,8 +1,8 @@
 -- ADR-0067 (option A): buyer email stored beside each sale's email_hash on orders, plus retention purge.
--- Service role only (RLS on, no policies, all grants revoked from public, anon, authenticated).
+-- Service role only (RLS on with a restrictive deny policy, all grants revoked from public, anon, authenticated).
 
 create table if not exists public.sale_contacts (
-  provider     text        not null,
+  provider     text        not null check (length(btrim(provider)) >= 1),
   sale_id      text        not null check (length(sale_id) >= 1),
   buyer_email  text        not null check (buyer_email = lower(btrim(buyer_email)) and position('@' in buyer_email) > 1),
   email_hash   text        not null constraint sale_contacts_email_hash_hex check (email_hash ~ '^[0-9a-f]{64}$'),
@@ -17,6 +17,9 @@ alter table public.sale_contacts enable row level security;
 revoke all on table public.sale_contacts from public, anon, authenticated, service_role;
 -- Revoked first, because the project's default privileges give service_role everything. No update: a stored contact is never overwritten.
 grant select, insert, delete on table public.sale_contacts to service_role;
+-- Restrictive, as on the other server-only tables (20261118090100): a permissive policy added later still opens nothing.
+drop policy if exists deny_client_sale_contacts on public.sale_contacts;
+create policy deny_client_sale_contacts on public.sale_contacts as restrictive for all to anon, authenticated using (false) with check (false);
 
 -- The daily purge starts from captured_at.
 create index if not exists sale_contacts_captured_at_idx on public.sale_contacts (captured_at);
