@@ -28,7 +28,10 @@ import { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResul
 import { z } from "zod";
 import crypto from "crypto";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
-import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { credentialMode } from "../../../payments/src/credential_mode.ts";
+import { getSecret } from "../../../payments/src/webhook_core.ts";
+import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { GLOBAL, paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
 import { parseBuyerConsent } from "./buyer_consent.ts";
 
@@ -100,14 +103,12 @@ export function loadPaddlePriceMap(
   }
 }
 
+/** The Paddle environment, read from PADDLE_ENVIRONMENT. It selects the API base only. The sale's mode comes from the webhook
+ *  secret's name (ADR-0078 Decision 1), and an environment that contradicts it is refused. */
 export function paddleServerEnvironment(
-  raw: string | undefined = process.env.PADDLE_ENVIRONMENT,
-  vercelEnv: string | undefined = process.env.VERCEL_ENV
+  raw: string | undefined = process.env.PADDLE_ENVIRONMENT
 ): "sandbox" | "production" | null {
   if (raw !== "sandbox" && raw !== "production") {
-    return null;
-  }
-  if (vercelEnv === "production" && raw !== "production") {
     return null;
   }
   return raw;
@@ -125,12 +126,13 @@ export class PaddleAdapter implements PaymentProviderPort {
     body: string,
     options?: { deadlineAt?: number },
   ): Promise<WebhookParseResult> {
-    const secret = process.env.PADDLE_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "PADDLE_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    const secretEnv = paymentProviderSetting(this.providerName)?.secret_env ?? "PADDLE_WEBHOOK_SECRET";
+    const secret = getSecret(this.providerName);
+    if (!secret) return { isValid: false, error: `${secretEnv} not configured`, httpStatus: 500 };
 
     const serverEnv = paddleServerEnvironment();
     if (!serverEnv) {
-      return { isValid: false, error: "PADDLE_ENVIRONMENT missing, unknown, or sandbox in production", httpStatus: 500 };
+      return { isValid: false, error: "PADDLE_ENVIRONMENT missing or unknown", httpStatus: 500 };
     }
 
     const sigHeader = headers["paddle-signature"] as string;
@@ -167,6 +169,14 @@ export class PaddleAdapter implements PaymentProviderPort {
     }
     if (!signatureValid) {
       return { isValid: false, error: "Invalid Paddle signature", httpStatus: 401 };
+    }
+
+    const mode = credentialMode(secretEnv);
+    if (mode !== undefined && mode !== (serverEnv === "production" ? "live" : "sandbox")) {
+      // A configuration fault, not a bad delivery: 500, so Paddle retries once the two agree.
+      const error = `PADDLE_ENVIRONMENT=${serverEnv} contradicts the ${mode} credential ${secretEnv}`;
+      reportPaymentFault(new Error(error), { area: "paddle.adapter", level: "error", tags: { path: "config_provider_mode_conflict" } });
+      return { isValid: false, error, httpStatus: 500, reported: true };
     }
 
     try {
@@ -355,9 +365,7 @@ export class PaddleAdapter implements PaymentProviderPort {
           key: overlay.buyer_consent_key,
           transactionId: validated.data.id,
         }),
-        // Paddle's payload carries no live/test field. The environment comes from the verified server environment:
-        // each Paddle environment has its own webhook secret, and this adapter already refused a sandbox environment on production.
-        providerMode: serverEnv === "production" ? "live" : "sandbox",
+        providerMode: mode,
         rawPayload: parsedJson
       };
       return { isValid: true, event };

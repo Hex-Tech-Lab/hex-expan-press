@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "ExpanPress · Your Voice Deserves to Be a Book",
   description:
-    "A private publishing house for elite creators. We study your life's work, craft your digital book, and build your passive revenue stream. Zero writing required.",
+    "A private publishing house for elite creators. We study your life's work, craft your digital book, and publish it for you. You review and approve every page.",
 };
 
 export const viewport: Viewport = {

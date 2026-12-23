@@ -1,14 +1,32 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { MatrixRouter } from "../../../../../src/infrastructure/matrix_router/matrix_router";
+import { checkoutRoutes, validateRouting } from "../../../../../payments/src/checkout_routes";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
-import { GLOBAL, isEnabledPaymentProvider } from "../../../../../payments/src/settings_registry";
+import {
+  GLOBAL,
+  PAYMENT_PROVIDERS,
+  absentBookingKey,
+  bookingAllowed,
+  invalidBookingEnv,
+  isEnabledPaymentProvider,
+  reportAbsentBookingKey,
+  resolveBookingSwitches,
+  sandboxRefusalCause,
+  supabaseUrlInvalid,
+} from "../../../../../payments/src/settings_registry";
+import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
 import { verifiedProviderNames } from "../webhook/verifiers";
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../../../../src/lib/consent-chain";
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
+import { buyerRead } from "../../../../src/lib/buyer-read";
+import { brandedForBuyer, settleCheckout } from "./buyer-error-page";
+import { carryConsent, refuseUncarriedConsent, type ConsentCarryInput } from "./consent-carry";
+import { refuseUnresolvedSplit } from "./split-gate";
 import {
   buildAttributionRef,
   buildCheckoutRedirectUrl,
@@ -17,31 +35,32 @@ import {
   creatorHandleOf,
   isHouseProduct,
   jsonError,
+  liveRailReadinessProblem,
+  railCredentialProblem,
+  noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
+  productNotFound,
   resolvePaddleOverlay,
-  sandboxAllowed,
+  retryAfterUnavailable,
+  transientLookupUnavailable,
   wantsCheckoutOverlayJson,
   type CheckoutRail,
   type ParsedCheckoutRequest,
+  type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
+import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
 
 type SupabaseAdmin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
-type ProductLookup = { product: ProductRow } | { response: NextResponse };
 
 const PRODUCT_COLUMNS = "id, store_product_id, creator_id, release_sha256, checkout_mode, paddle_price_id, price_usd";
 const GATE_CONSENT_KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const;
 const CONSENT_VERIFICATION_FAILED = "Checkout consent verification failed";
-
-/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
-function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
-  const res = jsonError(503, error, code);
-  res.headers.set("Retry-After", String(retryAfterSeconds));
-  return res;
-}
+// Fault reporter area for every checkout refusal reported through reportPaymentFault. A label, not a tunable value.
+const CHECKOUT_AREA = "billing.checkout";
 
 /** A failed product lookup is a transient database read: 503 with Retry-After, reported to Sentry, no order or provider label written. */
 function lookupFailed(product: string, message: string): ProductLookup {
@@ -51,52 +70,25 @@ function lookupFailed(product: string, message: string): ProductLookup {
   return { response: transientLookupUnavailable() };
 }
 
-function transientLookupUnavailable(): NextResponse {
-  return retryAfterUnavailable(
-    "Checkout is temporarily unavailable. Please try again shortly.",
-    "lookup_unavailable",
-    GLOBAL.payments.checkout_db_retry_after_seconds,
-  );
-}
-
-/** No active payment rail, so the buyer is never sent to a default provider. */
-function noActiveRailResponse(): NextResponse {
-  return retryAfterUnavailable(
-    "Checkout is temporarily unavailable. No payment rail is accepting orders.",
-    "no_active_rail",
-    GLOBAL.payments.checkout_no_rail_retry_after_seconds,
-  );
-}
-
-function productNotFound(product: string): ProductLookup {
-  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
-  return { response: jsonError(404, "Product not found", "product_not_found") };
-}
-
 async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<ProductLookup> {
   if (guidSchema.safeParse(product).success) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`)
-      .eq("id", product)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators(handle, is_house)`).eq("id", product),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
   if (product.includes("/")) {
     const [handle, slug] = product.split("/");
-    const { data, error } = await supabase
-      .from("products")
-      .select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`)
-      .eq("slug", slug)
-      .eq("creators.handle", handle)
-      .maybeSingle();
+    const { data, error } = await buyerRead(
+      supabase.from("products").select(`${PRODUCT_COLUMNS}, creators!inner(handle, is_house)`).eq("slug", slug).eq("creators.handle", handle),
+    ).maybeSingle();
     if (error) return lookupFailed(product, error.message);
     return data ? { product: data as ProductRow } : productNotFound(product);
   }
 
-  const { data: matches, error } = await supabase.from("products").select("id").eq("slug", product).limit(2);
+  const { data: matches, error } = await buyerRead(supabase.from("products").select("id").eq("slug", product).limit(2));
   if (error) return lookupFailed(product, error.message);
   const count = (matches ?? []).length;
   if (count > 1) {
@@ -119,11 +111,13 @@ async function checkCreatorConsents(
   resolvedProduct: ProductRow,
   ownerId: string,
 ): Promise<NextResponse | null> {
-  const { data: consentRows, error: consentErr, count: consentCount } = await supabase
-    .from("consents")
-    .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
-    .eq("creator_id", ownerId)
-    .in("kind", GATE_CONSENT_KINDS);
+  const { data: consentRows, error: consentErr, count: consentCount } = await buyerRead(
+    supabase
+      .from("consents")
+      .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256", { count: "exact" })
+      .eq("creator_id", ownerId)
+      .in("kind", GATE_CONSENT_KINDS),
+  );
 
   if (consentErr) {
     console.error(`[billing/checkout] failed to query consents for '${product}': ${consentErr.message}`);
@@ -146,6 +140,12 @@ async function checkCreatorConsents(
 
   if (!hasC1 || !hasC2 || !hasC3) {
     console.error(`[billing/checkout] missing active consents for '${product}': C1=${hasC1}, C2=${hasC2}, C3=${hasC3}`);
+    // A refused buyer on a creator product: reported at warning level, so the 403 is never silent.
+    reportPaymentFault(new Error(`checkout refused: product '${product}' is missing an active creator consent (C1=${hasC1}, C2=${hasC2}, C3=${hasC3})`), {
+      area: CHECKOUT_AREA,
+      level: "warning",
+      tags: { path: "consents_not_active" },
+    });
     return jsonError(403, "Checkout forbidden: required creator consents are not active");
   }
 
@@ -154,6 +154,11 @@ async function checkCreatorConsents(
   const approvedSha = normalizeSha256(c2Head?.document_sha256);
   if (!releaseSha || !approvedSha || approvedSha !== releaseSha) {
     console.error(`[billing/checkout] release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} approved=${approvedSha ?? "invalid"}`);
+    reportPaymentFault(new Error(`checkout refused: product '${product}' release hash does not match the active C2 approval`), {
+      area: CHECKOUT_AREA,
+      level: "warning",
+      tags: { path: "release_hash_mismatch" },
+    });
     return jsonError(403, "Checkout forbidden: release hash mismatch");
   }
   return null;
@@ -165,11 +170,9 @@ async function checkCreatorConsents(
  */
 async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedProduct: ProductRow): Promise<NextResponse | null> {
   const releaseSha = normalizeSha256(resolvedProduct.release_sha256);
-  const { data: pinRow, error: pinErr } = await supabase
-    .from("house_release_pins")
-    .select("sha256")
-    .eq("product_id", resolvedProduct.id)
-    .maybeSingle();
+  const { data: pinRow, error: pinErr } = await buyerRead(
+    supabase.from("house_release_pins").select("sha256").eq("product_id", resolvedProduct.id),
+  ).maybeSingle();
   if (pinErr) {
     console.error(`[billing/checkout] failed to read the house release pin for '${product}': ${pinErr.message}`);
     // A failed house-pin read is a database outage on a revenue path: report it.
@@ -179,6 +182,11 @@ async function checkHousePin(supabase: SupabaseAdmin, product: string, resolvedP
   const pinnedSha = normalizeSha256((pinRow as { sha256?: unknown } | null)?.sha256);
   if (!releaseSha || !pinnedSha || pinnedSha !== releaseSha) {
     console.error(`[billing/checkout] house release hash mismatch for '${product}': release=${releaseSha ?? "invalid"} pinned=${pinnedSha ?? "none"}`);
+    reportPaymentFault(new Error(`checkout refused: house product '${product}' release hash does not match its pinned digest`), {
+      area: CHECKOUT_AREA,
+      level: "warning",
+      tags: { path: "house_release_hash_mismatch" },
+    });
     return jsonError(403, "Checkout forbidden: release hash mismatch");
   }
   return null;
@@ -188,7 +196,14 @@ async function handleCheckout(
   request: NextRequest,
   parsed: ParsedCheckoutRequest,
   redirectStatus: 302 | 303,
+  // A HEAD probe carries the query's buyer but follows no redirect, so it creates nothing at a provider (no Whop configuration).
+  // It therefore answers 302 for a consented Whop checkout even when the GET would answer 503 because Whop could not create the
+  // configuration: HEAD mirrors GET on every check this route makes itself, but not on the provider call it skips.
+  probe = false,
 ): Promise<NextResponse> {
+  // Reporting policy for refusals (CLAUDE rule 11: nothing fails silently). The consent, launch, price and rail gates are reported
+  // to Sentry. The geo 403 (country_not_supported) and the malformed 400s are client errors and are not reported. The 404
+  // (product_not_found) is not reported yet; it is scheduled to be reported (plan W1-28).
   const geoErr = buyerCountryError(request);
   if (geoErr) return geoErr;
 
@@ -215,16 +230,67 @@ async function handleCheckout(
     const lookup = await lookupProduct(supabase, product);
     if ("response" in lookup) return lookup.response;
     resolvedProduct = lookup.product;
+    const originProblem = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode);
+    if (originProblem) return sandboxOriginRefusal(product, originProblem);
 
     const mode = resolvedProduct.checkout_mode;
-    if (mode !== "live" && !(mode === "sandbox" && sandboxAllowed())) {
-      console.error(`[billing/checkout] product '${product}' is not launched (checkout_mode=${mode ?? "null"})`);
+    // The switches are resolved once per request and reused for the refusal's cause, because resolving them reports an invalid
+    // switch value: a second read would send that event twice (cubic P2, PR 171).
+    const switches = mode === "live" || mode === "sandbox" ? resolveBookingSwitches(GLOBAL.payments) : null;
+    const bookable = switches !== null && bookingAllowed(mode, switches);
+    if (!bookable) {
+      // A live or sandbox product refused by its switch is a fault to report (its switch is off); a gated product is simply not launched.
+      if (mode === "live" || mode === "sandbox") {
+        // One Sentry event for this refusal: the absent key (error, naming it) when the switch key is absent from the settings source,
+        // an invalid SUPABASE_URL (error, naming it) for a sandbox product, otherwise the switch-off warning. bookingAllowed and
+        // sandboxRefusalCause (settings_registry.ts) send nothing of their own, but resolveBookingSwitches reports an invalid switch value
+        // where it reads it (booking_env_invalid), so that report is then the one event.
+        const absentKey = absentBookingKey(mode, GLOBAL.payments);
+        if (invalidBookingEnv(mode) !== null) {
+          // Already reported by resolveBookingSwitches; nothing more to send.
+        } else if (absentKey) {
+          reportAbsentBookingKey(absentKey);
+        } else if (mode === "sandbox" && supabaseUrlInvalid()) {
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is sandbox and SUPABASE_URL is not a valid URL, so the sandbox database check (I1) refuses`), {
+            area: CHECKOUT_AREA,
+            level: "error",
+            tags: { path: "supabase_url_invalid" },
+          });
+        } else {
+          // Name the condition that refused (cubic P2, PR 170): S3 off for live; for sandbox, S2 off, no sandbox database ref, the
+          // production database ref, or an I1 mismatch, so an operator is pointed at the right fix.
+          const path = mode === "live" ? "live_booking_off" : (sandboxRefusalCause(switches ?? undefined) ?? "sandbox_booking_off");
+          const reason: Record<string, string> = {
+            live_booking_off: "its live booking switch (S3) is off",
+            sandbox_booking_off: "its sandbox booking switch (S2) is off",
+            sandbox_database_unset: "no sandbox database ref is registered, so the sandbox database check (I1) refuses",
+            sandbox_database_production: "the sandbox database ref names the production database, which sandbox never uses (I1)",
+            sandbox_database_mismatch: "SUPABASE_URL is not the registered sandbox database (I1)",
+          };
+          reportPaymentFault(new Error(`checkout refused: product '${product}' is checkout_mode=${mode} and ${reason[path]}`), {
+            area: CHECKOUT_AREA,
+            level: "warning",
+            tags: { path },
+          });
+        }
+      } else {
+        // A gated product refused as not launched is a refused buyer too: reported at warning level, so the 403 is never silent.
+        reportPaymentFault(new Error(`checkout refused: product '${product}' is not launched (checkout_mode=${mode ?? "null"})`), {
+          area: CHECKOUT_AREA,
+          level: "warning",
+          tags: { path: "not_launched", checkout_mode: String(mode ?? "null") },
+        });
+      }
       return jsonError(403, "Checkout forbidden: product is not launched");
     }
 
     // Fail closed on a null price before any consent or rail work: an unpriced product is not for sale (409 Conflict).
     if (productPriceUsd(resolvedProduct.price_usd) === null) {
-      console.error(`[billing/checkout] product '${product}' has no usable price (null, blank or non-numeric) — refusing checkout`);
+      reportPaymentFault(new Error(`checkout refused: product '${product}' has no usable price (null, blank or non-numeric)`), {
+        area: CHECKOUT_AREA,
+        level: "warning",
+        tags: { path: "product_unpriced" },
+      });
       return jsonError(409, "Product has no price and is not available for purchase", "product_unpriced");
     }
 
@@ -241,11 +307,13 @@ async function handleCheckout(
       : await checkCreatorConsents(supabase, product, resolvedProduct, ownerId);
     if (refusal) return refusal;
 
-    const { data: railRows, error: railErr } = await supabase
-      .from("product_rails")
-      .select("provider, weight, checkout_url, active")
-      .eq("product_id", resolvedProduct.id)
-      .order("weight", { ascending: false });
+    const { data: railRows, error: railErr } = await buyerRead(
+      supabase
+        .from("product_rails")
+        .select("provider, weight, checkout_url, active")
+        .eq("product_id", resolvedProduct.id)
+        .order("weight", { ascending: false }),
+    );
     if (railErr) {
       console.error(`[billing/checkout] rails query failed for '${product}': ${railErr.message}`);
       // A rails-table outage on a paid product is a transient database read: report it, and answer 503 with Retry-After.
@@ -259,6 +327,12 @@ async function handleCheckout(
       checkoutMode: resolvedProduct.checkout_mode,
       checkoutUrlProblem: checkoutUrlProblem,
     });
+    // On pay-test a rail whose checkout_url fails the sandbox URL test is a live URL on the sandbox origin: answer the same
+    // specific 403 the later rail-host gate gives, not the generic 500 for a malformed rail (cubic, PR 174).
+    // The product's own mode was already checked against this origin above, so only the URL is left to name.
+    if (resolution.kind === "malformed" && resolution.reason === "invalid_checkout_url" && checkoutRequestHost(request) === SANDBOX_CHECKOUT_HOST) {
+      return sandboxOriginRefusal(product, "live_checkout_url_on_sandbox_origin");
+    }
     if (resolution.kind === "malformed") {
       const detail =
         resolution.reason === "non_object_row"
@@ -278,10 +352,15 @@ async function handleCheckout(
 
     if (dbRails.length === 0) {
       console.error(`[billing/checkout] product '${product}' has ${activeRailCount} active enabled rail(s) and none usable — refusing checkout`);
-      // Report only when an active, enabled rail exists and none is usable. A switched-off rail and a product with no rail
-      // are designed states and are not reported.
-      if (activeRailCount > 0) {
+      // Each cause has its own tag so it can be filtered or alerted on separately. A 503 with no report is not allowed.
+      if (!Object.keys(PAYMENT_PROVIDERS).some((p) => isEnabledPaymentProvider(p))) {
+        // Every provider switched off is a total outage.
+        Sentry.captureException(new Error("checkout: no payment provider is enabled"), { tags: { surface: "checkout_route", reason: "no_provider_enabled" } });
+      } else if (activeRailCount > 0) {
         Sentry.captureException(new Error("checkout: active enabled rails, none usable"), { tags: { surface: "checkout_route", reason: "no_active_rail" } });
+      } else {
+        // A provider is enabled, but this product has no active usable rail (no rail rows, or every rail switched off).
+        Sentry.captureException(new Error("checkout: no usable rail for the product while a provider is enabled"), { tags: { surface: "checkout_route", reason: "no_rail_for_product" } });
       }
       return noActiveRailResponse();
     }
@@ -293,10 +372,6 @@ async function handleCheckout(
     return jsonError(500, CONSENT_VERIFICATION_FAILED);
   }
 
-  if (dbRails.length === 0) {
-    console.error(`[billing/checkout] product '${product}' has no active payment rail — answering 503, no order and no provider label`);
-    return noActiveRailResponse();
-  }
   const rails: CheckoutRail[] = dbRails;
 
   for (const rail of rails) {
@@ -313,9 +388,31 @@ async function handleCheckout(
   const attribution = buildAttributionRef(getAttr);
   const creatorHandle = creatorHandleOf(resolvedProduct, product);
 
+  // Routing comes from the tracked config (payments/config/routing.ts), never from database weights. A broken config is a
+  // misconfiguration on a revenue path: answer 503 and report it. Only the routes it allows can take a buyer.
+  const routingErrors = validateRouting();
+  if (routingErrors.length > 0) {
+    console.error(`[billing/checkout] payment routing config is invalid (${routingErrors.join(", ")}) — answering 503 routing_config_invalid`);
+    Sentry.captureException(new Error(`checkout: payment routing config invalid (${routingErrors.join(",")})`), { tags: { surface: "checkout_route", reason: "routing_config_invalid" } });
+    return retryAfterUnavailable(
+      "Checkout is temporarily unavailable. Please try again shortly.",
+      "routing_config_invalid",
+      GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+    );
+  }
+  const routes = checkoutRoutes(rails);
+  if (routes.length === 0) {
+    // No configured route has a rail for this product (the routed primary in single mode, or every routed provider in the other modes). The product is not sellable until one exists.
+    console.error(`[billing/checkout] product '${product}' has no rail for the routed primary provider — refusing checkout`);
+    Sentry.captureException(new Error("checkout: no rail for the routed primary provider"), {
+      tags: { surface: "checkout_route", reason: "no_routed_rail", routing_mode: PAYMENT_ROUTING.mode },
+    });
+    return noActiveRailResponse();
+  }
+
   let selectedRail: CheckoutRail | undefined;
   try {
-    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, rails);
+    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, routes);
     selectedRail = rails.find((r) => r.provider === providerName);
     if (!selectedRail?.checkout_url) {
       // The router named a rail that is not among the usable rails (or it has no checkout URL). Fail closed with a
@@ -348,6 +445,22 @@ async function handleCheckout(
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
   }
 
+  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider, selectedRail.checkout_url);
+  if (railOrigin) return sandboxOriginRefusal(product, railOrigin, selectedRail.provider);
+  const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
+  if (liveProblem) {
+    console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
+    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider: selectedRail.provider } });
+    return noActiveRailResponse();
+  }
+
+  const credentialProblem = railCredentialProblem(resolvedProduct.checkout_mode, selectedRail.provider);
+  if (credentialProblem) {
+    const refusal = `checkout refused: provider '${selectedRail.provider}' webhook secret mode is ${credentialProblem.secretMode}, product mode is ${resolvedProduct.checkout_mode}`;
+    reportPaymentFault(new Error(refusal), { area: CHECKOUT_AREA, level: "error", tags: { path: "rail_credential_mode_mismatch", provider: selectedRail.provider } });
+    return noActiveRailResponse();
+  }
+
   // The label the buyer saw must be the rail that is charged. A rail set that changed since the page rendered (a rail added,
   // switched off, or re-weighted) makes the router pick another provider: refuse before any order or provider label.
   if (expectedRail && selectedRail.provider !== expectedRail) {
@@ -357,25 +470,51 @@ async function handleCheckout(
       .replace(/[\u2028\u2029]/g, (char) => (char === "\u2028" ? "\\u2028" : "\\u2029"))
       .slice(0, GLOBAL.payments.rail_label_log_max_chars);
     console.error(`[billing/checkout] rail changed for '${product}': page showed ${shownRail}, router selected '${selectedRail.provider}' — answering 409 rail_changed`);
+    // The Sentry message carries no free-text buyer input: the product reference has passed productRefSchema, and the page's rail label stays in the console line only.
+    reportPaymentFault(new Error(`checkout refused: product '${product}' rail changed since the page rendered (router selected '${selectedRail.provider}')`), {
+      area: CHECKOUT_AREA,
+      level: "warning",
+      tags: { path: "rail_changed" },
+    });
     return jsonError(409, "The payment provider for this product has changed. Reload the page and try again.", "rail_changed");
   }
 
   const redirectUrl = buildCheckoutRedirectUrl(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
-  if (redirectStatus === 303 && wantsCheckoutOverlayJson(request)) {
-    const overlayPayload = resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value);
+  const overlayRequested = redirectStatus === 303 && wantsCheckoutOverlayJson(request);
+  const overlayPayload = overlayRequested
+    ? resolvePaddleOverlay(selectedRail, resolvedProduct, creatorHandle, attribution, buyer.value)
+    : null;
+  // F-1 (PR 171 review): a consent the buyer gave reaches the provider (overlay custom_data, link metadata, or a Whop checkout
+  // configuration), or the checkout is refused here, before any redirect. It is never dropped on the way to the sale.
+  const consentInput: ConsentCarryInput = {
+    rail: selectedRail,
+    productId: resolvedProduct.id,
+    redirectUrl,
+    overlayCarries: overlayPayload !== null,
+    consent: buyer.value.consent,
+    probe,
+  };
+  const uncarried = refuseUncarriedConsent(consentInput);
+  if (uncarried) return uncarried;
+  // Last check of our own, before anything reaches a provider: no split in force means the paid sale could never be booked.
+  const splitRefusal = await refuseUnresolvedSplit(resolvedProduct, product);
+  if (splitRefusal) return splitRefusal;
+  const carried = await carryConsent(consentInput);
+  if (!carried.ok) return carried.response;
+  if (overlayRequested) {
     const body = overlayPayload
       ? { ok: true, kind: "paddle_overlay" as const, payload: overlayPayload }
-      : { ok: true, kind: "redirect" as const, redirectUrl };
+      : { ok: true, kind: "redirect" as const, redirectUrl: carried.redirectUrl };
     const res = NextResponse.json(body, { status: 200 });
     res.headers.set("Cache-Control", "no-store");
     return res;
   }
-  const res = NextResponse.redirect(redirectUrl, redirectStatus);
+  const res = NextResponse.redirect(carried.redirectUrl, redirectStatus);
   res.headers.set("Cache-Control", "no-store");
   return res;
 }
 
-export function GET(request: NextRequest): Promise<NextResponse> {
+function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
   return handleCheckout(
     request,
@@ -386,18 +525,37 @@ export function GET(request: NextRequest): Promise<NextResponse> {
       expectedRail: sp.get("rail")?.trim() || null,
     },
     302,
+    probe,
   );
 }
 
+// Next passes a context object as the second argument, so GET takes only the request.
+// A browser navigation or form post (Accept: text/html) gets the branded page for any error, never raw JSON (audit H2).
+// An unexpected rejection becomes a reported JSON 500 first, so it is branded too.
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const sp = request.nextUrl.searchParams;
+  const res = await settleCheckout(() => getCheckout(request, false), CHECKOUT_AREA);
+  return brandedForBuyer(request, res, sp.get("product"), { src: sp.get("src"), dub_id: sp.get("dub_id") });
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // Country-blocked and malformed posts carry no usable product here: the proxy already answers a blocked browser with the
+  // branded 403, and an unparsed body has no product to link back to, so both get the catalog link.
   const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
-  const parsed = await parsePostBody(request);
-  if (!parsed.ok) return parsed.response;
-  return handleCheckout(request, parsed.value, 303);
+  if (geoErr) return brandedForBuyer(request, geoErr);
+  let product: string | null = null;
+  let attribution: { src: string | null; dub_id: string | null } | undefined;
+  const res = await settleCheckout(async () => {
+    const parsed = await parsePostBody(request);
+    if (!parsed.ok) return parsed.response;
+    product = parsed.value.product;
+    attribution = { src: parsed.value.getAttr("src"), dub_id: parsed.value.getAttr("dub_id") };
+    return handleCheckout(request, parsed.value, 303);
+  }, CHECKOUT_AREA);
+  return brandedForBuyer(request, res, product, attribution);
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {
-  const res = await GET(request);
+  const res = await getCheckout(request, true);
   return new NextResponse(null, { status: res.status, headers: res.headers });
 }

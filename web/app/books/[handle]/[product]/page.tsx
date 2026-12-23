@@ -20,7 +20,7 @@ import {
   productSlugOf,
   resolveCreatorOr404,
 } from "../../../../src/components/storefront/storefront";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { GLOBAL, productFormatLabel } from "../../../../../payments/src/settings_registry";
 import { isPurchasableProduct } from "../../../../src/lib/product-purchasable";
 
 /**
@@ -75,6 +75,7 @@ export default async function StoreProductPage({
   // A live product with no price is not for sale: no buy form, the same non-purchasable state as a gated product.
   const purchasable = isPurchasableProduct(p, p.usable_rail_count ?? 0);
   const title = p.title ?? productSlugOf(p);
+  const formatLabel = productFormatLabel(p.release_path);
   const buyUrl = `${PAY_ORIGIN}/checkout/${p.id}`;
   const layout = GLOBAL.storefront.product_layout;
   // withResolvedAssets already resolved overview (trimmed string or null) through the house-or-product_id identity gate.
@@ -104,6 +105,7 @@ export default async function StoreProductPage({
           >
             <BookCover
               title={title}
+              kicker={formatLabel}
               coverImage={p.cover_image ?? null}
               isSample={p.is_sample ?? false}
               className="md:h-full"
@@ -123,7 +125,7 @@ export default async function StoreProductPage({
 
           <div className="shrink-0 flex flex-col gap-3">
             <p className="text-[11px] sm:text-xs font-mono font-medium tracking-[0.16em] uppercase text-gray-600">
-              Digital PDF &middot; Download link by email
+              {formatLabel} &middot; Download link by email
             </p>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 leading-[1.12]">{title}</h1>
             <PublicationByline
@@ -181,7 +183,7 @@ export default async function StoreProductPage({
           )}
 
           <p className="shrink-0 text-xs text-gray-600">Secure checkout hosted by our payment partners &middot; A download link is emailed after purchase</p>
-          <p className="shrink-0 text-xs text-gray-600">Sales tax / VAT is calculated and collected at checkout by our payment partners.</p>
+          <p className="shrink-0 text-xs text-gray-600">Any sales tax or VAT added to your order is shown before you pay.</p>
 
           {(p.disclaimers ?? []).map((d, i) => (
             <p key={i} className="shrink-0 text-xs text-gray-600 leading-relaxed">

@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  bookingAllowed,
+  buyerLinkOrigin,
   DEFAULT_PAYMENT_PROVIDERS,
   GLOBAL,
+  buyerCountryGateOn,
+  onSandboxDatabase,
   paymentProviderSetting,
+  resolveBookingSwitches,
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
+import { credentialMode } from "../../../../../payments/src/credential_mode";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
 import { isHouse } from "../../../../src/lib/house";
@@ -55,13 +62,44 @@ export interface ParsedCheckoutRequest {
   expectedRail: string | null;
 }
 
+export type ProductLookup = { product: ProductRow } | { response: NextResponse };
+
 export function jsonError(status: number, error: string, code?: string): NextResponse {
   return NextResponse.json({ ok: false, error, code }, { status });
 }
 
+/** 503 Service Unavailable with a Retry-After header (seconds come from the registry). Callers fail closed before any order or provider label is written. */
+export function retryAfterUnavailable(error: string, code: string, retryAfterSeconds: number): NextResponse {
+  const res = jsonError(503, error, code);
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
+export function transientLookupUnavailable(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. Please try again shortly.",
+    "lookup_unavailable",
+    GLOBAL.payments.checkout_db_retry_after_seconds,
+  );
+}
+
+/** No active payment rail, so the buyer is never sent to a default provider. */
+export function noActiveRailResponse(): NextResponse {
+  return retryAfterUnavailable(
+    "Checkout is temporarily unavailable. No payment rail is accepting orders.",
+    "no_active_rail",
+    GLOBAL.payments.checkout_no_rail_retry_after_seconds,
+  );
+}
+
+export function productNotFound(product: string): ProductLookup {
+  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
+  return { response: jsonError(404, "Product not found", "product_not_found") };
+}
+
 export function buyerCountryError(request: NextRequest): NextResponse | null {
   const ipCountry = request.headers.get("x-vercel-ip-country")?.trim().toUpperCase();
-  if (!ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
+  if (!buyerCountryGateOn(GLOBAL.payments) || !ipCountry || GLOBAL.payments.allowed_buyer_countries.includes(ipCountry)) return null;
   return jsonError(
     403,
     "At launch we sell only to buyers in the United States, its territories, and the District of Columbia.",
@@ -80,21 +118,46 @@ export function creatorHandleOf(product: ProductRow, productRef: string): string
   return undefined;
 }
 
-function isNonProductionRuntime(): boolean {
-  const v = process.env.VERCEL_ENV;
-  if (v === "preview" || v === "development") return true;
-  if (v) return false;
-  return process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+/** Checkout half of the booking rule (spec section 3): sandbox checkout needs S2 and the I1 identity check, through the same
+ *  function the Whop webhook uses. Reads the registry payments section, so a registry override reaches checkout too. */
+export function sandboxAllowed(): boolean {
+  return bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
 }
 
-export function sandboxAllowed(): boolean {
-  if (!isNonProductionRuntime()) return false;
-  return GLOBAL.payments?.sandbox_checkout_enabled === true;
+/** Live gate (Items 1 & 2): returns readiness details when a live checkout's routed provider is not in live mode with kyc_passed=true. */
+export function liveRailReadinessProblem(
+  checkoutMode: string | null | undefined,
+  provider: string,
+  kycPassedMap: Record<string, boolean | undefined>,
+): { providerMode: string; kycPassed: boolean } | null {
+  if (checkoutMode !== "live") return null;
+  const providerMode = paymentProviderSetting(provider)?.provider_mode;
+  const kycPassed = kycPassedMap[provider] === true;
+  if (providerMode === "live" && kycPassed) return null;
+  return { providerMode: providerMode ?? "unset", kycPassed };
+}
+
+/** The webhook takes a sale's mode from the name of the secret that verified it (ADR-0078) and refuses any other mode. A rail whose
+ *  secret names no mode, or the other one, would take the buyer's money for a sale that cannot be booked, so checkout refuses it. */
+export function railCredentialProblem(checkoutMode: string | null | undefined, provider: string): { secretMode: string } | null {
+  const secretMode = credentialMode(paymentProviderSetting(provider)?.secret_env);
+  return secretMode !== undefined && secretMode === checkoutMode ? null : { secretMode: secretMode ?? "unnamed" };
 }
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
-  return paymentProviderSetting(provider) ?? defaults[provider];
+  // Own properties only: a name such as "constructor" must not resolve to Object.prototype.
+  const ownDefault = Object.prototype.hasOwnProperty.call(defaults, provider) ? defaults[provider] : undefined;
+  return paymentProviderSetting(provider) ?? ownDefault;
+}
+
+/**
+ * True when this provider's checkout link carries the buyer consent flag (`metadata[<buyer_consent_metadata_key>]`).
+ * The Paddle overlay also carries consent (custom_data), but that is decided per request in the route, not per provider:
+ * the Paddle redirect link does not carry it.
+ */
+export function consentCarriedByRail(provider: string): boolean {
+  return providerCapabilities(provider)?.supports_consent_metadata === true;
 }
 
 function withReference(checkoutUrl: string, provider: string, ref: string): string {
@@ -189,12 +252,18 @@ export function buildCheckoutRedirectUrl(
   }
   const wantsSuccessUrl = Boolean(caps?.success_url_param && creatorHandle);
   const wantsTheme = Boolean(caps?.theme_param);
-  if (params.length === 0 && !wantsSuccessUrl && !wantsTheme) return target;
+  // On the sandbox database a return URL already on the rail's link could be the live one, so it is never kept.
+  const presetToDrop = onSandboxDatabase() ? caps?.success_url_param : undefined;
+  if (params.length === 0 && !wantsSuccessUrl && !wantsTheme && !presetToDrop) return target;
 
   const url = new URL(target);
   for (const [key, value] of params) url.searchParams.set(key, value);
-  if (caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
-    const origin = GLOBAL.delivery.download_origin.replace(/\/$/, "");
+  if (presetToDrop) url.searchParams.delete(presetToDrop);
+  // No origin (a sandbox deployment that names none of its own): send no return URL, so the provider shows its own receipt page and
+  // the buyer never lands on the live site.
+  const linkOrigin = buyerLinkOrigin();
+  if (linkOrigin !== null && caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
+    const origin = linkOrigin.replace(/\/$/, "");
     const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle));
     url.searchParams.set(caps.success_url_param, `${origin}${thanks}`);
   }
@@ -222,9 +291,34 @@ export function resolvePaddleOverlay(
 ): PaddleOverlayPayload | null {
   if (rail.provider !== "paddle") return null;
   const priceId = typeof product.paddle_price_id === "string" ? product.paddle_price_id.trim() : "";
-  if (!priceId || !creatorHandle) return null;
+  // A null here sends the buyer to the plain redirect. Each null on a Paddle rail is reported with its reason, because it is a
+  // configuration fault (token, environment) or a product data gap (no price id, no creator handle). The buyer is not refused,
+  // but the fallback is never silent.
+  if (!priceId || !creatorHandle) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${!priceId ? "paddle_price_id is missing on the product" : "creator handle is missing"}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_product_unusable" },
+    });
+    return null;
+  }
   const cfg = paddleOverlayConfig();
-  if (!cfg.ok || !paddleOverlayUsable(cfg.client, product.checkout_mode)) return null;
+  if (!cfg.ok) {
+    reportPaymentFault(new Error(`paddle overlay not used: ${cfg.reason}`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_config_unusable" },
+    });
+    return null;
+  }
+  if (!paddleOverlayUsable(cfg.client, product.checkout_mode)) {
+    reportPaymentFault(new Error(`paddle overlay not used: environment ${cfg.client.environment} does not match the product checkout_mode`), {
+      area: "billing.checkout",
+      level: "error",
+      tags: { path: "overlay_environment_mismatch" },
+    });
+    return null;
+  }
   return buildPaddleOverlayPayload({
     priceId,
     creatorHandle,

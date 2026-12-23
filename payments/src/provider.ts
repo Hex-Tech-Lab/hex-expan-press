@@ -29,9 +29,12 @@ export interface SaleEvent {
   // data/intel/canonical_attribution_id_2026-09-18.md). Optional: absent on providers where no
   // passthrough mechanism is wired yet, or on direct/organic sales with no captured source.
   attribution_id?: string;
-  // The provider's own live/test flag, read from an authenticated field. Absent when the parser found none:
-  // the sale is then refused (fail closed) before it is recorded. Set only from a verified field, never a default.
+  // The mode of the credential that verified the delivery (credential_mode.ts), never a payload flag. Absent when the
+  // credential's name carries no mode: the sale is then refused (fail closed) before it is recorded.
   provider_mode?: ProviderMode;
+  // Full historical snapshot of the transaction at the moment of sale (amounts, tax rate, FX, billing country).
+  // Recorded so any later question about the sale can be answered from the record, not from current rates.
+  sale_snapshot?: Record<string, string | number | boolean | null>;
 }
 
 export interface RefundEvent {
@@ -46,7 +49,8 @@ export type ParseResult =
   | { ok: true; sale: SaleEvent }
   | { ok: true; refund: RefundEvent }
   | { ok: true; batch: ({ sale: SaleEvent } | { refund: RefundEvent })[] }
-  | { ok: false; status: number; error: string };
+  // reported: this refusal's Sentry event was already sent.
+  | { ok: false; status: number; error: string; reported?: true };
 
 export interface CheckoutProvider {
   name: ProviderName;
@@ -54,8 +58,14 @@ export interface CheckoutProvider {
    * Verify the webhook signature, then parse the raw body into a SaleEvent.
    * MUST read only the raw bytes (Buffer) for signature computation — never a re-serialized object.
    * Returns a rejected ParseResult (with an HTTP status to reply) on anything that must not be recorded.
+   * `mode` is the mode of the credential `secret` came from; undefined when its name carries none.
    */
-  parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined): ParseResult;
+  parseWebhook(headers: IncomingHttpHeaders, rawBody: Buffer, secret: string | undefined, mode?: ProviderMode): ParseResult;
+  /**
+   * Optional. True only when the body is this provider's delivery. Used where the signature header alone cannot tell
+   * providers apart (for example Standard Webhooks, which Whop and Polar both use). Without it, the header decides.
+   */
+  claimsWebhook?(rawBody: string): boolean;
 }
 
 // Attribution labels are buyer-controlled (set client-side at checkout), so the
@@ -87,6 +97,27 @@ export function strictAmount(raw: unknown): number | undefined {
 export function hashEmail(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 }
+
+/** Rounds to 4 decimal places: the precision of the sale snapshot's exchange-rate column (numeric(14,4)). */
+export function rate4(value: number): number {
+  // Shift by four decimal places on the number's own decimal text, so a half-way value such as 1.00005 rounds up (1.0001):
+  // value * 10000 in binary float gives 10000.499… and rounds down. A value printed in exponent form falls back to the multiply.
+  const shifted = Number(`${value}e4`);
+  const scaled = Number.isFinite(shifted) ? shifted : value * 10000;
+  return Math.round(scaled) / 10000;
+}
+
+/** The most fractional digits a presentment amount string may carry. Whop's schema refuses a longer amount as malformed (400).
+ *  This does not bound Money.decimals: an invalid decimals value omits the FX rounding bounds only. */
+export const MAX_MONEY_DECIMALS = 8;
+
+// The largest value each numeric column in payment_sale_snapshots holds (migration 20261203153130). The schema in
+// sale_snapshot.ts and the adapters refuse or record against these. The parity test derives them from the migration.
+export const NUMERIC_12_2_MAX = 9_999_999_999.99;
+export const NUMERIC_14_2_MAX = 999_999_999_999.99;
+export const NUMERIC_14_4_MAX = 9_999_999_999.9999;
+// Presentment amounts are numeric(15,3) since 20261213120000: three decimals hold every common minor unit (KWD, BHD, OMR, JOD).
+export const NUMERIC_15_3_MAX = 999_999_999_999.999;
 
 export function hmacSha256Hex(secret: string, body: Buffer): string {
   return createHmac("sha256", secret).update(body).digest("hex");

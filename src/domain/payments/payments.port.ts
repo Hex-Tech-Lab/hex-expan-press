@@ -97,7 +97,7 @@ export type ProviderMode = 'live' | 'sandbox';
 /**
  * A confirmed, paid sale. Emitted once per transaction.
  * Adapter MUST verify the provider's signature before emitting this.
- * Adapter MUST reject test-mode/sandbox events (providers: Fungies testMode, FastSpring live=false).
+ * Adapter MUST refuse an event whose own live/test flag contradicts the credential that verified it (ADR-0078).
  */
 export interface SaleCompletedEvent {
   eventType: 'sale_completed';
@@ -108,9 +108,9 @@ export interface SaleCompletedEvent {
   productId: string;             // Our own product identifier (e.g. "retirearly500k-500k-playbook")
   attributionId?: AttributionId;
   /**
-   * The mode the provider reports for this sale. The use case refuses a sale whose mode does not equal the
+   * The mode of this sale. The use case refuses a sale whose mode does not equal the
    * product's checkout_mode. ABSENT means the adapter could not establish a mode, and the sale is refused
-   * (fail closed). Only set this from a field the verifier has authenticated, never from a default.
+   * (fail closed). Set it from the credential that verified the delivery (ADR-0078), never from a payload flag or a default.
    */
   providerMode?: ProviderMode;
 
@@ -122,12 +122,23 @@ export interface SaleCompletedEvent {
   buyerEmailHash: HashedEmail;   // sha256 of trim+lowercase email
   // Transient, for the receipt email only. Never persisted; the ledger keeps buyerEmailHash.
   buyerEmail?: string;
-  /** Buyer-supplied consent to email delivery, as the checkout carried it (custom_data). Recorded on the order; never a trust
-   *  decision. Absent when the provider sent no value (NULL on the order). */
+  /** Buyer-supplied opt-in to updates, as the checkout carried it; see SaleRecord.buyer_email_consent for orders before PR 184.
+   *  Recorded on the order; never a trust decision. Absent when the provider sent no value (NULL on the order). */
   buyerEmailConsent?: boolean;
 
   // --- Time ---
   occurredAt: IsoTimestamp;      // Provider event timestamp, not our receipt timestamp
+
+  /**
+   * Optional point-in-time snapshot of the sale (tax, buyer-currency figures, exchange rate and its interval, billing
+   * country, time precision). When present, the use case persists it to payment_sale_snapshots next to the order.
+   * Plain scalars only; the adapter fills it from the verified payload.
+   * The record is open on purpose (each provider adds its own raw fields), so TypeScript does not check its keys. The writer's
+   * schema does (SaleSnapshotRowSchema, payments/src/sale_snapshot.ts): it requires occurred_at, time_precision
+   * ("milliseconds" | "seconds"), subtotal_usd, tax_usd, total_usd and tax_rate_pct, and refuses a snapshot without them at
+   * runtime, before any order is written.
+   */
+  saleSnapshot?: Readonly<Record<string, string | number | boolean | null>>;
 
   // --- Audit ---
   rawPayload: unknown;           // Full provider payload preserved for forensic audit
@@ -225,6 +236,10 @@ export interface WebhookParseFailure {
   isValid: false;
   error: string;
   httpStatus?: 400 | 401 | 422 | 500 | 503; // Hint to the controller for what to return
+  /** True when the adapter already sent this refusal's Sentry event, so the route records it without reporting it again. */
+  reported?: boolean;
+  /** A verified, settled refund the ledger does not apply automatically. The route still ends the buyer's download link. */
+  refund?: { saleId: string; refunded?: { amount: number; currency: string } };
 }
 
 export type WebhookParseResult = WebhookParseSuccess | WebhookParseFailure;
@@ -271,7 +286,7 @@ export interface PaymentProviderPort {
    * MUST normalize all monetary amounts to integer cents.
    * MUST normalize all timestamps to ISO-8601 UTC strings.
    * MUST hash buyer email before returning.
-   * MUST reject test-mode/sandbox payloads with isValid: false.
+   * MUST return isValid: false for a sale whose own live/test flag contradicts the credential that verified it (ADR-0078).
    * MUST NOT throw — all errors returned as WebhookParseFailure.
    */
   parseAndValidateWebhook(
