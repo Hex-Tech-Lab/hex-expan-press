@@ -13,8 +13,9 @@ _SPEC = importlib.util.spec_from_file_location("summarise_classified", _SCRIPT)
 summ = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(summ)
 
-ROW = {"id": "G1", "vector": "V3", "family": "security", "defect": True,
-       "reusable": True, "detectable": True, "sev": "P1"}
+# The real classifier shape: each JEV answer is a probability from 0 to 1 (scripts/jev.py).
+ROW = {"id": "G1", "vector": "V3", "family": "security", "defect": 0.93,
+       "reusable": 0.12, "detectable": 0.8, "sev": "P1"}
 
 
 class RenderTests(unittest.TestCase):
@@ -28,6 +29,21 @@ class RenderTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             summ.render([ROW, bad])
         self.assertIn("missing field(s) vector", str(ctx.exception))
+
+    def test_probability_is_shown_to_two_places_so_columns_stay_aligned(self):
+        lines = summ.render([dict(ROW, defect=0.9312345678)])
+        self.assertIn("0.93", lines[1])
+        self.assertNotIn("0.9312345678", lines[1])
+
+    def test_a_null_row_is_a_named_value_error_not_a_type_error(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([ROW, None])
+        self.assertIn("row 1", str(ctx.exception))
+
+    def test_a_null_id_is_a_named_value_error_not_a_type_error(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([dict(ROW, id=None)])
+        self.assertIn("id must be a string", str(ctx.exception))
 
 
 class MainTests(unittest.TestCase):

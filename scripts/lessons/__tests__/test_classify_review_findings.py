@@ -20,12 +20,13 @@ _SPEC.loader.exec_module(crf)
 ITEM = {"id": "X1", "pr": 167, "sev": "P1", "location": "a.ts:1",
         "finding": "f", "root_cause": "r", "remedy": "m"}
 
+# The real jev.decide() shape: each noul answer is a probability from 0 to 1 (scripts/jev.py).
 FULL = {
     "vector": {"choice": "V11"},
     "family": {"choice": "data_integrity"},
-    "defect": {"noul": True},
-    "reusable": {"noul": False},
-    "detectable": {"noul": True},
+    "defect": {"noul": 0.93},
+    "reusable": {"noul": 0.12},
+    "detectable": {"noul": 0.8},
 }
 
 
@@ -34,7 +35,26 @@ class ClassifyTests(unittest.TestCase):
         rows = crf.classify([ITEM], lambda state, qs, timeout: FULL)
         self.assertEqual(rows[0]["classifier"], "JEV")
         self.assertEqual(rows[0]["vector"], "V11")
-        self.assertEqual(rows[0]["defect"], True)
+        self.assertEqual(rows[0]["defect"], 0.93)
+        self.assertEqual(rows[0]["reusable"], 0.12)
+        self.assertEqual(rows[0]["detectable"], 0.8)
+
+    def test_probability_edges_zero_and_one_are_accepted(self):
+        edge = dict(FULL, defect={"noul": 0.0}, reusable={"noul": 1.0})
+        rows = crf.classify([ITEM], lambda state, qs, timeout: edge)
+        self.assertEqual(rows[0]["classifier"], "JEV")
+        self.assertEqual(rows[0]["defect"], 0.0)
+        self.assertEqual(rows[0]["reusable"], 1.0)
+
+    def test_non_probability_noul_values_are_unchecked(self):
+        # Booleans are ints in Python, so True would pass a naive number check; NaN and infinity are
+        # numbers too. Strings, out-of-range numbers and None are not answers.
+        bad_values = [True, False, "yes", None, float("nan"), float("inf"), -0.1, 1.5]
+        for bad in bad_values:
+            with self.subTest(value=bad):
+                rows = crf.classify([ITEM], lambda state, qs, timeout, b=bad: dict(FULL, defect={"noul": b}))
+                self.assertEqual(rows[0]["classifier"], "UNCHECKED")
+                self.assertIsNone(rows[0]["defect"])
 
     def test_no_answer_is_unchecked(self):
         rows = crf.classify([ITEM], lambda state, qs, timeout: None)
@@ -60,12 +80,6 @@ class ClassifyTests(unittest.TestCase):
 
     def test_unknown_family_is_unchecked(self):
         bad = dict(FULL, family={"choice": "bogus"})
-        rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
-        self.assertEqual(rows[0]["classifier"], "UNCHECKED")
-
-    def test_non_boolean_noul_is_unchecked(self):
-        # A string "yes" is not a boolean answer; it must not be stored as JEV.
-        bad = dict(FULL, defect={"noul": "yes"})
         rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
         self.assertEqual(rows[0]["classifier"], "UNCHECKED")
 

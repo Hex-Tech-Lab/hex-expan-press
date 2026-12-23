@@ -51,6 +51,24 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
+  test("exempts an http: accept that is only allowed when the opt-in flag is explicitly true", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP === "true") {
+        send(secret);
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("flags an http: accept gated by an inverted flag comparison (the flag being off must not exempt)", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP === "false") {
+        send(secret);
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
   test("still flags a bare http: accept with no opt-in", () => {
     const code = `
       const ok = parsedUrl.protocol === "http:";

@@ -45,6 +45,31 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     const text = 'const a = $(git x 2>/dev/null)\nexit 0';
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.ts", text)).toHaveLength(0);
   });
+
+  it("flags a suppressed lookup that falls through to exit 0 on the same line", () => {
+    const sh = 'X="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0';
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
+  });
+
+  it("does not let a comment line satisfy the empty-value guard", () => {
+    // The only -z check sits in a comment, so the lookup is unguarded and the exit 0 fails open.
+    const sh = [
+      'RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      '# if [ -z "$RUNTIME_COMMON" ]; then exit 1; fi',
+      "[ \"$RUNTIME_COMMON\" = '/x' ] || exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
+  });
+
+  it("does not let a longer variable name satisfy the guard for a shorter one", () => {
+    // FOO is unguarded: the -z check is on FOO_BAR, which only prefix-matches FOO.
+    const sh = [
+      'FOO="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
+      'if [ -z "$FOO_BAR" ]; then exit 1; fi',
+      '[ "$FOO" = a ] || exit 0',
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
+  });
 });
 
 describe("GeneratedShellSingleQuotedInterpolationRule (PR #165 F2)", () => {
@@ -117,5 +142,64 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
   it("does not run on a non-SQL file", () => {
     const text = "buyer_email text";
     expect(run(PiiColumnWithoutRetentionRule, "scripts/x.ts", text)).toHaveLength(0);
+  });
+
+  it("flags the email table even when an earlier table in the migration is purged", () => {
+    // The first CREATE TABLE (sessions) has a purge. sale_contacts holds the email and has no delete.
+    const sql = [
+      "create table public.sessions (id uuid primary key, created_at timestamptz);",
+      "create function public.purge_sessions() returns void language sql as $$",
+      "  delete from public.sessions where created_at < now() - interval '30 days';",
+      "$$;",
+      "create table public.sale_contacts (id uuid primary key, buyer_email text not null);",
+    ].join("\n");
+    const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+    expect(f).toHaveLength(1);
+    expect(f[0].why).toContain("sale_contacts");
+  });
+
+  it("flags an email column added with ALTER TABLE ... ADD COLUMN and no delete from that table", () => {
+    const sql = [
+      "create table public.sessions (id uuid primary key);",
+      "create function public.purge_sessions() returns void language sql as $$",
+      "  delete from public.sessions where created_at < now() - interval '30 days';",
+      "$$;",
+      "alter table public.leads add column buyer_email text;",
+    ].join("\n");
+    const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+    expect(f).toHaveLength(1);
+    expect(f[0].why).toContain("leads");
+  });
+
+  it("reports every email table that lacks its own delete, one finding per table with the same title", () => {
+    const sql = [
+      "create table public.a_contacts (id uuid primary key, buyer_email text);",
+      "create table public.b_contacts (id uuid primary key, email text);",
+      "create function public.purge_other() returns void language sql as $$",
+      "  delete from public.other where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+    expect(f).toHaveLength(2);
+    expect(f[0].title).toBe(f[1].title);
+    expect(f.map((x) => x.why).join(" ")).toContain("a_contacts");
+    expect(f.map((x) => x.why).join(" ")).toContain("b_contacts");
+  });
+
+  it("passes when every email table has its own delete and a retention mechanism", () => {
+    const sql = [
+      "create table public.a_contacts (id uuid primary key, buyer_email text);",
+      "create table public.b_contacts (id uuid primary key, email text);",
+      "create function public.purge_contacts() returns void language sql as $$",
+      "  delete from public.a_contacts where created_at < now() - interval '3 years';",
+      "  delete from public.b_contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("fails closed when an email column is present but no table can be identified", () => {
+    const sql = "create function public.f(email text) returns void language sql as $$ select 1; $$;";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 });

@@ -47,14 +47,18 @@ export const ShellSubstitutionFailOpenRule: Rule = {
     lines.forEach((line, i) => {
       if (isComment(line)) return;
       if (!/\$\(\s*git\b[^)]*2>\/dev\/null/.test(line)) return;
-      const nearby = lines.slice(i + 1, i + 4);
+      // Comment lines are not code: they cannot guard the lookup or exit for it.
+      const following = lines.slice(i + 1, i + 4).filter((l) => !isComment(l));
       // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
       // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
+      // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count.
       const assigned = /^\s*\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
+      const reference = assigned === undefined ? undefined : new RegExp(`\\$\\{?${assigned}\\}?(?!\\w)`);
       const guarded =
-        assigned !== undefined &&
-        nearby.some((l) => /\[\s*-z\b/.test(l) && l.includes(assigned) && /\bexit\s+[1-9]\b/.test(l));
-      if (!guarded && nearby.some((l) => /\bexit\s+0\b/.test(l))) {
+        reference !== undefined &&
+        following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\b/.test(l));
+      // `|| exit 0` on the lookup's own line fails open just as a following exit 0 does.
+      if (!guarded && [line, ...following].some((l) => /\bexit\s+0\b/.test(l))) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",
@@ -114,13 +118,45 @@ export const CommonDirParentAsCheckoutRule: Rule = {
   },
 };
 
+const EMAIL_COLUMN = /\b(buyer_email|email)\s+(text|citext|varchar)\b/i;
+
 /**
- * PiiColumnWithoutRetentionRule. An email column is accepted only when the same
- * migration deletes from the table that holds it and names a purge, erasure or
- * retention mechanism. An unrelated delete does not satisfy it. Comments are stripped,
- * so a comment cannot satisfy it. A migration with no identifiable table fails closed.
- * Known limit: the check confirms that a delete exists for this table, not that its
- * window or predicate is correct; that is a review item.
+ * The tables that hold an email column. Each statement (split on `;`) is read once: a
+ * CREATE TABLE or ALTER TABLE statement that declares an email column names its table.
+ * A column inside a function signature (RETURNS TABLE, parameters) names no table and is
+ * not returned here; the caller then fails closed if no table is found at all.
+ */
+function emailTables(code: string): string[] {
+  const tables = new Set<string>();
+  for (const statement of code.split(";")) {
+    if (!EMAIL_COLUMN.test(statement)) continue;
+    const name =
+      /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/i.exec(statement)?.[1] ??
+      /\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:public\.)?(\w+)/i.exec(statement)?.[1];
+    if (name) tables.add(name.toLowerCase());
+  }
+  return [...tables];
+}
+
+function piiFinding(file: string, detail: string): Finding {
+  return {
+    file,
+    severity: "high",
+    title: "Personal email column without a retention or erasure mechanism",
+    why: `The migration stores an email address (${detail}) and no purge, erasure or retention code deletes it from that table. The data then has no end date (PR #167 F2; GDPR Art. 5(1)(e) storage limitation).`,
+    fix: "Add the retention mechanism in the same migration: a purge function or pg_cron job that deletes from the table, plus an erasure path. Record the retention window in the settings registry.",
+  };
+}
+
+/**
+ * PiiColumnWithoutRetentionRule. Every table that holds an email column must have a delete
+ * from that same table, and the migration must name a purge, erasure or retention mechanism.
+ * One finding is reported per table, all with the same title. An unrelated delete does not
+ * satisfy it. Comments are stripped, so a comment cannot satisfy it. A migration in which no
+ * table can be identified for its email columns fails closed.
+ * Known limits: when at least one table is identified, an email column outside any CREATE or
+ * ALTER TABLE statement (a function signature) is not reported. The check confirms that a
+ * delete exists for each table, not that its window or predicate is correct.
  */
 export const PiiColumnWithoutRetentionRule: Rule = {
   name: "lessons-20261201-pii-column-without-retention",
@@ -128,21 +164,19 @@ export const PiiColumnWithoutRetentionRule: Rule = {
   check: (ctx: RuleContext) => {
     if (!/\.sql$/.test(ctx.filePath)) return [];
     const code = stripSqlComments(textOf(ctx));
-    if (!/\b(buyer_email|email)\s+(text|citext|varchar)\b/i.test(code)) return [];
-    // The mechanism must delete from the same table that holds the column, and must be code
-    // in the migration (not a comment). A migration that does not name its table fails closed.
-    const table = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/i.exec(code)?.[1];
-    if (table) {
-      const deletesTable = new RegExp(`\\bdelete\\s+from\\s+(?:public\\.)?${table}\\b`, "i").test(code);
-      const keyword = /\bpurge|\berasur|\bretention/i.test(code);
-      if (deletesTable && keyword) return [];
+    if (!EMAIL_COLUMN.test(code)) return [];
+    const keyword = /\bpurge|\berasur|\bretention/i.test(code);
+    const tables = emailTables(code);
+    const file = posix(ctx.filePath);
+    // Fail closed when no email column can be tied to a table.
+    if (tables.length === 0) {
+      return [piiFinding(file, "no table could be identified for the email column")];
     }
-    return [{
-      file: posix(ctx.filePath),
-      severity: "high",
-      title: "Personal email column without a retention or erasure mechanism",
-      why: "The migration stores an email address and contains no code that deletes, purges or erases it. The data then has no end date (PR #167 F2; GDPR Art. 5(1)(e) storage limitation).",
-      fix: "Add the retention mechanism in the same migration: a purge function or pg_cron job, plus an erasure path. Record the retention window in the settings registry.",
-    }];
+    return tables
+      .filter((table) => {
+        const deletesTable = new RegExp(`\\bdelete\\s+from\\s+(?:only\\s+)?(?:public\\.)?${table}\\b`, "i").test(code);
+        return !(deletesTable && keyword);
+      })
+      .map((table) => piiFinding(file, `table ${table} holds an email column and has no delete from that table`));
   },
 };

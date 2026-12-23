@@ -52,6 +52,20 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
     }`;
     expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
   });
+
+  test("flags a constructor inside try/finally with no catch: the SyntaxError still escapes", () => {
+    const code = `export function m(s: { x: string }) {
+      try { return new RegExp(s.x); } finally { cleanup(); }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(1);
+  });
+
+  test("passes a try/finally nested inside a try/catch, because the outer catch handles the error", () => {
+    const code = `export function m(s: { x: string }) {
+      try { try { return new RegExp(s.x); } finally { cleanup(); } } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
+  });
 });
 
 describe("HttpSchemeAcceptRule (PR #130)", () => {

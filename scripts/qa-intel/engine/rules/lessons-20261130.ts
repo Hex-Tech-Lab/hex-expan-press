@@ -55,13 +55,14 @@ export const RegExpCtorUnguardedRule: Rule = {
       // RegExp.source is a valid pattern only when the receiver is a RegExp. A .source read
       // from a config object is not, so it is checked like any other value (audit F6).
       if (arg.getName() === "source" && isKnownRegExp(arg.getExpression())) return;
-      const tryAncestor = node
-        .getAncestors()
-        .find((a): a is import("ts-morph").TryStatement => Node.isTryStatement(a));
-      if (tryAncestor) {
-        const block = tryAncestor.getTryBlock();
-        if (block.getPos() <= node.getPos() && node.getEnd() <= block.getEnd()) return;
-      }
+      // Exempt only inside an enclosing try block that has a catch clause. try/finally with no
+      // catch lets the SyntaxError escape, so it is not a guard.
+      const caught = node.getAncestors().some((a) => {
+        if (!Node.isTryStatement(a) || a.getCatchClause() === undefined) return false;
+        const block = a.getTryBlock();
+        return block.getPos() <= node.getPos() && node.getEnd() <= block.getEnd();
+      });
+      if (caught) return;
       findings.push({
         file: filePath,
         severity: "medium",
@@ -104,14 +105,24 @@ function isOptInConjunct(node: Node): boolean {
   };
   collect(root);
   // The flag counts only as a whole conjunct: a bare name, a property access, or a
-  // comparison (`FLAG === "true"` or `FLAG !== "true"`, both fail-closed guards).
-  // A negation (`!FLAG`) never exempts, because whether it guards or accepts depends on
-  // control flow the rule does not read. An `||` group (`(x || FLAG)`) never exempts.
+  // comparison against the literal "true" (`FLAG === "true"` or `FLAG !== "true"`, both
+  // fail-closed guards). A comparison against "false" never exempts: `FLAG === "false"`
+  // accepts http: while the opt-in is off. A negation (`!FLAG`) never exempts, because
+  // whether it guards or accepts depends on control flow the rule does not read. An `||`
+  // group (`(x || FLAG)`) never exempts.
   const COMPARISON_OPS = ["===", "==", "!==", "!="];
   return conjuncts.some((c) => {
     if (!OPT_IN_FLAG.test(c.getText())) return false;
     if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return true;
-    return Node.isBinaryExpression(c) && COMPARISON_OPS.includes(c.getOperatorToken().getText());
+    return (
+      Node.isBinaryExpression(c) &&
+      COMPARISON_OPS.includes(c.getOperatorToken().getText()) &&
+      [c.getLeft(), c.getRight()].some(
+        (side) =>
+          (Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
+          side.getLiteralText() === "true",
+      )
+    );
   });
 }
 
@@ -127,8 +138,9 @@ const OPT_IN_FLAG = /ALLOW_INSECURE|allowInsecure/;
  * PR #130 (sourcery High, cubic P2): an endpoint protocol allowlist that
  * accepts `"http:"` lets a secret-bearing request go out in plaintext.
  * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
- * Exempt: a comparison whose enclosing expression is guarded to loopback
- * (localhost / 127.0.0.1), which is a valid dev exception (upload_sample_release.ts).
+ * Exempt: only a named, explicit insecure opt-in (OPT_IN_FLAG) that is a direct conjunct
+ * of the enclosing && chain. A loopback check is not an exemption; loopback dev
+ * exceptions (upload_sample_release.ts) are baseline entries with a reason.
  * The other operand must be an identifier or property access, so a rule that
  * merely contains the literal in a comparison against a call is not flagged.
  * A rejection (`!== "https:"`) is correct and is not flagged. Gap: does not

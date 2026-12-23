@@ -5,12 +5,15 @@ Usage:
 
 INPUT is a JSON list of {id, pr, sev, location, finding, root_cause, remedy}.
 OUTPUT adds {vector, family, defect, reusable, detectable, classifier} to each item.
+defect, reusable and detectable are the JEV probabilities for "yes" (numbers from 0 to 1), stored as
+given. No yes/no decision is taken here, so no threshold is applied.
 A failed JEV call is recorded as classifier "UNCHECKED" with null answers. It is never
 recorded as a pass. --jev-dir points at the directory holding jev.py, so its .env lookup
 finds the key in that checkout without printing it.
 """
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -90,11 +93,19 @@ def _field(answers, question, key):
 UNCHECKED_FIELDS = {"vector": None, "family": None, "defect": None, "reusable": None, "detectable": None}
 
 
+def _is_probability(value):
+    """True for a real number from 0 to 1 inclusive. Booleans (ints in Python), strings, None,
+    NaN and infinity are not answers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return math.isfinite(value) and 0.0 <= value <= 1.0
+
+
 def _valid(fields):
-    """True only when every field holds a declared value: a known vector or family, and real booleans."""
+    """True only when every field holds a declared value: a known vector or family, and a probability for each noul answer."""
     if fields["vector"] not in VECTORS or fields["family"] not in FAMILIES:
         return False
-    return all(isinstance(fields[k], bool) for k in ("defect", "reusable", "detectable"))
+    return all(_is_probability(fields[k]) for k in ("defect", "reusable", "detectable"))
 
 
 def classify(items, decide):
