@@ -154,6 +154,19 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(extra()).toHaveLength(1);
   });
 
+  it("keeps the copy of the old hook even when the notice about it cannot be written", () => {
+    const repo = makeRepo(join(SCRATCH, "closed stderr"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    const before =
+      "#!/usr/bin/env bash\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\necho custom\n";
+    writeFileSync(hook, before, { mode: 0o755 });
+    spawnSync("bash", ["-c", 'exec bash "$0" --install 2>&-', join(repo, "scripts", "install_commit_guard.sh")], { cwd: repo, env: testEnv() });
+    const kept = readdirSync(dirname(hook)).filter((f) => f.startsWith("pre-commit.replaced."));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(dirname(hook), kept[0]!), "utf8")).toBe(before);
+  });
+
   it.each(["chmod", "mv"])("a failure in %s keeps the installed hook, bytes and mode, and leaves no temporary file", (tool) => {
     const repo = makeRepo(join(SCRATCH, `failed write ${tool}`));
     const hook = hookPathOf(repo);

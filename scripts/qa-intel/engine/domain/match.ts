@@ -26,7 +26,9 @@ export function matchOf(node: Node): string {
   let normalized = "";
   for (const part of [node, ...node.getDescendants()]) {
     if (!LITERAL_KINDS.has(part.getKind())) continue;
-    normalized += code.slice(position, part.getStart()).replace(/\s+/g, " ") + part.getText();
+    // JSX text starts at its position: getStart() would skip its leading white space.
+    const start = part.getKind() === SyntaxKind.JsxText ? part.getPos() : part.getStart();
+    normalized += code.slice(position, start).replace(/\s+/g, " ") + code.slice(start, part.getEnd());
     position = part.getEnd();
   }
   return hash((normalized + code.slice(position, node.getEnd()).replace(/\s+/g, " ")).trim());

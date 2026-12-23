@@ -19,6 +19,7 @@ describe("matchOf", () => {
     ["template", "const a = `x\n${b}  y`;", "const a = `x ${b} y`;"],
     ["plain template", "const a = `x  y`;", "const a = `x y`;"],
     ["regex", "const a = /x  y/;", "const a = /x y/;"],
+    ["JSX text start", "const a = <b>  x</b>;", "const a = <b> x</b>;"],
     ["JSX text", "const a = <b>x  y</b>;", "const a = <b>x y</b>;"],
   ])("white space inside a %s is part of the identity", (_kind, reviewed, changed) => {
     expect(matchOf(changed)).not.toBe(matchOf(reviewed));

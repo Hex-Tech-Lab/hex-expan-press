@@ -136,9 +136,11 @@ if [ "${1:-}" = "--install" ]; then
     cp -p "$HOOK" "$KEPT"
   fi
   mv -f "$NEW_HOOK" "$HOOK"
-  if [ -n "$KEPT" ]; then
-    echo "install_commit_guard: the hook that was there differed; kept a copy at $KEPT" >&2
-    KEPT=""
+  # The old hook now exists only as the copy: from here the exit trap must not delete it, even if the message below fails.
+  SAVED="$KEPT"
+  KEPT=""
+  if [ -n "$SAVED" ]; then
+    echo "install_commit_guard: the hook that was there differed; kept a copy at $SAVED" >&2
   fi
   echo "installed: $HOOK"
 else
