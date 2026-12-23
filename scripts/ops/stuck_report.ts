@@ -53,7 +53,7 @@ export interface ReviewItem {
 export interface TerminalReject {
   provider: string | null;
   saleId: string | null;
-  /** The refund's own id at the provider. With no sale id, it is the only way to find the payment. */
+  /** The refund's own id at the provider, when present on a refund reject. With no sale id, it is the only way to find the payment. */
   refundId: string | null;
   reason: string | null;
   at: string;
@@ -96,7 +96,18 @@ export function exitCodeForStuck(report: StuckReport): 0 | 1 {
 }
 
 function str(value: unknown): string | null {
-  return typeof value === "string" && value !== "" ? value : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed !== "" ? trimmed : null;
+}
+
+function safeText(value: string): string {
+  let out = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    out += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? "?" : ch;
+  }
+  return out;
 }
 
 /** Same dedupe as payments/src/ledger.ts listManualReviewRefunds: one entry per (provider, sale_id); incomplete rows stay standalone. */
@@ -119,7 +130,7 @@ export function dedupeReviewRows(rows: Array<{ details: unknown }>): ReviewItem[
   return [...byPair.values(), ...standalone];
 }
 
-/** One WEBHOOK_TERMINAL_REJECT or WEBHOOK_PROVIDER_SWITCHED_OFF row. details.provider and details.sale_id are absent when the headers or body did not parse. */
+/** One WEBHOOK_TERMINAL_REJECT or WEBHOOK_PROVIDER_SWITCHED_OFF row. details.sale_id is absent when the body did not parse or when a refund named no payment; details.refund_id carries the refund's own id when present. */
 export function terminalRejectFrom(row: Record<string, unknown>): TerminalReject {
   const details = typeof row.details === "object" && row.details !== null ? (row.details as Record<string, unknown>) : {};
   return {
@@ -233,7 +244,7 @@ export function renderStuck(report: StuckReport, afterSeconds: number): string {
       `Terminal webhook rejects (WEBHOOK_TERMINAL_REJECT, WEBHOOK_PROVIDER_SWITCHED_OFF, last ${report.terminalRejectLookbackHours} h, newest first): ${capRejects ? "at least " : ""}${report.terminalRejects.length}`,
     );
     for (const r of report.terminalRejects.slice(0, 20)) {
-      lines.push(`  ${r.provider ?? "(no provider)"}  sale ${r.saleId ?? "(no sale_id)"}${r.refundId ? `  refund ${r.refundId}` : ""}  reason ${r.reason ?? "(no reason)"}  at ${r.at}`);
+      lines.push(`  ${safeText(r.provider ?? "(no provider)")}  sale ${safeText(r.saleId ?? "(no sale_id)")}${r.refundId ? `  refund ${safeText(r.refundId)}` : ""}  reason ${safeText(r.reason ?? "(no reason)")}  at ${safeText(r.at)}`);
     }
     if (report.terminalRejects.length > 20) lines.push(`  ... ${report.terminalRejects.length - 20} more not shown`);
     if (capRejects) lines.push(`  list cap reached (limit ${report.terminalRejectLimit}): rows beyond the cap are not listed, so the report stays at exit 1`);

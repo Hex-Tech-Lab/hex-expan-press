@@ -14,6 +14,8 @@ const WEBHOOK_AUDIT_AREA = "webhook.audit";
 const WEBHOOK_GENERIC_AREA = "webhook.generic";
 const WEBHOOK_SWITCHED_OFF_AREA = "webhook.switched_off";
 
+type AuditContext = { provider?: string; sale_id?: string; refund_id?: string };
+
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
  * An insert failure must NEVER change the response — the 503 already tells the
@@ -21,7 +23,7 @@ const WEBHOOK_SWITCHED_OFF_AREA = "webhook.switched_off";
  * retry contract. Uses the service-role key server-side only (audit_log has RLS
  * on with no client policies).
  */
-async function record503Audit(details: { provider?: string; sale_id?: string; reason: string }, signal: AbortSignal): Promise<void> {
+async function record503Audit(details: AuditContext & { reason: string }, signal: AbortSignal): Promise<void> {
   try {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
@@ -47,7 +49,7 @@ async function record503Audit(details: { provider?: string; sale_id?: string; re
 /** Run the 503 audit for at most `timeoutMs` (default payments.http_timeout_ms), then abort the insert so a stalled Supabase
  *  can't pile up open requests. The race keeps the response bounded even if the abort doesn't settle promptly. */
 export async function auditBounded(
-  details: { provider?: string; sale_id?: string; reason: string },
+  details: AuditContext & { reason: string },
   run: typeof record503Audit = record503Audit,
   timeoutMs: number = GLOBAL.payments.http_timeout_ms,
 ): Promise<void> {
@@ -63,7 +65,7 @@ export async function auditBounded(
 
 /** The 503 audit, bounded by what is left of the request budget (payments.webhook_total_budget_ms). The answer goes out first:
  *  once the budget is spent the audit is skipped, and the held delivery claim is what an operator reconciles. */
-async function audit503(details: { provider?: string; sale_id?: string; reason: string }, deadlineAt: number): Promise<void> {
+async function audit503(details: AuditContext & { reason: string }, deadlineAt: number): Promise<void> {
   const left = budgetLeftMs(deadlineAt);
   if (left <= 0) {
     reportPaymentFault(new Error(`503 audit skipped: webhook budget spent (event=WEBHOOK_503_RETRYING reason=${details.reason})`), {
@@ -469,21 +471,26 @@ function auditContext(
   _headers: Record<string, string | string[] | undefined>,
   body: string,
   provider: string | undefined,
-): { provider?: string; sale_id?: string; refund_id?: string } {
+): AuditContext {
   try {
     const parsed = JSON.parse(body) as {
       type?: unknown;
       event_type?: unknown;
-      data?: { id?: unknown; transaction_id?: unknown; payment_id?: unknown; payment?: { id?: unknown } | null };
+      data?: { id?: unknown; transaction_id?: unknown; payment_id?: unknown; order_id?: unknown; payment?: { id?: unknown } | null };
     };
-    const id = (value: unknown): string | undefined => (typeof value === "string" ? value.slice(0, 128) : undefined);
+    const id = (value: unknown): string | undefined => {
+      if (typeof value !== "string") return undefined;
+      const trimmed = value.trim();
+      return trimmed !== "" ? trimmed.slice(0, 128) : undefined;
+    };
     const data = parsed?.data;
     const ownId = id(data?.id);
     // A refund notice has its own id and names the payment it refunds. The person reversing the sale needs the payment, so that
-    // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment. A refund that names
-    // no payment gets no sale id, so its own id is never mistaken for one.
-    const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id);
-    const isRefund = /refund|adjustment/.test(String(parsed?.type ?? parsed?.event_type ?? ""));
+    // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment, and Polar order_id.
+    // A refund that names no payment gets no sale id, so its own id is never mistaken for one.
+    const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);
+    const eventName = id(parsed?.type) ?? id(parsed?.event_type) ?? "";
+    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.(?:created|updated|reversed|pending|succeeded|failed|completed|closed|won|lost)|$)/i.test(eventName);
     return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };
