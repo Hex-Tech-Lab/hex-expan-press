@@ -134,7 +134,10 @@ if [ "${1:-}" = "--install" ]; then
   # Our own hook may be an older version or carry lines someone added: keep a copy of anything that differs.
   if [ -e "$HOOK" ] && ! cmp -s "$HOOK" "$NEW_HOOK"; then
     KEPT="$(mktemp "$HOOK.replaced.XXXXXX")"
-    cp -p "$HOOK" "$KEPT"
+    if ! cp -p "$HOOK" "$KEPT"; then
+      rm -f "$KEPT"
+      exit 1
+    fi
   fi
   if ! mv -f "$NEW_HOOK" "$HOOK"; then
     [ -z "$KEPT" ] || rm -f "$KEPT"

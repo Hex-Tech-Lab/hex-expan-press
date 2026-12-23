@@ -167,7 +167,7 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(readFileSync(join(dirname(hook), kept[0]!), "utf8")).toBe(before);
   });
 
-  it.each(["chmod", "mv"])("a failure in %s keeps the installed hook, bytes and mode, and leaves no temporary file", (tool) => {
+  it.each(["chmod", "cp", "mv"])("a failure in %s keeps the installed hook, bytes and mode, and leaves no temporary file", (tool) => {
     const repo = makeRepo(join(SCRATCH, `failed write ${tool}`));
     const hook = hookPathOf(repo);
     mkdirSync(dirname(hook), { recursive: true });
