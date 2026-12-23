@@ -363,6 +363,8 @@ product_slug: { min_length: number; max_length: number; separator: string };
   delivery: {
     bucket: string;
     link_ttl_days: number;
+    /** Days after purchase in which a buyer gets a full refund for any reason. The checkout page and web/public/books/legal/refund-policy.html state it. */
+    refund_window_days: number;
     signed_url_seconds: number;
     short_domain: string;
     send_kind: string;
@@ -886,6 +888,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   delivery: {
     bucket: "release-files",
     link_ttl_days: 7,
+    refund_window_days: 14,
     signed_url_seconds: 300,
     short_domain: "go.expanpress.com",
     // Default send_kind lives in DEFAULT_GLOBAL because data/ is gitignored and absent in production.
@@ -1945,6 +1948,7 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
   const posInt = (
     key:
       | "link_ttl_days"
+      | "refund_window_days"
       | "signed_url_seconds"
       | "stuck_claim_after_seconds"
       | "stuck_claim_list_limit"
@@ -1980,6 +1984,8 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
   const out = {
     bucket: str("bucket"),
     link_ttl_days: posInt("link_ttl_days", 1, 365),
+    // Fixed at 14: the published refund policy and terms state 14 days, so no override may differ from them.
+    refund_window_days: posInt("refund_window_days", 14, 14),
     signed_url_seconds: posInt("signed_url_seconds", 30, 3600),
     short_domain: str("short_domain"),
     send_kind: str("send_kind"),
@@ -3349,6 +3355,30 @@ export function paymentProviderDisplayName(name: string): string {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   const raw = paymentProviderSetting(name)?.display_name ?? defaults[name]?.display_name;
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : name;
+}
+
+/**
+ * Providers that only process the payment, so ExpanPress is the seller on checkout and the legal pages. Whop's Seller Terms forbid
+ * presenting Whop as the seller: it is merchant of record for card rules and settlement only. Every other provider is the seller of record.
+ */
+const PAYMENT_PROCESSOR_ONLY: ReadonlySet<string> = new Set(["whop"]);
+
+/** The seller line on checkout for the one provider that takes the order. */
+export function checkoutSellerLine(provider: string): string {
+  const name = paymentProviderDisplayName(provider);
+  const seller = PAYMENT_PROCESSOR_ONLY.has(provider)
+    ? `Sold by ${STOREFRONT_BRAND}. ${name} processes your payment.`
+    : `Your order is processed by ${name}, which acts as Merchant of Record.`;
+  return `${seller} Any sales tax or VAT added to your order is shown before you pay.`;
+}
+
+/** The refund line on checkout. Only a sale by ExpanPress carries our own promise; a seller of record decides its own refunds.
+ *  A null provider means none or several usable rails, so the seller is not known yet and the promise stays conditional. */
+export function checkoutRefundLine(provider: string | null, days: number): string {
+  if (provider === null) return `Full refund within ${days} days, for any reason, when ExpanPress is the seller.`;
+  return PAYMENT_PROCESSOR_ONLY.has(provider)
+    ? `Full refund within ${days} days, for any reason.`
+    : "Refund requests follow our Refund Policy and the seller of record's buyer terms.";
 }
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */

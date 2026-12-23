@@ -484,6 +484,32 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     expect(creemHtml).not.toContain("Paddle.com");
   });
 
+  it("names ExpanPress as the seller and Whop only as the payment processor (Whop Seller Terms)", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "whop" }) as never);
+    const html = renderToStaticMarkup(await render("p1"));
+    expect(html).toContain("Sold by ExpanPress. Whop processes your payment. Any sales tax or VAT added to your order is shown before you pay.");
+    expect(html).not.toContain("Merchant of Record");
+  });
+
+  it("states the format, how long the link works and the refund window before the buyer pays", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "whop" }) as never);
+    expect(renderToStaticMarkup(await render("p1"))).toContain(
+      "PDF. A download link is emailed after purchase and works for 7 days, so save your copy. Full refund within 14 days, for any reason.",
+    );
+  });
+
+  it("does not promise our own refund when the payment provider is the seller of record", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "paddle" }) as never);
+    const html = renderToStaticMarkup(await render("p1"));
+    expect(html).toContain("Refund requests follow our Refund Policy and the seller of record&#x27;s buyer terms.");
+    expect(html).not.toContain("for any reason");
+  });
+
+  it("keeps the refund promise conditional when several rails are usable and the seller is not known yet", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ paddle_price_id: null }, { railProvider: "paddle", activeRailCount: 2 }) as never);
+    expect(renderToStaticMarkup(await render("p1"))).toContain("Full refund within 14 days, for any reason, when ExpanPress is the seller.");
+  });
+
   it("with no active rail the page names no merchant of record and no default provider", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: null }) as never);
     const html = renderToStaticMarkup(await render("p1"));
