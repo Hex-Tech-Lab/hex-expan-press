@@ -1,0 +1,31 @@
+scripts/__tests__/install_commit_guard.test.ts
+  s_39358bebae2990::t_aefa2f633755ef 134,147-154
+scripts/install_commit_guard.sh
+  s_39358bebae2990::t_3b4f5340626802 129-130,133-137,139-142
+scripts/qa-intel/__tests__/compare.test.ts
+  s_39358bebae2990::t_11d8fcd0a2e548 45-46,64-71
+scripts/qa-intel/compare.ts
+  s_39358bebae2990::t_48f715eab9a5d4 20-21,25-26,35,39-43
+scripts/qa-intel/engine/domain/__tests__/match.test.ts
+  s_39358bebae2990::t_e3140d52dee882 2-6,16-29,37-42
+scripts/qa-intel/engine/domain/match.ts
+  s_39358bebae2990::t_5695100a6e0637 2-13,20-21,23-32,36-37,43
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_39358bebae2990::t_f4cd3e2794ad7a 21,221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "340ddffe128f8ccc317e1785327efb7057155d9b",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
