@@ -6,9 +6,12 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,6 +129,118 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(ran.status, ran.stderr).toBe(0);
     expect(ran.stderr).toContain("GUARD-RAN");
     expect(body).not.toContain("GUARD-RAN"); // the body is the hook, not the stub
+  });
+
+  it("reinstalling replaces its own older hook, makes it executable and keeps one copy of the old one", () => {
+    const repo = makeRepo(join(SCRATCH, "reinstall repo"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(
+      hook,
+      "#!/usr/bin/env bash\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\nexit 0\n",
+      { mode: 0o644 },
+    );
+    const install = installerRun(repo, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+    expect(readFileSync(hook, "utf8")).not.toContain("\nexit 0\n");
+    expect(statSync(hook).mode & 0o777).toBe(0o755);
+    const extra = () => readdirSync(dirname(hook)).filter((f) => f.startsWith("pre-commit.") && f !== "pre-commit.sample");
+    expect(extra()).toHaveLength(1);
+    expect(extra()[0]).toMatch(/^pre-commit\.replaced\./);
+    expect(readFileSync(join(dirname(hook), extra()[0]!), "utf8")).toMatch(/\nexit 0\n$/);
+    expect(install.stderr).toContain("kept a copy at");
+    // The same hook again: nothing to keep.
+    expect(installerRun(repo, ["--install"]).status).toBe(0);
+    expect(extra()).toHaveLength(1);
+  });
+
+  it("keeps the copy of the old hook even when the notice about it cannot be written", () => {
+    const repo = makeRepo(join(SCRATCH, "closed stderr"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    const before =
+      "#!/usr/bin/env bash\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\necho custom\n";
+    writeFileSync(hook, before, { mode: 0o755 });
+    spawnSync("bash", ["-c", 'exec bash "$0" --install 2>&-', join(repo, "scripts", "install_commit_guard.sh")], { cwd: repo, env: testEnv() });
+    const kept = readdirSync(dirname(hook)).filter((f) => f.startsWith("pre-commit.replaced."));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(dirname(hook), kept[0]!), "utf8")).toBe(before);
+  });
+
+  it.each(["chmod", "cp", "mv"])("a failure in %s keeps the installed hook, bytes and mode, and leaves no temporary file", (tool) => {
+    const repo = makeRepo(join(SCRATCH, `failed write ${tool}`));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    const before =
+      "#!/usr/bin/env bash\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\nexit 1\n";
+    writeFileSync(hook, before);
+    chmodSync(hook, 0o700);
+    const files = readdirSync(dirname(hook));
+    const bin = join(SCRATCH, `fake-${tool}-bin`);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, tool), "#!/bin/sh\necho 'simulated failure' >&2\nexit 1\n");
+    chmodSync(join(bin, tool), 0o755);
+    const install = installerRun(repo, ["--install"], testEnv({}, bin));
+    expect(install.status).not.toBe(0);
+    expect(install.stdout).not.toContain("installed:");
+    expect(readFileSync(hook, "utf8")).toBe(before);
+    expect(statSync(hook).mode & 0o777).toBe(0o700);
+    expect(readdirSync(dirname(hook))).toEqual(files);
+  });
+
+  it("refuses to overwrite a pre-commit hook that another tool installed", () => {
+    const repo = makeRepo(join(SCRATCH, "foreign hook"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexec other-tool\n");
+    const install = installerRun(repo, ["--install"]);
+    expect(install.status).toBe(1);
+    expect(install.stderr).toContain("refusing to overwrite");
+    expect(readFileSync(hook, "utf8")).toBe("#!/bin/sh\nexec other-tool\n");
+  });
+
+  it("refuses to overwrite a symlinked pre-commit hook, even when its target carries our exact header", () => {
+    const repo = makeRepo(join(SCRATCH, "symlink hook"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    const target = join(SCRATCH, "symlink-target-hook");
+    const header = [
+      "#!/usr/bin/env bash",
+      "# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.",
+      "exit 0",
+      "",
+    ].join("\n");
+    writeFileSync(target, header, { mode: 0o755 });
+    symlinkSync(target, hook);
+    const install = installerRun(repo, ["--install"]);
+    expect(install.status).toBe(1);
+    expect(install.stderr).toContain("symlink");
+    expect(readFileSync(target, "utf8")).toBe(header);
+  });
+
+  it("refuses to overwrite a dangling symlink at the pre-commit hook path", () => {
+    const repo = makeRepo(join(SCRATCH, "dangling symlink hook"));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    symlinkSync(join(SCRATCH, "does-not-exist"), hook);
+    const install = installerRun(repo, ["--install"]);
+    expect(install.status).toBe(1);
+    expect(install.stderr).toContain("symlink");
+  });
+
+  it.each([
+    ["marker on line 3", "#!/usr/bin/env bash\n# another tool\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\nexec other-tool\n"],
+    ["marker prefix with extra text on line 2", "#!/usr/bin/env bash\n# T37-W1c commit guard (wrapper)\nexec other-tool\n"],
+    ["wrong shebang on line 1", "#!/bin/sh\n# T37-W1c commit guard (I8+I9). Blocks staged secrets / business-sensitive text / forbidden paths.\nexec other-tool\n"],
+  ])("refuses to overwrite another tool's hook (%s)", (name, content) => {
+    const repo = makeRepo(join(SCRATCH, `foreign-${name}`));
+    const hook = hookPathOf(repo);
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, content);
+    const install = installerRun(repo, ["--install"]);
+    expect(install.status).toBe(1);
+    expect(install.stderr).toContain("refusing to overwrite");
+    expect(readFileSync(hook, "utf8")).toBe(content);
   });
 
   it("a git warning printed on a successful lookup does not corrupt the installed path, and the hook still blocks", () => {

@@ -557,3 +557,23 @@ describe("rule registration (2026-12-01)", () => {
     }
   });
 });
+
+describe("ShellSubstitutionFailOpenRule finding identity", () => {
+  const LOOKUP = 'X="$(git rev-parse --show-toplevel 2>/dev/null)"';
+  const matchFor = (lines: string[]) => {
+    const found = run(ShellSubstitutionFailOpenRule, "scripts/x.sh", lines.join("\n")) as unknown as Array<{ match?: string }>;
+    expect(found).toHaveLength(1);
+    expect(found[0]!.match).toMatch(/^[0-9a-f]{16}$/);
+    return found[0]!.match;
+  };
+
+  it("keeps the identity when only indentation changes", () => {
+    expect(matchFor([`  ${LOOKUP}`, "\texit 0"])).toBe(matchFor([LOOKUP, "exit 0"]));
+  });
+
+  it("changes when a line after the lookup changes, or when one line becomes two", () => {
+    const reviewed = matchFor([LOOKUP, "echo a b", "exit 0"]);
+    expect(matchFor([LOOKUP, "echo a c", "exit 0"])).not.toBe(reviewed);
+    expect(matchFor([LOOKUP, "echo a", "b", "exit 0"])).not.toBe(reviewed);
+  });
+});

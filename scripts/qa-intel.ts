@@ -14,7 +14,7 @@ import * as fs from "fs";
 import { execFileSync } from "child_process";
 import { resolveDefaultBaseRef, type GitRun } from "./qa-intel/base-ref";
 import { resolveCacheMode } from "./qa-intel/cache-mode";
-import { newFindingsAgainstBaseline } from "./qa-intel/compare";
+import { newFindingsAgainstBaseline, refreshedBaseline, type BaselineEntry } from "./qa-intel/compare";
 import { FULL_MODE_CODE_GLOBS, baselineRefusal, codeFileInFullScope, diffNameOnlyArgs, restrictToTracked } from "./qa-intel/scan-scope";
 import { createExpanRedisPort } from "./qa-intel/engine/redis-port";
 import { isRedisRestConfigured } from "../src/infrastructure/redis/redis.client";
@@ -280,7 +280,7 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
   // Normalize every finding's `file` to a repo-relative POSIX path at this single
   // choke point. Rules emit a mix of absolute (`/home/user/…/x.ts`) and relative
   // paths depending on how the source was loaded; the baseline/compare flow keys
-  // on `${file}:${title}`, so un-normalized absolute paths would make `--compare`
+  // on file, title and match, so un-normalized absolute paths would make `--compare`
   // treat every finding as "new" on CI or another developer's checkout (different
   // cwd). Relativizing here keeps baseline write, compare, and reporting stable
   // and machine-independent.
@@ -363,7 +363,9 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
       process.exit(1);
     }
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
-    fs.writeFileSync(baselinePath, JSON.stringify(findings, null, 2));
+    // A refresh keeps the reviewed entries, reasons included. A baseline that cannot be parsed stops it, so reasons are never lost.
+    const previous: BaselineEntry[] = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, "utf8")) : [];
+    fs.writeFileSync(baselinePath, JSON.stringify(refreshedBaseline(findings, previous), null, 2));
     console.log(`✅ Baseline written to ${baselinePath}`);
     process.exit(0);
   }
@@ -373,7 +375,7 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
       console.error("❌ No baseline found. Run with --baseline first.");
       process.exit(1);
     }
-    const baselineFindings: {file:string;title:string}[] = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+    const baselineFindings: BaselineEntry[] = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
     // R7: the baseline is a multiset. One accepted entry covers one copy, so a second copy is new.
     const newFindings = newFindingsAgainstBaseline(findings, baselineFindings);
     if (newFindings.length > 0) {

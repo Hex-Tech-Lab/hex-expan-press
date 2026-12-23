@@ -2,6 +2,7 @@ import { Node, SyntaxKind, VariableDeclarationKind } from "ts-morph";
 import type { SourceFile } from "ts-morph";
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
+import { matchOf } from "../domain/match";
 import { normalizePosixPath } from "../infra/PosixPath";
 
 /**
@@ -11,6 +12,14 @@ import { normalizePosixPath } from "../infra/PosixPath";
  * Each rule is a precise, syntactic detector with a documented known gap.
  * Precision is the priority: a rule that cries wolf gets ignored.
  */
+
+/**
+ * The identity of the whole statement around a check: for a guard, its condition and what it does. Text outside the statement,
+ * such as the definition of a flag it reads, is not part of it.
+ */
+function enclosingStatementMatch(node: Node): string {
+  return matchOf(node.getFirstAncestor((a) => Node.isStatement(a)) ?? node);
+}
 
 /** True for a regex literal, with or without parentheses around it. */
 function isRegExpLiteral(expr: Node | undefined): boolean {
@@ -149,6 +158,7 @@ export const HttpSchemeAcceptRule: Rule = {
             title: "Plaintext http: accepted by a protocol check",
             why: "Accepting http: lets a request that carries credentials or tokens travel unencrypted (PR #130 cubic P2, sourcery High).",
             fix: "Allow only https: for endpoints that carry secrets. Reject http: with !== and fail closed.",
+            match: enclosingStatementMatch(node),
           });
         }
         return;
@@ -169,6 +179,7 @@ export const HttpSchemeAcceptRule: Rule = {
             title: "Plaintext http: accepted by an allowlist includes()",
             why: "An allowlist that contains http: accepts plaintext endpoints (PR #130).",
             fix: "Remove http: from the allowlist. Keep https: only for secret-bearing endpoints.",
+            match: enclosingStatementMatch(node),
           });
         }
       }
@@ -207,6 +218,7 @@ export const CatchReturnsEmptyRule: Rule = {
         title: "catch swallows the error and returns an empty array",
         why: "The failure becomes a clean empty result, so a crashed check reads as a pass (PR #129 cubic P2).",
         fix: "Record the failure (log plus counted error) before returning, or rethrow.",
+        match: matchOf(node),
       });
     });
     return findings;
