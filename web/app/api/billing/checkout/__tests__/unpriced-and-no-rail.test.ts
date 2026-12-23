@@ -12,7 +12,7 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -47,7 +47,7 @@ const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
 const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
 
-type Product = { id: string; creator_id: string; release_sha256: string; checkout_mode: string; price_usd?: unknown };
+type Product = { id: string; store_product_id: string; creators: { handle: string }; creator_id: string; release_sha256: string; checkout_mode: string; price_usd?: unknown };
 
 function givenConsents() {
   return [
@@ -119,7 +119,7 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
     ["blank string", "   "],
     ["non-numeric string", "free"],
   ])("price_usd %s: 409 product_unpriced, no redirect, consents and rails never read", async (_label, price) => {
-    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: price }, livePaddleRail);
+    adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: price, creators: { handle: "duane" } }, livePaddleRail);
     const res = await GET(request());
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_unpriced" });
@@ -130,7 +130,7 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
 
   it("reports the refused unpriced product to Sentry at warning level, with the billing.checkout area and the product_unpriced path", async () => {
     nodeSentry.captureException.mockClear();
-    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: null }, livePaddleRail);
+    adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: null, creators: { handle: "duane" } }, livePaddleRail);
     const res = await GET(request());
     expect(res.status).toBe(409);
     expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
@@ -140,7 +140,7 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
   });
 
   it("a set price still reaches the rail (control: the 409 is the price gate, not a blanket refusal)", async () => {
-    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" }, livePaddleRail);
+    adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } }, livePaddleRail);
     const res = await GET(request());
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
@@ -149,7 +149,7 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
 
 describe("billing/checkout: no active payment rail fails closed with 503 and Retry-After", () => {
   it("no rail rows: 503 no_active_rail with Retry-After from the registry, no redirect, router never asked", async () => {
-    adminModule.mockAdminClient = adminClient({ id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" }, []);
+    adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } }, []);
     const res = await GET(request());
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, code: "no_active_rail" });
@@ -160,7 +160,7 @@ describe("billing/checkout: no active payment rail fails closed with 503 and Ret
 
   it("only inactive rail rows: same 503, and no order or provider table is written", async () => {
     adminModule.mockAdminClient = adminClient(
-      { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" },
+      { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } },
       [{ provider: "whop", weight: 100, checkout_url: "https://buy.paddle.com/live-rail", active: false }],
     );
     const res = await GET(request());

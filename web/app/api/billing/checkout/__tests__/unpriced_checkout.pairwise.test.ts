@@ -19,7 +19,7 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -111,6 +111,8 @@ let touched: string[] = [];
 function clientFor(row: Row) {
   const product = {
     id: PID,
+    store_product_id: "store_book_1",
+    creators: { handle: "duane" },
     creator_id: OWNER_ID,
     release_sha256: RELEASE_SHA,
     checkout_mode: row.checkout_mode,

@@ -11,7 +11,7 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -78,6 +78,7 @@ function buildClient(s: Scenario) {
           maybeSingle: async () => ({
             data: {
               id: PID,
+              store_product_id: "store_house_1",
               creator_id: OWNER,
               release_sha256: RELEASE_SHA, price_usd: "39.00",
               checkout_mode: "live",
