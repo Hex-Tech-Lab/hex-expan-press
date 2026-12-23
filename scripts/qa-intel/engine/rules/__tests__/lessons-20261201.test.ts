@@ -170,6 +170,20 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     ['echo "a \\" b"; exit 0', 1],
     ["echo $$; exit 0", 1],
     ['echo "open; exit 0', 1],
+    ['echo "do not exit 0" >&2', 0],
+    ['echo "path $X, do not exit 0"', 0],
+    ["eval 'exit 0'", 1],
+    ['eval "exit 0"', 1],
+    ["eval $'exit 0'", 1],
+    ['true && eval "exit 0"', 1],
+    ["trap 'exit 0' EXIT", 1],
+    ['source <(echo "exit 0")', 1],
+    ['. <(echo "exit 0")', 1],
+    ['echo "hi"; eval "exit 0"', 1],
+    ['echo "exit 0" > hook.sh; . hook.sh', 1],
+    ['echo "exit 0" | bash', 1],
+    ['echo "$(exit 0)"', 1],
+    ['echo "`exit 0`"', 1],
   ])("reads %s before the guard as a message or as an exit", (before, count) => {
     const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', before, '[ -z "$X" ] && exit 1', "exit 0"].join("\n");
     expect(run(ShellSubstitutionFailOpenRule, "scripts/a.sh", sh)).toHaveLength(count);

@@ -74,9 +74,14 @@ function stripShellComment(line: string): string {
   return line;
 }
 
-/** The line with its closed quoted strings blanked. An unclosed quote keeps its text, so what follows it is still read. */
-function withoutQuotedText(line: string): string {
-  return line.replace(/\\.|\$\$|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"/g, " ");
+// A leading echo or printf whose words are plain or quoted, that ends at `;` or the end of the line, with at most `>&2`.
+// Nothing here runs: no substitution, pipe or file. Text given to eval, trap, source or any other command is not a message.
+const SHELL_MESSAGE =
+  /^\s*(?:echo|printf)(?:\s+(?:'[^']*'|\$'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\`$]|\$(?!\())*"|[\w.,:%=/-]+))+\s*(?:>&2\s*)?(?=;|$)/;
+
+/** Whether the line can exit 0, not counting a message that only prints the words. */
+function mayExitZero(line: string): boolean {
+  return /\bexit\s+0\b/.test(line.replace(SHELL_MESSAGE, " "));
 }
 
 // A lookahead, because two delimiters can share a dollar sign ($a$b$).
@@ -225,9 +230,9 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
       const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}(?::?-)?\\})`);
       const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
-      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0. A quoted "exit 0" is a
-      // message, so it does not end the window.
-      const firstExitZero = following.findIndex((l) => exitsZero(withoutQuotedText(l)));
+      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0. A printed
+      // "exit 0" does not end the window. The report below still reads the raw lines: a false alarm is preferred to a miss.
+      const firstExitZero = following.findIndex(mayExitZero);
       const guardWindow = firstExitZero === -1 ? following : following.slice(0, firstExitZero);
       const guarded =
         reference !== undefined &&
