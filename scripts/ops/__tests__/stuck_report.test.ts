@@ -316,8 +316,19 @@ describe("exitCodeForStuck and renderStuck", () => {
     const items = dedupeReviewRows([
       { details: { provider: "whop", sale_id: "pay_1" } },
       { details: { provider: "whop", sale_id: " pay_1 " } },
+      { details: { provider: "wh\u001bop", sale_id: "pay\u202e\n2" } },
     ]);
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
+    const text = renderStuck({
+      ...empty,
+      stuckClaims: [{ provider: "wh\u001bop", saleId: "s\u20281", sendKind: "link\n", claimedAt: "2026-12-23T00:00:00Z" }],
+      reviewItems: items,
+    }, 900);
+    expect(text).toContain("wh?op  sale s?1  link?  claimed 2026-12-23T00:00:00Z");
+    expect(text).toContain("wh?op  sale pay??2  rows 1");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u202e");
+    expect(text).not.toContain("\u2028");
   });
 
   it("marks a count as a lower bound when a list cap is reached", () => {

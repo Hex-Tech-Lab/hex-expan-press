@@ -232,10 +232,10 @@ export function renderStuck(report: StuckReport, afterSeconds: number): string {
   const lines: string[] = [];
   const capClaims = report.stuckClaims.length >= report.claimLimit;
   lines.push(`Stuck delivery claims (state=claimed, older than ${afterSeconds} s): ${capClaims ? "at least " : ""}${report.stuckClaims.length}`);
-  for (const c of report.stuckClaims.slice(0, 20)) lines.push(`  ${c.provider}  sale ${c.saleId}  ${c.sendKind}  claimed ${c.claimedAt}`);
+  for (const c of report.stuckClaims.slice(0, 20)) lines.push(`  ${safeText(c.provider)}  sale ${safeText(c.saleId)}  ${safeText(c.sendKind)}  claimed ${safeText(c.claimedAt)}`);
   const capReview = report.reviewRowsRead >= report.reviewLimit;
   lines.push(`Manual-review refunds (MANUAL_REVIEW_REQUIRED_REFUND, distinct sale): ${capReview ? "at least " : ""}${report.reviewItems.length}`);
-  for (const i of report.reviewItems.slice(0, 20)) lines.push(`  ${i.provider ?? "(no provider)"}  sale ${i.saleId ?? "(no sale_id)"}  rows ${i.occurrences}`);
+  for (const i of report.reviewItems.slice(0, 20)) lines.push(`  ${safeText(i.provider ?? "(no provider)")}  sale ${safeText(i.saleId ?? "(no sale_id)")}  rows ${i.occurrences}`);
   // Printed when a reject is listed or an older one exists, so an empty window with no older reject adds no lines.
   if (report.terminalRejects.length > 0 || report.olderRejectsBeyondWindow) {
     const capRejects = report.terminalRejects.length >= report.terminalRejectLimit;
