@@ -78,3 +78,26 @@ describe("R2StorageAdapter: every answer of null says why", () => {
     reported(path, message);
   });
 });
+
+it("reports why the source file could not be compared", async () => {
+  const boom = new Error("source listing failed: boom");
+  const adapter = new R2StorageAdapter({
+    accountId: "acc", accessKeyId: "ak", secretAccessKey: "sk", bucket: "b",
+    fetchImpl: async () => new Response(null, { status: 200, headers: { "x-amz-meta-supabase-etag": "e1" } }),
+    resolveSourceEtag: async () => { throw boom; },
+  });
+  await expect(adapter.createSignedDownloadUrl("x.pdf", 300)).resolves.toBeNull();
+  reported("r2_unavailable", "source listing failed: boom");
+});
+
+it("sends the original error with an R2 failure", async () => {
+  const boom = new Error("socket hang up");
+  const adapter = new R2StorageAdapter({
+    accountId: "acc", accessKeyId: "ak", secretAccessKey: "sk", bucket: "b",
+    fetchImpl: async () => { throw boom; },
+    resolveSourceEtag: async () => "e1",
+  });
+  await expect(adapter.createSignedDownloadUrl("x.pdf", 300)).resolves.toBeNull();
+  reported("r2_unavailable", "Checking or signing the R2 copy failed: socket hang up");
+  expect(vi.mocked(reportPaymentFault).mock.calls[0][0]).toMatchObject({ cause: boom });
+});

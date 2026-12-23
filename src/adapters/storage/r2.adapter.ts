@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import type { StoragePort } from "../../domain/storage/storage.port";
 import { GLOBAL, isMoneyPath } from "../../../payments/src/settings_registry";
-import { reportPaymentFault } from "../../infrastructure/fault_reporter";
+import { reportPaymentFault, type PaymentFaultContext } from "../../infrastructure/fault_reporter";
 
 export interface R2Config {
   accountId: string;
@@ -434,20 +434,15 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
   }
 }
 
+/** Report options for one download that R2 does not serve. The buyer still gets the file, so it is a warning, but it is never
+ *  throttled: a missing or stale copy stays that way until someone syncs it (ADR 0089). */
+function r2Skipped(why: string, file?: string): PaymentFaultContext {
+  return { area: "delivery-storage", level: "warning", tags: { path: why }, extra: file === undefined ? undefined : { file } };
+}
+
 /**
  * Storage adapter implementing 0% egress delivery via Cloudflare R2 presigned URLs.
  */
-/** One report per download that R2 does not serve. The buyer still gets the file, so it is a warning, but it is never throttled:
- *  a missing or stale copy stays that way until someone syncs it (ADR 0089). */
-function reportR2Skipped(why: string, message: string, file?: string): void {
-  reportPaymentFault(new Error(`${message}; serving the Supabase copy`), {
-    area: "delivery-storage",
-    level: "warning",
-    tags: { path: why },
-    extra: file === undefined ? undefined : { file },
-  });
-}
-
 export class R2StorageAdapter implements StoragePort {
   private readonly accountId: string;
   private readonly accessKeyId: string;
@@ -497,7 +492,7 @@ export class R2StorageAdapter implements StoragePort {
         fetchImpl: this.fetchImpl,
       });
       if (!stat.exists) {
-        reportR2Skipped("r2_copy_missing", "R2 has no copy of the file", path);
+        reportPaymentFault(new Error("R2 has no copy of the file; serving the Supabase copy"), r2Skipped("r2_copy_missing", path));
         return null;
       }
 
@@ -506,11 +501,11 @@ export class R2StorageAdapter implements StoragePort {
       const sourceEtag = await this.resolveSourceEtag(path);
       if (!sourceEtag || !stat.sourceEtag || stat.sourceEtag !== sourceEtag) {
         if (!sourceEtag) {
-          reportR2Skipped("source_etag_unknown", "source ETag unknown", path);
+          reportPaymentFault(new Error("source ETag unknown; serving the Supabase copy"), r2Skipped("source_etag_unknown", path));
         } else if (!stat.sourceEtag) {
-          reportR2Skipped("r2_copy_unmarked", "R2 object has no source ETag marker (legacy write)", path);
+          reportPaymentFault(new Error("R2 object has no source ETag marker (legacy write); serving the Supabase copy"), r2Skipped("r2_copy_unmarked", path));
         } else {
-          reportR2Skipped("r2_copy_stale", "R2 copy is stale: stored marker differs from the source", path);
+          reportPaymentFault(new Error("R2 copy is stale: stored marker differs from the source; serving the Supabase copy"), r2Skipped("r2_copy_stale", path));
         }
         return null;
       }
@@ -526,7 +521,8 @@ export class R2StorageAdapter implements StoragePort {
         date: now,
       });
     } catch (err) {
-      reportR2Skipped("r2_unavailable", `R2 check or signing failed: ${err instanceof Error ? err.message : String(err)}`, path);
+      const message = err instanceof Error ? err.message : String(err);
+      reportPaymentFault(new Error(`Checking or signing the R2 copy failed: ${message}; serving the Supabase copy`, { cause: err }), r2Skipped("r2_unavailable", path));
       return null;
     }
   }
@@ -556,8 +552,8 @@ export const SOURCE_LISTING_TIMEOUT_MS = 5000;
 
 /**
  * Reads the current source ETag of a Supabase Storage object from its listing metadata.
- * Matches the name exactly (the listing `search` is a prefix match). Returns null when the object or
- * its eTag is absent, when the listing fails, or when it exceeds SOURCE_LISTING_TIMEOUT_MS. Never throws.
+ * Matches the name exactly (the listing `search` is a prefix match). Returns null when the object or its eTag is absent.
+ * Throws when the listing fails or exceeds SOURCE_LISTING_TIMEOUT_MS: the adapter reports the reason and serves the fallback.
  */
 export async function resolveSupabaseSourceEtag(
   sbAdmin: SupabaseStorageAdmin,
@@ -572,23 +568,18 @@ export async function resolveSupabaseSourceEtag(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      // Rejected before the abort, whose own error would hide that this was the time limit.
+      reject(new Error(`source listing exceeded ${SOURCE_LISTING_TIMEOUT_MS} ms`));
       controller.abort();
-      reject(new Error(`listing exceeded ${SOURCE_LISTING_TIMEOUT_MS} ms`));
     }, SOURCE_LISTING_TIMEOUT_MS);
   });
   try {
     const listing = sbAdmin.storage.from(bucket).list(directory, { search: name, limit: 100 }, { signal: controller.signal });
     const { data, error } = await Promise.race([listing, timeout]);
-    if (error) {
-      console.error(`[r2-storage] error=${globalThis.crypto.randomUUID().slice(0, 8)} source ETag lookup failed for ${path}; serving the Supabase copy:`, error.message ?? "unknown error");
-      return null;
-    }
+    if (error) throw new Error(`source listing failed: ${error.message ?? "unknown error"}`, { cause: error });
     const item = data?.find((entry) => entry.name === name);
     const eTag = item?.metadata?.eTag;
     return typeof eTag === "string" ? eTag : null;
-  } catch (err) {
-    console.error(`[r2-storage] error=${globalThis.crypto.randomUUID().slice(0, 8)} source ETag lookup threw for ${path}; serving the Supabase copy:`, err instanceof Error ? err.message : err);
-    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -639,7 +630,9 @@ export class CompositeStorageAdapter implements StoragePort {
     const outcome = await Promise.race([this.primary.createSignedDownloadUrl(path, expiresInSeconds), limit]).finally(() => clearTimeout(timer));
     if (outcome && outcome !== "timeout") return outcome;
     // A primary that answers null has reported its own reason.
-    if (outcome === "timeout") reportR2Skipped("r2_timeout", `R2 did not answer within ${limitMs} ms`, path);
+    if (outcome === "timeout") {
+      reportPaymentFault(new Error(`R2 did not answer within ${limitMs} ms; serving the Supabase copy`), r2Skipped("r2_timeout", path));
+    }
     return this.fallback.createSignedDownloadUrl(path, expiresInSeconds);
   }
 }
@@ -682,7 +675,7 @@ export function getDeliveryStorageAdapter(
 
   // R2 credentials or bucket unset: every download comes from Supabase Storage. On a deployment that is a configuration fault.
   if (isMoneyPath()) {
-    reportR2Skipped("r2_not_configured", "R2 is not configured");
+    reportPaymentFault(new Error("R2 is not configured; serving the Supabase copy"), r2Skipped("r2_not_configured"));
   }
   return fallback;
 }
