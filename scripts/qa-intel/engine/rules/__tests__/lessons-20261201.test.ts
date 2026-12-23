@@ -404,6 +404,14 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 
+  it.each([
+    ["a nested block comment", "/* a /* b */ purge: delete from public.contacts */"],
+    ["an escape string", String.raw`select E'it\'s: purge, delete from public.contacts';`],
+  ])("does not count a DELETE written inside %s", (_name, text) => {
+    const sql = `create table public.contacts (buyer_email text);\n${text}`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
   it("preserves SQL string literals containing -- when stripping comments", () => {
     const sql = "create table public.contacts (note text default '--', buyer_email text);";
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
