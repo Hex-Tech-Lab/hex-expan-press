@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Passthrough spy: the real reporter still writes its console line (several assertions depend on it), and every call is recorded
+// so a test can assert the report that reaches Sentry: its area, level and tags.
+vi.mock("../src/fault_reporter", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/fault_reporter")>();
+  return { reportPaymentFault: vi.fn(actual.reportPaymentFault) };
+});
+
+import { reportPaymentFault } from "../src/fault_reporter";
 import {
   DEFAULT_GLOBAL,
+  consentEvidencePathRules,
   loadAdminSection,
   loadBookPreviewSection,
   loadBrandingSection,
@@ -56,11 +65,35 @@ const ABSENT: Array<[string, unknown]> = [
 const ADMIN_ENV = ["ADMIN_USER_IDS", "ADMIN_AUDIT_LOG_PAGE_SIZE"] as const;
 const savedAdminEnv: Record<string, string | undefined> = {};
 
+// The missing-file level and the reporter's console method depend on NODE_ENV and VERCEL_ENV (isProductionRuntime). Every test
+// starts with NODE_ENV "test" and no VERCEL_ENV, a test that needs production sets NODE_ENV itself, and both are restored afterwards.
+const RUNTIME_ENV = ["NODE_ENV", "VERCEL_ENV"] as const;
+const savedRuntimeEnv: Record<string, string | undefined> = {};
+
+// A fault_reporter report whose tags.path is fallback_in_effect, as plain objects. A test that reloads the registry passes that
+// reload's mock, because a reload gives the reporter a new mock instance.
+type FaultReport = { message: string; area: string; level: string | undefined; tags: Record<string, string> };
+function fallbackReports(mock: typeof reportPaymentFault = reportPaymentFault): FaultReport[] {
+  return vi
+    .mocked(mock)
+    .mock.calls.filter(([, ctx]) => ctx.tags?.path === "fallback_in_effect")
+    .map(([err, ctx]) => ({
+      message: err instanceof Error ? err.message : String(err),
+      area: ctx.area,
+      level: ctx.level,
+      tags: ctx.tags ?? {},
+    }));
+}
+
 beforeEach(() => {
+  vi.mocked(reportPaymentFault).mockClear();
   for (const key of ADMIN_ENV) {
     savedAdminEnv[key] = process.env[key];
     delete process.env[key];
   }
+  for (const key of RUNTIME_ENV) savedRuntimeEnv[key] = process.env[key];
+  process.env.NODE_ENV = "test";
+  delete process.env.VERCEL_ENV;
 });
 
 afterEach(() => {
@@ -68,6 +101,11 @@ afterEach(() => {
     if (savedAdminEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedAdminEnv[key];
   }
+  for (const key of RUNTIME_ENV) {
+    if (savedRuntimeEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedRuntimeEnv[key];
+  }
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -76,12 +114,20 @@ describe.each(LOADERS)("%s", (_name, load, section) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(load(value)).toEqual(DEFAULT_GLOBAL[section]);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`section ${section} is not an object`));
+    expect(fallbackReports()).toEqual([
+      expect.objectContaining({
+        area: "settings_registry.providers",
+        level: "error",
+        tags: expect.objectContaining({ path: "fallback_in_effect", file: "global.json" }),
+      }),
+    ]);
   });
 
   it.each(ABSENT)("returns the defaults for an absent section (%s) without reporting it", (_label, value) => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(load(value)).toEqual(DEFAULT_GLOBAL[section]);
     expect(errorSpy).not.toHaveBeenCalled();
+    expect(fallbackReports()).toEqual([]);
   });
 });
 
@@ -255,10 +301,181 @@ describe("loadGlobalFrom: every non-object top-level file falls back whole", () 
 
 describe("loadGlobalFrom: the admin section keeps the env overrides at the top level", () => {
   it("a missing global.json still applies ADMIN_USER_IDS from the env (production runs with no file)", () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    // NODE_ENV is "test" (set in beforeEach), so the missing file is a warning and goes to console.warn.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     process.env.ADMIN_USER_IDS = "33333333-3333-4333-8333-333333333333";
     const out = loadGlobalFrom(undefined);
     expect(out.admin.admin_user_ids).toEqual(["33333333-3333-4333-8333-333333333333"]);
-    vi.restoreAllMocks();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("inline fallbacks in effect"));
+  });
+});
+
+describe("loadGlobalFrom(undefined): a missing global.json is a warning outside production and an error in production", () => {
+  it("is a warning through console.warn with NODE_ENV test", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    loadGlobalFrom(undefined);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("global.json is missing or unusable"));
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(fallbackReports()).toEqual([]);
+    expect(vi.mocked(reportPaymentFault).mock.calls).toEqual([
+      [expect.any(Error), expect.objectContaining({ area: "settings_registry.providers", level: "warning", tags: { path: "file_missing" } })],
+    ]);
+  });
+
+  it("is an error through console.error with NODE_ENV production", () => {
+    process.env.NODE_ENV = "production";
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    loadGlobalFrom(undefined);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("global.json is missing or unusable"));
+    expect(vi.mocked(reportPaymentFault).mock.calls).toEqual([
+      [expect.any(Error), expect.objectContaining({ area: "settings_registry.providers", level: "error", tags: { path: "file_missing" } })],
+    ]);
+  });
+});
+
+// consent.evidence_path is nested inside the consent section. A present non-object must keep the default object and be reported
+// (it used to replace the default and fall back silently in consentEvidencePathRules). A partial object merges over the defaults.
+describe("consent.evidence_path: a present non-object keeps the default and is reported", () => {
+  it.each([
+    ["a string", "bad"],
+    ["an array", ["a", "b"]],
+    ["a number", 7],
+  ])("%s keeps the default evidence_path and is reported", (_label, value) => {
+    const out = loadGlobalFrom({ consent: { evidence_path: value } });
+    expect(out.consent.evidence_path).toEqual(DEFAULT_GLOBAL.consent.evidence_path);
+    expect(fallbackReports()).toEqual([
+      expect.objectContaining({
+        area: "settings_registry.providers",
+        level: "error",
+        message: expect.stringContaining("section consent.evidence_path is not an object"),
+        tags: expect.objectContaining({ path: "fallback_in_effect", file: "global.json" }),
+      }),
+    ]);
+  });
+
+  it("an absent evidence_path keeps the default silently", () => {
+    const out = loadGlobalFrom({ consent: { text_version: "v-test" } });
+    expect(out.consent.evidence_path).toEqual(DEFAULT_GLOBAL.consent.evidence_path);
+    expect(fallbackReports()).toEqual([]);
+  });
+
+  it("a partial object merges over the default keys and is not reported", () => {
+    const out = loadGlobalFrom({ consent: { evidence_path: { user_id_pattern: "^abc$" } } });
+    expect(out.consent.evidence_path).toEqual({ ...DEFAULT_GLOBAL.consent.evidence_path, user_id_pattern: "^abc$" });
+    expect(fallbackReports()).toEqual([]);
+  });
+});
+
+// consentEvidencePathRules reads the module-level GLOBAL, so each case reloads the registry with its own global.json through
+// EXPAN_SETTINGS_GLOBAL (the setup file points that variable at the committed fixture).
+describe("consentEvidencePathRules: a present non-object falls back and is reported; an invalid regex still throws", () => {
+  it("a string evidence_path compiles the default rules and is reported", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ consent: { evidence_path: "bad" } }));
+    vi.resetModules();
+    const m = await import("../src/settings_registry");
+    const fault = await import("../src/fault_reporter");
+    const rules = m.consentEvidencePathRules();
+    expect(rules.userId.source).toBe(DEFAULT_GLOBAL.consent.evidence_path.user_id_pattern);
+    expect(rules.envelopeId.source).toBe(DEFAULT_GLOBAL.consent.evidence_path.envelope_id_pattern);
+    expect(fallbackReports(fault.reportPaymentFault)).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("section consent.evidence_path is not an object") }),
+    ]);
+  });
+
+  it("a valid partial evidence_path compiles the same user rule and the default envelope rule", async () => {
+    const pattern = DEFAULT_GLOBAL.consent.evidence_path.user_id_pattern;
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ consent: { evidence_path: { envelope_id_pattern: "^[a-z]{1,8}$" } } }));
+    vi.resetModules();
+    const m = await import("../src/settings_registry");
+    const rules = m.consentEvidencePathRules();
+    expect(rules.userId.source).toBe(pattern);
+    expect(rules.envelopeId.source).toBe("^[a-z]{1,8}$");
+  });
+
+  it("an invalid user_id_pattern still throws, so the caller refuses before any upload", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ consent: { evidence_path: { user_id_pattern: "(" } } }));
+    vi.resetModules();
+    const m = await import("../src/settings_registry");
+    expect(() => m.consentEvidencePathRules()).toThrow(SyntaxError);
+  });
+});
+
+// landing.fallbacks is read nowhere in the code base, so a valid object is kept as written (replaced wholesale, as before). A string
+// or an array is not an object: it is reported and the default object is used.
+describe("landing.fallbacks: a present non-object is reported and falls back; a valid object is kept as written", () => {
+  it.each([
+    ["a string", "bad"],
+    ["an array", ["Book", "Creator"]],
+    ["a number", 3],
+  ])("%s falls back to the default fallbacks and is reported", (_label, value) => {
+    const out = loadLandingSection({ fallbacks: value } as unknown as Record<string, unknown>);
+    expect(out.fallbacks).toEqual(DEFAULT_GLOBAL.landing.fallbacks);
+    expect(fallbackReports()).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("section landing.fallbacks is not an object") }),
+    ]);
+  });
+
+  it("an absent fallbacks keeps the default silently", () => {
+    const out = loadLandingSection({ disclaimers: DEFAULT_GLOBAL.landing.disclaimers });
+    expect(out.fallbacks).toEqual(DEFAULT_GLOBAL.landing.fallbacks);
+    expect(fallbackReports()).toEqual([]);
+  });
+
+  it("a valid object is kept as written and is not reported", () => {
+    const fallbacks = { title: "Book", creator: "Author" };
+    const out = loadLandingSection({ fallbacks } as unknown as Record<string, unknown>);
+    expect(out.fallbacks).toEqual(fallbacks);
+    expect(fallbackReports()).toEqual([]);
+  });
+});
+
+// loadDataProviders reads providers.json "data". A present non-object is reported with file providers.json and the inline providers
+// are used. An absent one falls back silently.
+describe("providers.json data: a present non-object is reported; an absent one is silent", () => {
+  it("a string data section is reported with file providers.json and the inline providers are in effect", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", JSON.stringify({ payments: {}, data: "bad" }));
+    vi.resetModules();
+    const m = await import("../src/settings_registry");
+    const fault = await import("../src/fault_reporter");
+    expect(m.DATA_PROVIDERS.hikerapi.base).toBe("https://api.hikerapi.com");
+    expect(fallbackReports(fault.reportPaymentFault)).toEqual([
+      expect.objectContaining({
+        area: "settings_registry.providers",
+        message: expect.stringContaining("providers.json section data is not an object"),
+        tags: expect.objectContaining({ path: "fallback_in_effect", file: "providers.json" }),
+      }),
+    ]);
+  });
+
+  it("an absent data section is silent and the inline providers are in effect", async () => {
+    vi.stubEnv("EXPAN_SETTINGS_PROVIDERS", JSON.stringify({ payments: {} }));
+    vi.resetModules();
+    const m = await import("../src/settings_registry");
+    const fault = await import("../src/fault_reporter");
+    expect(m.DATA_PROVIDERS.hikerapi.base).toBe("https://api.hikerapi.com");
+    expect(fallbackReports(fault.reportPaymentFault)).toEqual([]);
+  });
+});
+
+// storefront.book_assets entries: a recognised field with a wrong type was dropped without a report. It is now named in the report.
+describe("storefront.book_assets entries: a recognised field with the wrong type is reported", () => {
+  it("a non-string preview_pdf and a non-boolean is_sample are named in one report and dropped", () => {
+    const out = loadStorefrontSection({
+      book_assets: { duane: { preview_pdf: 5, is_sample: "yes", cover_image: "/c.png" } },
+    } as unknown as Record<string, unknown>);
+    expect(out.book_assets.duane).toEqual({ cover_image: "/c.png" });
+    expect(fallbackReports()).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("book_assets.duane.preview_pdf"),
+        tags: expect.objectContaining({ path: "fallback_in_effect" }),
+      }),
+    ]);
+    expect(fallbackReports()[0].message).toContain("book_assets.duane.is_sample");
+  });
+
+  it("a valid entry is not reported", () => {
+    loadStorefrontSection({ book_assets: { duane: { cover_image: "/c.png", is_sample: true } } } as unknown as Record<string, unknown>);
+    expect(fallbackReports()).toEqual([]);
   });
 });

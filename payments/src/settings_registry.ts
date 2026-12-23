@@ -1094,13 +1094,7 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
 /** Not reported here: every caller pushes a refused value into its section's fallbacks, and faultFallback reports that once, so
  *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
-  if (typeof value !== "string" || !value.startsWith("https://")) return false;
-  try {
-    new URL(value);
-    return true;
-  } catch {
-    return false;
-  }
+  return typeof value === "string" && value.startsWith("https://") && URL.canParse(value);
 }
 
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
@@ -1473,6 +1467,10 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
             : {}),
           ...(typeof e.is_sample === "boolean" ? { is_sample: e.is_sample } : {}),
         };
+        // A recognised field present with the wrong type is dropped above. It is named in the report, not dropped silently.
+        for (const field of ["book_registry", "cover_image", "preview_pdf", "preview_audio_manifest", "is_sample"] as const) {
+          if (field in e && !(field in merged[slug])) fallbacks.push(`book_assets.${slug}.${field}`);
+        }
       }
       bookAssets = merged;
     } else {
@@ -1533,8 +1531,15 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
   if (candidate !== undefined && !usable) {
     faultFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
   }
+  // fallbacks is replaced wholesale when it is an object (no reader merges it). A string, number or array is not an object: it is
+  // reported (sectionFallback) and the default object is used. An absent or null value falls back silently.
+  const rawFallbacks = raw?.fallbacks;
+  const landingFallbacks =
+    rawFallbacks !== null && typeof rawFallbacks === "object" && !Array.isArray(rawFallbacks)
+      ? (rawFallbacks as GlobalSettings["landing"]["fallbacks"])
+      : sectionFallback("landing.fallbacks", rawFallbacks, defaults.fallbacks);
   return {
-    fallbacks: (raw?.fallbacks as GlobalSettings["landing"]["fallbacks"] | undefined) ?? defaults.fallbacks,
+    fallbacks: landingFallbacks,
     disclaimers: usable ? (candidate as string[]) : defaults.disclaimers,
     disclaimer_required_terms: required,
   };
@@ -1686,7 +1691,7 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
     portal: { ...DEFAULT_GLOBAL.portal, ...sectionOverlay("portal", g.portal) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
-    consent: { ...DEFAULT_GLOBAL.consent, ...sectionOverlay("consent", g.consent) },
+    consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
@@ -1785,6 +1790,15 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid usage_watch values for ${fallbacks.join(", ")}`);
   return out;
+}
+
+/** consent: merged over its defaults. evidence_path is nested, so it gets the same guard as the top-level sections: a present
+ *  non-object is reported and the default object is kept, and a partial object merges over the default keys. */
+export function loadConsentSection(raw: unknown): GlobalSettings["consent"] {
+  const defaults = DEFAULT_GLOBAL.consent;
+  const consent = sectionOverlay("consent", raw);
+  const evidence = sectionOverlay("consent.evidence_path", consent.evidence_path);
+  return { ...defaults, ...consent, evidence_path: { ...defaults.evidence_path, ...evidence } } as GlobalSettings["consent"];
 }
 
 export function consentTextVersion(): string {
@@ -3324,6 +3338,8 @@ function loadDataProviders(): Record<string, DataProviderSetting> {
     if (data && typeof data === "object" && !Array.isArray(data)) {
       return data as Record<string, DataProviderSetting>;
     }
+    // A present non-object is reported and the inline providers are used. An absent or null data section is silent.
+    if (data !== undefined && data !== null) faultFallback("providers.json", "section data is not an object");
   }
   return DEFAULT_DATA_PROVIDERS;
 }
