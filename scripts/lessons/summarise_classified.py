@@ -48,12 +48,9 @@ def render(rows):
         if missing:
             ident = r.get("id", f"row {index}")
             raise ValueError(f"{ident}: missing field(s) {', '.join(missing)}")
-        if not isinstance(r["id"], str):
-            raise ValueError(f"row {index}: id must be a string")
-        for key in ("id", "sev"):
-            value = r[key]
-            if value is not None and not (isinstance(value, str) and value.isprintable()):
-                raise ValueError(f"row {index}: {key} must be one line of printable text")
+        problem = _crf.id_sev_problem(r, index)
+        if problem is not None:
+            raise ValueError(problem)
         problem = _crf.row_problem(r)
         if problem is not None:
             raise ValueError(f"{r['id']}: {problem}")

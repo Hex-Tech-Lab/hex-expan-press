@@ -207,4 +207,97 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(ran.status, ran.stderr).toBe(0);
     expect(ran.stderr).toContain("GUARD-RAN");
   });
+
+  it("a linked sparse checkout without scripts falls back to the main checkout, not external git metadata", () => {
+    const main = join(SCRATCH, "separate-meta-main");
+    const meta = join(main, "git-metadata");
+    const linked = join(SCRATCH, "separate-meta-linked");
+    mkdirSync(main, { recursive: true });
+    const init = git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", meta]);
+    expect(init.status, init.stderr).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+    const wt = git(main, ["worktree", "add", "-q", linked]);
+    expect(wt.status, wt.stderr).toBe(0);
+    const sparse = git(linked, ["sparse-checkout", "set", "--no-cone", "/*", "!scripts/"]);
+    expect(sparse.status, sparse.stderr).toBe(0);
+    expect(existsSync(join(linked, "scripts", "commit_guard.py"))).toBe(false);
+
+    const install = installerRun(main, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+    const hook = hookPathOf(main);
+    const pass = hookRun(hook, linked, testEnv({ GUARD_MODE: "pass" }));
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(pass.stderr).toContain("GUARD-RAN");
+    const block = hookRun(hook, linked, testEnv({ GUARD_MODE: "block" }));
+    expect(block.status).toBe(1);
+    expect(block.stderr).toContain("GUARD-RAN");
+  });
+
+  it("with --separate-git-dir, prefers the installer checkout ($TOP) over a linked worktree that may be removed later", () => {
+    const main = join(SCRATCH, "separate-order-main");
+    const meta = join(SCRATCH, "separate-order-meta");
+    const normal = join(SCRATCH, "separate-order-normal");
+    const sparse = join(SCRATCH, "separate-order-sparse");
+    mkdirSync(main, { recursive: true });
+    const init = git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", meta]);
+    expect(init.status, init.stderr).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+
+    expect(git(main, ["worktree", "add", "-q", normal]).status).toBe(0);
+    expect(git(main, ["worktree", "add", "-q", sparse]).status).toBe(0);
+    expect(git(sparse, ["sparse-checkout", "set", "--no-cone", "/*", "!scripts/"]).status).toBe(0);
+    expect(existsSync(join(sparse, "scripts", "commit_guard.py"))).toBe(false);
+
+    const install = installerRun(main, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+
+    const removed = git(main, ["worktree", "remove", "--force", normal]);
+    expect(removed.status, removed.stderr).toBe(0);
+
+    const hook = hookPathOf(main);
+    const pass = hookRun(hook, sparse, testEnv({ GUARD_MODE: "pass" }));
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(pass.stderr).toContain("GUARD-RAN");
+    const block = hookRun(hook, sparse, testEnv({ GUARD_MODE: "block" }));
+    expect(block.status).toBe(1);
+    expect(block.stderr).toContain("GUARD-RAN");
+  });
+
+  it.each([
+    ["other-repo", {}],
+    ["other-repo-env", { GIT_DIR: "other-repo-env-meta" }],
+  ])("never falls back to another repository through a reused path or a line break in a path (%s)", (name, inherited: { GIT_DIR?: string }) => {
+    const main = join(SCRATCH, `${name}-main`);
+    mkdirSync(main, { recursive: true });
+    expect(git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", join(SCRATCH, `${name}-meta`)]).status).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+    const reused = join(SCRATCH, `${name}-a`);
+    const prefix = join(SCRATCH, `${name}-b`);
+    const good = join(SCRATCH, `${name}-c`);
+    for (const path of [reused, `${prefix}\nrest`, good]) {
+      const added = git(main, ["worktree", "add", "-q", "--detach", path]);
+      expect(added.status, added.stderr).toBe(0);
+    }
+    rmSync(reused, { recursive: true });
+    makeRepo(reused);
+    makeRepo(prefix);
+    rmSync(join(main, "scripts", "commit_guard.py"));
+
+    const extra: Record<string, string> = inherited.GIT_DIR ? { GIT_DIR: join(SCRATCH, inherited.GIT_DIR) } : {};
+    const install = installerRun(main, ["--install"], testEnv(extra));
+    expect(install.status, install.stderr).toBe(0);
+    const hook = readFileSync(hookPathOf(main), "utf8");
+    expect(hook).toContain(good);
+    expect(hook).not.toContain(reused);
+    expect(hook).not.toContain(prefix);
+  });
 });
