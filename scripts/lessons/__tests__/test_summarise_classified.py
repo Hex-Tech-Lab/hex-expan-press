@@ -1,4 +1,8 @@
-"""Tests for scripts/lessons/summarise_classified.py. Loaded by path; no sys.path change."""
+"""Tests for scripts/lessons/summarise_classified.py. Loaded by path; sys.path is not changed.
+
+The row validation is the classifier's own (classify_review_findings.row_problem), loaded by path
+here, so the two cannot disagree about what a valid row is.
+"""
 import contextlib
 import importlib.util
 import io
@@ -14,8 +18,19 @@ summ = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(summ)
 
 # The real classifier shape: each JEV answer is a probability from 0 to 1 (scripts/jev.py).
-ROW = {"id": "G1", "vector": "V3", "family": "security", "defect": 0.93,
-       "reusable": 0.12, "detectable": 0.8, "sev": "P1"}
+ROW = {"id": "G1", "vector": "V3", "family": "security", "classifier": "JEV",
+       "defect": 0.93, "reusable": 0.12, "detectable": 0.8, "sev": "P1"}
+UNCHECKED = dict(ROW, classifier="UNCHECKED", vector=None, family=None,
+                 defect=None, reusable=None, detectable=None, error="RuntimeError: provider down")
+
+
+def _write_atomic_text(path, text):
+    """Write a fixture by temp file and os.replace, so a partial file never sits at the path."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 
 class RenderTests(unittest.TestCase):
@@ -45,22 +60,53 @@ class RenderTests(unittest.TestCase):
             summ.render([dict(ROW, id=None)])
         self.assertIn("id must be a string", str(ctx.exception))
 
+    def test_top_level_value_that_is_not_a_list_is_refused(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render({"G1": ROW})
+        self.assertIn("must be a list", str(ctx.exception))
+
+    def test_unknown_vector_is_refused_naming_the_row_and_value(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([dict(ROW, vector="V99")])
+        self.assertIn("G1", str(ctx.exception))
+        self.assertIn("V99", str(ctx.exception))
+
+    def test_unknown_family_is_refused_naming_the_row_and_value(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([dict(ROW, family="bogus")])
+        self.assertIn("bogus", str(ctx.exception))
+
+    def test_non_probability_answer_is_refused_naming_the_field(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([dict(ROW, defect="yes")])
+        self.assertIn("defect", str(ctx.exception))
+
+    def test_unchecked_row_with_null_answers_prints_clearly_as_unchecked(self):
+        lines = summ.render([UNCHECKED])
+        self.assertIn("UNCHECKED", lines[1])
+        self.assertNotIn("None", lines[1])
+
+    def test_unchecked_row_that_carries_an_answer_is_refused(self):
+        with self.assertRaises(ValueError) as ctx:
+            summ.render([dict(UNCHECKED, defect=0.9)])
+        self.assertIn("UNCHECKED row carries answer(s) defect", str(ctx.exception))
+
 
 class MainTests(unittest.TestCase):
     def _run(self, rows):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "classified.json")
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(rows, fh)
+            _write_atomic_text(path, json.dumps(rows))
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = summ.main(["summarise_classified.py", path])
             return code, out.getvalue(), err.getvalue()
 
     def test_valid_file_prints_table_and_exits_zero(self):
-        code, out, _ = self._run([ROW])
+        code, out, _ = self._run([ROW, UNCHECKED])
         self.assertEqual(code, 0)
         self.assertIn("G1", out)
+        self.assertIn("UNCHECKED", out)
 
     def test_malformed_file_prints_nothing_to_stdout_and_exits_nonzero(self):
         bad = {k: v for k, v in ROW.items() if k != "sev"}
@@ -68,6 +114,18 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("missing field(s) sev", err)
+
+    def test_top_level_dict_exits_1_and_prints_nothing_to_stdout(self):
+        code, out, err = self._run({"G1": ROW})
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("must be a list", err)
+
+    def test_unknown_vector_exits_1_and_prints_nothing_to_stdout(self):
+        code, out, err = self._run([ROW, dict(ROW, id="G2", vector="V99")])
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("V99", err)
 
     def test_bad_usage_exits_two(self):
         err = io.StringIO()

@@ -105,26 +105,72 @@ function isOptInConjunct(node: Node): boolean {
   };
   collect(root);
   // The flag counts only as a whole conjunct: a bare name, a property access, or a
-  // comparison against the literal "true" (`FLAG === "true"` or `FLAG !== "true"`, both
-  // fail-closed guards). A comparison against "false" never exempts: `FLAG === "false"`
-  // accepts http: while the opt-in is off. A negation (`!FLAG`) never exempts, because
-  // whether it guards or accepts depends on control flow the rule does not read. An `||`
-  // group (`(x || FLAG)`) never exempts.
+  // comparison against the literal "true" (`FLAG === "true"` or `FLAG !== "true"`). A
+  // comparison against "false" never exempts: `FLAG === "false"` accepts http: while the
+  // opt-in is off. A negation (`!FLAG`) never exempts, because whether it guards or accepts
+  // depends on control flow the rule does not read. An `||` group (`(x || FLAG)`) never exempts.
+  // `FLAG === "true"` exempts: the http: accept runs only when the opt-in is explicit.
+  // `FLAG !== "true"` exempts only when its guard rejects (see guardRejects): with the flag
+  // unset the test is true, so an accepting body would send over plaintext.
   const COMPARISON_OPS = ["===", "==", "!==", "!="];
+  const NEGATIVE_OPS = ["!==", "!="];
   return conjuncts.some((c) => {
     if (!OPT_IN_FLAG.test(c.getText())) return false;
     if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return true;
-    return (
-      Node.isBinaryExpression(c) &&
-      COMPARISON_OPS.includes(c.getOperatorToken().getText()) &&
-      [c.getLeft(), c.getRight()].some(
-        (side) =>
-          Node.isTrueLiteral(side) ||
-          ((Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
-            side.getLiteralText() === "true"),
-      )
+    if (!Node.isBinaryExpression(c) || !COMPARISON_OPS.includes(c.getOperatorToken().getText())) return false;
+    const comparesTrue = [c.getLeft(), c.getRight()].some(
+      (side) =>
+        Node.isTrueLiteral(side) ||
+        ((Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
+          side.getLiteralText() === "true"),
     );
+    if (!comparesTrue) return false;
+    return NEGATIVE_OPS.includes(c.getOperatorToken().getText()) ? guardRejects(c) : true;
   });
+}
+
+/** True when `inner` lies within the source span of `outer`. */
+function spans(outer: Node, inner: Node): boolean {
+  return inner.getStart() >= outer.getStart() && inner.getEnd() <= outer.getEnd();
+}
+
+/**
+ * A return is a rejection only when it returns nothing or a literal false, null or undefined.
+ * A return that carries a value (`return send(secret)`, `return true`, `return url`,
+ * `return []`) may hand the accepted scheme onward, so it does not reject.
+ */
+function isRejectingReturn(ret: Node): boolean {
+  if (!Node.isReturnStatement(ret)) return false;
+  const value = ret.getExpression();
+  if (!value) return true;
+  return (
+    Node.isFalseLiteral(value) ||
+    Node.isNullLiteral(value) ||
+    (Node.isIdentifier(value) && value.getText() === "undefined")
+  );
+}
+
+/**
+ * True when the nearest if statement whose condition contains the comparison rejects: its then
+ * branch begins with `throw`, a rejecting `return` (bare, `false`, `null` or `undefined`, see
+ * isRejectingReturn) or `process.exit(...)`. A negated opt-in in any other position (an
+ * assignment, a returned value, an else branch, a branch that sends) does not reject, so it
+ * does not exempt. A negated condition (`if (!(... !== "true")) throw`) is not read as a
+ * rejection and is reported. That is the precision-first choice.
+ */
+function guardRejects(comparison: Node): boolean {
+  const ancestor = comparison
+    .getAncestors()
+    .find((a) => Node.isIfStatement(a) && spans(a.getExpression(), comparison));
+  if (!ancestor || !Node.isIfStatement(ancestor)) return false;
+  const thenBranch = ancestor.getThenStatement();
+  const first = Node.isBlock(thenBranch) ? thenBranch.getStatements()[0] : thenBranch;
+  if (!first) return false;
+  return (
+    Node.isThrowStatement(first) ||
+    isRejectingReturn(first) ||
+    (Node.isExpressionStatement(first) && /^process\.exit\(/.test(first.getText()))
+  );
 }
 
 /**
@@ -141,8 +187,12 @@ const OPT_IN_FLAG = /(?<!DIS)ALLOW_INSECURE|(?<!dis)allowInsecure/;
  * accepts `"http:"` lets a secret-bearing request go out in plaintext.
  * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
  * Exempt: only a named, explicit insecure opt-in (OPT_IN_FLAG) that is a direct conjunct
- * of the enclosing && chain. A loopback check is not an exemption; loopback dev
- * exceptions (upload_sample_release.ts) are baseline entries with a reason.
+ * of the enclosing && chain. `FLAG === "true"` exempts. `FLAG !== "true"` exempts only when
+ * its if statement rejects (throw, a rejecting return, or process.exit in the then branch). The same
+ * opt-in rule applies to the includes() allowlist path. A loopback check is not an
+ * exemption; loopback dev exceptions (upload_sample_release.ts) are baseline entries with a reason.
+ * A `return` in the rejecting branch counts only when bare or returning false, null or
+ * undefined; `return send(secret)` or `return true` does not reject and is reported.
  * The other operand must be an identifier or property access, so a rule that
  * merely contains the literal in a comparison against a call is not flagged.
  * A rejection (`!== "https:"`) is correct and is not flagged. Gap: does not
@@ -188,7 +238,8 @@ export const HttpSchemeAcceptRule: Rule = {
         const arrayHasHttp =
           Node.isArrayLiteralExpression(receiver) &&
           receiver.getElements().some((el) => isHttpLiteral(el));
-        if ((first && isHttpLiteral(first)) || arrayHasHttp) {
+        // The same named opt-in exempts the allowlist path as the comparison path (see isOptInConjunct).
+        if (((first && isHttpLiteral(first)) || arrayHasHttp) && !isOptInConjunct(node)) {
           findings.push({
             file: filePath,
             severity: "high",

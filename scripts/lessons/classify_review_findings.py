@@ -93,7 +93,7 @@ def _field(answers, question, key):
 UNCHECKED_FIELDS = {"vector": None, "family": None, "defect": None, "reusable": None, "detectable": None}
 
 
-def _is_probability(value):
+def is_probability(value):
     """True for a real number from 0 to 1 inclusive. Booleans (ints in Python), strings, None,
     NaN and infinity are not answers."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -101,11 +101,44 @@ def _is_probability(value):
     return math.isfinite(value) and 0.0 <= value <= 1.0
 
 
+def is_known_vector(value):
+    """True only for a string that is a declared defect vector. A list or dict is never a key lookup."""
+    return isinstance(value, str) and value in VECTORS
+
+
+def is_known_family(value):
+    """True only for a string that is a declared QA family."""
+    return isinstance(value, str) and value in FAMILIES
+
+
+def row_problem(row):
+    """Why a classifier output row is not valid, or None when it is valid.
+
+    Shared with summarise_classified.py, so the two scripts cannot disagree about a valid row.
+    An UNCHECKED row must carry null answers (it is legitimate output). A JEV row needs a declared
+    vector and family and a probability for each yes/no answer.
+    """
+    status = row.get("classifier")
+    if status == "UNCHECKED":
+        present = [k for k in UNCHECKED_FIELDS if row.get(k) is not None]
+        return f"UNCHECKED row carries answer(s) {', '.join(present)}" if present else None
+    if status != "JEV":
+        return f"classifier is {status!r}, not JEV or UNCHECKED"
+    if not is_known_vector(row.get("vector")):
+        return f"unknown vector {row.get('vector')!r}"
+    if not is_known_family(row.get("family")):
+        return f"unknown family {row.get('family')!r}"
+    for key in ("defect", "reusable", "detectable"):
+        if not is_probability(row.get(key)):
+            return f"{key} is not a probability from 0 to 1: {row.get(key)!r}"
+    return None
+
+
 def _valid(fields):
     """True only when every field holds a declared value: a known vector or family, and a probability for each noul answer."""
-    if fields["vector"] not in VECTORS or fields["family"] not in FAMILIES:
+    if not is_known_vector(fields["vector"]) or not is_known_family(fields["family"]):
         return False
-    return all(_is_probability(fields[k]) for k in ("defect", "reusable", "detectable"))
+    return all(is_probability(fields[k]) for k in ("defect", "reusable", "detectable"))
 
 
 def classify(items, decide):

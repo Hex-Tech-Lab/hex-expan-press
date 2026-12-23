@@ -94,6 +94,73 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
   });
 
+  test("flags an http: accept that the !== opt-in lets through when its guarded branch sends (no rejection)", () => {
+    // Flag unset: the `!== "true"` test is true and the body still sends over plaintext.
+    const code = `
+      if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP !== "true") {
+        send(secret);
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("flags an accept-position http: with a !== opt-in: the value is returned, nothing rejects", () => {
+    const code = `
+      export const ok = (p: string) => p === "https:" || (p === "http:" && env.R2_ALLOW_INSECURE_HTTP !== "true");
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(1);
+  });
+
+  test("exempts a !== opt-in when the guarded branch returns (rejects)", () => {
+    const code = `
+      if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP !== "true") {
+        return null;
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  const guarded = (branch: string) =>
+    `if (parsedUrl.protocol === "http:" && process.env.R2_ALLOW_INSECURE_HTTP !== "true") { ${branch} }`;
+
+  test.each([
+    "return send(secret);",
+    "return true;",
+    "return url;",
+    "return [];",
+  ])("flags a !== opt-in whose return carries a value (does not reject): %s", (branch) => {
+    expect(run(HttpSchemeAcceptRule, guarded(branch))).toHaveLength(1);
+  });
+
+  test.each([
+    "return;",
+    "return false;",
+    "return null;",
+    "return undefined;",
+    'throw new Error("plaintext endpoint refused");',
+    'process.exit(1);',
+  ])("exempts a !== opt-in whose guard rejects (%s)", (branch) => {
+    expect(run(HttpSchemeAcceptRule, guarded(branch))).toHaveLength(0);
+  });
+
+  test("exempts an includes() allowlist that the explicit true opt-in gates", () => {
+    const code = `
+      if (["http:", "https:"].includes(parsedUrl.protocol) && process.env.R2_ALLOW_INSECURE_HTTP === "true") {
+        send(secret);
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
+  test("exempts an includes() allowlist whose !== opt-in branch throws (rejects when the flag is off)", () => {
+    const code = `
+      if (["http:", "https:"].includes(parsedUrl.protocol) && process.env.R2_ALLOW_INSECURE_HTTP !== "true") {
+        throw new Error("plaintext endpoint refused");
+      }
+    `;
+    expect(run(HttpSchemeAcceptRule, code)).toHaveLength(0);
+  });
+
   test("still flags a bare http: accept with no opt-in", () => {
     const code = `
       const ok = parsedUrl.protocol === "http:";

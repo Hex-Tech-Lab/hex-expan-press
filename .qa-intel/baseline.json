@@ -1067,17 +1067,17 @@
     "file": ".claude/hooks/skill-gates.sh",
     "severity": "high",
     "title": "Shell: git lookup failure suppressed, then exit 0",
-    "why": "Reviewed 2026-12-01: the flagged exits are the hook's non-hex and no-repo branches. A hex PR command from an unrecognised checkout is denied (fail closed) in the same case statement.",
+    "why": "Reviewed 2026-12-23: the flagged exit is the no-merge-base branch of .claude/hooks/skill-gates.sh (line 76, after `base=$(git merge-base ...)` on line 73). For a plain commit it exits 0. For a PR command it denies at line 75 (fail closed).",
     "fix": "Keep. Revisit if the hook gains a shared code path for non-hex repos.",
-    "reason": "Intentional branch with an explicit deny for hex PR commands; reviewed, not a fail-open gap for the protected repo."
+    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 75. Reviewed, not a fail-open gap for the protected repo."
   },
   {
     "file": ".claude/hooks/skill-gates.sh",
     "severity": "high",
     "title": "Shell: git lookup failure suppressed, then exit 0",
-    "why": "Second flagged exit in the same hook (see the entry above).",
+    "why": "Second flagged exit: the failed git diff branch (line 80, after `committed=$(git diff --name-only ...)` on line 78). For a plain commit it exits 0. For a PR command it denies at line 79 (fail closed).",
     "fix": "Keep (see the entry above).",
-    "reason": "Same reviewed branch as the entry above."
+    "reason": "Intentional advisory exit for plain commits. PR commands are denied at line 79. Same reviewed pattern as the entry above."
   },
   {
     "file": "src/infrastructure/redis/redis.client.ts",

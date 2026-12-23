@@ -119,7 +119,11 @@ export const CommonDirParentAsCheckoutRule: Rule = {
   },
 };
 
-const EMAIL_COLUMN = /\b(buyer_email|email)\s+(text|citext|varchar)\b/i;
+// A column whose name ends in "email" (buyer_email, customer_email, contact_email, "email") with a
+// text-like type. The lookbehind stops a match inside a longer word (email_verified does not end in email).
+// Known gap: the type list is text, citext and varchar; `character varying` and other types are not matched.
+// support_email is exempt by name: it is the shop's own published contact address, not buyer personal data.
+const EMAIL_COLUMN = /(?<![A-Za-z0-9_])(?!"?support_email"?\s+(?:text|citext|varchar)\b)"?[A-Za-z0-9_]*email"?\s+(?:text|citext|varchar)\b/i;
 
 /** One SQL identifier: a double-quoted name (case kept) or a bare word. */
 const IDENT = String.raw`(?:"[^"]+"|\w+)`;

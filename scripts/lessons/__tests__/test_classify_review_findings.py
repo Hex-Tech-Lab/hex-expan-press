@@ -2,10 +2,13 @@
 
 The JEV client is replaced by a fake decide(), so these tests make no network call.
 A partial or missing answer must be recorded as UNCHECKED, never as a classified row.
+main() is run as a real subprocess against a fake jev.py, so its exit code is tested as shipped.
 """
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -28,6 +31,25 @@ FULL = {
     "reusable": {"noul": 0.12},
     "detectable": {"noul": 0.8},
 }
+
+# Test double for scripts/jev.py. It answers with the real shape, or raises when FAKE_JEV_MODE is "fail".
+FAKE_JEV = """import os
+
+
+def decide(state, questions, timeout=5.0):
+    if os.environ.get("FAKE_JEV_MODE") == "fail":
+        raise RuntimeError("provider down")
+    return {"vector": {"choice": "V11"}, "family": {"choice": "data_integrity"},
+            "defect": {"noul": 0.9}, "reusable": {"noul": 0.1}, "detectable": {"noul": 0.8}}
+"""
+
+
+def _write_atomic_text(path, text):
+    """Write a fixture by temp file and os.replace, so a partial file never sits at the path."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 
 class ClassifyTests(unittest.TestCase):
@@ -83,6 +105,17 @@ class ClassifyTests(unittest.TestCase):
         rows = crf.classify([ITEM], lambda state, qs, timeout: bad)
         self.assertEqual(rows[0]["classifier"], "UNCHECKED")
 
+    def test_list_or_dict_answer_for_vector_or_family_is_unchecked_and_the_batch_continues(self):
+        # A list or dict is unhashable. It must be recorded as UNCHECKED, not raise out of classify().
+        answers = iter([dict(FULL, vector={"choice": ["V1"]}),
+                        dict(FULL, family={"choice": {"x": 1}}),
+                        FULL])
+        items = [ITEM, dict(ITEM, id="X2"), dict(ITEM, id="X3")]
+        rows = crf.classify(items, lambda state, qs, timeout: next(answers))
+        self.assertEqual([r["classifier"] for r in rows], ["UNCHECKED", "UNCHECKED", "JEV"])
+        self.assertIsNone(rows[0]["vector"])
+        self.assertIsNone(rows[1]["family"])
+
     def test_raised_jev_error_is_unchecked_and_the_batch_continues(self):
         calls = []
 
@@ -117,11 +150,56 @@ class WriteAtomicTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "out.json")
             other = out + ".tmp"
-            with open(other, "w", encoding="utf-8") as fh:
-                fh.write("other run")
+            _write_atomic_text(other, "other run")
             crf.write_atomic(out, [{"id": "X1"}])
             with open(other, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "other run")
+
+    def test_failed_write_leaves_the_old_file_intact_and_no_staging_file(self):
+        # object() is not JSON serialisable, so json.dump fails part-way through the staging file.
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out.json")
+            crf.write_atomic(out, [{"id": "OLD"}])
+            with self.assertRaises(TypeError):
+                crf.write_atomic(out, [{"id": "X1", "bad": object()}])
+            with open(out, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh), [{"id": "OLD"}])
+            self.assertEqual(sorted(os.listdir(d)), ["out.json"])
+
+
+class MainTests(unittest.TestCase):
+    """main() run as a subprocess, against a fake jev.py in a temporary directory."""
+
+    def _run_main(self, mode, rows):
+        with tempfile.TemporaryDirectory() as d:
+            jev_dir = os.path.join(d, "jevdir")
+            os.mkdir(jev_dir)
+            _write_atomic_text(os.path.join(jev_dir, "jev.py"), FAKE_JEV)
+            inp = os.path.join(d, "in.json")
+            out = os.path.join(d, "out.json")
+            crf.write_atomic(inp, rows)
+            env = dict(os.environ, FAKE_JEV_MODE=mode)
+            proc = subprocess.run(
+                [sys.executable, _SCRIPT, inp, out, "--jev-dir", jev_dir],
+                capture_output=True, text=True, env=env, timeout=60,
+            )
+            written = None
+            if os.path.exists(out):
+                with open(out, encoding="utf-8") as fh:
+                    written = json.load(fh)
+            return proc, written
+
+    def test_exit_code_is_1_and_output_is_written_when_a_row_is_unchecked(self):
+        proc, written = self._run_main("fail", [ITEM])
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(written[0]["classifier"], "UNCHECKED")
+        self.assertIn("UNCHECKED 1", proc.stdout)
+
+    def test_exit_code_is_0_when_every_row_is_jev(self):
+        proc, written = self._run_main("ok", [ITEM])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(written[0]["classifier"], "JEV")
+        self.assertIn("UNCHECKED 0", proc.stdout)
 
 
 if __name__ == "__main__":

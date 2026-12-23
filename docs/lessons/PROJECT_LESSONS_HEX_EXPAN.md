@@ -202,7 +202,7 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 ## P28. A personal-data column needs its retention and erasure path in the same change (PR #167 F2)
 
 - **What happened.** The sale-contact migration stored plaintext buyer email. Its own comment said privacy had to be settled before production. The migration had no purge, no erasure path and no retention window.
-- **Origin.** Cubic P1 on PR #167 (F2, pasted 2026-12-01). Decision: keep the transaction record for the IRS minimum of 3 years (IRS Publication 583 default), erase contact data on request within 30 days (GDPR Art. 12(3)), and keep analytics on disassociated records only.
+- **Origin.** Cubic P1 on PR #167 (F2, pasted 2026-12-01). The retention decision is recorded in the private ADRs.
 - **Lesson or rule.** A table that holds personal data ships with its end date in the same migration: a purge mechanism and an erasure path. Qa-intel rule `lessons-20261201-pii-column-without-retention` flags a PII column with no delete, purge or erasure code. A retention comment does not count.
 
 ## P29. A shape check does not prove the relation between two stored values (PR #167 F1)

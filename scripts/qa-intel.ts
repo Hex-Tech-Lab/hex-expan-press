@@ -7,6 +7,7 @@ import type { Rule } from "./qa-intel/engine/domain/Rule";
 import { createCache } from "./qa-intel/engine/cache";
 import * as legacyRules from "./qa-intel/engine/rules";
 import { listTrackedFiles, selectScannableTextFiles, isSqlMigration, TEXT_FILE_EXT } from "./qa-intel/engine/infra/TrackedFileEnumeration";
+import { rulesForScriptFile, scriptLanguageOf } from "./qa-intel/engine/infra/ScriptPass";
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -321,12 +322,10 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
   }
   // Script pass (2026-12-01, cubic review of PR #165): shell and Python files reach only
   // the rules that declare the "sh" or "py" language, so no TypeScript rule sees shell text.
-  const scriptFiles = textFiles.filter(f => /\.(sh|py)$/.test(f));
+  const scriptFiles = textFiles.filter(f => scriptLanguageOf(f) !== undefined);
   for (const file of scriptFiles) {
-    const lang = file.endsWith(".py") ? "py" : "sh";
     const text = fs.readFileSync(file, "utf8");
-    for (const rule of rules) {
-      if (!rule.languages?.includes(lang)) continue;
+    for (const rule of rulesForScriptFile(file, rules)) {
       textFindings.push(...rule.check({ filePath: file, ast: { getText: () => text }, graph: undefined, allFiles: scriptFiles } as never));
     }
   }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as registered from "../index";
 import {
   CommonDirParentAsCheckoutRule,
   GeneratedShellSingleQuotedInterpolationRule,
@@ -287,8 +288,66 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", folded)).toHaveLength(1);
   });
 
+  it("flags customer_email, contact_email and payer_email columns with no delete from their table", () => {
+    for (const column of ["customer_email", "contact_email", "payer_email"]) {
+      const sql = `alter table public.sale_contacts add column ${column} text;`;
+      const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+      expect(f, column).toHaveLength(1);
+      expect(f[0].why, column).toContain("sale_contacts");
+    }
+  });
+
+  it("flags a quoted \"email\" column", () => {
+    const sql = 'create table public.sales (id uuid primary key, "email" text);';
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("does not flag a column named for email status (email_verified boolean), which holds no address", () => {
+    const sql = "create table public.accounts (id uuid primary key, email_verified boolean);";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("keeps the finding when the same-table delete has no purge, erasure or retention word", () => {
+    // Pins the keyword: a delete on the table alone is not a retention mechanism.
+    const sql = [
+      "create table public.sale_contacts (id uuid primary key, buyer_email text);",
+      "create function public.cleanup_contacts() returns void language sql as $$",
+      "  delete from public.sale_contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("gives no finding for a support_email column alone (the shop's published contact address, not buyer data)", () => {
+    const plain = "create table public.products (id uuid primary key, support_email text);";
+    const quoted = 'create table public.products (id uuid primary key, "support_email" text);';
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", plain)).toHaveLength(0);
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", quoted)).toHaveLength(0);
+  });
+
+  it("still flags buyer_email when support_email sits in the same table", () => {
+    const sql = "create table public.sale_contacts (id uuid primary key, support_email text, buyer_email text);";
+    const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+    expect(f).toHaveLength(1);
+    expect(f[0].why).toContain("sale_contacts");
+  });
+
   it("fails closed when an email column is present but no table can be identified", () => {
     const sql = "create function public.f(email text) returns void language sql as $$ select 1; $$;";
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+});
+
+describe("rule registration (2026-12-01)", () => {
+  it("exports all four rules from rules/index.ts, the set the runner reads through Object.values", () => {
+    const exported = Object.values(registered);
+    for (const rule of [
+      ShellSubstitutionFailOpenRule,
+      GeneratedShellSingleQuotedInterpolationRule,
+      CommonDirParentAsCheckoutRule,
+      PiiColumnWithoutRetentionRule,
+    ]) {
+      expect(exported).toContain(rule);
+    }
   });
 });
