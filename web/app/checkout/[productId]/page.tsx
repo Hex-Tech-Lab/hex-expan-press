@@ -19,7 +19,7 @@ import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../../../src/l
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
-import { GLOBAL, bookingAllowed, paymentProviderDisplayName, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { GLOBAL, bookingAllowed, checkoutSellerLine, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
@@ -127,7 +127,7 @@ export default async function CheckoutPage({
       { productId, activeRailCount: railsForView.length },
     );
   }
-  const morName = activeProvider ? paymentProviderDisplayName(activeProvider) : null;
+  const sellerLine = activeProvider ? checkoutSellerLine(activeProvider, brand) : null;
   const overlayCfg = paddleOverlayConfig();
   const hasPaddlePrice = typeof p.paddle_price_id === "string" && p.paddle_price_id.trim() !== "";
   // A purchasable (live and priced) Paddle checkout with a Paddle price: the only case where the overlay is attempted.
@@ -176,9 +176,9 @@ export default async function CheckoutPage({
           <span className="text-xs font-normal text-gray-600">{`${priceDisplay.currency} · one-time`}</span>
         </p>
 
-        {morName && (
+        {sellerLine && (
           <p className="text-xs text-gray-600 leading-relaxed">
-            {`Your order is processed by ${morName}, which acts as Merchant of Record. Sales tax and VAT are calculated and collected at checkout.`}
+            {sellerLine}
           </p>
         )}
 
@@ -205,7 +205,9 @@ export default async function CheckoutPage({
           </p>
         )}
 
-        <p className="text-xs text-gray-600">A download link is emailed after purchase</p>
+        <p className="text-xs text-gray-600 leading-relaxed">
+          {`PDF. A download link is emailed after purchase and works for ${GLOBAL.delivery.link_ttl_days} days, so save your copy. Full refund within ${GLOBAL.delivery.refund_window_days} days, for any reason.`}
+        </p>
       </main>
 
       {/* Buyer legal links always show when storefront.always_show_buyer_legal is enabled (KYC requirement). */}

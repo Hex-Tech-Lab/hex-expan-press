@@ -65,6 +65,18 @@ Order: checks 1 to 6 first. Then attach the domain to `hex-pay-sandbox` and poin
 
 **Consequences.** A provider sees two hostnames: `pay-test` for sandbox review and `pay` for live approval. The industry norm (separate sandbox and live endpoints on separate data, for example a provider's own sandbox API host) is followed. The cost is one more host to keep in step with `pay.` (legal pages, footer, robots).
 
+## Amendment 2026-12-23: seller wording per provider
+
+Decision 3 asks for a merchant-of-record line. Whop's Seller Terms (14 July 2026) call Whop merchant of record "for the purpose of card network rules and payment settlement only" and forbid presenting it as the seller.
+
+1. For Whop orders the checkout line reads "Sold by ExpanPress. Whop processes your payment." Other providers keep the merchant-of-record line.
+2. Buyer pages name ExpanPress only, with no personal name or address (founder, 2026-11-13, restated 2026-12-23).
+3. Refunds: in full within 14 days, for any reason. The founder set 14 days; "any reason" was chosen by the 13-lens council.
+4. Governing law of the buyer Terms: Wyoming, United States, without removing mandatory consumer rights where the buyer lives.
+5. No country restriction. The buyer-country check stays off (founder, 2026-12-23).
+
+**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, VAT responsibility for Whop orders, the online withdrawal function, and legal review of these pages. A refund does not yet end the download link.
+
 ## Sources
 
 - Founder decision record, session of 2026-10-15 (pasted from the Claude web planning thread): domain, route shape, `/books` and `/authors` naming, robots rules, Paddle form values.
