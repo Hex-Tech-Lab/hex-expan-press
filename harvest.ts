@@ -1,13 +1,13 @@
 // harvest.ts — grounded multi-source harvester, run via `pnpm harvest`
 import { writeFileSync, mkdirSync, existsSync, readFileSync, appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
-import { HARVEST, decodoScrapingEndpoint } from "@/harvest_settings";
+import { HARVEST, decodoScrapingEndpoint } from "./harvest_settings.ts";
 dotenv.config({ override: true });
 
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");
 const RUN_DIR = `data/run_${RUN_ID}`;
-mkdirSync(RUN_DIR, { recursive: true });
 mkdirSync("data/cache", { recursive: true });
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -236,6 +236,7 @@ async function fetchBrave() {
 
 // --- Orchestrate main run: 5 harvest engines, Phase-3 tools excluded ---
 async function run() {
+  mkdirSync(RUN_DIR, { recursive: true });
   console.log(`==> Run ${RUN_ID} starting`);
   const [sonar, grok, serpTrends, exa, brave] = await Promise.allSettled([
     fetchSonar(),
@@ -276,4 +277,7 @@ async function run() {
   console.log(`==> Index updated: data/index.jsonl`);
 }
 
-run();
+// Only as the command (pnpm harvest). score.ts imports the lookup helpers, and that must not start a paid harvest.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  run();
+}

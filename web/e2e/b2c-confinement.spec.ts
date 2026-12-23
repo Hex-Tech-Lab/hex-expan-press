@@ -99,6 +99,9 @@ test("(b3) checkout page renders single-hop BuyerEmailStep POST form with MoR di
   await expect(form.locator('input[name="product"]')).toHaveValue(E2E.liveProductId);
   await expect(form.locator('input[name="buyer_email"]')).toBeVisible();
   await expect(form.locator('input[name="buyer_email_confirm"]')).toBeVisible();
+  // Updates consent is opt-in (audit H3): unticked by default, and the buyer can tick it.
+  await expect(form.locator('input[name="buyer_consent"]')).not.toBeChecked();
+  await form.locator('input[name="buyer_consent"]').check();
   await expect(form.locator('input[name="buyer_consent"]')).toBeChecked();
   await expect(form.locator('input[name="src"]')).toHaveValue("ig");
   await expect(form.locator('[data-checkout-slot="primary"]')).toBeDisabled();
