@@ -2,6 +2,9 @@
 # T37-W1c: prints (default) or installs (--install) a pre-commit hook that runs
 # scripts/commit_guard.py on staged changes across main checkouts and linked worktrees.
 set -euo pipefail
+# An inherited GIT_DIR or similar would make every lookup below answer for that repository, whatever path it is given.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -31,18 +34,48 @@ if [ ! -d "$COMMON_DIR" ]; then
   echo "install_commit_guard: the git common dir '$COMMON_DIR' is not an existing directory; refusing to install" >&2
   exit 1
 fi
-# The checkout root is the main worktree, read from git. The parent of the common dir is
-# only right for the standard layout, not for an external git dir (PR #165 F3).
-git_value "git worktree list failed for $TOP" git -C "$TOP" worktree list --porcelain
-WT_LIST="$VALUE"
-MAIN_WT="$(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p' | sed -n '1p')"
-# The line above cuts a path at a line break. A result that is not a directory is refused; a cut path that
-# happens to name another directory is not detected.
-if [ -z "$MAIN_WT" ] || [ ! -d "$MAIN_WT" ]; then
+# Validate that a candidate path is a real checkout of this repository that holds the fallback guard. Under
+# --separate-git-dir, git worktree list can name the git metadata directory, and a stale entry can name a path
+# that now belongs to another repository.
+is_valid_checkout() {
+  local wt="$1"
+  [ -n "$wt" ] || return 1
+  [[ "$wt" != *$'\n'* ]] || return 1
+  [ -d "$wt" ] || return 1
+  [ -f "$wt/scripts/commit_guard.py" ] || return 1
+  local toplevel common
+  toplevel="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$toplevel" ] && [ "$(cd "$wt" && pwd -P)" = "$(cd "$toplevel" && pwd -P)" ] || return 1
+  common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [ -d "$common" ] && [ "$(cd "$common" && pwd -P)" = "$(cd "$COMMON_DIR" && pwd -P)" ]
+}
+
+# Paths are read NUL-delimited, so a line break in one cannot name another directory. Order: the main worktree,
+# then the installing checkout, then the other worktrees, which may be removed later.
+WT_LIST="$(mktemp)"
+if ! git -C "$TOP" worktree list --porcelain -z >"$WT_LIST"; then
+  rm -f "$WT_LIST"
+  echo "install_commit_guard: git worktree list failed for $TOP" >&2
+  exit 1
+fi
+CANDIDATES=()
+while IFS= read -r -d '' field; do
+  [[ "$field" = "worktree "* ]] || continue
+  CANDIDATES+=("${field#worktree }")
+  [ "${#CANDIDATES[@]}" -ne 1 ] || CANDIDATES+=("$TOP")
+done <"$WT_LIST"
+rm -f "$WT_LIST"
+FALLBACK_REPO=""
+for wt in "${CANDIDATES[@]}"; do
+  if is_valid_checkout "$wt"; then
+    FALLBACK_REPO="$wt"
+    break
+  fi
+done
+if [ -z "$FALLBACK_REPO" ]; then
   echo "install_commit_guard: cannot resolve the main worktree for $TOP" >&2
   exit 1
 fi
-FALLBACK_REPO="$MAIN_WT"
 INSTALL_COMMON="$COMMON_DIR"
 # Paths are embedded in the generated hook with %q, so an apostrophe or space in a
 # path cannot break the hook's quoting.
