@@ -1,63 +1,26 @@
 import { createHash } from "node:crypto";
 import { SyntaxKind, type Node } from "ts-morph";
 
-/** Syntax whose text is a value: white space inside it is part of what the code does. */
-const LITERAL_KINDS = new Set<SyntaxKind>([
-  SyntaxKind.StringLiteral,
-  SyntaxKind.NoSubstitutionTemplateLiteral,
-  SyntaxKind.TemplateHead,
-  SyntaxKind.TemplateMiddle,
-  SyntaxKind.TemplateTail,
-  SyntaxKind.RegularExpressionLiteral,
-  SyntaxKind.JsxText,
-]);
-
-/** Statements that a line break alone can end. */
-const LINE_ENDED_KINDS = new Set<SyntaxKind>([
-  SyntaxKind.ReturnStatement,
-  SyntaxKind.ThrowStatement,
-  SyntaxKind.BreakStatement,
-  SyntaxKind.ContinueStatement,
-  SyntaxKind.ExpressionStatement,
-  SyntaxKind.VariableStatement,
-  SyntaxKind.DoStatement,
-]);
-
-interface FixedText {
-  start: number;
-  end: number;
-  text: string;
-}
-
-/** Text the white space rule must not touch: a literal as written, and the semicolon a line break stands for. */
-function fixedText(part: Node, code: string): FixedText | undefined {
-  const kind = part.getKind();
-  const end = part.getEnd();
-  if (LINE_ENDED_KINDS.has(kind)) return code[end - 1] === ";" ? undefined : { start: end, end, text: ";" };
-  if (!LITERAL_KINDS.has(kind)) return undefined;
-  // JSX text starts at its position: getStart() would skip its leading white space.
-  const start = kind === SyntaxKind.JsxText ? part.getPos() : part.getStart();
-  return { start, end, text: code.slice(start, end) };
-}
-
 function hash(normalized: string): string {
   return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
 }
 
+const COMMENT_KINDS = new Set<SyntaxKind>([SyntaxKind.JSDoc, SyntaxKind.SingleLineCommentTrivia, SyntaxKind.MultiLineCommentTrivia]);
+
+/** The parsed code as nested lists of kind and token text. It holds no layout and no comments, so commented-out code is gone from it. */
+function shapeOf(node: Node): unknown[] {
+  const children = node.getChildren().filter((child) => !COMMENT_KINDS.has(child.getKind()));
+  if (children.length > 0) return [node.getKindName(), ...children.map(shapeOf)];
+  // JSX text starts at its position: getText() would leave out its leading white space.
+  return [node.getKindName(), node.getKind() === SyntaxKind.JsxText ? node.getFullText() : node.getText()];
+}
+
 /**
- * A short identity for TypeScript code a finding is about. Whitespace outside literals is collapsed, so reformatting keeps it;
- * any other change, white space inside a string, template or regex included, gives a new one. A finding that carries it is accepted only by a baseline entry for the same code (compare.ts).
+ * A short identity for TypeScript code a finding is about, made from its syntax tree: reformatting and comments keep it, any
+ * change to the code gives a new one. A finding that carries it is accepted only by a baseline entry for the same code (compare.ts).
  */
 export function matchOf(node: Node): string {
-  const code = node.getSourceFile().getFullText();
-  let position = node.getStart();
-  let normalized = "";
-  const fixed = [node, ...node.getDescendants()].map((part) => fixedText(part, code)).filter((part) => part !== undefined);
-  for (const part of fixed.sort((a, b) => a.start - b.start || a.end - b.end)) {
-    normalized += code.slice(position, part.start).replace(/\s+/g, " ") + part.text;
-    position = part.end;
-  }
-  return hash((normalized + code.slice(position, node.getEnd()).replace(/\s+/g, " ")).trim());
+  return hash(JSON.stringify(shapeOf(node)));
 }
 
 /** True when a quote or a here-document may run on to the next line, where leading white space is then part of a value. */

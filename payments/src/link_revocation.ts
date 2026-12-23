@@ -1,13 +1,16 @@
+import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
-import { markSaleRefunded } from "./refund_mark.ts";
+import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
 /** What a verified refund returned: "full" when the ledger already checked it, or the provider's own amount. Absent when it sent none. */
-export type RefundedAmount = "full" | { amount: number; currency: string };
+export type RefundedAmount = "full" | RefundPart;
 
 export interface RefundNotice {
   providerName: string;
   saleId: string;
+  /** The provider's id of this refund. With it, refunds of one sale add up; without it, the notice is judged alone. */
+  refundId?: string;
   refunded?: RefundedAmount;
 }
 
@@ -19,16 +22,34 @@ type Totals = { total_usd: number | string; presentment_currency: string | null;
 /** Money compares in thousandths, the smallest unit the snapshot stores, so float noise cannot flip the result. */
 const thousandths = (value: number | string): number => Math.round(Number.parseFloat(String(value)) * 1000);
 
-/** Compares a refund with what the buyer paid, tax included, in the currency of the refund. Null when there is nothing to compare with. */
-export function isFullRefund(refunded: RefundedAmount | undefined, totals: Totals | null): boolean | null {
-  if (refunded === "full") return true;
-  if (!refunded || !totals || !Number.isFinite(refunded.amount)) return null;
-  const currency = refunded.currency.toUpperCase();
-  const paid =
-    currency === "USD" ? totals.total_usd : currency === totals.presentment_currency?.toUpperCase() ? totals.presentment_total : null;
-  if (paid === null) return null;
-  const [back, total] = [thousandths(refunded.amount), thousandths(paid)];
-  return Number.isFinite(total) ? back >= total : null;
+/**
+ * Compares the refunds of one sale, together, with what the buyer paid, tax included. Each part counts in the buyer's own currency
+ * when it names it, else in US dollars, and is compared with the total in that same currency. Two currencies are never added
+ * together: dollars are converted on the refund day, so there is no common rate. For the same reason a dollar amount below the total
+ * cannot prove the refund was partial on a sale in another currency.
+ * Null when that, a part in some other currency, or a part with no usable amount leaves it open.
+ */
+export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | null): boolean | null {
+  if (parts.length === 0 || !totals) return null;
+  const buyer = totals.presentment_currency?.toUpperCase();
+  const foreign = buyer !== undefined && buyer !== "USD";
+  const paid = new Map<string, number>([["USD", thousandths(totals.total_usd)]]);
+  if (foreign && totals.presentment_total !== null) paid.set(buyer, thousandths(totals.presentment_total));
+  const back = new Map<string, number>();
+  let certain = true;
+  for (const part of parts) {
+    const amounts = [part?.original, part].map((money) => ({ currency: money?.currency.toUpperCase(), value: money?.amount ?? Number.NaN }));
+    const used = amounts.find((m) => m.currency === buyer && paid.has(m.currency ?? "") && Number.isFinite(m.value)) ?? amounts.find((m) => m.currency === "USD" && Number.isFinite(m.value));
+    if (!used?.currency || !Number.isFinite(paid.get(used.currency))) {
+      certain = false;
+      continue;
+    }
+    if (used.currency === "USD" && foreign) certain = false;
+    back.set(used.currency, (back.get(used.currency) ?? 0) + thousandths(used.value));
+  }
+  // One currency covering its own total is enough. Any other part only adds to that, so it cannot undo it.
+  for (const [currency, value] of back) if (value >= (paid.get(currency) ?? Number.NaN)) return true;
+  return certain ? false : null;
 }
 
 async function paidTotals(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<Totals | null> {
@@ -50,29 +71,48 @@ async function soldByAnotherProvider(sb: Admin, notice: RefundNotice, signal: Ab
   return (data ?? []).length > 0;
 }
 
+function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(result: R, notice: RefundNotice): R {
+  reportPaymentFault(new Error(`download link kept after a refund: ${result} (sale ${notice.saleId})`), {
+    area: "delivery.link_revocation",
+    level: "error",
+    tags: { path: result, provider: notice.providerName },
+  });
+  return result;
+}
+
+/** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written. */
+async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
+  const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
+  if (full === null) return reportUndecided("amount_unverified", notice);
+  if (!full) return "partial_refund";
+  if (await soldByAnotherProvider(sb, notice, signal)) return reportUndecided("ambiguous_sale", notice);
+  await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  return "marked";
+}
+
+/** The refunds to judge: this notice alone, or every recorded refund of the sale once this one is recorded too. */
+async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RecordedPart[]> {
+  const { refunded, refundId } = notice;
+  if (refunded === "full") return "full";
+  if (!refundId) return refunded ? [refunded] : [];
+  // Written before the sale total is read. A sale writes its total and then reads the refunds, so whichever runs second sees both.
+  await recordRefundPart(sb, notice.providerName, notice.saleId, refundId, refunded ?? null, signal);
+  return await readRefundParts(sb, notice.providerName, notice.saleId, signal);
+}
+
 /**
- * Marks a fully refunded sale, so no link can be issued or used from now on, and ends its active links by setting their expiry to now. Repeating it is harmless. A partial refund leaves the link working. A refund that cannot be compared with the sale,
- * or a sale id shared by two providers, also leaves it working and is reported, because a person must decide.
+ * Marks a fully refunded sale, so no link can be issued or used from now on, and ends its active links by setting their expiry to
+ * now. Repeating it is harmless. Refunds of one sale add up; while they do not cover it, the link keeps working. A refund that cannot
+ * be compared with the sale, or a sale id shared by two providers, also leaves it working and is reported, because a person must decide.
  * Throws on any database fault, so the webhook answers 503 and the provider sends the notice again.
  */
 export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSignal = new AbortController().signal): Promise<RevocationResult> {
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("link revocation: service-role client unavailable");
-  const undecided = (result: "amount_unverified" | "ambiguous_sale"): RevocationResult => {
-    reportPaymentFault(new Error(`download link kept after a refund: ${result} (sale ${notice.saleId})`), {
-      area: "delivery.link_revocation",
-      level: "error",
-      tags: { path: result, provider: notice.providerName },
-    });
-    return result;
-  };
-  const full = isFullRefund(notice.refunded, notice.refunded === "full" ? null : await paidTotals(sb, notice, signal));
-  if (full === null) return undecided("amount_unverified");
-  if (!full) return "partial_refund";
-  if (await soldByAnotherProvider(sb, notice, signal)) return undecided("ambiguous_sale");
   // The mark goes first. Delivery inserts its link and then looks for the mark, so whichever runs second sees the other's row,
   // and the download route checks the mark again when a link is used.
-  await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  const outcome = await markIfFull(sb, notice, await refundsSoFar(sb, notice, signal), signal);
+  if (outcome !== "marked") return outcome;
   const now = new Date().toISOString();
   const { data, error } = await sb
     .from("download_events")
@@ -84,4 +124,15 @@ export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSig
     .abortSignal(signal);
   if (error) throw new Error(`link revocation: update failed: ${error.message}`);
   return (data ?? []).length > 0 ? "revoked" : "no_active_link";
+}
+
+/**
+ * Applies refunds that arrived before their sale was recorded. Called once the sale and its total are stored and before delivery,
+ * so a sale already refunded in full gets the mark and no link goes out. Throws on a database fault, so the provider retries the sale.
+ */
+export async function applyRecordedRefunds(providerName: string, saleId: string, signal: AbortSignal = new AbortController().signal): Promise<void> {
+  const sb = await getSupabaseAdmin();
+  if (!sb) return; // The snapshot write just before this already refused a money-path runtime without a database.
+  const parts = await readRefundParts(sb, providerName, saleId, signal);
+  if (parts.length > 0) await markIfFull(sb, { providerName, saleId }, parts, signal);
 }
