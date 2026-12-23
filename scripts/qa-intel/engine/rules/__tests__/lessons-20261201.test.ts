@@ -431,6 +431,14 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 
+  it.each([
+    ["a dollar-quoted literal", "$$it's $$"],
+    ["an escape string", String.raw`E'it\'s '`],
+  ])("reads %s that opens a function body", (_name, literal) => {
+    const sql = `create table public.contacts (buyer_email text);\ncreate function public.note() returns text language plpgsql as $fn$${literal} || 'retention: delete from public.contacts' $fn$;`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
   it("preserves SQL string literals containing -- when stripping comments", () => {
     const sql = "create table public.contacts (note text default '--', buyer_email text);";
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);

@@ -103,12 +103,15 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
   const open: Array<{ delim: string; outerLimit: number }> = [];
   let limit = sql.length;
   let i = 0;
+  // Where a token can start whatever character is before it: the text itself, a dollar-quoted body, or just after one.
+  let fresh = 0;
   while (true) {
     if (i >= limit) {
       const body = open.pop();
       if (body === undefined) break;
       out.push(body.delim);
       i = limit + body.delim.length;
+      fresh = i;
       limit = body.outerLimit;
       continue;
     }
@@ -149,7 +152,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       i = j;
     } else if (
       c === "'" ||
-      ((c === "e" || c === "E") && sql[i + 1] === "'" && (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1])))
+      ((c === "e" || c === "E") && sql[i + 1] === "'" && (i === fresh || !/[A-Za-z0-9_$]/.test(sql[i - 1])))
     ) {
       const isEscape = c !== "'";
       let j = isEscape ? i + 2 : i + 1;
@@ -167,7 +170,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       j = Math.min(j, limit);
       out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
       i = j;
-    } else if (c === "$" && (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
+    } else if (c === "$" && (i === fresh || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
       const delim = at.get(i);
       const bodyStart = i + (delim?.length ?? 0);
       const same = delim === undefined ? undefined : positions.get(delim);
@@ -182,6 +185,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
         open.push({ delim, outerLimit: limit });
         limit = close;
         i = bodyStart;
+        fresh = i;
       }
     } else {
       out.push(c);
