@@ -150,6 +150,7 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
 
   it.each([
     ["SALE_REFUNDED", "whop", "s1", 0, true],
+    ["SALE_REFUND_PART", "whop", "s1", 0, true],
     ["MANUAL_REVIEW_REQUIRED_REFUND", "whop", "s1", 0, true],
     ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true],
     ["SALE_REFUNDED", "whop", "s1", 1, false],

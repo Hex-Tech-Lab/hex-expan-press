@@ -75,7 +75,7 @@ begin
     and not exists (
       select 1
       from public.audit_log al
-      where al.event in ('SALE_REFUNDED', 'MANUAL_REVIEW_REQUIRED_REFUND', 'WEBHOOK_TERMINAL_REJECT')
+      where al.event in ('SALE_REFUNDED', 'SALE_REFUND_PART', 'MANUAL_REVIEW_REQUIRED_REFUND', 'WEBHOOK_TERMINAL_REJECT')
         and al.at >= v_cutoff
         and al.details ->> 'provider' = sc.provider
         and al.details ->> 'sale_id' = sc.sale_id
