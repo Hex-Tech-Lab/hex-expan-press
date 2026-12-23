@@ -232,6 +232,20 @@ export interface WebhookParseSuccess {
   followingEvents?: BillingEvent[];
 }
 
+/** Money paid back in one refund. `original` is the same refund in the currency the processor moved, when the provider sends it. */
+export interface RefundPart {
+  amount: number;
+  currency: string;
+  original?: { amount: number; currency: string };
+}
+
+/** A verified refund the provider reports as settled. */
+export interface SettledRefund {
+  saleId: string;
+  refundId?: string;
+  refunded?: RefundPart;
+}
+
 export interface WebhookParseFailure {
   isValid: false;
   error: string;
@@ -239,7 +253,7 @@ export interface WebhookParseFailure {
   /** True when the adapter already sent this refusal's Sentry event, so the route records it without reporting it again. */
   reported?: boolean;
   /** A verified, settled refund the ledger does not apply automatically. The route still ends the buyer's download link. */
-  refund?: { saleId: string; refunded?: { amount: number; currency: string } };
+  refund?: SettledRefund;
 }
 
 export type WebhookParseResult = WebhookParseSuccess | WebhookParseFailure;

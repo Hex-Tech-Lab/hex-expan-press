@@ -16,7 +16,7 @@ import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
-import { revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
+import { applyRecordedRefunds, revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
 import {
   absentBookingKey,
@@ -796,6 +796,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // order as the first-sale path. A terminal delivery refusal (422) must never leave the booked sale without its snapshot.
           if (saleEvent.saleSnapshot) {
             await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+            await applyRecordedRefunds(saleEvent.providerName, saleEvent.saleId, readSignal);
           }
           // Then deliver. Delivery is idempotent per sale.
           await deliverWithinBudget({
@@ -899,6 +900,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         }, fenceToken);
         if (saleEvent.saleSnapshot) {
           await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
+          // A refund can reach us before its sale. Applied before delivery, so a sale already refunded in full gets no link.
+          await applyRecordedRefunds(saleEvent.providerName, saleEvent.saleId, readSignal);
         }
         // Receipt and download link, after the durable write. A delivery failure rethrows: the handler answers the error's own
         // status (503 for DeliveryPendingError, 422 or 503 for DeliveryBlockedError, 500 otherwise). The provider retries the
