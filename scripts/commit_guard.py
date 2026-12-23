@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Commit guard (T37-W1c, I8+I9): pre-commit gate over STAGED changes only.
+"""Commit guard (T37-W1c, I8+I9): pre-commit gate over STAGED changes; CI runs it per commit.
 
-Reads `git diff --cached` (read-only git) or a synthetic diff via --diff-file (for testing).
+Reads `git diff --cached` (read-only git), or the diff in --diff-file (CI and tests).
 Deterministic layer (any hit sets a BLOCK verdict; the remaining files are still checked):
   - key-like strings: sk-..., Bearer <token>, AKIA..., 32+ char hex/base64 on a line near key/token/secret
   - .env content: added lines that are dotenv-style assignments for secret-ish variable names
@@ -15,13 +15,16 @@ Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
   business_sensitive - pricing strategy, revenue split, contract terms, council decisions,
                        creator financial details, legal strategy
   secret_like        - looks like a credential, key or secret
-Bands: p >= 0.8 -> BLOCK (exit 1), 0.5-0.8 -> FLAG (printed, exit 0), < 0.5 -> PASS.
-Jev unavailable -> BLOCK unless COMMIT_GUARD_ALLOW_UNCHECKED=1; --no-jev -> UNCHECKED (deterministic checks only).
+Limits come from commit_guard_settings.json; a missing or invalid file blocks. p >= block_at -> BLOCK (exit 1), even if the
+other score is unusable; p >= flag_at -> FLAG (printed, exit 0); below that -> PASS.
+Transient Jev errors are retried. A hunk without two usable scores -> BLOCK, unless COMMIT_GUARD_ALLOW_UNCHECKED=1 lets it
+through (CLEAR-WITH-UNCHECKED). --no-jev -> UNCHECKED (deterministic checks only).
 
 Usage: python3 scripts/commit_guard.py [--diff-file <path>] [--no-jev]
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -31,9 +34,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jev import decide  # noqa: E402
 
-LO, HI = 0.5, 0.8
-JEV_ATTEMPTS = 4  # one dropped connection must not leave a hunk unchecked
-JEV_OUTAGE_AFTER = 3  # hunks in a row without a usable answer; from then on Jev counts as down
+# Kept beside the script, not in the app's settings registry: the guard runs in git hooks and from an archived scripts/ in CI.
+SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
 FORBIDDEN_FILES = (
@@ -95,9 +97,9 @@ def path_has_personal_email(path):
     return "@" in path and PERSONAL_EMAIL_LOOSE.search(path) is not None
 
 
-def say(msg):
+def say(msg, file=None):
     """Print a guard line with any personal address redacted: the guard's output is public in CI logs."""
-    print(PERSONAL_EMAIL_LOOSE.sub("[personal address]", msg) if "@" in msg else msg)
+    print(PERSONAL_EMAIL_LOOSE.sub("[personal address]", msg) if "@" in msg else msg, file=file)
 
 
 def _line_hash(line):
@@ -196,13 +198,44 @@ def hunks(diff_text):
     return out
 
 
-def _probability(answers, name):
-    """The probability Jev gave for one question, or None when it is missing or not a number from 0 to 1."""
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def load_settings():
+    """The Jev limits from commit_guard_settings.json, or None when the file is missing or invalid (the caller blocks)."""
+    try:
+        s = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(s, dict) or set(s) != {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}:
+        return None
+    if not all(_is_number(v) for v in s.values()) or not 0 < s["flag_at"] < s["block_at"] <= 1:
+        return None
+    if not 0 < s["timeout_seconds"] <= 600 or not all(isinstance(s[k], int) and s[k] >= 1 for k in ("attempts", "outage_after")):
+        return None
+    return s
+
+
+def _probability(answers, name, fname):
+    """The probability Jev gave for one question, or None (logged) when it is missing or not a number from 0 to 1."""
+    if answers is None:
+        return None  # no call was made, or decide() already logged why it failed
     answer = answers.get(name) if isinstance(answers, dict) else None
     value = answer.get("noul") if isinstance(answer, dict) else None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return value if 0 <= value <= 1 else None  # NaN fails this comparison too
+    if _is_number(value) and 0 <= value <= 1:  # NaN compares false to everything
+        return value
+    say(f"commit-guard: unusable {name} score in {fname}: {type(value).__name__}", file=sys.stderr)
+    return None
+
+
+def _staged(*args):
+    """Output of `git diff --cached`, or exit with a BLOCK: a failed git call must not look like an empty commit."""
+    r = subprocess.run(["git", "diff", "--cached", *args], capture_output=True, text=True, errors="replace")
+    if r.returncode != 0:
+        say(f"BLOCK: git could not list the staged changes (exit {r.returncode}): {r.stderr.strip()[:200]}")
+        sys.exit(1)
+    return r.stdout
 
 
 def main():
@@ -213,7 +246,7 @@ def main():
     if args.diff_file:
         diff = Path(args.diff_file).read_text(encoding="utf-8", errors="replace")
     else:
-        diff = subprocess.run(["git", "diff", "--cached"], capture_output=True, text=True, errors="replace").stdout
+        diff = _staged()
 
     worst, flags = 0, []
     # binary files (images) have no "+++ b/" line, so take staged names from git itself as well
@@ -224,8 +257,7 @@ def main():
     paths |= set(re.findall(r"^Binary files .* and b/(.+) differ$", diff, re.M))
     if not args.diff_file:
         # --diff-filter=d: deletions are allowed (untracking a forbidden file is the fix, not a leak)
-        paths |= set(subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=d", "-z"],
-                                    capture_output=True, text=True).stdout.split("\0")) - {""}
+        paths |= set(_staged("--name-only", "--diff-filter=d", "-z").split("\0")) - {""}
     for path in sorted(paths):
         if any(path == d.rstrip("/") or path.startswith(d) for d in FORBIDDEN_DIRS) or path in FORBIDDEN_FILES:
             say(f"BLOCK: forbidden path staged: {path}")
@@ -247,7 +279,11 @@ def main():
                 say(f"BLOCK: {len(matched)} lines in {fname} match a file moved to the private repo")
                 worst = 1
     allow_unchecked = os.environ.get("COMMIT_GUARD_ALLOW_UNCHECKED") == "1"
-    unanswered = 0
+    limits = None if args.no_jev else load_settings()
+    if limits is None and not args.no_jev:
+        say(f"BLOCK: guard settings missing or invalid: {SETTINGS.name}")
+        worst = 1
+    unanswered = 0  # hunks in a row without two usable scores
     for fname, adds in hunks(diff):
         blob = "\n".join(adds)
         base = fname.rsplit("/", 1)[-1]
@@ -269,25 +305,31 @@ def main():
             if args.no_jev:
                 flags.append((fname, None, "UNCHECKED (Jev off)"))
                 continue
-            # Outage: override off, the commit is already blocked, so later hunks get no call.
+            if limits is None:
+                flags.append((fname, None, "UNCHECKED (no settings)"))
+                continue
+            # Outage: override off, the commit will block at the end, so later hunks get no call.
             # Override on, unchecked hunks pass, so each later hunk still gets one call.
-            outage = unanswered >= JEV_OUTAGE_AFTER
+            outage = unanswered >= limits["outage_after"]
             a = None if outage and not allow_unchecked else decide(
-                {"file": fname, "hunk": blob}, QUESTIONS, timeout=20, attempts=1 if outage else JEV_ATTEMPTS)
-            scores = [_probability(a, name) for name in ("business_sensitive", "secret_like")]
+                {"file": fname, "hunk": blob}, QUESTIONS, timeout=limits["timeout_seconds"],
+                attempts=1 if outage else limits["attempts"])
+            scores = [_probability(a, name, fname) for name in ("business_sensitive", "secret_like")]
             p = max((s for s in scores if s is not None), default=0)
             if None in scores:
                 unanswered += 1
-                if p < HI:
+                if unanswered == limits["outage_after"]:
+                    say(f"commit-guard: Jev counts as down after {unanswered} hunks in a row", file=sys.stderr)
+                if p < limits["block_at"]:
                     # Fail closed: without two usable answers a hunk is not a pass. Only the override env var lets it through.
                     flags.append((fname, None, "UNCHECKED (Jev unavailable)"))
                     continue
             else:
                 unanswered = 0
-            if p >= HI:
+            if p >= limits["block_at"]:
                 say(f"BLOCK: Jev p={p:.2f} on {fname}")
                 worst = 1
-            elif p >= LO:
+            elif p >= limits["flag_at"]:
                 flags.append((fname, p, "FLAG"))
             else:
                 flags.append((fname, p, "PASS"))

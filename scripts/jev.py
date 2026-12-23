@@ -7,7 +7,7 @@ log the reason to stderr, so every call site must keep a fallback path.
                "criteria": {"true": "...", "false": "..."}}})
     if a and a["adds_fact"]["noul"] > 0.8: ...
 
-Pass attempts=N to retry transient failures; the default is one attempt.
+Pass attempts=N for up to N tries in total on transient failures; the default is one.
 
 Requires OPENROUTER_API_KEY in .env and "TypeSafe" in the account's allowed providers.
 """
@@ -65,7 +65,7 @@ def _key():
 
 
 def _is_transient(exc):
-    """True when a later attempt can succeed: a connection, TLS or broken HTTP response error, 408, 429 or 5xx."""
+    """True when a later attempt can succeed: a connection, timeout, TLS or broken HTTP response error, 408, 429 or 5xx."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in (408, 429) or exc.code >= 500
     cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
@@ -77,7 +77,7 @@ def _is_transient(exc):
 
 def decide(state, questions, timeout=5.0, attempts=1):
     """state: str | dict | list; questions: {name: {type: noul|choice|score, instructions, criteria}}.
-    Returns the `answers` dict, or None on any failure. attempts > 1 retries transient failures only,
+    Returns the `answers` dict, or None on any call or response failure. attempts > 1 retries transient failures only,
     waiting 1, 2, 4... seconds between them; timeout is the socket timeout of each attempt, not a deadline."""
     if attempts < 1:
         raise ValueError("attempts must be at least 1")

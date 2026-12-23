@@ -2,8 +2,9 @@
 # pre-commit hook can be skipped with --no-verify and does not travel with clones. This runs the
 # deterministic rules (keys, .env, forbidden paths) on every push/PR. No Jev, no secrets needed.
 # Hardened 2026-10-01 (gha-security-review): read-only token, SHA-pinned action, no credential
-# persistence, event data passed via env (never interpolated into the script), and PRs are
-# checked with the BASE branch's guard so a PR cannot weaken the rules that judge it.
+# persistence, event data passed via env (never interpolated into the script), and the guard job
+# checks PRs with the BASE branch's guard so a PR cannot weaken the rules that judge it. The tests
+# job runs the PR's own guard and tests: it shows whether they work, it does not judge the PR.
 name: commit-guard
 on:
   push:

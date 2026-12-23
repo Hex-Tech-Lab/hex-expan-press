@@ -5,7 +5,9 @@ Jev is never called over the network: commit_guard.decide / urllib are patched.
 """
 import contextlib
 import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -281,16 +283,22 @@ class JevClientTests(unittest.TestCase):
             for broken, other in (("business_sensitive", "secret_like"), ("secret_like", "business_sensitive")):
                 with self.subTest(bad=bad, broken=broken):
                     answer = {broken: {"noul": bad}, other: {"noul": 0.01}}
-                    code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer])
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err):
+                        code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer])
                     self.assertEqual(code, 1)
                     self.assertIn("1 hunk(s) NOT checked by Jev", out)
+                    self.assertIn(f"unusable {broken} score in a.md", err.getvalue())
 
     def test_guard_blocks_on_one_high_score_even_if_the_other_answer_is_bad(self):
         for override in ("", "1"):
-            answer = {"business_sensitive": {"noul": float("nan")}, "secret_like": {"noul": 0.95}}
-            code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
-            self.assertEqual(code, 1)
-            self.assertIn("BLOCK: Jev p=0.95 on a.md", out)
+            for high, bad in (("secret_like", "business_sensitive"), ("business_sensitive", "secret_like")):
+                for score in (0.8, 0.95):
+                    with self.subTest(override=override, high=high, score=score):
+                        answer = {bad: {"noul": float("nan")}, high: {"noul": score}}
+                        code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer], override=override)
+                        self.assertEqual(code, 1)
+                        self.assertIn(f"BLOCK: Jev p={score:.2f} on a.md", out)
 
     def test_guard_recovers_through_the_real_client(self):
         ok = io.BytesIO(b'{"answers": {"business_sensitive": {"noul": 0.01}, "secret_like": {"noul": 0.02}}}')
@@ -310,33 +318,75 @@ class JevClientTests(unittest.TestCase):
         self.assertIn("WARNING: 5 hunk(s) NOT checked by Jev", out)
 
     def test_guard_stops_calling_jev_in_an_outage_but_still_blocks_and_scans(self):
-        limit = commit_guard.JEV_OUTAGE_AFTER
+        limit = commit_guard.load_settings()["outage_after"]
         self.assertEqual(limit, 3)
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(limit + 5))
         diff += self._file_diff("last.md", "sk-" + "a" * 40)
         malformed = {"business_sensitive": {"noul": 0.01}}
-        code, out, decide = self._guard(diff, [None] * (limit - 1) + [malformed])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, out, decide = self._guard(diff, [None] * (limit - 1) + [malformed])
+        self.assertEqual(err.getvalue().count("Jev counts as down"), 1)
         self.assertEqual(decide.call_count, limit)
         self.assertEqual(code, 1)
         self.assertIn(f"BLOCK: {limit + 5} hunk(s) NOT checked by Jev", out)
         self.assertIn("BLOCK: key-like string in last.md", out)
 
     def test_guard_outage_count_restarts_after_an_answer(self):
-        limit = commit_guard.JEV_OUTAGE_AFTER
+        limit = commit_guard.load_settings()["outage_after"]
         answers = ([None] * (limit - 1) + [self.CLEAN]) * 2
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(len(answers)))
         code, _, decide = self._guard(diff, answers)
         self.assertEqual((code, decide.call_count), (1, len(answers)))
 
+    def test_guard_goes_back_to_full_attempts_after_an_outage(self):
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(5))
+        _, _, decide = self._guard(diff, [None] * 3 + [self.CLEAN] * 2, override="1")
+        self.assertEqual([c.kwargs["attempts"] for c in decide.call_args_list], [4, 4, 4, 1, 4])
+
+    def test_guard_blocks_when_its_settings_are_missing_or_invalid(self):
+        good = commit_guard.load_settings()
+        self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 4, "outage_after": 3})
+        bad = [None, "not json", "[]", "{}", *(json.dumps({**good, **change}) for change in (
+            {"attempts": 0}, {"attempts": True}, {"attempts": 2.5}, {"outage_after": 0}, {"timeout_seconds": 0}, {"timeout_seconds": float("nan")}, {"timeout_seconds": 9999},
+            {"flag_at": 0.9}, {"block_at": 1.1}, {"extra": 1}))]
+        for text in bad:
+            for override in ("", "1"):
+                with self.subTest(text=text, override=override), tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "settings.json"
+                    if text is not None:
+                        path.write_text(text)
+                    with mock.patch.object(commit_guard, "SETTINGS", path):
+                        code, out, decide = self._guard(self._file_diff("a.md", "hello"), [], override=override)
+                    self.assertEqual((code, decide.call_count), (1, 0))
+                    self.assertIn("BLOCK: guard settings missing or invalid", out)
+
+    def test_guard_blocks_when_git_cannot_show_the_staged_changes(self):
+        real = subprocess.run
+        for failing in (["git", "diff", "--cached"], ["git", "diff", "--cached", "--name-only"]):
+            def fake(cmd, *args, **kwargs):
+                if cmd == failing or (len(failing) == 4 and cmd[:4] == failing):
+                    return subprocess.CompletedProcess(cmd, 128, "", "fatal: bad index")
+                if cmd[:3] == ["git", "diff", "--cached"]:
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                return real(cmd, *args, **kwargs)
+            out = io.StringIO()
+            with self.subTest(failing=failing), mock.patch.object(commit_guard.subprocess, "run", side_effect=fake), \
+                    mock.patch.object(sys, "argv", ["commit_guard.py"]), contextlib.redirect_stdout(out), \
+                    self.assertRaises(SystemExit) as exit_:
+                commit_guard.main()
+            self.assertEqual(exit_.exception.code, 1)
+            self.assertIn("BLOCK: git could not list the staged changes", out.getvalue())
+
     def test_guard_override_never_skips_a_call(self):
-        n = commit_guard.JEV_OUTAGE_AFTER + 3
+        n = commit_guard.load_settings()["outage_after"] + 3
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(n))
         flagged = {"business_sensitive": {"noul": 0.99}, "secret_like": {"noul": 0.01}}
         code, out, decide = self._guard(diff, [None] * (n - 1) + [flagged], override="1")
         self.assertEqual(decide.call_count, n)
         # In an outage the override path falls back to one attempt per hunk.
         attempts = [c.kwargs["attempts"] for c in decide.call_args_list]
-        self.assertEqual(attempts, [commit_guard.JEV_ATTEMPTS] * commit_guard.JEV_OUTAGE_AFTER + [1] * 3)
+        self.assertEqual(attempts, [commit_guard.load_settings()["attempts"]] * commit_guard.load_settings()["outage_after"] + [1] * 3)
         self.assertEqual(code, 1)
         self.assertIn("BLOCK: Jev p=0.99", out)
 
