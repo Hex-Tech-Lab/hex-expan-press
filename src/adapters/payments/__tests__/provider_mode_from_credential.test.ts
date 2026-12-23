@@ -126,6 +126,12 @@ describe("FastSpring and Fungies edge cases", () => {
     expect(await fastspring(fsOrder("ord_1", true), fsOrder("ord_2", false))).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
+  it.each([["live", false, true], ["live", true, false], ["sandbox", true, false], ["sandbox", false, true]] as const)(
+    "a %s FastSpring sale whose envelope flag (%s) and data flag (%s) disagree → 422", async (mode, envelope, data) => {
+      useCredential("fastspring", mode);
+      expect(await fastspring({ ...(fsOrder("ord_1", data) as object), live: envelope })).toMatchObject({ isValid: false, httpStatus: 422 });
+    });
+
   it.each([["fastspring", "true"], ["fungies", "false"]] as const)("%s: a present flag that is not a boolean is not agreement → 422", async (provider, value) => {
     useCredential(provider, "live");
     const r = provider === "fastspring" ? await fastspring(fsOrder("ord_1", value)) : await fungies("payment_success", value);

@@ -98,9 +98,11 @@ export const fastspringProvider: CheckoutProvider = {
       const original = data?.original as Record<string, unknown> | undefined;
       // field_map / live_gate paths are EVENT-ENVELOPE-relative ("data.id", "data.live") —
       // resolve against evt, with the raw data object as the fallback source.
-      const liveFlag = getPath(evt, LIVE_GATE) ?? data?.live ?? evt?.live;
+      // The envelope and its data can both carry the flag: every one present has to agree with the credential.
+      const liveFlags = [getPath(evt, LIVE_GATE), data?.live, evt?.live].filter((flag) => flag !== undefined && flag !== null);
+      const liveFlag = liveFlags[0];
       const isMoneyEvent = REFUND_EVENTS.includes(eventName) || SALE_EVENTS.includes(eventName);
-      if (isMoneyEvent && mode !== undefined && liveFlag !== undefined && liveFlag !== null && liveFlag !== (mode === "live")) {
+      if (isMoneyEvent && mode !== undefined && liveFlags.some((flag) => flag !== (mode === "live"))) {
         return { ok: false, ...refuseModeConflict(NAME, mode) };
       }
 
