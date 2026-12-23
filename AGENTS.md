@@ -21,6 +21,15 @@ This project is sometimes worked by more than one agent session at once (e.g. th
 2. **Log every discrete action at tick level** (not just a session summary at the end) by appending one JSON line per action to `docs/agent_ledger.jsonl`: `{"ts": "<exact output of `date -u +%FT%TZ` at append time — never typed or estimated; 91 invented/future timestamps had to be re-timed from git blame on 2026-10-01>", "agent": "<model/tool identity, e.g. 'claude-sonnet-5' or 'agy-antigravity'>", "action": "<short verb phrase>", "files": ["<paths touched>"], "note": "<one line>"}`. Log the action as you take it, not retroactively in a batch at session end — retroactive summaries are exactly what produced the unverifiable/inaccurate claims found in the 2026-09-18 audit (see `docs/creator-lifecycle-and-samples.md` history / session record for that incident).
 3. **Self-report accuracy matters.** A prior handover falsely claimed a `package.json` change that was never actually made — self-reports must be checked against the actual file state, not asserted from memory of intent.
 
+## Decisions are recorded in the same turn (founder, 2026-12-23; ADR 0101)
+
+A decision that is not committed and pushed is not recorded. The founder's standing permission covers committing and pushing these records on a branch, and nothing else: other changes and every merge follow the usual rules. For every technical, product, policy or business decision:
+
+1. **Search first.** Read the ADR indexes (public `docs/adr/README.md` and the private register) and the rolling THOS for an earlier decision on the topic. If one exists, amend or supersede it by number; never write a second record.
+2. **Decide.** Industry norm first with a named source (or "none found"), then the council lenses and chairman. Differ from the norm only for a stated reason.
+3. **Write it.** Engineering decisions go in `docs/adr/` from `TEMPLATE.md`. Business, legal, financial or secret-method decisions go in the private register; the public index carries the number and a neutral title only (Rule #0).
+4. **Update together:** the ADR, its index, `docs/agent_ledger.jsonl`, the rolling THOS (turn log and RESUME block), and any plan or handoff that uses it. `scripts/__tests__/adr_index.test.ts` fails when the public index and the files differ.
+
 ## Search tools (binding for all agents)
 
 From now on, use fzf for quick file search, the graph for codebase structure, and recoll for finding files by content.

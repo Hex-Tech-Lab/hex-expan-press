@@ -35,7 +35,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
