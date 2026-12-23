@@ -60,15 +60,16 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       const following = lines.slice(i + 1, i + 4).filter((l) => !isComment(l));
       // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
       // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
-      // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count, and neither
-      // does ${FOO:-x}, whose default hides the empty value.
+      // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count. ${FOO:-} still
+      // tests for empty; ${FOO:-x} does not, because its default hides the empty value.
       // The assignment may carry a declaration keyword: `local X=`, `export X=`, `declare X=`, `readonly X=`.
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
-      const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}\\})`);
+      const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}(?::?-)?\\})`);
       const guarded =
         reference !== undefined &&
         following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
-      // An exit 0 on the lookup's own line runs before any later check, so a guard cannot excuse it.
+      // An exit 0 on the lookup's own line runs before any check on a later line, so such a check cannot excuse it.
+      // A check on that same line is not read, so it is reported too: a false alarm is preferred to a miss.
       const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
       if (exitsZero(line) || (!guarded && following.some(exitsZero))) {
         findings.push({

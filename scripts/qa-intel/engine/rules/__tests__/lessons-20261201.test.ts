@@ -61,6 +61,15 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
   });
 
+  it.each(["${X:-}", "${X-}", "${X}"])("accepts an empty check on %s, which is empty when the lookup fails", (expansion) => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      `[ -z "${expansion}" ] && exit 1`,
+      "exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(0);
+  });
+
   it("does not accept a check on a defaulted expansion, which is never empty", () => {
     const sh = [
       'X="$(git rev-parse --show-toplevel 2>/dev/null)"',

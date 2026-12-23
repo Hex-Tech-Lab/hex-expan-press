@@ -1125,6 +1125,6 @@
     "title": "catch swallows the error and returns an empty array",
     "why": "Reviewed 2026-12-23: test helper 2 of 2, localRows(). It reads the temporary sales file and returns [] when the read fails, normally because no sale was written.",
     "fix": "Keep the helper. A new catch that returns [] in this file needs its own review and entry.",
-    "reason": "Test code only, no production path. The catch is broader than a missing file: a read or parse error would also look like no sales."
+    "reason": "Test code only, no production path. The catch is broader than a missing file: any read error would also look like no sales."
   }
 ]
