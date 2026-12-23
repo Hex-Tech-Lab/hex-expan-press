@@ -85,7 +85,7 @@ export const fastspringProvider: CheckoutProvider = {
     } catch {
       return { ok: false, status: 400, error: "invalid JSON body" };
     }
-    const events: Record<string, unknown>[] = Array.isArray(body?.events) ? (body.events as Record<string, unknown>[]) : [];
+    const events: (Record<string, unknown> | null)[] = Array.isArray(body?.events) ? (body.events as (Record<string, unknown> | null)[]) : [];
     if (events.length === 0) {
       return { ok: false, status: 400, error: "missing events[] array (JSON webhook mode)" };
     }
@@ -99,7 +99,7 @@ export const fastspringProvider: CheckoutProvider = {
       // field_map / live_gate paths are EVENT-ENVELOPE-relative ("data.id", "data.live") —
       // resolve against evt, with the raw data object as the fallback source.
       // The envelope and its data can both carry the flag: every one present has to agree with the credential.
-      const liveFlags = [getPath(evt, LIVE_GATE), data?.live, evt?.live].filter((flag) => flag !== undefined && flag !== null);
+      const liveFlags = [getPath(evt, LIVE_GATE), data.live, evt?.live].filter((flag) => flag !== undefined && flag !== null);
       const liveFlag = liveFlags[0];
       const isMoneyEvent = REFUND_EVENTS.includes(eventName) || SALE_EVENTS.includes(eventName);
       if (isMoneyEvent && mode !== undefined && liveFlags.some((flag) => flag !== (mode === "live"))) {
