@@ -22,44 +22,53 @@ export interface ConsentCarryInput {
   probe: boolean;
 }
 
+/** True when the consent needs nothing from this module: none was given, the overlay answers, or the rail's link carries it. */
+function carriedAsIs(input: ConsentCarryInput): boolean {
+  return input.consent !== true || input.overlayCarries || consentCarriedByRail(input.rail.provider);
+}
+
+/**
+ * The refusal half of F-1, which calls no provider: a rail that cannot carry a consent the buyer gave (the Paddle redirect, for
+ * one) answers 409 consent_not_carried, reported as an error, so the buyer can untick the updates box or try again later.
+ * Nothing is charged and no provider label is written. Returns null when the consent can be carried.
+ */
+export function refuseUncarriedConsent(input: ConsentCarryInput): NextResponse | null {
+  const { rail } = input;
+  if (carriedAsIs(input) || rail.provider === "whop") return null;
+  reportPaymentFault(
+    new Error(`checkout refused: buyer consent given but provider '${rail.provider}' cannot carry it (no overlay and no consent metadata on its checkout link)`),
+    { area: CHECKOUT_AREA, level: "error", tags: { path: "consent_not_carried" } },
+  );
+  return jsonError(
+    409,
+    "This payment provider cannot record your email preference. Untick the box about email updates to continue, or try again later.",
+    "consent_not_carried",
+  );
+}
+
 /**
  * F-1 (PR #171 review): a consent the buyer gave is carried to the provider, or the checkout is refused before any redirect.
  * It is never dropped on the way to the sale (which would record buyer_email_consent as NULL).
  * - Carried as is: no consent given, the overlay answers, or the rail's link carries consent metadata (Creem).
  * - Whop: a checkout configuration carries it as metadata; the buyer goes to its purchase_url. If Whop cannot make one, the
  *   checkout answers 503 with Retry-After (the fault is reported by whop_checkout.ts).
- * - Any other rail (the Paddle redirect, for one): 409 consent_not_carried, reported as an error, so the buyer can untick the updates
- *   box or try again later. Nothing is charged and no provider label is written.
+ * - Any other rail: refused by refuseUncarriedConsent. The route calls that first, so its split gate runs between the two.
  */
 export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCarry> {
   const { rail, redirectUrl } = input;
-  if (input.consent !== true || input.overlayCarries || consentCarriedByRail(rail.provider)) {
-    return { ok: true, redirectUrl };
-  }
-  if (rail.provider === "whop") {
-    // A HEAD probe answers as the GET would, but creates no checkout configuration at Whop.
-    if (input.probe) return { ok: true, redirectUrl };
-    const created = await createWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
-    if (created.ok) return { ok: true, redirectUrl: created.url };
-    return {
-      ok: false,
-      response: retryAfterUnavailable(
-        "We could not record your email preference with the payment provider just now. Please try again shortly, or untick the box about email updates to continue.",
-        "consent_checkout_unavailable",
-        GLOBAL.payments.checkout_no_rail_retry_after_seconds,
-      ),
-    };
-  }
-  reportPaymentFault(
-    new Error(`checkout refused: buyer consent given but provider '${rail.provider}' cannot carry it (no overlay and no consent metadata on its checkout link)`),
-    { area: CHECKOUT_AREA, level: "error", tags: { path: "consent_not_carried" } },
-  );
+  if (carriedAsIs(input)) return { ok: true, redirectUrl };
+  const refusal = refuseUncarriedConsent(input);
+  if (refusal) return { ok: false, response: refusal };
+  // A HEAD probe answers as the GET would, but creates no checkout configuration at Whop.
+  if (input.probe) return { ok: true, redirectUrl };
+  const created = await createWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
+  if (created.ok) return { ok: true, redirectUrl: created.url };
   return {
     ok: false,
-    response: jsonError(
-      409,
-      "This payment provider cannot record your email preference. Untick the box about email updates to continue, or try again later.",
-      "consent_not_carried",
+    response: retryAfterUnavailable(
+      "We could not record your email preference with the payment provider just now. Please try again shortly, or untick the box about email updates to continue.",
+      "consent_checkout_unavailable",
+      GLOBAL.payments.checkout_no_rail_retry_after_seconds,
     ),
   };
 }

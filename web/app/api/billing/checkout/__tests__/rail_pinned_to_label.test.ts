@@ -13,7 +13,7 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -52,7 +52,7 @@ const RELEASE_SHA = "a".repeat(64);
 const PADDLE_URL = "https://buy.paddle.com/live-rail";
 const CREEM_URL = "https://buy.creem.io/live-rail-2";
 
-const PRODUCT = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" };
+const PRODUCT = { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } };
 const paddleRail = { provider: "whop", weight: 100, checkout_url: PADDLE_URL, active: true };
 const creemRail = { provider: "creem", weight: 50, checkout_url: CREEM_URL, active: true };
 
