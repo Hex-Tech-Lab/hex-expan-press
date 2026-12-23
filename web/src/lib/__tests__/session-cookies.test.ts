@@ -63,11 +63,17 @@ describe("safeSessionCookies", () => {
     ["a session without a user", () => encode({ ...good(), user: undefined })],
     ["a session with a null user", () => encode({ ...good(), user: null })],
     ["a session written as plain JSON", () => JSON.stringify(good())],
-    ["text that does not decode, which the client already ignores", () => "base64-%%%"],
-    ["JSON that is not an object", () => encode("x")],
   ])("passes %s through unchanged", async (_name, value) => {
     const cookies = [{ name: SESSION_COOKIE, value: value() }];
     expect(await safeSessionCookies(cookies)).toBe(cookies);
+  });
+
+  it.each([
+    ["text that does not decode", "base64-%%%"],
+    ["JSON that is not an object", encode("x")],
+    ["an object without tokens", encode({})],
+  ])("blanks %s", async (_name, value) => {
+    expect(await safeSessionCookies([{ name: SESSION_COOKIE, value }])).toEqual([{ name: SESSION_COOKIE, value: "" }]);
   });
 
   it("passes a visitor without a session through unchanged", async () => {

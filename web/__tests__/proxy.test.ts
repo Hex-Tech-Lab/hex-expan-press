@@ -441,6 +441,8 @@ describe("proxy getUser outcome is pass-through", () => {
   });
 
   it("passes incoming chunked cookies (.0, .1) through getAll for client reassembly", async () => {
+    const session = JSON.stringify({ access_token: "a.b.c", refresh_token: "r", expires_at: 1, user: {} });
+    const chunks = [session.slice(0, 20), session.slice(20)];
     let captured: Promise<Array<{ name: string; value: string }>> | undefined;
     createServerClientMock.mockImplementationOnce((_url, _key, options: unknown) => {
       const opts = options as { cookies: { getAll: () => Promise<Array<{ name: string; value: string }>> } };
@@ -456,8 +458,8 @@ describe("proxy getUser outcome is pass-through", () => {
     const chunkRequest = {
       cookies: {
         getAll: () => [
-          { name: "sb-portal-auth.0", value: "token-part-1." },
-          { name: "sb-portal-auth.1", value: "token-part-2" },
+          { name: "sb-portal-auth.0", value: chunks[0] },
+          { name: "sb-portal-auth.1", value: chunks[1] },
         ],
         set: cookiesSetSpy,
       },
@@ -470,8 +472,8 @@ describe("proxy getUser outcome is pass-through", () => {
 
     const capturedCookies = (await captured) ?? [];
     expect(capturedCookies).toEqual([
-      { name: "sb-portal-auth.0", value: "token-part-1." },
-      { name: "sb-portal-auth.1", value: "token-part-2" },
+      { name: "sb-portal-auth.0", value: chunks[0] },
+      { name: "sb-portal-auth.1", value: chunks[1] },
     ]);
 
     const reassembled = capturedCookies
@@ -479,7 +481,7 @@ describe("proxy getUser outcome is pass-through", () => {
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
       .map((c) => c.value)
       .join("");
-    expect(reassembled).toBe("token-part-1.token-part-2");
+    expect(reassembled).toBe(session);
   });
 
   it("reassembles chunked cookies (.0, .1) into the expected token using real @supabase/ssr createServerClient", async () => {
