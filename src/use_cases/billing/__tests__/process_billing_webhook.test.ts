@@ -31,7 +31,8 @@ vi.mock("../../../../payments/src/delivery.ts", () => delivery);
 
 // Ending the download link has its own tests (payments/test/link_revocation.test.ts). Here only when it is asked for.
 const revokeDownloadLinks = vi.hoisted(() => vi.fn(async (_notice: unknown, _signal?: unknown) => "revoked"));
-vi.mock("../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
+const applyRecordedRefunds = vi.hoisted(() => vi.fn(async (_provider: string, _saleId: string, _signal?: unknown) => undefined));
+vi.mock("../../../../payments/src/link_revocation.ts", () => ({ applyRecordedRefunds, revokeDownloadLinks }));
 
 // Snapshot row presence for the contended-sale acknowledgement. Recording stays real; only the confirm read is controlled.
 const snapshot = vi.hoisted(() => ({ recorded: true, writeFails: false }));

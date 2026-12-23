@@ -1,0 +1,34 @@
+# 0103 — Refunds of one sale add up, whenever they arrive
+
+**Status:** Accepted
+**Date:** 2026-12-24
+
+## Context
+
+A full refund ends the buyer's download link. Each Whop refund notice was judged alone, against the sale total stored with the sale.
+An audit on 24 December 2026 found three cases where a fully refunded buyer kept the link, confirmed in code:
+two partial refunds that together return everything; a refund that arrives before its sale is recorded, which was acknowledged and
+not looked at again; and a sale in another currency, where Whop converts the refund to dollars at the refund-day rate, so a full
+refund can look smaller than the sale.
+
+## Decision
+
+1. Every settled refund with an id is recorded once in `audit_log` (event `SALE_REFUND_PART`), before the sale total is read.
+2. The refunds of a sale are judged together. Each counts in the buyer's own currency when the provider names it
+   (`original_amount` at Whop), else in US dollars, as a share of the sale total in that same currency.
+3. After a sale and its total are stored, and before delivery, refunds already recorded for it are applied. A sale refunded in full
+   by then gets the refund mark and no link.
+4. A result that stays open is reported, and the link is kept until a person decides. This includes a dollars-only amount below the
+   total on a sale in another currency.
+
+## Consequences / Tradeoffs
+
+- The write order (refund: part, then total; sale: total, then parts) means whichever side runs second sees the other, without a lock.
+- A refund that arrives early still raises one report, because at that moment no total exists.
+- A provider that sends no refund id keeps the old behaviour: each notice is judged alone.
+- No migration: the table, its unique key and its event index already exist.
+
+## Sources
+
+- `Refund.amount` and `Refund.original_amount` in the installed `@whop/sdk` type definitions
+- `payments/src/link_revocation.ts`, `payments/src/refund_mark.ts`
