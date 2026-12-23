@@ -107,6 +107,11 @@ export function effectiveCreatorSplitPct(creator_id: string, product_id: string,
   return winner ? winner.pct : null;
 }
 
+/** Owner-type rule for creator_terms (ADR 0100, private register). Mirrors launch_block_reason in the database. */
+export function splitMatchesOwner(pct: number, isHouse: boolean): boolean {
+  return isHouse ? pct === 0 : pct > 0;
+}
+
 /**
  * DB-backed split resolution (Sprint 15 heritage eradication — replaces the
  * terms.json file read in the webhook money path; creator_terms is the SSOT,

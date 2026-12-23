@@ -3,9 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { launchedLiveSwitch } from "./support/live_switch";
-import { termsWorld, withTermsRow, type TermsWorld } from "./support/terms_row";
+import { ownerTermsWorld, termsWorld, withTermsRow, type TermsWorld } from "./support/terms_row";
 import { testRouting } from "./support/test_routing";
 import { GET, HEAD, POST } from "../route";
+import { refuseUnresolvedSplit } from "../split-gate";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop" }));
@@ -157,7 +158,7 @@ describe("checkout split gate", () => {
   });
 
   it.each([["creator", false], ["house", true]])("a %s product with a split passes on GET, asked by the webhook's keys, now, under the read deadline", async (_name, house) => {
-    const world = install(termsWorld(), product(house));
+    const world = install(ownerTermsWorld(house), product(house));
     const before = Date.now();
     const res = await GET(get());
     expect(res.status).toBe(302);
@@ -174,6 +175,35 @@ describe("checkout split gate", () => {
   it("a zero split is a split", async () => {
     install(termsWorld({ terms: { data: { creator_split_pct: "0.00" }, error: null } }), product(true));
     expect((await GET(get())).status).toBe(302);
+  });
+
+  // Every combination of mode, owner type and value (ADR 0100, private register). Only live products are checked.
+  const owners = [false, true];
+  const splits = [0, 0.01, 50, 100];
+  const table = ["live", "sandbox", "gated", null].flatMap((mode) => owners.flatMap((house) => splits.map((pct) => ({ mode, house, pct }))));
+  it.each(table)("mode $mode, house $house, split $pct", async ({ mode, house, pct }) => {
+    install(termsWorld({ terms: { data: { creator_split_pct: pct.toFixed(2) }, error: null } }));
+    const res = await refuseUnresolvedSplit({ ...product(house), checkout_mode: mode }, PID);
+    if (mode !== "live" || house === (pct === 0)) {
+      expect(res).toBeNull();
+      expect(spies.fault).not.toHaveBeenCalled();
+      return;
+    }
+    expect(res?.status).toBe(503);
+    expect(res?.headers.get("cache-control")).toBe("no-store");
+    expect(await res?.json()).toMatchObject({ ok: false, code: "split_owner_mismatch" });
+    expect(spies.fault).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error),
+      expect.objectContaining({ area: "billing.checkout", level: "error", tags: { path: "split_owner_mismatch" } }),
+    );
+  });
+
+  it("a live split that contradicts the owner is refused before the Whop API is called", async () => {
+    install(ownerTermsWorld(true), product(false));
+    const res = await POST(post("application/json", true));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "split_owner_mismatch" });
+    expect(spies.whop).not.toHaveBeenCalled();
   });
 
   it("a present split passes for POST and for the overlay", async () => {
