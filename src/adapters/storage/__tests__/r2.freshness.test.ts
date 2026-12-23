@@ -247,7 +247,7 @@ describe("R2 delivery freshness gate", () => {
     expect(url).toBe("https://supabase.example/signed/book.pdf");
     expect(createSignedUrlMock).toHaveBeenCalledWith("book.pdf", 300);
     const logged = warn.mock.calls.map((call) => String(call[0])).join("\n");
-    expect(logged).toContain("book.pdf");
+    expect(logged).toContain("R2 copy is stale");
     // Log only that the markers differ; never the ETag values.
     expect(logged).not.toContain("old-1");
     expect(logged).not.toContain("src-2");

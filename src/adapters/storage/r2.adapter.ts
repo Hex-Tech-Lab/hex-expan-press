@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import type { StoragePort } from "../../domain/storage/storage.port";
-import { GLOBAL } from "../../../payments/src/settings_registry";
+import { GLOBAL, isMoneyPath } from "../../../payments/src/settings_registry";
+import { reportPaymentFault } from "../../infrastructure/fault_reporter";
 
 export interface R2Config {
   accountId: string;
@@ -436,6 +437,17 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
 /**
  * Storage adapter implementing 0% egress delivery via Cloudflare R2 presigned URLs.
  */
+/** One report per download that R2 does not serve. The buyer still gets the file, so it is a warning, but it is never throttled:
+ *  a missing or stale copy stays that way until someone syncs it (ADR 0089). */
+function reportR2Skipped(why: string, message: string, file?: string): void {
+  reportPaymentFault(new Error(`${message}; serving the Supabase copy`), {
+    area: "delivery-storage",
+    level: "warning",
+    tags: { path: why },
+    extra: file === undefined ? undefined : { file },
+  });
+}
+
 export class R2StorageAdapter implements StoragePort {
   private readonly accountId: string;
   private readonly accessKeyId: string;
@@ -485,6 +497,7 @@ export class R2StorageAdapter implements StoragePort {
         fetchImpl: this.fetchImpl,
       });
       if (!stat.exists) {
+        reportR2Skipped("r2_copy_missing", "R2 has no copy of the file", path);
         return null;
       }
 
@@ -492,15 +505,13 @@ export class R2StorageAdapter implements StoragePort {
       // written from an older source, and sign a stale copy. Read afterwards, a source change always shows as a mismatch.
       const sourceEtag = await this.resolveSourceEtag(path);
       if (!sourceEtag || !stat.sourceEtag || stat.sourceEtag !== sourceEtag) {
-        let reason: string;
         if (!sourceEtag) {
-          reason = "source ETag unknown";
+          reportR2Skipped("source_etag_unknown", "source ETag unknown", path);
         } else if (!stat.sourceEtag) {
-          reason = "R2 object has no source ETag marker (legacy write)";
+          reportR2Skipped("r2_copy_unmarked", "R2 object has no source ETag marker (legacy write)", path);
         } else {
-          reason = "R2 copy is stale: stored marker differs from the source";
+          reportR2Skipped("r2_copy_stale", "R2 copy is stale: stored marker differs from the source", path);
         }
-        console.warn(`[r2-storage] Not serving R2 copy of ${path}: ${reason}`);
         return null;
       }
 
@@ -515,8 +526,7 @@ export class R2StorageAdapter implements StoragePort {
         date: now,
       });
     } catch (err) {
-      // Serving falls back to Supabase, so the buyer is not blocked. The id is local to this log line: the route's buyer ref is not passed here.
-      console.error(`[r2-storage] error=${globalThis.crypto.randomUUID().slice(0, 8)} presigned URL failed; serving the Supabase copy:`, err instanceof Error ? err.message : err);
+      reportR2Skipped("r2_unavailable", `R2 check or signing failed: ${err instanceof Error ? err.message : String(err)}`, path);
       return null;
     }
   }
@@ -628,8 +638,8 @@ export class CompositeStorageAdapter implements StoragePort {
     });
     const outcome = await Promise.race([this.primary.createSignedDownloadUrl(path, expiresInSeconds), limit]).finally(() => clearTimeout(timer));
     if (outcome && outcome !== "timeout") return outcome;
-    const cause = outcome === "timeout" ? `did not answer within ${limitMs} ms` : "returned null";
-    console.warn(`[delivery-storage] Primary storage ${cause}; falling back to secondary storage`);
+    // A primary that answers null has reported its own reason.
+    if (outcome === "timeout") reportR2Skipped("r2_timeout", `R2 did not answer within ${limitMs} ms`, path);
     return this.fallback.createSignedDownloadUrl(path, expiresInSeconds);
   }
 }
@@ -670,6 +680,9 @@ export function getDeliveryStorageAdapter(
     return new CompositeStorageAdapter(r2Adapter, fallback);
   }
 
-  // R2 credentials or bucket unset: fallback to Supabase Storage
+  // R2 credentials or bucket unset: every download comes from Supabase Storage. On a deployment that is a configuration fault.
+  if (isMoneyPath()) {
+    reportR2Skipped("r2_not_configured", "R2 is not configured");
+  }
   return fallback;
 }
