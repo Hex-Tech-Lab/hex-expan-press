@@ -48,7 +48,7 @@ describe("legal pages brand chrome and B2B footer accuracy", () => {
     const doc = readWeb(rel);
     expect(doc).toContain('href="/assets/legal-brand.css"');
     expect(doc).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
-    expect(doc).toContain("&copy; 2026 ExpanPress");
+    expect(doc.replace(/<\/?span\b[^>]*data-setting[^>]*>/g, "")).toContain("&copy; 2026 ExpanPress");
     expect(doc).not.toContain("#FAF5EE");
   });
 

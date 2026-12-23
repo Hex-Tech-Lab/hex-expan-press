@@ -65,8 +65,20 @@ describe("TrackedFileEnumeration (R12 round 2)", () => {
     }
   });
 
+  test("selects .py and .sh and the documented text types, and never .ts (synthetic names, not the repo)", () => {
+    const candidates = ["scripts/a.py", "scripts/b.sh", "scripts/c.ts", "docs/d.md", "config/e.json", "x/f.tsx"];
+    expect(selectScannableTextFiles(candidates)).toEqual(["scripts/a.py", "scripts/b.sh", "docs/d.md", "config/e.json"]);
+  });
+
+  test("the extension policy matches the intended list, pinned here independently of the code's constant", () => {
+    // The intended policy, written out in the test: a change to TEXT_FILE_EXT must change this list too.
+    const intended = /\.(md|mdx|sql|json|ya?ml|sh|txt|py)$/;
+    const probe = ["a.md", "a.mdx", "a.sql", "a.json", "a.yml", "a.yaml", "a.sh", "a.txt", "a.py", "a.ts", "a.tsx", "a.js"];
+    expect(probe.filter((f) => TEXT_FILE_EXT.test(f))).toEqual(probe.filter((f) => intended.test(f)));
+  });
+
   test("non-text tracked files (e.g. .ts) are not selected into the text pass", () => {
     const selected = selectScannableTextFiles(listTrackedFiles(REPO_ROOT));
-    expect(selected.every((f) => /\.(md|mdx|sql|json|ya?ml|sh|txt)$/.test(f))).toBe(true);
+    expect(selected.every((f) => TEXT_FILE_EXT.test(f))).toBe(true);
   });
 });

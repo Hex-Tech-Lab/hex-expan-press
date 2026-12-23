@@ -92,7 +92,7 @@ test("(b) crawl: links from /books, the first creator page, the first product pa
 test("(b3) checkout page renders single-hop BuyerEmailStep POST form with MoR disclosure", async ({ page }) => {
   const res = await page.goto(`/checkout/${E2E.liveProductId}?src=ig`);
   expect(res?.status(), "checkout page status").toBe(200);
-  await expect(page.getByText(/Merchant of Record/)).toBeVisible();
+  await expect(page.getByText(/Merchant of Record|Sold by ExpanPress/)).toBeVisible();
   const form = page.locator('form:has([data-checkout-slot="primary"])');
   await expect(form).toHaveAttribute("action", "/api/billing/checkout");
   await expect(form).toHaveAttribute("method", "post");

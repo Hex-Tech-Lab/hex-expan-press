@@ -15,6 +15,10 @@ const delivery = vi.hoisted(() => ({
 }));
 vi.mock("../../../../payments/src/delivery.ts", () => delivery);
 
+// Ending the download link has its own tests (payments/test/link_revocation.test.ts). Here only when it is asked for.
+const revokeDownloadLinks = vi.hoisted(() => vi.fn(async (_notice: unknown, _signal?: unknown) => "revoked"));
+vi.mock("../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
+
 const setnx = vi.fn<(...args: unknown[]) => Promise<number>>();
 let mockFenceSeq = 0;
 

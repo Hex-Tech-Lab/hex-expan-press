@@ -28,6 +28,10 @@ const delivery = vi.hoisted(() => ({
 }));
 vi.mock("../../../../payments/src/delivery.ts", () => delivery);
 
+// Ending the download link has its own tests (payments/test/link_revocation.test.ts). Here only when it is asked for.
+const revokeDownloadLinks = vi.hoisted(() => vi.fn(async (_notice: unknown, _signal?: unknown) => "revoked"));
+vi.mock("../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
+
 // Snapshot row presence for the contended-sale acknowledgement. Recording stays real; only the confirm read is controlled.
 const snapshot = vi.hoisted(() => ({ recorded: true, writeFails: false }));
 vi.mock("../../../../payments/src/sale_snapshot.ts", async (importOriginal) => {
@@ -544,9 +548,28 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     await appendSale(BASE_SALE, salesFilePath);
     setnx.mockResolvedValue(1);
     await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...REFUND, totalCents: 3900 })]); // full refund recorded
+    revokeDownloadLinks.mockClear();
     await expect(
       processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...REFUND, totalCents: 500, refundId: "rf_2" })]),
     ).rejects.toThrow(/validation failed: refund amount 500c != sale 3900c/);
+    expect(revokeDownloadLinks).not.toHaveBeenCalled();
+    const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean);
+    expect(rows.filter((r) => r.includes('"event_type":"refund"'))).toHaveLength(1);
+  });
+
+  it("a recorded refund ends the download link, and a replay repeats that step after a failure", async () => {
+    await appendSale(BASE_SALE, salesFilePath);
+    setnx.mockResolvedValue(1);
+    revokeDownloadLinks.mockClear();
+    revokeDownloadLinks.mockRejectedValueOnce(new Error("link revocation: update failed: down"));
+    const deliver = () => processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...REFUND, totalCents: 3900 })]);
+    // The refund row is written, the link step fails: the delivery is retryable, never a terminal validation error.
+    const failure = await deliver().then(() => null, (err: unknown) => err);
+    expect(failure).not.toBeInstanceOf(WebhookValidationError);
+    expect(failure).toMatchObject({ name: "LinkRevocationError", httpStatus: 503 });
+    await deliver();
+    expect(revokeDownloadLinks).toHaveBeenCalledTimes(2);
+    expect(revokeDownloadLinks).toHaveBeenLastCalledWith({ providerName: REFUND.providerName, saleId: REFUND.saleId, refunded: "full" }, undefined);
     const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean);
     expect(rows.filter((r) => r.includes('"event_type":"refund"'))).toHaveLength(1);
   });

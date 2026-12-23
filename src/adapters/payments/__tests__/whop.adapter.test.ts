@@ -784,6 +784,31 @@ describe("WhopAdapter", () => {
     expect(res.reported).toBe(true);
   });
 
+  it.each([
+    ["dated API: payment_id and a Money object", { status: "succeeded", payment_id: "pay_a", amount: { amount: "9.00", currency: "usd" } }, { saleId: "pay_a", refunded: { amount: 9, currency: "usd" } }],
+    ["legacy API: nested payment and a number", { status: "succeeded", payment: { id: "pay_b" }, currency: "usd", amount: 9 }, { saleId: "pay_b", refunded: { amount: 9, currency: "usd" } }],
+    ["another currency", { status: "succeeded", payment_id: "pay_c", amount: { amount: "8.00", currency: "eur" } }, { saleId: "pay_c", refunded: { amount: 8, currency: "eur" } }],
+    ["an unreadable amount stays absent", { status: "succeeded", payment_id: "pay_g", amount: { amount: "n/a", currency: "usd" } }, { saleId: "pay_g" }],
+    ["an amount with no currency stays absent", { status: "succeeded", payment_id: "pay_h", amount: 9 }, { saleId: "pay_h" }],
+    ["pending: money not returned yet", { status: "pending", payment_id: "pay_d" }, undefined],
+    ["failed", { status: "failed", payment_id: "pay_e" }, undefined],
+    ["no payment named", { status: "succeeded" }, undefined],
+  ])("names the refunded sale of a verified refund only when it is settled (%s)", async (_name, data, want) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { raw, headers } = signed({ type: "refund.updated", data });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
+    expect((res as { refund?: unknown }).refund).toEqual(want);
+  });
+
+  it("names no refunded sale for an unverified refund notice", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { raw, headers } = signed({ type: "refund.created", data: { status: "succeeded", payment_id: "pay_f" } });
+    const res = await new WhopAdapter().parseAndValidateWebhook({ ...headers, "webhook-signature": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, raw);
+    expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+    expect(res).not.toHaveProperty("refund");
+  });
+
   it("reports an invalid JSON body as a warning on the invalid_json path and still returns 400", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const raw = "{not json";

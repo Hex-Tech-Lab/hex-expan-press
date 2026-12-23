@@ -6,7 +6,8 @@ import { wrapLegacyRule, type LegacyIRule } from "./qa-intel/engine/infra/Legacy
 import type { Rule } from "./qa-intel/engine/domain/Rule";
 import { createCache } from "./qa-intel/engine/cache";
 import * as legacyRules from "./qa-intel/engine/rules";
-import { listTrackedFiles, selectScannableTextFiles, isSqlMigration } from "./qa-intel/engine/infra/TrackedFileEnumeration";
+import { listTrackedFiles, selectScannableTextFiles, isSqlMigration, TEXT_FILE_EXT } from "./qa-intel/engine/infra/TrackedFileEnumeration";
+import { runScriptPass } from "./qa-intel/engine/infra/ScriptPass";
 import * as glob from "glob";
 import * as path from "path";
 import * as fs from "fs";
@@ -118,7 +119,6 @@ let fileList: string[] = [];
 // `git ls-files -z` with a deliberate text-extension policy (incl. hidden
 // dirs like .memory/AGENT_LEDGER.md, never untracked files) — see
 // quality-engine/infra/TrackedFileEnumeration.ts. TS/TSX set unchanged.
-const TEXT_FILE_EXT = /\.(md|mdx|sql|json|ya?ml|sh|txt)$/;
 /** Scanner self-sources: rule definitions, engine/auditor fixtures and the runner entry points. */
 const SELF_SCAN_EXCLUDE = /^scripts\/(qa-intel\.ts|qa-intel\/|contract-auditor\.ts|contract-auditor\/)/;
 if (mode === "full" || mode === "watch") {
@@ -320,6 +320,10 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
     console.error("❌ qa-intel: committed-conflict-markers rule not registered but text files are in scan scope.");
     process.exit(1);
   }
+  // Script pass (2026-12-01, cubic review of PR #165): shell and Python files reach only
+  // the rules that declare the "sh" or "py" language. The conflict-marker rule above is the one
+  // exception: it reads every text file, scripts included.
+  textFindings.push(...runScriptPass(textFiles, rules, (file) => fs.readFileSync(file, "utf8")));
   const findings = codeFindings.concat(textFindings).map(f => ({
     ...f,
     file: toRepoRelative(f.file),

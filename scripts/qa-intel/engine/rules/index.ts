@@ -61,3 +61,5 @@ export { SilentDefaultOnExternalResponseRule, ServerFetchWithoutTimeoutRule, Err
 export { UnconsumedStreamLeakRule, UnboundedBodyReadRule, NonIdempotentRetryRule, FailOpenUndefinedFilterRule } from "./artas-rules";
 export { StreamReaderWithoutFinallyRule, UnregisteredSettingsKeyRule } from "./lessons-20261009";
 export { UnguardedInOperatorRule, SqlSecurityDefinerCurrentUserRule, DotenvWithoutOverrideRule, ReplaceWithDynamicDollarReplacementRule } from "./lessons-20261123";
+export { RegExpCtorUnguardedRule, HttpSchemeAcceptRule, CatchReturnsEmptyRule } from "./lessons-20261130";
+export { ShellSubstitutionFailOpenRule, GeneratedShellSingleQuotedInterpolationRule, CommonDirParentAsCheckoutRule, PiiColumnWithoutRetentionRule } from "./lessons-20261201";

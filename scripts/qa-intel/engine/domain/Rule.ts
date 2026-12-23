@@ -10,7 +10,7 @@ export type RuleScope = "file" | "neighbors" | "graph";
  * surface, and without this gate the text/TS heuristics false-fire on SQL
  * files (58 false positives on the first full run).
  */
-export type RuleLanguage = "ts" | "sql";
+export type RuleLanguage = "ts" | "sql" | "sh" | "py";
 
 export interface RuleContext {
   filePath: string;
