@@ -18,9 +18,9 @@ Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
 Limits come from commit_guard_settings.json; a missing or invalid file, or a looser limit than the bounds below, blocks
 whatever the override (--no-jev does not read it). p >= block_at -> BLOCK (exit 1), even if the other score is unusable;
 p >= flag_at -> FLAG (printed, exit 0); below that -> PASS.
-Transient Jev errors are retried. A hunk without two usable scores -> BLOCK, unless COMMIT_GUARD_ALLOW_UNCHECKED=1 lets it
-through (CLEAR-WITH-UNCHECKED). After outage_after such hunks in a row Jev counts as down: later hunks get no call, or one
-attempt each with the override. --no-jev -> UNCHECKED (deterministic checks only).
+Transient Jev errors are retried. A hunk without two usable scores, and with none at block_at or above, -> BLOCK, unless
+COMMIT_GUARD_ALLOW_UNCHECKED=1 lets it through (CLEAR-WITH-UNCHECKED). After outage_after such hunks in a row Jev counts as
+down: later hunks get no call, or one attempt each with the override. --no-jev -> UNCHECKED (deterministic checks only).
 Verdict lines (BLOCK, FLAG, PASS, UNCHECKED) go to stdout; the reason a Jev call or score failed goes to stderr.
 
 Usage: python3 scripts/commit_guard.py [--diff-file <path>] [--no-jev]
@@ -44,6 +44,7 @@ SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
 MAX_FLAG_AT, MAX_BLOCK_AT = 0.5, 0.8
 MIN_TIMEOUT, MAX_TIMEOUT = 20, 600  # seconds, for each attempt; a longer wait only gives a real answer more time to arrive
 MAX_ATTEMPTS = 3  # AGENTS.md: at most 3 attempts for one OpenRouter call
+MAX_OUTAGE_AFTER = 3  # a higher cut-off only repeats the full retries on more hunks while Jev is down
 SETTING_NAMES = {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
 # Files moved to the private repo (hex-expan-private, moved-from-public/) on 2026-12-19 (audit H1). Re-adding one is a leak.
@@ -227,8 +228,8 @@ def load_settings():
         raise ValueError(f"timeout_seconds must be from {MIN_TIMEOUT} to {MAX_TIMEOUT}")
     if not all(isinstance(s[k], int) and s[k] >= 1 for k in ("attempts", "outage_after")):
         raise ValueError("attempts and outage_after must be whole numbers from 1")
-    if s["attempts"] > MAX_ATTEMPTS:
-        raise ValueError(f"attempts must be at most {MAX_ATTEMPTS}")
+    if s["attempts"] > MAX_ATTEMPTS or s["outage_after"] > MAX_OUTAGE_AFTER:
+        raise ValueError(f"attempts must be at most {MAX_ATTEMPTS} and outage_after at most {MAX_OUTAGE_AFTER}")
     return s
 
 

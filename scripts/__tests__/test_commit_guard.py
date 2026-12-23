@@ -244,9 +244,10 @@ class JevClientTests(unittest.TestCase):
                 self.assertEqual((answer, calls), (None, 1))
                 self.assertIn("jev: call failed", err)
 
-    def test_fewer_than_one_attempt_is_an_error(self):
-        with self.assertRaises(ValueError):
-            jev.decide("x", {}, attempts=0)
+    def test_attempts_must_be_a_whole_number_from_one(self):
+        for bad in (0, -1, 1.5, True, "2", None):
+            with self.subTest(attempts=bad), self.assertRaisesRegex(ValueError, "whole number from 1"):
+                jev.decide("x", {}, attempts=bad)
 
     def test_backoff_doubles_up_to_the_shipped_attempts(self):
         attempts = commit_guard.load_settings()["attempts"]
@@ -411,7 +412,7 @@ class JevClientTests(unittest.TestCase):
         bad += [(json.dumps({**good, **change}), reason) for change, reason in (
             ({"attempts": 0}, whole), ({"attempts": True}, "must be a number"), ({"attempts": 2.5}, whole),
             ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": 19}, wait), ({"timeout_seconds": float("nan")}, wait),
-            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"block_at": 0.81}, limit), ({"flag_at": 0.51}, limit), ({"block_at": 1.1}, limit),
+            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"outage_after": 4}, "outage_after at most 3"), ({"block_at": 0.81}, limit), ({"flag_at": 0.51}, limit), ({"block_at": 1.1}, limit),
             ({"extra": 1}, "exactly these keys"))]
         for text, reason in bad:
             for override in ("", "1"):

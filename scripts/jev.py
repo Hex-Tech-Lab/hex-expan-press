@@ -79,10 +79,10 @@ def _is_transient(exc):
 def decide(state, questions, timeout=5.0, attempts=1):
     """state: str | dict | list; questions: {name: {type: noul|choice|score, instructions, criteria}}.
     Returns the `answers` dict, or None when there is no key or on any call or response failure. attempts > 1 retries transient
-    failures only, waiting 1, 2, 4... seconds between them; below 1 it raises ValueError. timeout is the socket timeout of each
-    attempt, not a deadline."""
-    if attempts < 1:
-        raise ValueError("attempts must be at least 1")
+    failures only, waiting 1, 2, 4... seconds between them; anything but a whole number from 1
+    raises ValueError. timeout is the socket timeout of each attempt, not a deadline."""
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("attempts must be a whole number from 1")
     key = _key()
     if not key:
         print("jev: no OPENROUTER_API_KEY found; returning None", file=sys.stderr)
