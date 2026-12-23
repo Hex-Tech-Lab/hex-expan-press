@@ -427,6 +427,65 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     ].join("\n");
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
+
+  it("flags buyer_email when $$...$$ default has an apostrophe before a -- retention comment", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$customer's note$$, buyer_email text);",
+      "-- Don't retention-purge yet: delete from public.contacts later",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("flags buyer_email when $$...$$ default has an apostrophe before a COMMENT ON string", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$it's empty$$, buyer_email text);",
+      "COMMENT ON TABLE public.contacts IS 'retention: delete from public.contacts after 30 days';",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("counts a real delete inside $$...$$ after a $$...$$ default with an apostrophe", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$customer's note$$, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts() RETURNS void LANGUAGE sql AS $$",
+      "  DELETE FROM public.contacts WHERE created_at < now() - interval '30 days';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("lexes a tagged $fn$ body containing $$ inside without leaking quote state or hiding the delete", () => {
+    const withDelete = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts() RETURNS void LANGUAGE plpgsql AS $fn$",
+      "BEGIN",
+      "  PERFORM $$it's $$ || $1;",
+      "  DELETE FROM public.contacts WHERE created_at < now() - interval '30 days';",
+      "END;",
+      "$fn$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", withDelete)).toHaveLength(0);
+
+    const withoutDelete = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.note_only() RETURNS text LANGUAGE plpgsql AS $fn$",
+      "BEGIN",
+      "  RETURN $$it's $$ || 'retention: delete from public.contacts';",
+      "END;",
+      "$fn$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", withoutDelete)).toHaveLength(1);
+  });
+
+  it("does not treat $1 parameters as dollar-quote openers", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts(id uuid) RETURNS void LANGUAGE sql AS $$",
+      "  DELETE FROM public.contacts WHERE id = $1 AND note <> 'ok' AND id <> $1;",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
 });
 
 describe("rule registration (2026-12-01)", () => {

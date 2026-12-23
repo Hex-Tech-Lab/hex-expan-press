@@ -252,6 +252,12 @@ class MainTests(unittest.TestCase):
                 self.assertIsNone(written)
                 self.assertFalse(os.path.exists(jev_log), "decide() must not be called for invalid rows")
 
+    def test_shared_id_sev_check_matches_summariser_messages(self):
+        self.assertIn("id must be a string", crf.id_sev_problem(dict(ITEM, id=None), 0))
+        self.assertIn("id must be a string", crf.id_sev_problem(dict(ITEM, id=1), 0))
+        self.assertIn("row 0: sev", crf.id_sev_problem(dict(ITEM, sev=1), 0))
+        self.assertIsNone(crf.id_sev_problem(dict(ITEM, sev=None), 0))
+
 
 if __name__ == "__main__":
     unittest.main()

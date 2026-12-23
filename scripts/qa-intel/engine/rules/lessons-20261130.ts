@@ -1,4 +1,4 @@
-import { Node, VariableDeclarationKind } from "ts-morph";
+import { Node, SyntaxKind, VariableDeclarationKind } from "ts-morph";
 import type { SourceFile } from "ts-morph";
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
@@ -75,7 +75,15 @@ export const RegExpCtorUnguardedRule: Rule = {
       // during class evaluation, so the enclosing try still covers them.
       // A callback that runs at once, such as one passed to map, is reported too although the catch does cover it.
       const isDeferredBoundary = (ancestor: Node): boolean => {
-        if (Node.isFunctionLikeDeclaration(ancestor) || Node.isFunctionExpression(ancestor)) return true;
+        if (Node.isFunctionLikeDeclaration(ancestor) || Node.isFunctionExpression(ancestor)) {
+          if (Node.isPropertyNamed(ancestor)) {
+            const name = ancestor.getNameNode();
+            if (name.getKind() === SyntaxKind.ComputedPropertyName && name.getPos() <= node.getPos() && node.getEnd() <= name.getEnd()) {
+              return false;
+            }
+          }
+          return true;
+        }
         if (!Node.isPropertyDeclaration(ancestor) || ancestor.isStatic()) return false;
         const init = ancestor.getInitializer();
         return init !== undefined && init.getPos() <= node.getPos() && node.getEnd() <= init.getEnd();

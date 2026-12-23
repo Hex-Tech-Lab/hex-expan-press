@@ -47,7 +47,20 @@ is_valid_checkout() {
 git_value "git worktree list failed for $TOP" git -C "$TOP" worktree list --porcelain
 WT_LIST="$VALUE"
 FALLBACK_REPO=""
+first_wt=1
 while IFS= read -r wt; do
+  if [ "$first_wt" = 1 ]; then
+    first_wt=0
+    if is_valid_checkout "$wt"; then
+      FALLBACK_REPO="$wt"
+      break
+    fi
+    if is_valid_checkout "$TOP"; then
+      FALLBACK_REPO="$TOP"
+      break
+    fi
+    continue
+  fi
   if is_valid_checkout "$wt"; then
     FALLBACK_REPO="$wt"
     break

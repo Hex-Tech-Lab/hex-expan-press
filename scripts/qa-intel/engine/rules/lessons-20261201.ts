@@ -24,8 +24,8 @@
  * over several lines, or an exit further away is not flagged.
  * The fail-open rule matches the shape of an empty-value check, not its logic: `[ -z "$X" ] || exit 1`
  * counts as a guard although it is inverted.
- * Known gaps of the SQL rule: nested block comments are not fully stripped, and a semicolon inside a
- * string literal splits the statement, which can hide a table.
+ * Known gap of the SQL rule: a semicolon inside a string literal splits the statement, which can
+ * hide a table.
  */
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
@@ -72,9 +72,12 @@ function stripShellComment(line: string): string {
   return line;
 }
 
+const DOLLAR_TAG_OPENER = /\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/y;
+
 /**
- * Lex PostgreSQL text so comments and ordinary single-quoted strings do not disguise each other.
- * Dollar-quoted bodies ($$...$$) are walked transparently so actual function SQL stays visible.
+ * Lex PostgreSQL text so comments, dollar-quoted literals, and ordinary single-quoted strings do not
+ * disguise each other. Dollar-quoted bodies ($$...$$ and $tag$...$tag$) are scanned recursively with
+ * the same options so quote state never leaks out while actual function SQL stays visible.
  */
 function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean }): string {
   const out: string[] = [];
@@ -132,6 +135,24 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       }
       out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
       i = j;
+    } else if (c === "$" && (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
+      DOLLAR_TAG_OPENER.lastIndex = i;
+      const opener = DOLLAR_TAG_OPENER.exec(sql);
+      if (!opener) {
+        out.push(c);
+        i++;
+        continue;
+      }
+      const delim = opener[0];
+      const bodyStart = i + delim.length;
+      const closeIdx = sql.indexOf(delim, bodyStart);
+      if (closeIdx === -1) {
+        out.push(delim, scanSql(sql.slice(bodyStart), opts));
+        i = sql.length;
+      } else {
+        out.push(delim, scanSql(sql.slice(bodyStart, closeIdx), opts), delim);
+        i = closeIdx + delim.length;
+      }
     } else {
       out.push(c);
       i++;

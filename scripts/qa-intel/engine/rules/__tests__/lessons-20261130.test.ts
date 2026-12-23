@@ -116,6 +116,28 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
     expect(run(RegExpCtorUnguardedRule, staticField)).toHaveLength(0);
     expect(run(RegExpCtorUnguardedRule, computedName)).toHaveLength(0);
   });
+
+  test("passes a constructor in a computed method or getter name inside a try block", () => {
+    const computedMethod = `export function m(cfg: { pattern: string }) {
+      try { return class { [new RegExp(cfg.pattern).source]() {} }; } catch { return null; }
+    }`;
+    const computedGetter = `export function m(cfg: { pattern: string }) {
+      try { return class { get [new RegExp(cfg.pattern).source]() { return 1; } }; } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, computedMethod)).toHaveLength(0);
+    expect(run(RegExpCtorUnguardedRule, computedGetter)).toHaveLength(0);
+  });
+
+  test("flags a constructor in a class method body inside a try block", () => {
+    const methodBody = `export function m(cfg: { pattern: string }, name: string) {
+      try { return class { [name]() { return new RegExp(cfg.pattern); } }; } catch { return null; }
+    }`;
+    const nestedComputedInBody = `export function m(cfg: { pattern: string }, name: string) {
+      try { return class { [name]() { return { [new RegExp(cfg.pattern).source]: 1 }; } }; } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, methodBody)).toHaveLength(1);
+    expect(run(RegExpCtorUnguardedRule, nestedComputedInBody)).toHaveLength(1);
+  });
 });
 
 describe("HttpSchemeAcceptRule (PR #130)", () => {

@@ -235,4 +235,37 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(block.status).toBe(1);
     expect(block.stderr).toContain("GUARD-RAN");
   });
+
+  it("with --separate-git-dir, prefers the installer checkout ($TOP) over a linked worktree that may be removed later", () => {
+    const main = join(SCRATCH, "separate-order-main");
+    const meta = join(SCRATCH, "separate-order-meta");
+    const normal = join(SCRATCH, "separate-order-normal");
+    const sparse = join(SCRATCH, "separate-order-sparse");
+    mkdirSync(main, { recursive: true });
+    const init = git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", meta]);
+    expect(init.status, init.stderr).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+
+    expect(git(main, ["worktree", "add", "-q", normal]).status).toBe(0);
+    expect(git(main, ["worktree", "add", "-q", sparse]).status).toBe(0);
+    expect(git(sparse, ["sparse-checkout", "set", "--no-cone", "/*", "!scripts/"]).status).toBe(0);
+    expect(existsSync(join(sparse, "scripts", "commit_guard.py"))).toBe(false);
+
+    const install = installerRun(main, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+
+    const removed = git(main, ["worktree", "remove", "--force", normal]);
+    expect(removed.status, removed.stderr).toBe(0);
+
+    const hook = hookPathOf(main);
+    const pass = hookRun(hook, sparse, testEnv({ GUARD_MODE: "pass" }));
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(pass.stderr).toContain("GUARD-RAN");
+    const block = hookRun(hook, sparse, testEnv({ GUARD_MODE: "block" }));
+    expect(block.status).toBe(1);
+    expect(block.stderr).toContain("GUARD-RAN");
+  });
 });
