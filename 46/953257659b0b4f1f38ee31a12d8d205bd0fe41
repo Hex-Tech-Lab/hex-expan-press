@@ -1,0 +1,57 @@
+AGENTS.md
+  s_39358bebae2990::t_bd6dc4e164f8cd 24-32
+CLAUDE.md
+  s_39358bebae2990::t_3e53179df99c46 12
+docs/adr/README.md
+  s_39358bebae2990::t_84f266885cd079 16,21-22,24-33
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_cc5857a56e83cf 1090,1107-1108
+scripts/__tests__/adr_index.test.ts
+  s_39358bebae2990::t_318f65a61e0b4d 1-67
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_39358bebae2990::t_a7062e122bfb4d 93,207
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_39358bebae2990::t_f0e1491c32fcab 14,81
+web/app/api/billing/checkout/__tests__/rail_pinned_to_label.test.ts
+  s_39358bebae2990::t_061e1b63707649 16,55
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  s_39358bebae2990::t_68cccdcac98630 38
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_9e3b376e82aa46 4,105,213,460,678,833,858,881,911,1047,1083,1131,1226,1434,1533,1721,2127-2134,2351,2368-2369,2571,2584
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  s_39358bebae2990::t_098570cf7d13f4 38,67
+web/app/api/billing/checkout/__tests__/sandbox_origin.test.ts
+  s_39358bebae2990::t_85759639fa414e 15,62
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  s_39358bebae2990::t_2cd5b9596b9a24 20,40
+web/app/api/billing/checkout/__tests__/split_gate.test.ts
+  s_39358bebae2990::t_775a103bda3fd5 1-211
+web/app/api/billing/checkout/__tests__/support/terms_row.ts
+  s_39358bebae2990::t_7e08daa77e07f1 1-74
+web/app/api/billing/checkout/__tests__/unpriced-and-no-rail.test.ts
+  s_39358bebae2990::t_8ec1bcac349ebb 15,50,122,133,143,152,163
+web/app/api/billing/checkout/__tests__/unpriced_checkout.pairwise.test.ts
+  s_39358bebae2990::t_3a12635549ea28 22,114-115
+web/app/api/billing/checkout/consent-carry.ts
+  s_39358bebae2990::t_feaea71b9c6de6 25-48,55,59-65,68-71
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_6f384d107d8425 28-29,481,488-494
+web/app/api/billing/checkout/split-gate.ts
+  s_39358bebae2990::t_b4d1542afd3db2 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46953257659b0b4f1f38ee31a12d8d205bd0fe41",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
