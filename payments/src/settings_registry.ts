@@ -298,6 +298,12 @@ export interface GlobalSettings {
    *  `thanks_path_template` is the thank-you page a checkout returns to ({handle} is replaced with the creator handle).
    *  `house_title_note` is the one-line note on a house title (creators.is_house): published by ExpanPress, no creator split. */
   storefront: {
+    /** The legal seller named on checkout and the buyer legal pages. Change it here when the company name changes, for example to an LLC. */
+    seller_name: string;
+    /** Buyer-facing format name per release-file extension (lowercase, no dot). The file the buyer receives decides which one is shown. */
+    format_labels: Record<string, string>;
+    /** Shown when a product has no release file yet, or its extension has no label. */
+    format_label_default: string;
     b2c_landing_url: string;
     brand_name: string;
     publisher_label: string;
@@ -363,7 +369,7 @@ product_slug: { min_length: number; max_length: number; separator: string };
   delivery: {
     bucket: string;
     link_ttl_days: number;
-    /** Days after purchase in which a buyer gets a full refund for any reason. The checkout page and web/public/books/legal/refund-policy.html state it. */
+    /** Days after purchase in which a buyer gets a full refund for any reason. Checkout reads it, and scripts/sync_legal_settings.ts writes it into the legal pages. */
     refund_window_days: number;
     signed_url_seconds: number;
     short_domain: string;
@@ -702,6 +708,15 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   storefront: {
     b2c_landing_url: "https://expanpress.com/books",
     brand_name: STOREFRONT_BRAND,
+    seller_name: STOREFRONT_BRAND,
+    format_labels: {
+      pdf: "PDF e-book",
+      epub: "EPUB e-book",
+      mp3: "MP3 audiobook",
+      m4b: "M4B audiobook",
+      zip: "Bundle (ZIP file)",
+    },
+    format_label_default: "Digital download",
     publisher_label: STOREFRONT_BRAND,
     thanks_path_template: "/books/{handle}/thanks",
     house_title_note: `House title. Published by ${STOREFRONT_BRAND}. No creator revenue split.`,
@@ -879,7 +894,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     fallbacks: { title: "Product", creator: "the creator" },
     disclaimers: [
       "Educational and informational content only. Nothing in these publications is professional advice of any kind, including financial, legal, medical, or tax advice. See each publication's page for its full disclaimer.",
-      "Digital products: all items are downloadable PDFs; no physical items are shipped.",
+      "Digital products: all items are downloadable files; no physical items are shipped.",
     ],
     // Every disclaimer set (default or stored) must name each of these categories, or the default set is used.
     disclaimer_required_terms: ["financial", "legal", "medical", "tax"],
@@ -1440,6 +1455,29 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   if (raw.brand_name !== undefined && !(typeof raw.brand_name === "string" && raw.brand_name.trim() !== "")) {
     fallbacks.push("brand_name");
   }
+  // Text that goes into static legal HTML and checkout: plain text only, so markup characters are refused.
+  const plainText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 120 && !/[<>&"]/.test(v);
+  let sellerName = defaults.seller_name;
+  if (raw.seller_name !== undefined) {
+    if (plainText(raw.seller_name)) sellerName = raw.seller_name.trim();
+    else fallbacks.push("seller_name");
+  }
+  let formatLabelDefault = defaults.format_label_default;
+  if (raw.format_label_default !== undefined) {
+    if (plainText(raw.format_label_default)) formatLabelDefault = raw.format_label_default.trim();
+    else fallbacks.push("format_label_default");
+  }
+  const formatLabels: Record<string, string> = { ...defaults.format_labels };
+  if (raw.format_labels !== undefined) {
+    if (raw.format_labels && typeof raw.format_labels === "object" && !Array.isArray(raw.format_labels)) {
+      for (const [ext, label] of Object.entries(raw.format_labels as Record<string, unknown>)) {
+        if (/^[a-z0-9]{1,10}$/.test(ext) && plainText(label)) formatLabels[ext] = label.trim();
+        else fallbacks.push(`format_labels.${ext}`);
+      }
+    } else {
+      fallbacks.push("format_labels");
+    }
+  }
   const tplOk =
     typeof raw.thanks_path_template === "string" &&
     raw.thanks_path_template.startsWith("/") &&
@@ -1496,6 +1534,9 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   return {
     b2c_landing_url: b2cLanding,
     brand_name: brandName,
+    seller_name: sellerName,
+    format_labels: formatLabels,
+    format_label_default: formatLabelDefault,
     publisher_label: brandName,
     thanks_path_template: thanksTpl,
     house_title_note: houseNote,
@@ -1984,8 +2025,8 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
   const out = {
     bucket: str("bucket"),
     link_ttl_days: posInt("link_ttl_days", 1, 365),
-    // Fixed at 14: the published refund policy and terms state 14 days, so no override may differ from them.
-    refund_window_days: posInt("refund_window_days", 14, 14),
+    // The buyer legal pages are generated from this value (scripts/sync_legal_settings.ts). 14 is the EU and UK legal minimum.
+    refund_window_days: posInt("refund_window_days", 14, 365),
     signed_url_seconds: posInt("signed_url_seconds", 30, 3600),
     short_domain: str("short_domain"),
     send_kind: str("send_kind"),
@@ -2738,6 +2779,9 @@ export function bookingAllowed(mode: string | null | undefined, switches: Bookin
 export interface PaymentProviderSetting {
   /** The processor's name as a buyer reads it (the merchant-of-record line on checkout). Falls back to the provider key. */
   display_name?: string;
+  /** Who sells to the buyer on this rail. "processor": the provider only takes the payment, and storefront.seller_name is the seller.
+   *  "seller_of_record" (the default when absent): the provider sells to the buyer and decides refunds under its own terms. */
+  seller_role?: "processor" | "seller_of_record";
   route: string;
   signature_header?: string | null;
   signature_scheme?: string;
@@ -2890,6 +2934,8 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     provider_mode: "sandbox",
     // The merchant-of-record line a buyer reads on checkout.
     display_name: "Whop",
+    // Whop's Seller Terms: merchant of record for card rules and settlement only; it must not be presented as the seller.
+    seller_role: "processor",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
@@ -3357,28 +3403,35 @@ export function paymentProviderDisplayName(name: string): string {
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : name;
 }
 
-/**
- * Providers that only process the payment, so ExpanPress is the seller on checkout and the legal pages. Whop's Seller Terms forbid
- * presenting Whop as the seller: it is merchant of record for card rules and settlement only. Every other provider is the seller of record.
- */
-const PAYMENT_PROCESSOR_ONLY: ReadonlySet<string> = new Set(["whop"]);
+/** True when the provider only processes the payment, so storefront.seller_name is the seller (registry seller_role). */
+export function sellerIsUs(provider: string): boolean {
+  const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
+  return (paymentProviderSetting(provider)?.seller_role ?? defaults[provider]?.seller_role) === "processor";
+}
 
 /** The seller line on checkout for the one provider that takes the order. */
 export function checkoutSellerLine(provider: string): string {
   const name = paymentProviderDisplayName(provider);
-  const seller = PAYMENT_PROCESSOR_ONLY.has(provider)
-    ? `Sold by ${STOREFRONT_BRAND}. ${name} processes your payment.`
+  const seller = sellerIsUs(provider)
+    ? `Sold by ${GLOBAL.storefront.seller_name}. ${name} processes your payment.`
     : `Your order is processed by ${name}, which acts as Merchant of Record.`;
   return `${seller} Any sales tax or VAT added to your order is shown before you pay.`;
 }
 
-/** The refund line on checkout. Only a sale by ExpanPress carries our own promise; a seller of record decides its own refunds.
- *  A null provider means none or several usable rails, so the seller is not known yet and the promise stays conditional. */
-export function checkoutRefundLine(provider: string | null, days: number): string {
-  if (provider === null) return `Full refund within ${days} days, for any reason, when ExpanPress is the seller.`;
-  return PAYMENT_PROCESSOR_ONLY.has(provider)
-    ? `Full refund within ${days} days, for any reason.`
-    : "Refund requests follow our Refund Policy and the seller of record's buyer terms.";
+/** The refund line on checkout. A null provider means none or several usable rails, so the seller is not known yet. */
+export function checkoutRefundLine(provider: string | null): string {
+  const offer = `Full refund within ${GLOBAL.delivery.refund_window_days} days, for any reason`;
+  if (provider === null) return `${offer}, subject to the payment provider's rules.`;
+  if (sellerIsUs(provider)) return `${offer}.`;
+  const name = paymentProviderDisplayName(provider);
+  return `${offer}, subject to ${name}'s buyer terms. ${name} has the final say as Merchant of Record.`;
+}
+
+/** The buyer-facing format of a product, from the extension of the release file the buyer receives. */
+export function productFormatLabel(releasePath: string | null | undefined): string {
+  const ext = /\.([a-z0-9]{1,10})$/i.exec(releasePath ?? "")?.[1]?.toLowerCase();
+  const { format_labels, format_label_default } = GLOBAL.storefront;
+  return (ext && Object.hasOwn(format_labels, ext) ? format_labels[ext] : undefined) ?? format_label_default;
 }
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */

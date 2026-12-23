@@ -44,7 +44,7 @@ export default async function B2cLandingPage() {
               Find a book from a creator
             </h1>
             <p className="mt-5 text-sm sm:text-base text-gray-300 leading-relaxed">
-              Pay once for a digital PDF. Checkout is secure and hosted by our payment partners, and your download link is
+              Pay once for a digital book. Checkout is secure and hosted by our payment partners, and your download link is
               emailed after purchase.
             </p>
           </div>

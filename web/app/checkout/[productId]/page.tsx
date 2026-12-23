@@ -19,7 +19,7 @@ import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../../../src/l
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
-import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
@@ -127,6 +127,7 @@ export default async function CheckoutPage({
       { productId, activeRailCount: railsForView.length },
     );
   }
+  const formatLabel = productFormatLabel(p.release_path);
   const sellerLine = activeProvider ? checkoutSellerLine(activeProvider) : null;
   const overlayCfg = paddleOverlayConfig();
   const hasPaddlePrice = typeof p.paddle_price_id === "string" && p.paddle_price_id.trim() !== "";
@@ -206,7 +207,7 @@ export default async function CheckoutPage({
         )}
 
         <p className="text-xs text-gray-600 leading-relaxed">
-          {`PDF. A download link is emailed after purchase and works for ${GLOBAL.delivery.link_ttl_days} days, so save your copy. ${checkoutRefundLine(activeProvider, GLOBAL.delivery.refund_window_days)}`}
+          {`${formatLabel}. A download link is emailed after purchase and works for ${GLOBAL.delivery.link_ttl_days} days, so save your copy. ${checkoutRefundLine(activeProvider)}`}
         </p>
       </main>
 

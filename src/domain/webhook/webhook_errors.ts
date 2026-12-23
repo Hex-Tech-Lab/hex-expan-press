@@ -22,6 +22,9 @@ export class WebhookValidationError extends Error {
    */
   alreadyReported?: boolean;
 
+  /** A verified, settled refund behind this refusal: the route ends the buyer's download link before it answers. */
+  refund?: { saleId: string; refundedCents?: number };
+
   constructor(
     message: string,
     readonly httpStatus = 400

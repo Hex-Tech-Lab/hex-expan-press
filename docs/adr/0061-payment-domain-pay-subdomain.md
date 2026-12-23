@@ -74,10 +74,14 @@ Decision 3 asks for a merchant-of-record line. Whop's Seller Terms (14 July 2026
 3. Refunds: in full within 14 days, for any reason. The founder set 14 days; "any reason" was chosen by the 13-lens council.
 4. Governing law of the buyer Terms: Wyoming, United States, without removing mandatory consumer rights where the buyer lives.
 5. No country restriction. The buyer-country check stays off (founder, 2026-12-23).
-6. The refund promise applies when ExpanPress is the seller. A seller of record, such as Paddle, decides refunds for its own orders, and checkout says so. The 14-day setting is fixed, so checkout cannot differ from the published policy.
+6. The 14-day refund is offered on every order, subject to the rules of the payment provider. A seller of record, such as Paddle, has the final say on its own orders; ExpanPress approves refunds when it is the seller.
 7. Tax: the Whop account is set to "Whop collects and remits", added on top of the price (read by the founder on 23 December 2026).
 
-**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, the online withdrawal function, and legal review of these pages. A refund does not yet end the download link.
+8. Nothing is hard-coded (founder, 2026-12-23). The seller name (`storefront.seller_name`), refund days (`delivery.refund_window_days`) and link days (`delivery.link_ttl_days`) are settings. `scripts/sync_legal_settings.ts` writes them into the legal pages at each web build. Who sells on a rail is the provider's `seller_role`.
+9. The format shown to the buyer comes from the release file: PDF, EPUB, audiobook or bundle (`storefront.format_labels`).
+10. A full refund ends the download link (`payments/src/link_revocation.ts`).
+
+**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, the online withdrawal function, and legal review of these pages.
 
 ## Sources
 

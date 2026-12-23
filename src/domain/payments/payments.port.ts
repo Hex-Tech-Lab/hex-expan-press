@@ -238,6 +238,8 @@ export interface WebhookParseFailure {
   httpStatus?: 400 | 401 | 422 | 500 | 503; // Hint to the controller for what to return
   /** True when the adapter already sent this refusal's Sentry event, so the route records it without reporting it again. */
   reported?: boolean;
+  /** A verified, settled refund the ledger does not apply automatically. The route still ends the buyer's download link. */
+  refund?: { saleId: string; refundedCents?: number };
 }
 
 export type WebhookParseResult = WebhookParseSuccess | WebhookParseFailure;

@@ -492,22 +492,34 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
   });
 
   it("states the format, how long the link works and the refund window before the buyer pays", async () => {
-    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "whop" }) as never);
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ release_path: "release/book.pdf" }, { railProvider: "whop" }) as never);
     expect(renderToStaticMarkup(await render("p1"))).toContain(
-      "PDF. A download link is emailed after purchase and works for 7 days, so save your copy. Full refund within 14 days, for any reason.",
+      "PDF e-book. A download link is emailed after purchase and works for 7 days, so save your copy. Full refund within 14 days, for any reason.",
     );
   });
 
-  it("does not promise our own refund when the payment provider is the seller of record", async () => {
+  it.each([
+    ["release/book.epub", "EPUB e-book"],
+    ["release/book.MP3", "MP3 audiobook"],
+    ["release/set.zip", "Bundle (ZIP file)"],
+    ["release/book.xyz", "Digital download"],
+    [null, "Digital download"],
+  ])("names the format of the file the buyer receives (%s)", async (release_path, label) => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ release_path }, { railProvider: "whop" }) as never);
+    const html = renderToStaticMarkup(await render("p1"));
+    expect(html).toContain(`${label}. A download link is emailed after purchase`);
+    if (release_path) expect(html).not.toContain(release_path);
+  });
+
+  it("offers the refund but leaves the final say to a provider that is Merchant of Record", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "paddle" }) as never);
     const html = renderToStaticMarkup(await render("p1"));
-    expect(html).toContain("Refund requests follow our Refund Policy and the seller of record&#x27;s buyer terms.");
-    expect(html).not.toContain("for any reason");
+    expect(html).toContain("Full refund within 14 days, for any reason, subject to Paddle.com&#x27;s buyer terms. Paddle.com has the final say as Merchant of Record.");
   });
 
   it("keeps the refund promise conditional when several rails are usable and the seller is not known yet", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ paddle_price_id: null }, { railProvider: "paddle", activeRailCount: 2 }) as never);
-    expect(renderToStaticMarkup(await render("p1"))).toContain("Full refund within 14 days, for any reason, when ExpanPress is the seller.");
+    expect(renderToStaticMarkup(await render("p1"))).toContain("Full refund within 14 days, for any reason, subject to the payment provider&#x27;s rules.");
   });
 
   it("with no active rail the page names no merchant of record and no default provider", async () => {

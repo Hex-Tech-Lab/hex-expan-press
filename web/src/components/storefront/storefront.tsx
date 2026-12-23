@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { notFound } from "next/navigation";
 import "server-only";
 import { getSupabaseAdmin } from "../../../../payments/src/supabase_admin";
-import { GLOBAL, isEnabledPaymentProvider } from "../../../../payments/src/settings_registry";
+import { GLOBAL, isEnabledPaymentProvider, productFormatLabel } from "../../../../payments/src/settings_registry";
 import { guidSchema, productSlugSchema } from "../../lib/zod-rules";
 import { resolveProductBookAssets } from "../../lib/book-assets";
 import { isHouseCreator } from "../../lib/house";
@@ -57,6 +57,8 @@ export interface StoreProduct {
   paddle_price_id?: string | null;
   /** Existing DB pointer to books/<id>.json; resolves cover_image, preview_pdf, is_sample without a DB migration. */
   book_registry?: string | null;
+  /** Release file the buyer receives. Server-side only: pages show productFormatLabel() of it, never the path. */
+  release_path?: string | null;
   cover_image?: string | null;
   preview_pdf?: string | null;
   preview_audio_manifest?: string | null;
@@ -239,7 +241,7 @@ export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: stri
   const { data, error } = await supabase
     .from("creators")
     .select(
-      "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, product_rails(provider, weight, checkout_url, active))",
+      "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, release_path, product_rails(provider, weight, checkout_url, active))",
     )
     .eq("handle", handle)
     .maybeSingle();
@@ -259,7 +261,7 @@ export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: stri
 /** The fields /books renders (price, title, link, cover). No heavy detail columns are transferred for the landing. */
 export type LandingProduct = Pick<
   StoreProduct,
-  "id" | "store_product_id" | "slug" | "title" | "price_usd" | "checkout_mode" | "book_registry" | "cover_image" | "is_sample" | "usable_rail_count"
+  "id" | "store_product_id" | "slug" | "title" | "price_usd" | "checkout_mode" | "book_registry" | "release_path" | "cover_image" | "is_sample" | "usable_rail_count"
 >;
 export interface LandingCreator {
   handle: string;
@@ -280,7 +282,7 @@ export const fetchB2cLanding = cache(async function fetchB2cLanding(): Promise<L
   const baseQuery = supabase
     .from("creators")
     .select(
-      "handle, display_name, is_house, products!inner(id, store_product_id, slug, title, price_usd, checkout_mode, book_registry, product_rails(provider, weight, checkout_url, active))",
+      "handle, display_name, is_house, products!inner(id, store_product_id, slug, title, price_usd, checkout_mode, book_registry, release_path, product_rails(provider, weight, checkout_url, active))",
     );
   const filteredQuery =
     modes.length === 1
@@ -313,7 +315,7 @@ export const fetchStoreProduct = cache(async function fetchStoreProduct(
   const { data, error } = await supabase
     .from("creators")
     .select(
-      "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, product_rails(provider, weight, checkout_url, active))",
+      "handle, display_name, platform_handles, bio, photo, is_house, products(id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, inside, book_registry, release_path, product_rails(provider, weight, checkout_url, active))",
     )
     .eq("handle", handle)
     .maybeSingle();
@@ -351,7 +353,7 @@ export const fetchCheckoutProduct = cache(async function fetchCheckoutProduct(
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, paddle_price_id, inside, creators(handle, display_name, is_house)",
+      "id, store_product_id, slug, title, price_usd, currency, working_note, description, disclaimers, checkout_mode, paddle_price_id, inside, release_path, creators(handle, display_name, is_house)",
     )
     .eq("id", productId)
     .maybeSingle();
@@ -484,7 +486,7 @@ export function formatCoverFooterTitle(
   return { baseTitle: stripped || title, sampleBadge: sampleLabel };
 }
 
-/** Book cover card frame: deep-charcoal DIGITAL PDF header strip, middle area showing the book's actual cover
+/** Book cover card frame: deep-charcoal format header strip (the release-file format), middle area showing the book's actual cover
  *  image keeping its true aspect ratio (or typographic fallback), and deep-charcoal footer strip with title,
  *  "(Sample)" where it applies, and the publisher name (storefront.publisher_label). */
 export function BookCover({
@@ -550,7 +552,7 @@ export function BookCard({
   creatorName,
   headingLevel = 2,
 }: {
-  product: Pick<StoreProduct, "slug" | "title" | "price_usd" | "cover_image" | "is_sample" | "usable_rail_count"> & {
+  product: Pick<StoreProduct, "slug" | "title" | "price_usd" | "cover_image" | "is_sample" | "usable_rail_count" | "release_path"> & {
     currency?: string | null;
     checkout_mode?: string | null;
   };
@@ -569,7 +571,7 @@ export function BookCard({
   const productHref = `/books/${creatorHandle}/${slug}`;
   return (
     <article className="glass-card card-shadow rounded-[32px] border-[1.5px] border-[#fff2e4] p-5 sm:p-6 h-full flex flex-col gap-5">
-      <BookCover title={title} coverImage={product.cover_image ?? null} isSample={product.is_sample ?? false} />
+      <BookCover title={title} kicker={productFormatLabel(product.release_path)} coverImage={product.cover_image ?? null} isSample={product.is_sample ?? false} />
       <div className="flex flex-col gap-1.5">
         <Heading className="text-lg sm:text-xl font-bold tracking-tight text-gray-900 leading-snug">
           <Link href={productHref} className="hover:underline underline-offset-4">
