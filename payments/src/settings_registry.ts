@@ -1467,9 +1467,9 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
             : {}),
           ...(typeof e.is_sample === "boolean" ? { is_sample: e.is_sample } : {}),
         };
-        // A recognised field present with the wrong type is dropped above. It is named in the report, not dropped silently.
+        // A recognised field with the wrong type is dropped above and named in the report. null counts as absent.
         for (const field of ["book_registry", "cover_image", "preview_pdf", "preview_audio_manifest", "is_sample"] as const) {
-          if (field in e && !(field in merged[slug])) fallbacks.push(`book_assets.${slug}.${field}`);
+          if (e[field] !== undefined && e[field] !== null && !(field in merged[slug])) fallbacks.push(`book_assets.${slug}.${field}`);
         }
       }
       bookAssets = merged;

@@ -277,6 +277,7 @@ describe("loadGlobalFrom: every section wired in loadGlobal falls back to its de
     expect(out[section]).toEqual(DEFAULT_GLOBAL[section]);
     expect(Object.keys(out[section] as object)).not.toContain("0");
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(REPORTED[section] ?? `section ${section} is not an object`));
+    expect(fallbackReports()).toHaveLength(1);
     vi.restoreAllMocks();
   });
 });
@@ -396,7 +397,8 @@ describe("consent text values: a present value that is not usable text is report
       evidence_path: { user_id_pattern: DEFAULT_GLOBAL.consent.evidence_path.user_id_pattern, envelope_id_pattern: "^x$" },
     });
     expect(fallbackReports()).toHaveLength(1);
-    expect(fallbackReports()[0].message).not.toContain("text_version");
+    expect(fallbackReports()[0].message).toContain("consent.evidence_path.user_id_pattern");
+    expect(fallbackReports()[0].message).not.toMatch(/text_version|envelope_id_pattern/);
   });
 });
 
@@ -426,8 +428,8 @@ describe("consentEvidencePathRules: a present non-object falls back and is repor
     expect(rules.envelopeId.source).toBe("^[a-z]{1,8}$");
   });
 
-  it("an invalid user_id_pattern still throws, so the caller refuses before any upload", async () => {
-    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ consent: { evidence_path: { user_id_pattern: "(" } } }));
+  it.each(["user_id_pattern", "envelope_id_pattern"])("an invalid %s still throws, so the caller refuses before any upload", async (key) => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ consent: { evidence_path: { [key]: "(" } } }));
     vi.resetModules();
     const m = await import("../src/settings_registry");
     expect(() => m.consentEvidencePathRules()).toThrow(SyntaxError);
@@ -505,6 +507,20 @@ describe("storefront.book_assets entries: a recognised field with the wrong type
       }),
     ]);
     expect(fallbackReports()[0].message).toContain("book_assets.duane.is_sample");
+  });
+
+  it("null counts as absent for every field and is not reported", () => {
+    const entry = { book_registry: null, cover_image: null, preview_pdf: null, preview_audio_manifest: null, is_sample: null };
+    const out = loadStorefrontSection({ book_assets: { duane: entry } } as unknown as Record<string, unknown>);
+    expect(out.book_assets.duane).toEqual({ cover_image: null, preview_pdf: null, preview_audio_manifest: null });
+    expect(fallbackReports()).toEqual([]);
+  });
+
+  it.each(["book_registry", "cover_image", "preview_audio_manifest"])("a number in %s is reported", (field) => {
+    const out = loadStorefrontSection({ book_assets: { duane: { [field]: 5 } } } as unknown as Record<string, unknown>);
+    expect(out.book_assets.duane).toEqual({});
+    expect(fallbackReports()).toHaveLength(1);
+    expect(fallbackReports()[0].message).toContain(`book_assets.duane.${field}`);
   });
 
   it("a valid entry is not reported", () => {
