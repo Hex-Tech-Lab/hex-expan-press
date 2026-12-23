@@ -13,10 +13,22 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0057](0057-webhook-idempotency-and-fail-closed.md) | Webhook idempotency and fail-closed financial writes |
 | [0058](0058-zero-trust-esign-evidence-pipeline.md) | Zero-trust e-sign evidence pipeline (DNS-pinned SSRF defense) |
 | [0059](0059-idempotent-ssr-retries.md) | Idempotent-only skew retries in Supabase SSR clients |
-| [0059](0059-idempotent-ssr-retries.md) | Idempotent-only skew retries in Supabase SSR clients |
+| [0060](0060-universal-consent-enforcement.md) | Universal consent enforcement at edge and action boundaries |
 | [0061](0061-payment-domain-pay-subdomain.md) | Dedicated payment domain: pay.expanpress.com, pay-test sandbox origin |
 | [0062](0062-payment-rail-launch-switch.md) | Payment rail launch switch (rails stay defined, enabled by settings) |
 | [0063](0063-r2-sync-freshness-contract.md) | R2 sync freshness and overwrite contract (source-ETag marker, conditional writes) |
 | [0064](0064-remove-immutable-cover-cache.md) | Remove the immutable cover cache rule (reinstatement conditions recorded) |
+| [0065](0065-identifier-rules.md) | One identifier rule for creator handles and product slugs |
+| [0069](0069-webhook-per-provider-endpoint.md) | Webhook identity from the provider's own endpoint and secret |
 | [0078](0078-sandbox-live-separation-by-credential.md) | Sandbox and live separation by provider credential and database |
 | [0102](0102-vercel-deploys-only-main.md) | Vercel deploys only main; previews are made by hand |
+
+## Held in the private register
+
+One number series covers both registers. These records are kept privately; only the number and title appear here.
+
+| ADR | Title |
+|---|---|
+| 0092 | Buyer data retention (amended 2026-12-23) |
+| 0100 | House titles in the launch check |
+| 0101 | How decisions are made and recorded |
