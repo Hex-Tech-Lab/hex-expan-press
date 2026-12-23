@@ -142,15 +142,16 @@ const MinimalWhopEventSchema = z.object({
 
 // The two refund shapes Whop sends: the dated API carries payment_id and Money objects, the legacy one a nested payment and a number.
 const WhopRefundMoneySchema = z.object({ amount: z.string(), currency: z.string().trim().min(1) });
+// Only the status is strict: an unreadable id or amount must not hide which sale was refunded.
 const WhopRefundNoticeSchema = z.object({
   data: z.object({
-    id: z.string().min(1).optional(),
+    id: z.string().min(1).nullish().catch(undefined),
     status: z.string(),
-    payment_id: z.string().min(1).optional(),
-    payment: z.object({ id: z.string().min(1) }).nullish(),
-    currency: z.string().trim().nullish(),
-    amount: z.union([z.number(), WhopRefundMoneySchema]).nullish(),
-    original_amount: WhopRefundMoneySchema.nullish(),
+    payment_id: z.string().min(1).nullish().catch(undefined),
+    payment: z.object({ id: z.string().min(1) }).nullish().catch(undefined),
+    currency: z.string().trim().nullish().catch(undefined),
+    amount: z.union([z.number(), WhopRefundMoneySchema]).nullish().catch(undefined),
+    original_amount: WhopRefundMoneySchema.nullish().catch(undefined),
   }),
 });
 

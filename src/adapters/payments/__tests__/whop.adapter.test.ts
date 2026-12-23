@@ -795,6 +795,8 @@ describe("WhopAdapter", () => {
     ["a negative legacy amount stays absent", { status: "succeeded", payment_id: "pay_m", currency: "usd", amount: -9 }, { saleId: "pay_m" }],
     ["an exponent is not money", { status: "succeeded", payment_id: "pay_n", amount: { amount: "9e2", currency: "usd" } }, { saleId: "pay_n" }],
     ["an amount finer than the stored total stays absent", { status: "succeeded", payment_id: "pay_o", currency: "usd", amount: 8.9996 }, { saleId: "pay_o" }],
+    ["a null payment_id falls back to the nested payment", { id: null, status: "succeeded", payment_id: null, payment: { id: "pay_p" }, currency: "usd", amount: 9 }, { saleId: "pay_p", refunded: { amount: 9, currency: "usd" } }],
+    ["a malformed amount does not hide the sale", { status: "succeeded", payment_id: "pay_q", amount: { amount: "9.00" }, original_amount: "9.00" }, { saleId: "pay_q" }],
     ["an unreadable amount stays absent", { status: "succeeded", payment_id: "pay_g", amount: { amount: "n/a", currency: "usd" } }, { saleId: "pay_g" }],
     ["an amount with no currency stays absent", { status: "succeeded", payment_id: "pay_h", amount: 9 }, { saleId: "pay_h" }],
     ["pending: money not returned yet", { status: "pending", payment_id: "pay_d" }, undefined],
