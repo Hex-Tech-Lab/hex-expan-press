@@ -1,0 +1,23 @@
+src/adapters/storage/__tests__/composite_fallback.test.ts
+  s_39358bebae2990::t_8fb28976a5fe4a 81-103
+src/adapters/storage/__tests__/r2.freshness.test.ts
+  s_39358bebae2990::t_1846419860ca78 284,297-298,327,333,336,354,357
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_bdd0ee141e06f2 4,437-442,495,504,506,508,524-525,555-556,571-572,579,633-635,678
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2bded38bb342d459713e9da8ffa8d34ef1463d63",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
