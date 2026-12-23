@@ -1,0 +1,39 @@
+scripts/__tests__/install_commit_guard.test.ts
+  s_39358bebae2990::t_5a190d61b79bf4 158-165
+scripts/install_commit_guard.sh
+  s_39358bebae2990::t_be7576cbd2727b 39-40
+scripts/lessons/__tests__/test_classify_review_findings.py
+  s_39358bebae2990::t_d99f27ef1050b8 199,206-218
+scripts/lessons/__tests__/test_summarise_classified.py
+  s_39358bebae2990::t_e0c136656e829d 4
+scripts/lessons/__tests__/vectors.test.ts
+  s_39358bebae2990::t_c8042567b7c1c8 51
+scripts/lessons/classify_review_findings.py
+  s_39358bebae2990::t_c2b40a5333a753 116,199-204
+scripts/lessons/summarise_classified.py
+  s_39358bebae2990::t_0316de8ae17de2 5-6,8
+scripts/qa-intel/engine/rules/__tests__/lessons-20261130.test.ts
+  s_39358bebae2990::t_12d8b2736d5757 61-69,76
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201.test.ts
+  s_39358bebae2990::t_9076e2717ecd9d 87-91
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_39358bebae2990::t_956e3852a58983 66-67
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_39358bebae2990::t_32ba4a3a7ead95 46-47,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "302df51a90b553f652bcb7c33486799d870983f6",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
