@@ -121,6 +121,21 @@ function faultFallback(file: string, why: string): void {
   });
 }
 
+/** A section that is present but not a JSON object (a string, number, boolean or array) falls back to its defaults and is
+ *  reported as an error (faultFallback). An absent section (undefined or null) falls back silently, as before. */
+function sectionFallback<T>(name: string, raw: unknown, defaults: T): T {
+  if (raw !== undefined && raw !== null) faultFallback("global.json", `section ${name} is not an object`);
+  return defaults;
+}
+
+/** A top-level section merged over its defaults. A present non-object value is reported and merges nothing; an absent
+ *  section merges nothing and is silent. */
+export function sectionOverlay(name: string, raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : sectionFallback(name, raw, {} as Record<string, unknown>);
+}
+
 /** Paddle.js overlay checkout on pay.expanpress.com (the buyer email step opens it). The two *_env fields are the NAMES of
  *  environment variables, never values. The client token and the environment are read on the server with these names, because
  *  a NEXT_PUBLIC_* value is only inlined into the client bundle when it is referenced by its literal name. */
@@ -1087,13 +1102,7 @@ export const SUPPORTED_ISO_4217: ReadonlySet<string> = new Set([
 /** Not reported here: every caller pushes a refused value into its section's fallbacks, and faultFallback reports that once, so
  *  one malformed value is one Sentry event (cubic P2, PR 175). */
 function isHttpsUrl(value: unknown): value is string {
-  if (typeof value !== "string" || !value.startsWith("https://")) return false;
-  try {
-    new URL(value);
-    return true;
-  } catch {
-    return false;
-  }
+  return typeof value === "string" && value.startsWith("https://") && URL.canParse(value);
 }
 
 /** paddle.overlay: each value is checked against its own shape. An invalid value falls back to its default and is reported. */
@@ -1107,7 +1116,7 @@ function hasOwn(raw: unknown, key: string): boolean {
 
 function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: string[]): PaddleOverlaySettings {
   const defaults = DEFAULT_GLOBAL.payments.paddle.overlay;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("paddle.overlay", raw, defaults);
   const pick = <K extends keyof PaddleOverlaySettings>(key: K, valid: (v: unknown) => boolean): PaddleOverlaySettings[K] => {
     if (!hasOwn(raw, key)) return defaults[key];
     const candidate = raw[key];
@@ -1129,10 +1138,11 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
 
 export function loadPaymentsSection(raw: Record<string, unknown> | undefined): GlobalSettings["payments"] {
   const defaults = DEFAULT_GLOBAL.payments;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("payments", raw, defaults);
   const p = raw as Partial<GlobalSettings["payments"]> & Record<string, unknown>;
-  const paddle = (p.paddle ?? {}) as Partial<GlobalSettings["payments"]["paddle"]>;
-  const apiBase = (paddle.api_base ?? {}) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
+  // Nested objects get the same guard as the top-level sections: absent stays silent, a present non-object is reported.
+  const paddle = sectionOverlay("paddle", p.paddle) as Partial<GlobalSettings["payments"]["paddle"]>;
+  const apiBase = sectionOverlay("paddle.api_base", paddle.api_base) as Partial<GlobalSettings["payments"]["paddle"]["api_base"]>;
   const fallbacks: string[] = [];
   // Warn ONLY for keys explicitly present and invalid; omitted keys default silently.
   const num = (key: keyof typeof PAYMENTS_LIMITS): number => {
@@ -1353,7 +1363,7 @@ function loadStorefrontProductLayout(
  *  asset paths, and product_layout; falls back per key on invalid input. publisher_label is derived from brand_name (one source). */
 export function loadStorefrontSection(raw: Record<string, unknown> | undefined): GlobalSettings["storefront"] {
   const defaults = DEFAULT_GLOBAL.storefront;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("storefront", raw, defaults);
   const fallbacks: string[] = [];
   const strField = (
     key:
@@ -1467,6 +1477,10 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
             : {}),
           ...(typeof e.is_sample === "boolean" ? { is_sample: e.is_sample } : {}),
         };
+        // A recognised field with the wrong type is dropped above and named in the report. null counts as absent.
+        for (const field of ["book_registry", "cover_image", "preview_pdf", "preview_audio_manifest", "is_sample"] as const) {
+          if (e[field] !== undefined && e[field] !== null && !(field in merged[slug])) fallbacks.push(`book_assets.${slug}.${field}`);
+        }
       }
       bookAssets = merged;
     } else {
@@ -1511,6 +1525,9 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
  *  text and names every required category; otherwise the default set wins, with a warning. */
 export function loadLandingSection(raw: Record<string, unknown> | undefined): GlobalSettings["landing"] {
   const defaults = DEFAULT_GLOBAL.landing;
+  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+    return sectionFallback("landing", raw, defaults);
+  }
   const required = defaults.disclaimer_required_terms;
   const candidate = raw?.disclaimers;
   const hasStrings =
@@ -1524,8 +1541,15 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
   if (candidate !== undefined && !usable) {
     faultFallback("global.json", `landing.disclaimers must be non-empty text naming every required category (${required.join(", ")})`);
   }
+  // fallbacks is replaced wholesale when it is an object (no reader merges it). A string, number or array is not an object: it is
+  // reported (sectionFallback) and the default object is used. An absent or null value falls back silently.
+  const rawFallbacks = raw?.fallbacks;
+  const landingFallbacks =
+    rawFallbacks !== null && typeof rawFallbacks === "object" && !Array.isArray(rawFallbacks)
+      ? (rawFallbacks as GlobalSettings["landing"]["fallbacks"])
+      : sectionFallback("landing.fallbacks", rawFallbacks, defaults.fallbacks);
   return {
-    fallbacks: (raw?.fallbacks as GlobalSettings["landing"]["fallbacks"] | undefined) ?? defaults.fallbacks,
+    fallbacks: landingFallbacks,
     disclaimers: usable ? (candidate as string[]) : defaults.disclaimers,
     disclaimer_required_terms: required,
   };
@@ -1534,7 +1558,7 @@ export function loadLandingSection(raw: Record<string, unknown> | undefined): Gl
 /** branding: validates version, theme_mode, font_family, logo URLs, hex colours, and button radius. */
 export function loadBrandingSection(raw: Record<string, unknown> | undefined): BrandCheckoutSettings {
   const defaults = DEFAULT_GLOBAL.branding;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("branding", raw, defaults);
   const fallbacks: string[] = [];
   const str = (value: unknown, fallback: string, key: string): string => {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1547,9 +1571,7 @@ export function loadBrandingSection(raw: Record<string, unknown> | undefined): B
     return fallback;
   };
   const isHex = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim());
-  const rawColors = (raw.colors && typeof raw.colors === "object" && !Array.isArray(raw.colors)
-    ? raw.colors
-    : {}) as Record<string, unknown>;
+  const rawColors = sectionOverlay("branding.colors", raw.colors);
   const hex = (key: keyof BrandCheckoutSettings["colors"]): string => {
     const candidate = rawColors[key];
     if (isHex(candidate)) return candidate.trim();
@@ -1640,8 +1662,13 @@ export function loadEndpointsSection(raw: unknown): GlobalSettings["endpoints"] 
 }
 
 function loadGlobal(): GlobalSettings {
-  const raw = readRegistryFile("global.json");
-  if (!raw) {
+  return loadGlobalFrom(readRegistryFile("global.json"));
+}
+
+/** Builds the settings from an already-parsed global.json (or undefined). Exported so the section wiring is testable
+ *  without a file on disk; loadGlobal is the only production caller. */
+export function loadGlobalFrom(raw: unknown): GlobalSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     // A missing global.json is a warning outside production and an error in production (missingSettingsLevel). An invalid file is
     // reported as an error by readRegistryResult first (file_not_object or file_unreadable); this branch then reports the fallback
     // under file_missing. Env overrides (ADMIN_USER_IDS) must still apply.
@@ -1662,24 +1689,24 @@ function loadGlobal(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL,
     ...g,
-    paths: { ...DEFAULT_GLOBAL.paths, ...(g.paths ?? {}) },
+    paths: { ...DEFAULT_GLOBAL.paths, ...sectionOverlay("paths", g.paths) },
     endpoints: loadEndpointsSection(g.endpoints),
-    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...(g.tool_paths ?? {}) },
-    server: { ...DEFAULT_GLOBAL.server, ...(g.server ?? {}) },
-    defaults: { ...DEFAULT_GLOBAL.defaults, ...(g.defaults ?? {}) },
+    tool_paths: { ...DEFAULT_GLOBAL.tool_paths, ...sectionOverlay("tool_paths", g.tool_paths) },
+    server: { ...DEFAULT_GLOBAL.server, ...sectionOverlay("server", g.server) },
+    defaults: { ...DEFAULT_GLOBAL.defaults, ...sectionOverlay("defaults", g.defaults) },
     payments,
     delivery: loadDeliverySection(g.delivery as Record<string, unknown> | undefined, payments.sandbox_database_ref),
     landing: loadLandingSection(g.landing as Record<string, unknown> | undefined),
     storefront: loadStorefrontSection(g.storefront as Record<string, unknown> | undefined),
     book_preview: loadBookPreviewSection(g.book_preview as Record<string, unknown> | undefined),
-    handles: { ...DEFAULT_GLOBAL.handles, ...(g.handles ?? {}) },
-    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...(g.product_slug ?? {}) },
+    handles: { ...DEFAULT_GLOBAL.handles, ...sectionOverlay("handles", g.handles) },
+    product_slug: { ...DEFAULT_GLOBAL.product_slug, ...sectionOverlay("product_slug", g.product_slug) },
     email_address: loadEmailAddressSection(g.email_address as Record<string, unknown> | undefined),
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
     branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
-    portal: { ...DEFAULT_GLOBAL.portal, ...(g.portal ?? {}) },
+    portal: { ...DEFAULT_GLOBAL.portal, ...sectionOverlay("portal", g.portal) },
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
-    consent: { ...DEFAULT_GLOBAL.consent, ...(g.consent ?? {}) },
+    consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
@@ -1713,7 +1740,7 @@ export const CONSENT_EVIDENCE_SEGMENT_CONTRACT = {
  *  to its default (with a warning) instead of disabling the watch. */
 export function loadUsageWatchSection(raw: Record<string, unknown> | undefined): UsageWatchSettings {
   const defaults = DEFAULT_GLOBAL.usage_watch;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("usage_watch", raw, defaults);
   const fallbacks: string[] = [];
   const pick = (candidate: unknown, fallback: number, key: string, ok: (value: number) => boolean): number => {
     if (typeof candidate === "number" && Number.isFinite(candidate) && ok(candidate)) return candidate;
@@ -1721,12 +1748,11 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
     return fallback;
   };
   const positive = (value: number): boolean => value > 0;
-  const sub = (name: "vercel" | "supabase" | "upstash"): Record<string, unknown> =>
-    (raw[name] && typeof raw[name] === "object" ? raw[name] : {}) as Record<string, unknown>;
+  const sub = (name: "vercel" | "supabase" | "upstash"): Record<string, unknown> => sectionOverlay(`usage_watch.${name}`, raw[name]);
   const v = sub("vercel");
   const s = sub("supabase");
   const u = sub("upstash");
-  const endpoints = (raw.endpoints && typeof raw.endpoints === "object" ? raw.endpoints : {}) as Record<string, unknown>;
+  const endpoints = sectionOverlay("usage_watch.endpoints", raw.endpoints);
   const str = (candidate: unknown, fallback: string, key: string): string => {
     if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
     if (candidate !== undefined) fallbacks.push(key);
@@ -1781,6 +1807,38 @@ export function loadUsageWatchSection(raw: Record<string, unknown> | undefined):
   return out;
 }
 
+/** consent: merged over its defaults. evidence_path is nested, so it gets the same guard as the top-level sections: a present
+ *  non-object is reported and the default object is kept, and a partial object merges over the default keys. A present value that
+ *  is not usable text is reported and falls back; null counts as absent. */
+export function loadConsentSection(raw: unknown): GlobalSettings["consent"] {
+  const defaults = DEFAULT_GLOBAL.consent;
+  const consent = sectionOverlay("consent", raw);
+  const evidence = sectionOverlay("consent.evidence_path", consent.evidence_path);
+  const refused: string[] = [];
+  const text = (name: string, value: unknown, fallback: string): string => {
+    if (typeof value === "string" && value.trim().length > 0) return value;
+    if (value !== undefined && value !== null) refused.push(name);
+    return fallback;
+  };
+  const out = {
+    ...defaults,
+    ...consent,
+    text_version: text("consent.text_version", consent.text_version, defaults.text_version),
+    evidence_path: {
+      ...defaults.evidence_path,
+      ...evidence,
+      user_id_pattern: text("consent.evidence_path.user_id_pattern", evidence.user_id_pattern, defaults.evidence_path.user_id_pattern),
+      envelope_id_pattern: text(
+        "consent.evidence_path.envelope_id_pattern",
+        evidence.envelope_id_pattern,
+        defaults.evidence_path.envelope_id_pattern,
+      ),
+    },
+  };
+  if (refused.length > 0) faultFallback("global.json", `${refused.join(", ")} must be non-empty text`);
+  return out;
+}
+
 export function consentTextVersion(): string {
   const v = GLOBAL.consent?.text_version;
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : DEFAULT_GLOBAL.consent.text_version;
@@ -1808,7 +1866,8 @@ export const PORTAL_JWT_SKEW_LIMITS = { min: 250, max: 500 } as const;
  *  ADMIN_USER_IDS (comma-separated), ADMIN_AUDIT_LOG_PAGE_SIZE. */
 export function loadAdminSection(raw: Record<string, unknown> | undefined): GlobalSettings["admin"] {
   const defaults = DEFAULT_GLOBAL.admin;
-  const r = (raw ?? {}) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
+  // A scalar admin section is reported and read as empty, so the env overrides below still apply (env wins over the file).
+  const r = sectionOverlay("admin", raw) as Partial<GlobalSettings["admin"]> & Record<string, unknown>;
   // Each refused value is reported against its real source: the env var that set it, or global.json (cubic P3, PR 175).
   const fallbacks: string[] = [];
   const envFallbacks: string[] = [];
@@ -1858,8 +1917,12 @@ export function jwtSkewRetryDelayMs(): number {
 
 export function loadDeliverySection(raw: Record<string, unknown> | undefined, sandboxRegistryRef = ""): GlobalSettings["delivery"] {
   const defaults = DEFAULT_GLOBAL.delivery;
-  // No delivery section (no global.json on a deployment): the env override and the sandbox check still apply (audit H7).
-  if (!raw) return { ...defaults, download_origin: deliveryOriginFor(defaults.download_origin, defaults.download_origin, sandboxRegistryRef) };
+  // No usable delivery section (no global.json on a deployment, or a malformed one): the env override and the sandbox check still
+  // apply (audit H7).
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    const fallback = sectionFallback("delivery", raw, defaults);
+    return { ...fallback, download_origin: deliveryOriginFor(fallback.download_origin, defaults.download_origin, sandboxRegistryRef) };
+  }
   const record = raw as Partial<GlobalSettings["delivery"]> & Record<string, unknown>;
   const fallbacks: string[] = [];
   const str = (
@@ -1941,9 +2004,9 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
 }
 
 /** email_address: shallow merge, but typo_domains must be a non-empty list of hostnames (else the default, with a warning). */
-function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
+export function loadEmailAddressSection(raw: Record<string, unknown> | undefined): GlobalSettings["email_address"] {
   const base = DEFAULT_GLOBAL.email_address;
-  if (!raw) return base;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("email_address", raw, base);
   const domains = raw.typo_domains;
   const valid =
     Array.isArray(domains) &&
@@ -1957,7 +2020,7 @@ function loadEmailAddressSection(raw: Record<string, unknown> | undefined): Glob
  *  `.includes` a substring match; a number would throw inside sendEmail's error path). */
 export function loadEmailSection(raw: Record<string, unknown> | undefined): GlobalSettings["email"] {
   const defaults = DEFAULT_GLOBAL.email;
-  const rawEmail = raw ?? {};
+  const rawEmail = sectionOverlay("email", raw);
   const merged = { ...defaults, ...rawEmail } as GlobalSettings["email"];
   const isAddr = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.includes("@");
   for (const roleKey of ["support", "billing", "privacy", "legal"] as const) {
@@ -2086,7 +2149,7 @@ function isSafeBooksPrefix(prefixValue: unknown): prefixValue is string {
 
 export function loadBookPreviewSection(raw: Record<string, unknown> | undefined): BookPreviewSettings {
   const defaults = DEFAULT_GLOBAL.book_preview;
-  if (!raw) return defaults;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return sectionFallback("book_preview", raw, defaults);
   const fallbacks: string[] = [];
   const intField = (
     key:
@@ -3381,6 +3444,8 @@ function loadDataProviders(): Record<string, DataProviderSetting> {
     if (data && typeof data === "object" && !Array.isArray(data)) {
       return data as Record<string, DataProviderSetting>;
     }
+    // A present non-object is reported and the inline providers are used. An absent or null data section is silent.
+    if (data !== undefined && data !== null) faultFallback("providers.json", "section data is not an object");
   }
   return DEFAULT_DATA_PROVIDERS;
 }
