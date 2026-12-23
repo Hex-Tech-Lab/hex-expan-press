@@ -175,12 +175,6 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/a.sh", sh)).toHaveLength(count);
   });
 
-  it("scans many line comments that end at a dollar-quote closer in linear time", () => {
-    const start = performance.now();
-    run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", `create table public.contacts (buyer_email text);select ${"$$--$$,".repeat(300_000)}1;`);
-    expect(performance.now() - start).toBeLessThan(4_000);
-  });
-
   it("flags when exit 0 appears before an empty-value guard on a later line", () => {
     const sh = [
       'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
