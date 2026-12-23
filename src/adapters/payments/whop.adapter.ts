@@ -157,7 +157,8 @@ const WhopRefundNoticeSchema = z.object({
 
 /** An amount without a currency, below zero, or finer than the thousandths the sale total is stored in, is absent. */
 function refundMoney(value: number | null | undefined, currency: string | null | undefined): { amount: number; currency: string } | undefined {
-  return value !== null && value !== undefined && currency && /^\d+(\.\d{1,3})?$/.test(String(value)) ? { amount: value, currency } : undefined;
+  const amount = parseStrictDecimalNumber(String(value), 3);
+  return amount !== undefined && currency ? { amount, currency } : undefined;
 }
 
 /** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
