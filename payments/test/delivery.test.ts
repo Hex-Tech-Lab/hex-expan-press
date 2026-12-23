@@ -28,6 +28,7 @@ function fakes(over: Partial<DeliveryDeps> & { product?: unknown; inserted?: boo
       recordLinkIssued,
       releaseLinkIssued,
       linkStillIssued: vi.fn(async () => true),
+      saleRefunded: async () => false,
       deliveryConfirmed: vi.fn(async () => over.confirmed ?? false),
       confirmDelivery: vi.fn(async () => undefined),
       claimDeliverySend: vi.fn(async ({ provider, saleId, sendKind, fence }) => {

@@ -12,6 +12,8 @@ const fakeSb = {
   })),
   storage: { from: vi.fn(() => ({ createSignedUrl: createSignedUrlMock })) },
 };
+const saleIsRefunded = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
+vi.mock("../../../../../../payments/src/refund_mark", () => ({ saleIsRefunded, markSaleRefunded: vi.fn() }));
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => fakeSb) }));
 
 const TOKEN = "A".repeat(43);
@@ -41,5 +43,12 @@ describe("HEAD /books/d/[token] (non-logging)", () => {
     maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", expires_at: new Date(Date.now() - 1000).toISOString() }, error: null });
     expect((await call(TOKEN)).status).toBe(410);
     expect(insertMock).not.toHaveBeenCalled();
+  });
+  it("410 for a refunded sale, and 500 when the refund lookup fails", async () => {
+    maybeSingleMock.mockResolvedValue({ data: { sale_id: "s", product_id: "p", expires_at: new Date(Date.now() + 3600e3).toISOString() }, error: null });
+    saleIsRefunded.mockResolvedValueOnce(true);
+    expect((await call(TOKEN)).status).toBe(410);
+    saleIsRefunded.mockRejectedValueOnce(new Error("down"));
+    expect((await call(TOKEN)).status).toBe(500);
   });
 });

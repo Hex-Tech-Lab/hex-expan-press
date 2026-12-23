@@ -5,7 +5,8 @@ import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
-import { buyerRead, withBuyerDeadline } from "../../../../src/lib/buyer-read";
+import { saleIsRefunded } from "../../../../../payments/src/refund_mark";
+import { buyerRead, buyerReadSignal, withBuyerDeadline } from "../../../../src/lib/buyer-read";
 import { takeReportSlot } from "../../../../src/lib/download-faults";
 
 export const runtime = "nodejs";
@@ -155,6 +156,8 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
   if (new Date(link.expires_at as string).getTime() <= Date.now()) {
     return expiredDownload(request);
   }
+  // A link issued around the time of a refund may not have been expired. A lookup fault throws, so nothing is served (failDownload).
+  if (await saleIsRefunded(sb, link.sale_id as string, buyerReadSignal())) return expiredDownload(request);
 
   const { data: product, error: prodErr } = await buyerRead(
     sb.from("products").select("release_path").eq("id", link.product_id as string),
@@ -215,5 +218,11 @@ export async function HEAD(_request: NextRequest, ctx: { params: Promise<{ token
   if (!link) return bare(404);
   if (!link.expires_at) return bare(500);
   if (new Date(link.expires_at as string).getTime() <= Date.now()) return bare(410);
-  return bare(200);
+  try {
+    return bare((await saleIsRefunded(sb, link.sale_id as string, buyerReadSignal())) ? 410 : 200);
+  } catch (err) {
+    // Logged, not sent to Sentry: scanners send HEAD probes, and a failed probe costs no buyer a download. GET reports it.
+    console.error(`[${DOWNLOAD_AREA}] HEAD refund lookup failed: ${err instanceof Error ? err.message : "non-Error"}`);
+    return bare(500);
+  }
 }

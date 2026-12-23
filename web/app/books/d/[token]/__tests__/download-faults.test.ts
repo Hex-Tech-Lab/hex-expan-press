@@ -5,6 +5,8 @@ import { NextRequest } from "next/server";
 // read a buyer waits on carries a deadline.
 
 const reportMock = vi.fn();
+const saleIsRefunded = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
+vi.mock("../../../../../../payments/src/refund_mark", () => ({ saleIsRefunded, markSaleRefunded: vi.fn() }));
 vi.mock("../../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: (...a: unknown[]) => reportMock(...a) }));
 
 let admin: unknown = null;
@@ -190,5 +192,25 @@ describe("download route faults (audit H4)", () => {
     expect(res.status).toBe(500);
     expect(signals).toHaveLength(2);
     expect(reportMock.mock.calls[0][1]).toMatchObject({ tags: { path: "release_file_missing" }, extra: { sale_id: "sale_1" } });
+  });
+
+  const liveLink = () => chain({ data: { sale_id: "s1", product_id: "p1", expires_at: new Date(Date.now() + 3600e3).toISOString(), release_path: "r.pdf" }, error: null }, []);
+
+  it("a refunded sale gets 410 Gone on a link that has not expired: nothing is signed", async () => {
+    admin = { from: liveLink };
+    saleIsRefunded.mockResolvedValueOnce(true);
+    const res = await GET(req(), ctx);
+    expect(res.status).toBe(410);
+    expect(await res.text()).toContain("switched off after a full refund");
+    expect(signMock).not.toHaveBeenCalled();
+    expect(saleIsRefunded).toHaveBeenLastCalledWith(admin, "s1", expect.any(AbortSignal));
+  });
+
+  it("a failed refund lookup serves nothing and is reported", async () => {
+    admin = { from: liveLink };
+    saleIsRefunded.mockRejectedValueOnce(new Error("refund mark: lookup failed: down"));
+    expect((await GET(req(), ctx)).status).toBe(500);
+    expect(signMock).not.toHaveBeenCalled();
+    expect(reportMock).toHaveBeenCalledTimes(1);
   });
 });
