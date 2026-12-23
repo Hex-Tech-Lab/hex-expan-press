@@ -119,8 +119,9 @@ function isOptInConjunct(node: Node): boolean {
       COMPARISON_OPS.includes(c.getOperatorToken().getText()) &&
       [c.getLeft(), c.getRight()].some(
         (side) =>
-          (Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
-          side.getLiteralText() === "true",
+          Node.isTrueLiteral(side) ||
+          ((Node.isStringLiteral(side) || Node.isNoSubstitutionTemplateLiteral(side)) &&
+            side.getLiteralText() === "true"),
       )
     );
   });

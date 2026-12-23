@@ -7,7 +7,7 @@ import {
 } from "../lessons-20261201";
 
 const run = (rule: { check: (ctx: never) => unknown[] }, filePath: string, text: string) =>
-  rule.check({ filePath, ast: { getText: () => text } } as never) as Array<{ title: string }>;
+  rule.check({ filePath, ast: { getText: () => text } } as never) as Array<{ title: string; why: string }>;
 
 describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
   it("flags a suppressed git lookup followed by exit 0", () => {
@@ -69,6 +69,33 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
       '[ "$FOO" = a ] || exit 0',
     ].join("\n");
     expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(1);
+  });
+
+  it("recognises a guard on a local-declared lookup", () => {
+    const sh = [
+      'local RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      'if [ -z "$RUNTIME_COMMON" ]; then echo "blocking" >&2; exit 1; fi',
+      "[ \"$RUNTIME_COMMON\" = '/x' ] || exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
+  });
+
+  it("recognises a guard on an export-declared lookup", () => {
+    const sh = [
+      'export RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      'if [ -z "$RUNTIME_COMMON" ]; then echo "blocking" >&2; exit 1; fi',
+      "[ \"$RUNTIME_COMMON\" = '/x' ] || exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
+  });
+
+  it("recognises a guard whose exit code has two or more digits", () => {
+    const sh = [
+      'RUNTIME_COMMON="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"',
+      'if [ -z "$RUNTIME_COMMON" ]; then echo "blocking" >&2; exit 10; fi',
+      "[ \"$RUNTIME_COMMON\" = '/x' ] || exit 0",
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
   });
 });
 
@@ -196,6 +223,68 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
       "$$;",
     ].join("\n");
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("does not let a delete from another table in the same schema clear a table in a different schema", () => {
+    // private.contacts holds the email. The delete targets private.other, so it does not clear private.contacts.
+    // The old pattern read the schema name "private" as the table, and any private.* delete cleared it.
+    const sql = [
+      "create table private.contacts (id uuid primary key, buyer_email text);",
+      "create function public.purge_private() returns void language sql as $$",
+      "  delete from private.other where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    const f = run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql);
+    expect(f).toHaveLength(1);
+    expect(f[0].why).toContain("private.contacts");
+  });
+
+  it("clears a schema-qualified table when the delete names the same schema and table", () => {
+    const sql = [
+      "create table private.contacts (id uuid primary key, buyer_email text);",
+      "create function public.purge_private() returns void language sql as $$",
+      "  delete from private.contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("does not clear private.contacts with a delete from public.contacts (same name, other schema)", () => {
+    const sql = [
+      "create table private.contacts (id uuid primary key, buyer_email text);",
+      "create function public.purge_contacts() returns void language sql as $$",
+      "  delete from public.contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("treats a table with no schema as public, so it is cleared by delete from public.<table>", () => {
+    const sql = [
+      "create table sale_contacts (id uuid primary key, buyer_email text);",
+      "create function public.purge_sale() returns void language sql as $$",
+      "  delete from public.sale_contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("matches quoted identifiers, keeping their case, and folds unquoted ones to lower case", () => {
+    // Quoted "Contacts" is case-sensitive: delete from unquoted contacts names a different table.
+    const quoted = [
+      'create table public."Contacts" (id uuid primary key, buyer_email text);',
+      "create function public.purge_c() returns void language sql as $$",
+      '  delete from public."Contacts" where created_at < now() - interval \'3 years\';',
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", quoted)).toHaveLength(0);
+    const folded = [
+      'create table public."Contacts" (id uuid primary key, buyer_email text);',
+      "create function public.purge_c() returns void language sql as $$",
+      "  delete from public.contacts where created_at < now() - interval '3 years';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", folded)).toHaveLength(1);
   });
 
   it("fails closed when an email column is present but no table can be identified", () => {

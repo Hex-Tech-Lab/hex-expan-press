@@ -52,11 +52,12 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       // A lookup whose captured variable is checked for empty and exits nonzero is guarded:
       // the empty value cannot reach the exit 0. Only an unguarded lookup fails open.
       // The variable must match as a whole name ($FOO or ${FOO}), so $FOO_BAR does not count.
-      const assigned = /^\s*\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
+      // The assignment may carry a declaration keyword: `local X=`, `export X=`, `declare X=`, `readonly X=`.
+      const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
       const reference = assigned === undefined ? undefined : new RegExp(`\\$\\{?${assigned}\\}?(?!\\w)`);
       const guarded =
         reference !== undefined &&
-        following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\b/.test(l));
+        following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
       // `|| exit 0` on the lookup's own line fails open just as a following exit 0 does.
       if (!guarded && [line, ...following].some((l) => /\bexit\s+0\b/.test(l))) {
         findings.push({
@@ -120,22 +121,56 @@ export const CommonDirParentAsCheckoutRule: Rule = {
 
 const EMAIL_COLUMN = /\b(buyer_email|email)\s+(text|citext|varchar)\b/i;
 
+/** One SQL identifier: a double-quoted name (case kept) or a bare word. */
+const IDENT = String.raw`(?:"[^"]+"|\w+)`;
+/** A name with an optional schema: `schema.table` or `table`. */
+const QUALIFIED = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`;
+const CREATE_TABLE = new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?${QUALIFIED}`, "i");
+const ALTER_TABLE = new RegExp(String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${QUALIFIED}`, "i");
+const DELETE_FROM = new RegExp(String.raw`\bdelete\s+from\s+(?:only\s+)?${QUALIFIED}`, "gi");
+const NAME_PARTS = new RegExp(String.raw`^(?:(${IDENT})\s*\.\s*)?(${IDENT})$`);
+
+/** Unquoted identifiers fold to lower case, as PostgreSQL does. Quoted ones keep their case. */
+function unquote(identifier: string): string {
+  return identifier.startsWith('"') ? identifier.slice(1, -1) : identifier.toLowerCase();
+}
+
 /**
- * The tables that hold an email column. Each statement (split on `;`) is read once: a
- * CREATE TABLE or ALTER TABLE statement that declares an email column names its table.
- * A column inside a function signature (RETURNS TABLE, parameters) names no table and is
- * not returned here; the caller then fails closed if no table is found at all.
+ * The key `schema.table` for a (possibly schema-qualified, possibly quoted) name. A name with
+ * no schema belongs to public. Returns undefined when the text is not a plain name.
+ */
+function tableKey(qualified: string): string | undefined {
+  const parts = NAME_PARTS.exec(qualified.trim());
+  if (!parts) return undefined;
+  const schema = parts[1] === undefined ? "public" : unquote(parts[1]);
+  return `${schema}.${unquote(parts[2])}`;
+}
+
+/**
+ * The tables that hold an email column, as `schema.table` keys. Each statement (split on `;`)
+ * is read once: a CREATE TABLE or ALTER TABLE statement that declares an email column names
+ * its table. A column inside a function signature (RETURNS TABLE, parameters) names no table
+ * and is not returned here; the caller then fails closed if no table is found at all.
  */
 function emailTables(code: string): string[] {
   const tables = new Set<string>();
   for (const statement of code.split(";")) {
     if (!EMAIL_COLUMN.test(statement)) continue;
-    const name =
-      /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/i.exec(statement)?.[1] ??
-      /\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:public\.)?(\w+)/i.exec(statement)?.[1];
-    if (name) tables.add(name.toLowerCase());
+    const named = CREATE_TABLE.exec(statement)?.[1] ?? ALTER_TABLE.exec(statement)?.[1];
+    const key = named === undefined ? undefined : tableKey(named);
+    if (key !== undefined) tables.add(key);
   }
   return [...tables];
+}
+
+/** The `schema.table` keys that some DELETE FROM in the migration names. */
+function deleteTargets(code: string): Set<string> {
+  const targets = new Set<string>();
+  for (const match of code.matchAll(DELETE_FROM)) {
+    const key = tableKey(match[1]);
+    if (key !== undefined) targets.add(key);
+  }
+  return targets;
 }
 
 function piiFinding(file: string, detail: string): Finding {
@@ -172,11 +207,9 @@ export const PiiColumnWithoutRetentionRule: Rule = {
     if (tables.length === 0) {
       return [piiFinding(file, "no table could be identified for the email column")];
     }
+    const deleted = deleteTargets(code);
     return tables
-      .filter((table) => {
-        const deletesTable = new RegExp(`\\bdelete\\s+from\\s+(?:only\\s+)?(?:public\\.)?${table}\\b`, "i").test(code);
-        return !(deletesTable && keyword);
-      })
+      .filter((table) => !(deleted.has(table) && keyword))
       .map((table) => piiFinding(file, `table ${table} holds an email column and has no delete from that table`));
   },
 };
