@@ -38,9 +38,9 @@ function fastspring(...events: unknown[]): Promise<WebhookParseResult> {
   return new LegacyPaymentAdapterWrapper(fastspringProvider).parseAndValidateWebhook({ "x-fs-signature": hmac(body, "base64") }, body);
 }
 
-function fungies(type: string, testMode: unknown): Promise<WebhookParseResult> {
+function fungies(eventType: string, testMode: unknown): Promise<WebhookParseResult> {
   const body = JSON.stringify({
-    id: "evt_1", type, ...(testMode === undefined ? {} : { testMode }),
+    id: "evt_1", type: eventType, ...(testMode === undefined ? {} : { testMode }),
     data: {
       items: [{ customFields: { product_id: "p1" } }],
       payment: { id: "pay_1", value: 3900, currency: "USD", currencyDecimals: 2, createdAt: 1759000000000 },

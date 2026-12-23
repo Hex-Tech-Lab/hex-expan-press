@@ -284,7 +284,7 @@ export interface PaymentProviderPort {
    * MUST normalize all monetary amounts to integer cents.
    * MUST normalize all timestamps to ISO-8601 UTC strings.
    * MUST hash buyer email before returning.
-   * MUST reject test-mode/sandbox payloads with isValid: false.
+   * MUST return isValid: false for a sale whose own live/test flag contradicts the credential that verified it (ADR-0078).
    * MUST NOT throw — all errors returned as WebhookParseFailure.
    */
   parseAndValidateWebhook(
