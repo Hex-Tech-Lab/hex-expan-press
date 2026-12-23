@@ -12,7 +12,7 @@ const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null, paddle: "sandbox" as "sandbox" | "live" | null }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
@@ -59,7 +59,7 @@ const LIVE_URL = "https://whop.com/checkout/plan_live";
 let touched: string[] = [];
 
 function adminClient(checkoutMode: "live" | "sandbox", checkoutUrl: string) {
-  const product = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: checkoutMode, price_usd: "39.00" };
+  const product = { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: checkoutMode, price_usd: "39.00", creators: { handle: "duane" } };
   const consents = [
     { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: PID, supersedes: null },
     { id: "c2", kind: "C2_release_approval", decision: "given", product_id: PID, supersedes: null, document_sha256: RELEASE_SHA },

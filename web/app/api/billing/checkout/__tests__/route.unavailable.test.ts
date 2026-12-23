@@ -35,7 +35,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -64,7 +64,7 @@ function makeAdminClient(
         const chain = {
           eq: () => chain,
           maybeSingle: async () => ({
-            data: { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: "39.00", checkout_mode: checkoutMode },
+            data: { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, price_usd: "39.00", checkout_mode: checkoutMode, creators: { handle: "duane" } },
             error: null,
           }),
         };
