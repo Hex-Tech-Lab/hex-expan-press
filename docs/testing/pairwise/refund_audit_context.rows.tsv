@@ -1,24 +1,58 @@
-event_field	event_class	own_id	transaction_id	payment_id	payment_nested	order_id
-type	refund_lower	present	absent	present	absent	present
-empty_type_with_event_type	payment	absent	empty	whitespace	null	absent
-empty_type_with_event_type	non_refund_substring	whitespace	present	absent	obj_id	present
-event_type	refund_lower	absent	present	absent	array	absent
-both_nonempty	adjustment	whitespace	empty	present	absent	absent
-event_type	payment	present	present	whitespace	absent	present
-type	non_refund_substring	present	absent	absent	null	absent
-event_type	refund_upper	absent	empty	present	null	present
-both_nonempty	payment	whitespace	absent	present	array	present
-both_nonempty	non_refund_substring	present	empty	whitespace	obj_id	absent
-event_type	refund_lower	whitespace	absent	whitespace	obj_id	absent
-both_nonempty	adjustment	absent	present	absent	null	present
-empty_type_with_event_type	refund_upper	present	absent	whitespace	array	absent
-empty_type_with_event_type	adjustment	absent	absent	absent	absent	absent
-type	payment	absent	empty	absent	obj_id	absent
-event_type	non_refund_substring	absent	empty	present	array	present
-type	non_refund_substring	whitespace	present	present	absent	present
-type	refund_upper	whitespace	present	whitespace	obj_id	absent
-event_type	adjustment	present	absent	present	obj_id	absent
-both_nonempty	refund_lower	whitespace	empty	whitespace	null	present
-type	adjustment	whitespace	absent	whitespace	array	absent
-empty_type_with_event_type	refund_lower	whitespace	empty	present	obj_id	absent
-both_nonempty	refund_upper	whitespace	empty	absent	absent	absent
+envelope	event_field	event_class	own_id	transaction_id	payment_id	payment_nested	order_id	order_shape	transaction_order
+creem_object	eventType	dispute	present	absent	absent	absent	absent	obj_id	absent
+data	empty_type_with_event_type	refund_lower	whitespace	present	whitespace	null	present	absent	absent
+creem_object	eventType	refund_upper	absent	absent	absent	absent	absent	string	empty
+creem_object	eventType	non_refund_substring	whitespace	absent	absent	absent	absent	null	present
+creem_object	eventType	non_refund_substring	present	absent	absent	absent	absent	string	absent
+creem_object	eventType	adjustment	present	absent	absent	absent	absent	absent	present
+creem_object	eventType	refund_upper	present	absent	absent	absent	absent	null	absent
+creem_object	eventType	refund_upper	absent	absent	absent	absent	absent	array	present
+creem_object	eventType	payment	absent	absent	absent	absent	absent	null	empty
+creem_object	eventType	refund_upper	absent	absent	absent	absent	absent	whitespace	absent
+creem_object	eventType	refund_lower	absent	absent	absent	absent	absent	obj_id	empty
+creem_object	eventType	non_refund_substring	absent	absent	absent	absent	absent	absent	empty
+creem_object	eventType	adjustment	whitespace	absent	absent	absent	absent	string	absent
+creem_object	eventType	payment	present	absent	absent	absent	absent	whitespace	present
+data	event_type	non_refund_substring	absent	empty	present	obj_id	present	absent	absent
+data	type	non_refund_substring	present	empty	whitespace	array	absent	absent	absent
+creem_object	eventType	adjustment	present	absent	absent	absent	absent	array	empty
+data	both_nonempty	dispute	absent	present	present	array	present	absent	absent
+data	both_nonempty	payment	whitespace	absent	present	null	absent	absent	absent
+creem_object	eventType	dispute	whitespace	absent	absent	absent	absent	null	empty
+data	event_type	refund_upper	present	present	whitespace	absent	present	absent	absent
+data	event_type	dispute	whitespace	present	absent	obj_id	absent	absent	absent
+data	empty_type_with_event_type	dispute	present	empty	absent	null	absent	absent	absent
+creem_object	eventType	payment	whitespace	absent	absent	absent	absent	array	absent
+data	event_type	payment	whitespace	absent	absent	array	present	absent	absent
+creem_object	eventType	refund_lower	present	absent	absent	absent	absent	array	present
+creem_object	eventType	non_refund_substring	absent	absent	absent	absent	absent	array	present
+data	both_nonempty	refund_lower	present	empty	whitespace	obj_id	absent	absent	absent
+data	type	refund_lower	whitespace	empty	present	absent	present	absent	absent
+creem_object	eventType	dispute	absent	absent	absent	absent	absent	array	present
+creem_object	eventType	payment	absent	absent	absent	absent	absent	string	present
+data	event_type	adjustment	absent	empty	whitespace	null	present	absent	absent
+data	empty_type_with_event_type	refund_upper	absent	absent	present	obj_id	present	absent	absent
+creem_object	eventType	adjustment	whitespace	absent	absent	absent	absent	obj_id	present
+creem_object	eventType	non_refund_substring	whitespace	absent	absent	absent	absent	whitespace	empty
+data	both_nonempty	non_refund_substring	present	present	absent	null	present	absent	absent
+data	empty_type_with_event_type	adjustment	present	present	present	array	present	absent	absent
+creem_object	eventType	payment	absent	absent	absent	absent	absent	obj_id	empty
+creem_object	eventType	refund_upper	whitespace	absent	absent	absent	absent	obj_id	present
+data	both_nonempty	refund_upper	present	empty	whitespace	array	present	absent	absent
+creem_object	eventType	refund_lower	absent	absent	absent	absent	absent	string	absent
+data	empty_type_with_event_type	non_refund_substring	absent	absent	whitespace	absent	absent	absent	absent
+data	type	adjustment	absent	present	absent	obj_id	absent	absent	absent
+creem_object	eventType	refund_lower	absent	absent	absent	absent	absent	whitespace	empty
+data	type	payment	absent	absent	whitespace	null	absent	absent	absent
+creem_object	eventType	non_refund_substring	whitespace	absent	absent	absent	absent	obj_id	empty
+data	both_nonempty	adjustment	whitespace	empty	whitespace	absent	absent	absent	absent
+creem_object	eventType	adjustment	whitespace	absent	absent	absent	absent	null	absent
+creem_object	eventType	dispute	present	absent	absent	absent	absent	string	present
+data	type	dispute	present	absent	whitespace	absent	absent	absent	absent
+data	event_type	refund_lower	present	present	present	array	present	absent	absent
+creem_object	eventType	refund_lower	absent	absent	absent	absent	absent	null	present
+data	empty_type_with_event_type	payment	absent	empty	absent	obj_id	present	absent	absent
+creem_object	eventType	adjustment	present	absent	absent	absent	absent	whitespace	absent
+data	empty_type_with_event_type	payment	absent	present	present	absent	absent	absent	absent
+creem_object	eventType	dispute	present	absent	absent	absent	absent	whitespace	absent
+data	type	refund_upper	present	empty	present	null	present	absent	absent

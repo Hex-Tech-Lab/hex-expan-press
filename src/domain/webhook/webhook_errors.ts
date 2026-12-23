@@ -23,7 +23,7 @@ export class WebhookValidationError extends Error {
   alreadyReported?: boolean;
 
   /** A verified, settled refund behind this refusal: the route ends the buyer's download link before it answers. */
-  refund?: { saleId: string; refunded?: { amount: number; currency: string } };
+  refund?: { saleId: string; refunded?: "full" | { amount: number; currency: string } };
 
   constructor(
     message: string,

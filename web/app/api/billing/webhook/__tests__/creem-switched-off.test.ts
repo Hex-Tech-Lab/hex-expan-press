@@ -68,8 +68,10 @@ describe("switched-off Creem rail: validly signed refund (F-17)", () => {
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({
       event: "WEBHOOK_PROVIDER_SWITCHED_OFF",
-      details: { provider: "creem", reason: "provider_switched_off" },
+      details: { provider: "creem", refund_id: "re_creem_off_1", reason: "provider_switched_off" },
     });
+    const stored = JSON.parse(JSON.stringify(inserts[0].details ?? {})) as Record<string, unknown>;
+    expect(Object.hasOwn(stored, "sale_id")).toBe(false);
     expect(inserts[0]).toMatchObject({
       op: "upsert",
       idempotency_key: expect.stringMatching(/^WEBHOOK_PROVIDER_SWITCHED_OFF:creem:[0-9a-f]{64}$/),

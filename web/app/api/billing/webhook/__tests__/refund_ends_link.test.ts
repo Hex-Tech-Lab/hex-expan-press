@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
@@ -18,6 +19,8 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import { createWebhookHandler } from "../handler";
+import { CreemAdapter } from "../../../../../../src/adapters/payments/creem.adapter.ts";
+import { PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry.ts";
 
 const refusal = (over: Record<string, unknown> = {}) => ({
   isValid: false, error: "refund.created recorded for manual review", httpStatus: 422, reported: true, refund: { saleId: "pay_1", refunded: { amount: 9, currency: "usd" } }, ...over,
@@ -112,6 +115,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
       refund_lower: "refund.created",
       refund_upper: "REFUND.CREATED",
       adjustment: "adjustment.created",
+      dispute: "dispute.created",
       non_refund_substring: "payment.non_refundable",
       payment: "payment.succeeded",
     };
@@ -119,6 +123,50 @@ describe("billing webhook: a verified refund ends the download link", () => {
     for (const r of rows) {
       audit.last = undefined;
       const ev = evMap[r.event_class];
+      const isRefund =
+        r.event_class === "refund_lower" ||
+        r.event_class === "refund_upper" ||
+        r.event_class === "adjustment" ||
+        r.event_class === "dispute";
+
+      if (r.envelope === "creem_object") {
+        const obj: Record<string, unknown> = {};
+        if (r.own_id === "present") obj.id = "ref_1";
+        else if (r.own_id === "whitespace") obj.id = "   ";
+        if (r.order_shape === "string") obj.order = "ord_str_1";
+        else if (r.order_shape === "obj_id") obj.order = { id: "ord_obj_1" };
+        else if (r.order_shape === "whitespace") obj.order = "   ";
+        else if (r.order_shape === "array") obj.order = [];
+        else if (r.order_shape === "null") obj.order = null;
+        if (r.transaction_order === "present") obj.transaction = { order: "ord_tx_1" };
+        else if (r.transaction_order === "empty") obj.transaction = { order: "" };
+
+        const body = JSON.stringify({ eventType: ev, object: obj });
+        const creemHandler = createWebhookHandler(
+          () => [rail(refusal())],
+          () => [],
+          "creem",
+        );
+        await creemHandler(new Request("https://expanpress.com/api/billing/webhook/creem", { method: "POST", body }) as unknown as NextRequest);
+        const last = audit.last as { details: Record<string, unknown> } | undefined;
+        const stored = JSON.parse(JSON.stringify(last?.details ?? {})) as Record<string, unknown>;
+        const wantRefund = isRefund && r.own_id === "present" ? "ref_1" : undefined;
+        const wantSale =
+          r.order_shape === "string"
+            ? "ord_str_1"
+            : r.order_shape === "obj_id"
+              ? "ord_obj_1"
+              : r.transaction_order === "present"
+                ? "ord_tx_1"
+                : undefined;
+
+        expect(Object.hasOwn(stored, "sale_id"), JSON.stringify(r)).toBe(wantSale !== undefined);
+        expect(Object.hasOwn(stored, "refund_id"), JSON.stringify(r)).toBe(wantRefund !== undefined);
+        expect(stored.sale_id, JSON.stringify(r)).toBe(wantSale);
+        expect(stored.refund_id, JSON.stringify(r)).toBe(wantRefund);
+        continue;
+      }
+
       const data: Record<string, unknown> = {};
       if (r.own_id === "present") data.id = "own_1";
       else if (r.own_id === "whitespace") data.id = "   ";
@@ -136,9 +184,8 @@ describe("billing webhook: a verified refund ends the download link", () => {
       else if (r.event_field === "event_type") body.event_type = ev;
       else if (r.event_field === "both_nonempty") {
         // When both fields are non-empty, `type` must win over `event_type`.
-        const isRef = r.event_class === "refund_lower" || r.event_class === "refund_upper" || r.event_class === "adjustment";
         body.type = ev;
-        body.event_type = isRef ? "payment.succeeded" : "refund.created";
+        body.event_type = isRefund ? "payment.succeeded" : "refund.created";
       } else { body.type = ""; body.event_type = ev; }
 
       await post([rail(refusal())], [], JSON.stringify(body));
@@ -150,7 +197,6 @@ describe("billing webhook: a verified refund ends the download link", () => {
         (r.payment_id === "present" ? "pay_1" : undefined) ??
         (r.payment_nested === "obj_id" ? "nested_1" : undefined) ??
         (r.order_id === "present" ? "ord_1" : undefined);
-      const isRefund = r.event_class === "refund_lower" || r.event_class === "refund_upper" || r.event_class === "adjustment";
       const wantSale = isRefund ? paymentId : (paymentId ?? ownId);
       const wantRefund = isRefund ? ownId : undefined;
 
@@ -158,6 +204,110 @@ describe("billing webhook: a verified refund ends the download link", () => {
       expect(Object.hasOwn(stored, "refund_id"), JSON.stringify(r)).toBe(wantRefund !== undefined);
       expect(stored.sale_id, JSON.stringify(r)).toBe(wantSale);
       expect(stored.refund_id, JSON.stringify(r)).toBe(wantRefund);
+    }
+  });
+});
+
+describe("billing webhook: Creem refund ends the link and records ids from registry field_map", () => {
+  const SECRET = "whsec_creem_handler_test";
+  const sign = (body: string) => crypto.createHmac("sha256", SECRET).update(body).digest("hex");
+  const creemPost = (body: string, on = true) => {
+    const adapter = new CreemAdapter();
+    const handler = createWebhookHandler(
+      () => (on ? [adapter] : []),
+      () => (on ? [] : [adapter]),
+      "creem",
+    );
+    return handler(new Request("https://expanpress.com/api/billing/webhook/creem", {
+      method: "POST",
+      headers: { "creem-signature": sign(body), "content-type": "application/json" },
+      body,
+    }) as unknown as NextRequest);
+  };
+  const refundPayload = (over: Record<string, unknown> = {}, txOver: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      id: "evt_creem_1",
+      eventType: "refund.created",
+      created_at: 1728734351631,
+      object: {
+        id: "ref_creem_1",
+        mode: "live",
+        status: "succeeded",
+        refund_amount: 1210,
+        refund_currency: "EUR",
+        transaction: { id: "tran_1", amount_paid: 1210, currency: "EUR", order: "ord_creem_1", mode: "live", ...txOver },
+        order: { id: "ord_creem_1", mode: "live" },
+        ...over,
+      },
+    });
+
+  beforeEach(() => {
+    audit.rows = 0;
+    audit.last = undefined;
+    revokeDownloadLinks.mockReset().mockResolvedValue("revoked");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-key");
+    vi.stubEnv("CREEM_WEBHOOK_SECRET", SECRET);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([["live rail", true], ["switched-off rail", false]])("ends the link on %s for a settled full Creem refund and records sale_id and refund_id", async (_name, on) => {
+    const res = await creemPost(refundPayload(), on);
+    expect(res.status).toBe(200);
+    expect(revokeDownloadLinks).toHaveBeenCalledWith({ providerName: "creem", saleId: "ord_creem_1", refunded: "full" }, expect.any(AbortSignal));
+    expect(audit.rows).toBe(1);
+    const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
+    expect(stored).toMatchObject({ provider: "creem", sale_id: "ord_creem_1", refund_id: "ref_creem_1" });
+  });
+
+  it("answers 503 with sale_id and refund_id when ending the link of a Creem refund fails", async () => {
+    revokeDownloadLinks.mockRejectedValue(new Error("down"));
+    const res = await creemPost(refundPayload());
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    expect(audit.rows).toBe(0);
+    const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
+    expect(stored).toMatchObject({ provider: "creem", sale_id: "ord_creem_1", refund_id: "ref_creem_1", reason: "link_revocation_failed" });
+  });
+
+  it("records a Creem dispute.created with sale_id and refund_id without ending the link", async () => {
+    const body = JSON.stringify({
+      id: "evt_disp_1",
+      eventType: "dispute.created",
+      created_at: 1750941264812,
+      object: { id: "disp_1", mode: "live", order: "ord_disp_1", transaction: { order: "ord_disp_1", mode: "live" } },
+    });
+    const res = await creemPost(body);
+    expect(res.status).toBe(200);
+    expect(revokeDownloadLinks).not.toHaveBeenCalled();
+    const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
+    expect(stored).toMatchObject({ provider: "creem", sale_id: "ord_disp_1", refund_id: "disp_1" });
+  });
+
+  it("reads Creem audit ids from PAYMENT_PROVIDERS.creem.field_map rather than hardcoded object paths", async () => {
+    const orig = { ...(PAYMENT_PROVIDERS.creem.field_map as Record<string, unknown>) };
+    PAYMENT_PROVIDERS.creem.field_map = {
+      ...orig,
+      event_type: "customEvent",
+      refund_id: "envelope.refId",
+      refund_sale_id: "envelope.orderRef",
+      refund_sale_id_fallback: "envelope.backupOrder",
+    };
+    try {
+      const body = JSON.stringify({
+        customEvent: "refund.created",
+        envelope: { refId: "ref_mapped_9", orderRef: "ord_mapped_9" },
+      });
+      const handler = createWebhookHandler(() => [rail(refusal())], () => [], "creem");
+      await handler(new Request("https://expanpress.com/api/billing/webhook/creem", { method: "POST", body }) as unknown as NextRequest);
+      const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
+      expect(stored).toMatchObject({ provider: "creem", sale_id: "ord_mapped_9", refund_id: "ref_mapped_9" });
+    } finally {
+      PAYMENT_PROVIDERS.creem.field_map = orig;
     }
   });
 });

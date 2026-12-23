@@ -3038,6 +3038,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     route: "creem",
     signature_header: "creem-signature",
     sale_event: "checkout.completed",
+    refund_events: ["refund.created"],
     secret_env: "CREEM_WEBHOOK_SECRET",
     supports_reference_id: false,
     order_ref_param: "metadata[order_ref]",
@@ -3056,6 +3057,11 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
       currency: "data.order.currency",
       email: "data.customer.email",
       attribution_id: "data.metadata.order_ref",
+      // Raw-body audit paths (Creem wraps payloads in `object` and names the event `eventType`).
+      event_type: "eventType",
+      refund_id: "object.id",
+      refund_sale_id: "object.order",
+      refund_sale_id_fallback: "object.transaction.order",
     },
   },
   fungies: {

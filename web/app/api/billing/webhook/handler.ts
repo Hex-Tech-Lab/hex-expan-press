@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billing/process_billing_webhook";
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { getPath, GLOBAL, paymentProviderFieldMap } from "../../../../../payments/src/settings_registry";
 import { revokeDownloadLinks } from "../../../../../payments/src/link_revocation";
 import { budgetLeftMs, requestSignal, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
@@ -463,6 +463,8 @@ function retryAfterHeaders(): Record<string, string> {
   return { "Retry-After": String(GLOBAL.payments.retry_after_seconds) };
 }
 
+const REFUND_EVENT_RE = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.(?:created|updated|reversed|pending|succeeded|failed|completed|closed|won|lost))?$/i;
+
 /** Best-effort provider/sale for audit context — parsed defensively; a
  *  malformed body must never break the 503 response itself. */
 // The provider is the endpoint's own provider (ADR 0069). It is never guessed from header names: Whop and the other
@@ -483,14 +485,24 @@ function auditContext(
       const trimmed = value.trim();
       return trimmed !== "" ? trimmed.slice(0, 128) : undefined;
     };
+    const fieldId = (value: unknown): string | undefined =>
+      id(value) ??
+      (value !== null && typeof value === "object" && !Array.isArray(value) ? id((value as { id?: unknown }).id) : undefined);
+    const fm = provider ? paymentProviderFieldMap(provider) : undefined;
+    const readMapped = (key: string): unknown => (fm?.[key] ? getPath(parsed, fm[key]) : undefined);
+    const eventName = id(readMapped("event_type")) ?? id(parsed?.type) ?? id(parsed?.event_type) ?? "";
+    const isRefund = REFUND_EVENT_RE.test(eventName);
+    if (fm?.event_type) {
+      const ownId = id(readMapped("refund_id"));
+      const paymentId = fieldId(readMapped("refund_sale_id")) ?? fieldId(readMapped("refund_sale_id_fallback"));
+      return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId };
+    }
     const data = parsed?.data;
     const ownId = id(data?.id);
     // A refund notice has its own id and names the payment it refunds. The person reversing the sale needs the payment, so that
     // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment, and Polar order_id.
     // A refund that names no payment gets no sale id, so its own id is never mistaken for one.
     const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);
-    const eventName = id(parsed?.type) ?? id(parsed?.event_type) ?? "";
-    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.(?:created|updated|reversed|pending|succeeded|failed|completed|closed|won|lost))?$/i.test(eventName);
     return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };

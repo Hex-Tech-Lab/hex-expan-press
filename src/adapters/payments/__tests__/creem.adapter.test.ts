@@ -310,3 +310,221 @@ describe("CreemAdapter buyer consent (metadata buyer_email_consent)", () => {
     else expect(warn).toHaveBeenCalledWith(expect.stringContaining(consentKey));
   });
 });
+
+describe("CreemAdapter refund.created and dispute.created", () => {
+  const OPEN_GATE = { accept: true, databaseRef: "test-branch-ref", supabaseUrl: "https://test-branch-ref.supabase.co" };
+  let prevSecret: string | undefined;
+  let prevLive: string | undefined;
+  let prevSandbox: string | undefined;
+
+  beforeEach(() => {
+    prevSecret = process.env.CREEM_WEBHOOK_SECRET;
+    prevLive = process.env.CREEM_LIVE_WEBHOOK_SECRET;
+    prevSandbox = process.env.CREEM_SANDBOX_WEBHOOK_SECRET;
+    process.env.CREEM_WEBHOOK_SECRET = SECRET;
+    delete process.env.CREEM_LIVE_WEBHOOK_SECRET;
+    delete process.env.CREEM_SANDBOX_WEBHOOK_SECRET;
+  });
+  afterEach(() => {
+    if (prevSecret === undefined) delete process.env.CREEM_WEBHOOK_SECRET;
+    else process.env.CREEM_WEBHOOK_SECRET = prevSecret;
+    if (prevLive === undefined) delete process.env.CREEM_LIVE_WEBHOOK_SECRET;
+    else process.env.CREEM_LIVE_WEBHOOK_SECRET = prevLive;
+    if (prevSandbox === undefined) delete process.env.CREEM_SANDBOX_WEBHOOK_SECRET;
+    else process.env.CREEM_SANDBOX_WEBHOOK_SECRET = prevSandbox;
+    vi.restoreAllMocks();
+  });
+
+  function refundBody(overrides: Record<string, unknown> = {}, txOverrides: Record<string, unknown> = {}, omitOrder = false) {
+    const object: Record<string, unknown> = {
+      id: "ref_3DB9NQFvk18TJwSqd0N6bd",
+      object: "refund",
+      mode: "live",
+      status: "succeeded",
+      refund_amount: 1210,
+      refund_currency: "EUR",
+      reason: "requested_by_customer",
+      transaction: {
+        id: "tran_5yMaWzAl3jxuGJMCOrYWwk",
+        object: "transaction",
+        amount: 1000,
+        amount_paid: 1210,
+        currency: "EUR",
+        tax_amount: 210,
+        status: "refunded",
+        refunded_amount: 1210,
+        order: "ord_4aDwWXjMLpes4Kj4XqNnUA",
+        mode: "live",
+        ...txOverrides,
+      },
+      checkout: { id: "ch_4l0N34kxo16AhRKUHFUuXr", object: "checkout" },
+      order: {
+        object: "order",
+        id: "ord_4aDwWXjMLpes4Kj4XqNnUA",
+        amount: 1000,
+        amount_paid: 1210,
+        currency: "EUR",
+        mode: "live",
+      },
+      ...overrides,
+    };
+    if (omitOrder) delete object.order;
+    return JSON.stringify({
+      id: "evt_61eTsJHUgInFw2BQKhTiPV",
+      eventType: "refund.created",
+      created_at: 1728734351631,
+      object,
+    });
+  }
+
+  function disputeBody(overrides: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      id: "evt_6mfLDL7P0NYwYQqCrICvDH",
+      eventType: "dispute.created",
+      created_at: 1750941264812,
+      object: {
+        id: "disp_6vSsOdTANP5PhOzuDlUuXE",
+        object: "dispute",
+        mode: "live",
+        amount: 1331,
+        currency: "EUR",
+        transaction: {
+          id: "tran_4Dk8CxWFdceRUQgMFhCCXX",
+          amount_paid: 1331,
+          currency: "EUR",
+          order: "ord_57bf8042UmG8fFypxZrfnj",
+          mode: "live",
+        },
+        order: { id: "ord_57bf8042UmG8fFypxZrfnj", mode: "live" },
+        ...overrides,
+      },
+    });
+  }
+
+  it("maps a settled full refund.created with object.order as an object to a 422 refusal carrying refund: { saleId, refunded: 'full' }", async () => {
+    const adapter = new CreemAdapter();
+    const body = refundBody();
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({
+      isValid: false,
+      httpStatus: 422,
+      reported: true,
+      refund: { saleId: "ord_4aDwWXjMLpes4Kj4XqNnUA", refunded: "full" },
+    });
+  });
+
+  it("accepts object.order as a plain string and matches checkout.completed's saleId", async () => {
+    const adapter = new CreemAdapter();
+    const saleRaw = checkoutCompleted({}, { id: "ord_match_1" });
+    const sale = await adapter.parseAndValidateWebhook(headersFor(saleRaw), saleRaw);
+    expect(sale.isValid).toBe(true);
+    if (!sale.isValid || sale.event.eventType !== "sale_completed") throw new Error("expected sale_completed");
+
+    const refRaw = refundBody({ order: "ord_match_1" }, { order: "ord_match_1" });
+    const r = await adapter.parseAndValidateWebhook(headersFor(refRaw), refRaw);
+    expect(r).toMatchObject({
+      isValid: false,
+      httpStatus: 422,
+      reported: true,
+      refund: { saleId: sale.event.saleId, refunded: "full" },
+    });
+  });
+
+  it("falls back to object.transaction.order when object.order is omitted", async () => {
+    const adapter = new CreemAdapter();
+    const body = refundBody({}, { order: "ord_tx_only_1" }, true);
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({
+      isValid: false,
+      httpStatus: 422,
+      reported: true,
+      refund: { saleId: "ord_tx_only_1", refunded: "full" },
+    });
+  });
+
+  it("compares refund_amount with transaction.amount_paid, not order.amount_paid (cross-currency checkout)", async () => {
+    const adapter = new CreemAdapter();
+    const body = refundBody({
+      refund_amount: 1210,
+      refund_currency: "eur",
+      order: { id: "ord_fx_1", amount_paid: 1300, currency: "USD", mode: "live" },
+    }, {
+      amount_paid: 1210,
+      currency: "EUR",
+      order: "ord_fx_1",
+    });
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({
+      isValid: false,
+      httpStatus: 422,
+      reported: true,
+      refund: { saleId: "ord_fx_1", refunded: "full" },
+    });
+  });
+
+  it.each([
+    ["partial refund", { refund_amount: 600 }, {}],
+    ["over-refund", { refund_amount: 1300 }, {}],
+    ["zero refund of a zero payment", { refund_amount: 0 }, { amount_paid: 0 }],
+    ["pending status", { status: "pending" }, {}],
+    ["requiresAction status", { status: "requiresAction" }, {}],
+    ["failed status", { status: "failed" }, {}],
+    ["canceled status", { status: "canceled" }, {}],
+    ["missing transaction.amount_paid", {}, { amount_paid: undefined }],
+    ["null transaction.amount_paid", {}, { amount_paid: null }],
+    ["currency mismatch", { refund_currency: "USD" }, { currency: "EUR" }],
+    ["missing refund id", { id: "   " }, {}],
+    ["conflicting order ids", { order: "ord_a" }, { order: "ord_b" }],
+  ])("refuses %s loudly with 422 and no refund field so the link stays active", async (_label, over, txOver) => {
+    const adapter = new CreemAdapter();
+    const body = refundBody(over, txOver);
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
+    expect((r as { refund?: unknown }).refund).toBeUndefined();
+  });
+
+  it("refuses a refund.created with no order id loudly and never guesses checkout, transaction, or refund id", async () => {
+    const adapter = new CreemAdapter();
+    const body = refundBody({}, { order: null }, true);
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
+    expect((r as { refund?: unknown }).refund).toBeUndefined();
+  });
+
+  it("keeps dispute.created refused with 422 and no refund field", async () => {
+    const adapter = new CreemAdapter();
+    const body = disputeBody();
+    const r = await adapter.parseAndValidateWebhook(headersFor(body), body);
+    expect(r).toMatchObject({ isValid: false, httpStatus: 422 });
+    expect((r as { refund?: unknown }).refund).toBeUndefined();
+  });
+
+  it("enforces Creem's sandbox/live mode rule on refund.created", async () => {
+    const origEnv = PAYMENT_PROVIDERS.creem.secret_env;
+    try {
+      PAYMENT_PROVIDERS.creem.secret_env = "CREEM_LIVE_WEBHOOK_SECRET";
+      process.env.CREEM_LIVE_WEBHOOK_SECRET = SECRET;
+      const testOnLive = refundBody({ mode: "test", order: { id: "ord_4aDwWXjMLpes4Kj4XqNnUA", mode: "test" } }, { mode: "test" });
+      const conflict = await new CreemAdapter(OPEN_GATE).parseAndValidateWebhook(headersFor(testOnLive), testOnLive);
+      expect(conflict).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
+      expect((conflict as { refund?: unknown }).refund).toBeUndefined();
+
+      PAYMENT_PROVIDERS.creem.secret_env = "CREEM_SANDBOX_WEBHOOK_SECRET";
+      process.env.CREEM_SANDBOX_WEBHOOK_SECRET = SECRET;
+      const closed = await new CreemAdapter({ accept: false, databaseRef: "test-branch-ref", supabaseUrl: "https://test-branch-ref.supabase.co" })
+        .parseAndValidateWebhook(headersFor(testOnLive), testOnLive);
+      expect(closed).toMatchObject({ isValid: false, httpStatus: 400 });
+      expect((closed as { refund?: unknown }).refund).toBeUndefined();
+
+      const open = await new CreemAdapter(OPEN_GATE).parseAndValidateWebhook(headersFor(testOnLive), testOnLive);
+      expect(open).toMatchObject({
+        isValid: false,
+        httpStatus: 422,
+        reported: true,
+        refund: { saleId: "ord_4aDwWXjMLpes4Kj4XqNnUA", refunded: "full" },
+      });
+    } finally {
+      PAYMENT_PROVIDERS.creem.secret_env = origEnv;
+    }
+  });
+});
