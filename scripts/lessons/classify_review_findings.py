@@ -188,6 +188,37 @@ def write_atomic(path, payload):
         raise
 
 
+def id_sev_problem(row, index):
+    """Why a row's id or sev is invalid for one-line table output, or None when valid.
+
+    Shared with summarise_classified.py so both scripts enforce identical id/sev rules.
+    """
+    if "id" not in row:
+        return f"row {index}: missing field id"
+    ident = row["id"]
+    if not isinstance(ident, str):
+        return f"row {index}: id must be a string"
+    if not ident.strip() or not ident.isprintable():
+        return f"row {index}: id must be one line of printable text, not blank"
+    if "sev" not in row:
+        return f"{ident}: missing field sev"
+    sev = row["sev"]
+    if sev is not None and not (isinstance(sev, str) and sev.isprintable()):
+        return f"row {index}: sev must be one line of printable text"
+    return None
+
+
+def input_problem(items):
+    """Validate input rows before JEV calls, matching summarise_classified.py's id/sev rules."""
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return "the input must be a list of objects"
+    for index, item in enumerate(items):
+        problem = id_sev_problem(item, index)
+        if problem is not None:
+            return problem
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input")
@@ -202,8 +233,9 @@ def main():
     except (OSError, ValueError) as exc:  # ValueError covers malformed JSON and bad encoding
         print(f"classify_review_findings: {exc}", file=sys.stderr)
         return 2
-    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        print("classify_review_findings: the input must be a list of objects", file=sys.stderr)
+    problem = input_problem(items)
+    if problem is not None:
+        print(f"classify_review_findings: {problem}", file=sys.stderr)
         return 2
     rows = classify(items, decide)
     write_atomic(args.output, rows)
