@@ -7,6 +7,7 @@ import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { revokeDownloadLinks } from "../../../../../payments/src/link_revocation";
 import { budgetLeftMs, requestSignal, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
 import { claimUnknownRouteReport } from "./unknown_route_dedupe";
 
 // Fault reporter areas for the webhook handler (labels, not tunable values).
@@ -25,9 +26,8 @@ type AuditContext = { provider?: string; sale_id?: string; refund_id?: string };
  */
 async function record503Audit(details: AuditContext & { reason: string }, signal: AbortSignal): Promise<void> {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) {
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) {
       // Unconfigured Supabase: nothing durable to write. Reported so the missing row is visible to operators.
       reportPaymentFault(new Error(`503 audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=WEBHOOK_503_RETRYING reason=${details.reason})`), {
         area: WEBHOOK_AUDIT_AREA,
@@ -35,8 +35,6 @@ async function record503Audit(details: AuditContext & { reason: string }, signal
       });
       return;
     }
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
     if (error) {
       reportPaymentFault(new Error(`503 audit insert failed: ${error.message}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_insert_failed" } });
@@ -46,6 +44,23 @@ async function record503Audit(details: AuditContext & { reason: string }, signal
   }
 }
 
+/** Run `work` with an AbortSignal for at most `timeoutMs`. On timeout, abort the signal and settle to `onTimeout` so a
+ *  stalled call cannot pile up open requests. The race keeps the response bounded even if the abort doesn't settle promptly. */
+function runBounded<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  onTimeout: T,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<T>((resolve) => {
+    timer = setTimeout(() => { controller.abort(); resolve(onTimeout); }, timeoutMs);
+  });
+  // .finally, not try/finally: eslint-plugin-security-node crashes on a TryStatement with no catch.
+  // The async wrapper turns a synchronous throw from work into a rejection, so .finally still clears the timer.
+  return Promise.race([(async () => work(controller.signal))(), timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Run the 503 audit for at most `timeoutMs` (default payments.http_timeout_ms), then abort the insert so a stalled Supabase
  *  can't pile up open requests. The race keeps the response bounded even if the abort doesn't settle promptly. */
 export async function auditBounded(
@@ -53,14 +68,7 @@ export async function auditBounded(
   run: typeof record503Audit = record503Audit,
   timeoutMs: number = GLOBAL.payments.http_timeout_ms,
 ): Promise<void> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(); }, timeoutMs);
-  });
-  // .finally, not try/finally: eslint-plugin-security-node crashes on a TryStatement with no catch.
-  // The async wrapper turns a synchronous throw from run into a rejection, so .finally still clears the timer.
-  await Promise.race([(async () => run(details, controller.signal))(), timeout]).finally(() => clearTimeout(timer));
+  await runBounded((signal) => run(details, signal), timeoutMs, undefined);
 }
 
 /** The 503 audit, bounded by what is left of the request budget (payments.webhook_total_budget_ms). The answer goes out first:
@@ -396,12 +404,11 @@ function auditTerminalBounded(
   provider: string | undefined,
   idempotencyKey?: string,
 ): Promise<boolean> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(false); }, GLOBAL.payments.http_timeout_ms);
-  });
-  return Promise.race([writeTerminalAudit(headers, bodyBuffer, reason, controller.signal, event, provider, idempotencyKey), timeout]).finally(() => clearTimeout(timer));
+  return runBounded(
+    (signal) => writeTerminalAudit(headers, bodyBuffer, reason, signal, event, provider, idempotencyKey),
+    GLOBAL.payments.http_timeout_ms,
+    false,
+  );
 }
 
 /** Writes one terminal audit row. Resolves true only when the row was written. Never throws. */
@@ -415,17 +422,14 @@ async function writeTerminalAudit(
   idempotencyKey?: string,
 ): Promise<boolean> {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !key) {
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) {
       reportPaymentFault(new Error(`audit skipped: SUPABASE_URL or SUPABASE_SECRET_KEY unset (event=${event} reason=${reason})`), {
         area: WEBHOOK_AUDIT_AREA,
         tags: { path: "terminal_audit_env_unset", event },
       });
       return false;
     }
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, key);
     const row = {
       event,
       details: { ...auditContext(headers, bodyBuffer.toString("utf8"), provider), reason, payload_sha256: createHash("sha256").update(bodyBuffer).digest("hex") },
