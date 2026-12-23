@@ -248,6 +248,11 @@ class JevClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             jev.decide("x", {}, attempts=0)
 
+    def test_backoff_doubles_up_to_the_shipped_attempts(self):
+        attempts = commit_guard.load_settings()["attempts"]
+        answer, calls, sleeps, _ = self._decide([TimeoutError("slow")] * attempts, attempts=attempts)
+        self.assertEqual((answer, calls, sleeps), (None, 4, [1, 2, 4]))
+
     def test_default_is_a_single_attempt(self):
         answer, calls, _, _ = self._decide([TimeoutError("slow")])
         self.assertIsNone(answer)
@@ -344,13 +349,45 @@ class JevClientTests(unittest.TestCase):
         _, _, decide = self._guard(diff, [None] * 3 + [self.CLEAN] * 2, override="1")
         self.assertEqual([c.kwargs["attempts"] for c in decide.call_args_list], [4, 4, 4, 1, 4])
 
+    def test_guard_flags_a_middle_score_and_lets_the_commit_through(self):
+        for score, verdict in ((0.49, "PASS"), (0.5, "FLAG"), (0.79, "FLAG")):
+            with self.subTest(score=score):
+                answer = {"business_sensitive": {"noul": score}, "secret_like": {"noul": 0.01}}
+                code, out, _ = self._guard(self._file_diff("a.md", "hello"), [answer])
+                self.assertEqual(code, 0)
+                self.assertIn(f"{verdict} (p={score:.2f}): a.md", out)
+                self.assertIn("COMMIT-GUARD: CLEAR (checked 1, unchecked 0)", out)
+
+    def test_guard_obeys_the_values_in_its_settings_file(self):
+        custom = {"flag_at": 0.1, "block_at": 0.3, "timeout_seconds": 7, "attempts": 2, "outage_after": 1}
+
+        def answer(score):
+            return {"business_sensitive": {"noul": score}, "secret_like": {"noul": 0.01}}
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(4))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text(json.dumps(custom))
+            with mock.patch.object(commit_guard, "SETTINGS", path), contextlib.redirect_stderr(io.StringIO()) as err:
+                code, out, decide = self._guard(diff, [answer(0.2), answer(0.4), None])
+        self.assertEqual(code, 1)
+        self.assertIn("FLAG (p=0.20): f0.md", out)
+        self.assertIn("BLOCK: Jev p=0.40 on f1.md", out)
+        # outage_after is 1, so the fourth hunk gets no call.
+        self.assertEqual([c.kwargs for c in decide.call_args_list], [{"timeout": 7, "attempts": 2}] * 3)
+        self.assertIn("Jev counts as down after 1 hunks", err.getvalue())
+        self.assertIn("COMMIT-GUARD: BLOCK (checked 1, unchecked 2)", out)
+
     def test_guard_blocks_when_its_settings_are_missing_or_invalid(self):
         good = commit_guard.load_settings()
         self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 4, "outage_after": 3})
-        bad = [None, "not json", "[]", "{}", *(json.dumps({**good, **change}) for change in (
-            {"attempts": 0}, {"attempts": True}, {"attempts": 2.5}, {"outage_after": 0}, {"timeout_seconds": 0}, {"timeout_seconds": float("nan")}, {"timeout_seconds": 9999},
-            {"flag_at": 0.9}, {"block_at": 1.1}, {"extra": 1}))]
-        for text in bad:
+        whole, wait, score = "must be whole numbers", "timeout_seconds must be", "flag_at must be"
+        bad = [(None, "No such file"), ("not json", "Expecting value"), ("[]", "exactly these keys"), ("{}", "exactly these keys")]
+        bad += [(json.dumps({**good, **change}), reason) for change, reason in (
+            ({"attempts": 0}, whole), ({"attempts": True}, "must be a number"), ({"attempts": 2.5}, whole),
+            ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": float("nan")}, wait),
+            ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"block_at": 1.1}, score),
+            ({"extra": 1}, "exactly these keys"))]
+        for text, reason in bad:
             for override in ("", "1"):
                 with self.subTest(text=text, override=override), tempfile.TemporaryDirectory() as tmp:
                     path = Path(tmp) / "settings.json"
@@ -359,7 +396,8 @@ class JevClientTests(unittest.TestCase):
                     with mock.patch.object(commit_guard, "SETTINGS", path):
                         code, out, decide = self._guard(self._file_diff("a.md", "hello"), [], override=override)
                     self.assertEqual((code, decide.call_count), (1, 0))
-                    self.assertIn("BLOCK: guard settings missing or invalid", out)
+                    self.assertRegex(out, f"BLOCK: guard settings missing or invalid: settings.json: .*{reason}")
+                    self.assertIn("COMMIT-GUARD: BLOCK (checked 0, unchecked 1)", out)
 
     def test_guard_blocks_when_git_cannot_show_the_staged_changes(self):
         real = subprocess.run
@@ -377,6 +415,15 @@ class JevClientTests(unittest.TestCase):
                 commit_guard.main()
             self.assertEqual(exit_.exception.code, 1)
             self.assertIn("BLOCK: git could not list the staged changes", out.getvalue())
+
+    def test_guard_blocks_when_git_is_not_installed(self):
+        out = io.StringIO()
+        with mock.patch.object(commit_guard.subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory")), \
+                mock.patch.object(sys, "argv", ["commit_guard.py"]), contextlib.redirect_stdout(out), \
+                self.assertRaises(SystemExit) as exit_:
+            commit_guard.main()
+        self.assertEqual(exit_.exception.code, 1)
+        self.assertIn("BLOCK: git could not be run", out.getvalue())
 
     def test_guard_override_never_skips_a_call(self):
         n = commit_guard.load_settings()["outage_after"] + 3

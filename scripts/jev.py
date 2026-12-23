@@ -77,8 +77,9 @@ def _is_transient(exc):
 
 def decide(state, questions, timeout=5.0, attempts=1):
     """state: str | dict | list; questions: {name: {type: noul|choice|score, instructions, criteria}}.
-    Returns the `answers` dict, or None on any call or response failure. attempts > 1 retries transient failures only,
-    waiting 1, 2, 4... seconds between them; timeout is the socket timeout of each attempt, not a deadline."""
+    Returns the `answers` dict, or None when there is no key or on any call or response failure. attempts > 1 retries transient
+    failures only, waiting 1, 2, 4... seconds between them; below 1 it raises ValueError. timeout is the socket timeout of each
+    attempt, not a deadline."""
     if attempts < 1:
         raise ValueError("attempts must be at least 1")
     key = _key()

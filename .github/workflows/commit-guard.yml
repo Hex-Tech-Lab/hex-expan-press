@@ -68,8 +68,12 @@ jobs:
           echo "commit guard: checked $n commit(s), range: $RANGE"
           exit $fail
   tests:
-    # The guard's own test suite. Network calls are mocked; no secrets needed.
+    # The guard's own test suite. Network calls are mocked; no secrets needed. Not a required check: a PR can change the tests
+    # it runs, so a green result shows that the suite passes, not that the rules hold.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
