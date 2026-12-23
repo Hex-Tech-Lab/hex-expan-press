@@ -148,6 +148,41 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     ].join("\n");
     expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
   });
+
+  it("tracks ANSI-C quoting ($'...') so an escaped apostrophe before # does not hide exit 0", () => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      String.raw`echo $'it\'s # ok'; exit 0`,
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
+  it("reads the quote after $$ as an ordinary quote, so exit 0 behind it is seen", () => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', String.raw`echo $$'it\'' # ' ; exit 0`].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
+  it.each([
+    'echo "do not exit 0"',
+    'echo "done"; exit 0',
+    "eval 'exit 0'",
+    "trap 'exit 0' EXIT",
+    'source <(echo "exit 0")',
+    "printf -v X 'exit 0'",
+    'echo "${X:=exit 0}"',
+  ])("counts an exit 0 before the guard, quoted or not: %s", (before) => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', before, '[ -z "$X" ] && exit 1', "exit 0"].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/a.sh", sh)).toHaveLength(1);
+  });
+
+  it("flags when exit 0 appears before an empty-value guard on a later line", () => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      "exit 0",
+      'if [ -z "$X" ]; then exit 1; fi',
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
 });
 
 describe("GeneratedShellSingleQuotedInterpolationRule (PR #165 F2)", () => {
@@ -385,6 +420,127 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
   it("fails closed when an email column is present but no table can be identified", () => {
     const sql = "create function public.f(email text) returns void language sql as $$ select 1; $$;";
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a nested block comment", "/* a /* b */ purge: delete from public.contacts */"],
+    ["an escape string", String.raw`select E'it\'s: purge, delete from public.contacts';`],
+  ])("does not count a DELETE written inside %s", (_name, text) => {
+    const sql = `create table public.contacts (buyer_email text);\n${text}`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each([
+    ["with no closer", (tags: string[]) => tags],
+    ["nested", (tags: string[]) => [...tags, ...[...tags].reverse()]],
+  ])("survives thousands of dollar tags %s", (_name, build) => {
+    const tags = build(Array.from({ length: 15_000 }, (_, i) => `$t${i}$`)).join(" ");
+    const sql = `create table public.contacts (buyer_email text);\n${tags}`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each(["'", '"', "/*", "--", "E'\\"])("does not let an unclosed %s in a dollar-quoted body hide what follows it", (opener) => {
+    const sql = `create table public.a (note text default $$x ${opener}$$);\ncreate table public.contacts (buyer_email text);`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a dollar-quoted literal", "$$it's $$"],
+    ["an escape string", String.raw`E'it\'s '`],
+    ["a dollar-quoted literal after a closed one", "select $a$x$a$$$it's $$"],
+    ["an escape string after a closed dollar-quoted literal", String.raw`select $a$x$a$E'it\'s '`],
+  ])("reads %s inside a function body", (_name, literal) => {
+    const sql = `create table public.contacts (buyer_email text);\ncreate function public.note() returns text language plpgsql as $fn$${literal} || 'retention: delete from public.contacts' $fn$;`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("does not close a dollar tag inside one body with a tag after it", () => {
+    const sql =
+      "create table public.a (note text default $a$ $b$ ' $a$);\ncreate table public.contacts (buyer_email text);\ncomment on table public.contacts is 'retention: delete from public.contacts';\nselect $b$;";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("preserves SQL string literals containing -- when stripping comments", () => {
+    const sql = "create table public.contacts (note text default '--', buyer_email text);";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it('does not let a delete from "public.a".b satisfy public."a.b"', () => {
+    const sql = [
+      'create table public."a.b" (id uuid primary key, buyer_email text);',
+      "create function public.purge_other() returns void language sql as $$",
+      '  delete from "public.a".b where created_at < now() - interval \'3 years\';',
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("does not count a DELETE written inside a comment-on string literal", () => {
+    const sql = [
+      "create table public.contacts (buyer_email text);",
+      "comment on table public.contacts is",
+      "  'retention: delete from public.contacts after 30 days';",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("flags buyer_email when $$...$$ default has an apostrophe before a -- retention comment", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$customer's note$$, buyer_email text);",
+      "-- Don't retention-purge yet: delete from public.contacts later",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("flags buyer_email when $$...$$ default has an apostrophe before a COMMENT ON string", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$it's empty$$, buyer_email text);",
+      "COMMENT ON TABLE public.contacts IS 'retention: delete from public.contacts after 30 days';",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("counts a real delete inside $$...$$ after a $$...$$ default with an apostrophe", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, note text DEFAULT $$customer's note$$, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts() RETURNS void LANGUAGE sql AS $$",
+      "  DELETE FROM public.contacts WHERE created_at < now() - interval '30 days';",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
+  });
+
+  it("lexes a tagged $fn$ body containing $$ inside without leaking quote state or hiding the delete", () => {
+    const withDelete = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts() RETURNS void LANGUAGE plpgsql AS $fn$",
+      "BEGIN",
+      "  PERFORM $$it's $$ || $1;",
+      "  DELETE FROM public.contacts WHERE created_at < now() - interval '30 days';",
+      "END;",
+      "$fn$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", withDelete)).toHaveLength(0);
+
+    const withoutDelete = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.note_only() RETURNS text LANGUAGE plpgsql AS $fn$",
+      "BEGIN",
+      "  RETURN $$it's $$ || 'retention: delete from public.contacts';",
+      "END;",
+      "$fn$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", withoutDelete)).toHaveLength(1);
+  });
+
+  it("does not treat $1 parameters as dollar-quote openers", () => {
+    const sql = [
+      "CREATE TABLE public.contacts (id uuid primary key, buyer_email text);",
+      "CREATE FUNCTION public.purge_contacts(id uuid) RETURNS void LANGUAGE sql AS $$",
+      "  DELETE FROM public.contacts WHERE id = $1 AND note <> 'ok' AND id <> $1;",
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(0);
   });
 });
 

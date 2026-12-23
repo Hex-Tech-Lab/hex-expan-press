@@ -341,6 +341,27 @@ class JevClientTests(unittest.TestCase):
         self.assertEqual(urlopen.call_args.kwargs["timeout"], 20)
         self.assertIn("COMMIT-GUARD: CLEAR (checked 1, unchecked 0)", out)
 
+    def test_successful_client_retry_resets_the_guard_outage_streak(self):
+        settings = commit_guard.load_settings()
+        attempts, outage_after = settings["attempts"], settings["outage_after"]
+        self.assertGreater(attempts, 1)
+        self.assertGreater(outage_after, 1)
+        ok = io.BytesIO(b'{"answers": {"business_sensitive": {"noul": 0.01}, "secret_like": {"noul": 0.02}}}')
+        effects = ([TimeoutError("slow")] * ((outage_after - 1) * attempts)
+                   + [self._http(503), ok]
+                   + [TimeoutError("slow")] * (outage_after * attempts))
+        diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(2 * outage_after + 1))
+        err = io.StringIO()
+        with mock.patch.object(jev, "_key", return_value="k"), mock.patch.object(jev.time, "sleep"), \
+                mock.patch.object(jev.urllib.request, "urlopen", side_effect=effects) as urlopen, \
+                contextlib.redirect_stderr(err):
+            code, _, decide = self._guard(diff, jev.decide)
+        self.assertEqual(code, 1)
+        self.assertEqual(decide.call_count, 2 * outage_after)
+        self.assertEqual([c.kwargs["attempts"] for c in decide.call_args_list], [attempts] * (2 * outage_after))
+        self.assertEqual(urlopen.call_count, (2 * outage_after - 1) * attempts + 2)
+        self.assertEqual(err.getvalue().count("Jev counts as down"), 1)
+
     def test_guard_override_lets_unanswered_hunks_through_with_a_warning(self):
         diff = "".join(self._file_diff(f"f{i}.md", "hello") for i in range(5))
         code, out, decide = self._guard(diff, [None] * 5, override="1")
