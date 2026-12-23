@@ -434,8 +434,16 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
   it.each([
     ["a dollar-quoted literal", "$$it's $$"],
     ["an escape string", String.raw`E'it\'s '`],
-  ])("reads %s that opens a function body", (_name, literal) => {
+    ["a dollar-quoted literal after a closed one", "select $a$x$a$$$it's $$"],
+    ["an escape string after a closed dollar-quoted literal", String.raw`select $a$x$a$E'it\'s '`],
+  ])("reads %s inside a function body", (_name, literal) => {
     const sql = `create table public.contacts (buyer_email text);\ncreate function public.note() returns text language plpgsql as $fn$${literal} || 'retention: delete from public.contacts' $fn$;`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("does not close a dollar tag inside one body with a tag after it", () => {
+    const sql =
+      "create table public.a (note text default $a$ $b$ ' $a$);\ncreate table public.contacts (buyer_email text);\ncomment on table public.contacts is 'retention: delete from public.contacts';\nselect $b$;";
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 

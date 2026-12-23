@@ -198,8 +198,8 @@ def id_sev_problem(row, index):
     ident = row["id"]
     if not isinstance(ident, str):
         return f"row {index}: id must be a string"
-    if not ident.isprintable():
-        return f"row {index}: id must be one line of printable text"
+    if not ident.strip() or not ident.isprintable():
+        return f"row {index}: id must be one line of printable text, not blank"
     if "sev" not in row:
         return f"{ident}: missing field sev"
     sev = row["sev"]

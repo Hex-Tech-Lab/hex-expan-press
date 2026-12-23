@@ -360,7 +360,7 @@ function piiFinding(file: string, detail: string): Finding {
     severity: "high",
     title: "Personal email column without a retention or erasure mechanism",
     why: `The migration stores an email address (${detail}) and no purge, erasure or retention code deletes it from that table. The data then has no end date (PR #167 F2; GDPR Art. 5(1)(e) storage limitation).`,
-    fix: "Add the retention mechanism in the same migration: a purge function or pg_cron job that deletes from the table, plus an erasure path. Record the retention window in the settings registry.",
+    fix: "Add the retention mechanism in the same migration: a purge function or pg_cron job that deletes from the table, plus an erasure path. Put a pg_cron command in dollar quotes, because this rule reads a single-quoted one as text. Record the retention window in the settings registry.",
   };
 }
 

@@ -31,44 +31,44 @@ if [ ! -d "$COMMON_DIR" ]; then
   echo "install_commit_guard: the git common dir '$COMMON_DIR' is not an existing directory; refusing to install" >&2
   exit 1
 fi
-# Validate that a candidate path is a real git checkout containing the fallback guard
-# (under --separate-git-dir, git worktree list can name the git metadata directory).
+# Validate that a candidate path is a real checkout of this repository that holds the fallback guard. Under
+# --separate-git-dir, git worktree list can name the git metadata directory, and a stale entry can name a path
+# that now belongs to another repository.
 is_valid_checkout() {
   local wt="$1"
   [ -n "$wt" ] || return 1
   [[ "$wt" != *$'\n'* ]] || return 1
   [ -d "$wt" ] || return 1
   [ -f "$wt/scripts/commit_guard.py" ] || return 1
-  local toplevel
+  local toplevel common
   toplevel="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -n "$toplevel" ] && [ "$(cd "$wt" && pwd -P)" = "$(cd "$toplevel" && pwd -P)" ]
+  [ -n "$toplevel" ] && [ "$(cd "$wt" && pwd -P)" = "$(cd "$toplevel" && pwd -P)" ] || return 1
+  common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  [ -d "$common" ] && [ "$(cd "$common" && pwd -P)" = "$(cd "$COMMON_DIR" && pwd -P)" ]
 }
 
-git_value "git worktree list failed for $TOP" git -C "$TOP" worktree list --porcelain
-WT_LIST="$VALUE"
+# Paths are read NUL-delimited, so a line break in one cannot name another directory. Order: the main worktree,
+# then the installing checkout, then the other worktrees, which may be removed later.
+WT_LIST="$(mktemp)"
+if ! git -C "$TOP" worktree list --porcelain -z >"$WT_LIST"; then
+  rm -f "$WT_LIST"
+  echo "install_commit_guard: git worktree list failed for $TOP" >&2
+  exit 1
+fi
+CANDIDATES=()
+while IFS= read -r -d '' field; do
+  [[ "$field" = "worktree "* ]] || continue
+  CANDIDATES+=("${field#worktree }")
+  [ "${#CANDIDATES[@]}" -ne 1 ] || CANDIDATES+=("$TOP")
+done <"$WT_LIST"
+rm -f "$WT_LIST"
 FALLBACK_REPO=""
-first_wt=1
-while IFS= read -r wt; do
-  if [ "$first_wt" = 1 ]; then
-    first_wt=0
-    if is_valid_checkout "$wt"; then
-      FALLBACK_REPO="$wt"
-      break
-    fi
-    if is_valid_checkout "$TOP"; then
-      FALLBACK_REPO="$TOP"
-      break
-    fi
-    continue
-  fi
+for wt in "${CANDIDATES[@]}"; do
   if is_valid_checkout "$wt"; then
     FALLBACK_REPO="$wt"
     break
   fi
-done < <(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p')
-if [ -z "$FALLBACK_REPO" ] && is_valid_checkout "$TOP"; then
-  FALLBACK_REPO="$TOP"
-fi
+done
 if [ -z "$FALLBACK_REPO" ]; then
   echo "install_commit_guard: cannot resolve the main worktree for $TOP" >&2
   exit 1

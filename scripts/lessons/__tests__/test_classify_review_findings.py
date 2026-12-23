@@ -255,6 +255,8 @@ class MainTests(unittest.TestCase):
     def test_shared_id_sev_check_matches_summariser_messages(self):
         self.assertIn("id must be a string", crf.id_sev_problem(dict(ITEM, id=None), 0))
         self.assertIn("id must be a string", crf.id_sev_problem(dict(ITEM, id=1), 0))
+        for blank in ("", "   "):
+            self.assertIn("row 0: id must be one line", crf.input_problem([dict(ITEM, id=blank)]))
         self.assertIn("row 0: sev", crf.id_sev_problem(dict(ITEM, sev=1), 0))
         self.assertIsNone(crf.id_sev_problem(dict(ITEM, sev=None), 0))
 

@@ -268,4 +268,32 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(block.status).toBe(1);
     expect(block.stderr).toContain("GUARD-RAN");
   });
+
+  it("never falls back to another repository: a reused worktree path, or the first line of a path with a line break", () => {
+    const main = join(SCRATCH, "other-repo-main");
+    mkdirSync(main, { recursive: true });
+    expect(git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", join(SCRATCH, "other-repo-meta")]).status).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+    const reused = join(SCRATCH, "other-repo-a");
+    const prefix = join(SCRATCH, "other-repo-b");
+    const good = join(SCRATCH, "other-repo-c");
+    for (const path of [reused, `${prefix}\nrest`, good]) {
+      const added = git(main, ["worktree", "add", "-q", "--detach", path]);
+      expect(added.status, added.stderr).toBe(0);
+    }
+    rmSync(reused, { recursive: true });
+    makeRepo(reused);
+    makeRepo(prefix);
+    rmSync(join(main, "scripts", "commit_guard.py"));
+
+    const install = installerRun(main, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+    const hook = readFileSync(hookPathOf(main), "utf8");
+    expect(hook).toContain(good);
+    expect(hook).not.toContain(reused);
+    expect(hook).not.toContain(prefix);
+  });
 });
