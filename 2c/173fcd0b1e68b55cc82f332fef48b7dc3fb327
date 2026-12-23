@@ -1,0 +1,35 @@
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_39358bebae2990::t_153d9ada965a4d 1,23-24,30-38,73-82,84
+docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md
+  s_39358bebae2990::t_26326fdf618a37 194
+scripts/__tests__/install_commit_guard.test.ts
+  s_39358bebae2990::t_e8e7a229024689 210-237
+scripts/install_commit_guard.sh
+  s_39358bebae2990::t_deb8b0ac982c4f 34-46,49-59
+scripts/lessons/__tests__/test_classify_review_findings.py
+  s_39358bebae2990::t_84b2539245fe4c 40-43,177,186-187,231-254
+scripts/lessons/classify_review_findings.py
+  s_39358bebae2990::t_215dac26245c29 191-208,223-225
+scripts/qa-intel/engine/rules/__tests__/lessons-20261130.test.ts
+  s_39358bebae2990::t_d139d7885fc33b 45-53,101-118
+scripts/qa-intel/engine/rules/__tests__/lessons-20261201.test.ts
+  s_39358bebae2990::t_f8f25fda22721b 151-167,406-429
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_39358bebae2990::t_929c98ff3b0650 50,53-70,75-143,145,166-169,172,175,228,255-256,258-260,262,266-267,271-274,276-277,281-282,284,287-291,294-297,339-340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c173fcd0b1e68b55cc82f332fef48b7dc3fb327",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
