@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpcState = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  thrown: null as Error | null,
   result: { data: 0 as unknown, error: null as null | { message: string; code?: string } },
 }));
 
@@ -9,6 +10,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcState.calls.push({ fn, args });
+      if (rpcState.thrown) throw rpcState.thrown;
       return rpcState.result;
     },
   }),
@@ -22,6 +24,7 @@ const NOW = new Date("2029-06-01T00:00:00.000Z");
 describe("purgeExpiredBuyerData (retention.ts)", () => {
   beforeEach(() => {
     rpcState.calls.length = 0;
+    rpcState.thrown = null;
     rpcState.result = { data: 3, error: null };
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
@@ -80,6 +83,15 @@ describe("purgeExpiredBuyerData (retention.ts)", () => {
     }
     expect(caught).toBeInstanceOf(RetentionStoreError);
     expect((caught as RetentionStoreError).code).toBeUndefined();
+  });
+
+  it("turns a thrown transport failure into a RetentionStoreError without its raw text", async () => {
+    rpcState.thrown = new TypeError("fetch failed for secret-buyer@example.com");
+    const caught = await purgeExpiredBuyerData(NOW).catch((e: unknown) => e);
+    expect(caught).toBeInstanceOf(RetentionStoreError);
+    expect((caught as Error).message).toContain("TypeError");
+    expect((caught as Error).message).not.toContain("secret-buyer");
+    expect((caught as Error).cause).toBeUndefined();
   });
 
   it.each([null, -1, 1.5, "3"])("throws RetentionStoreError when the RPC returns a bad count (%s)", async (bad) => {

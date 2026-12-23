@@ -6,6 +6,6 @@ contact_store: ok, fails, times_out
 sale: new, replayed
 email: same, changed, missing
 contact_age: inside, exact, past
-latest_purchase: none, inside, past
-adjustment_hold: none, inside, past
+latest_purchase: none, inside, exact, past
+adjustment_hold: none, inside, exact, past
 launch_contacts: ok, missing, unreadable

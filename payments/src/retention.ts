@@ -23,18 +23,27 @@ export function retentionCutoffIso(now: Date, days: number): string {
   return new Date(now.getTime() - days * DAY_MS).toISOString();
 }
 
+/** Runs the purge function. A thrown client or transport failure is replaced by its error name, never its raw text. */
+async function callPurge(now: Date) {
+  try {
+    const supabase = await getSupabaseAdmin();
+    if (!supabase) throw new RetentionStoreError("retention: Supabase service client is not configured");
+    return await supabase.rpc("purge_expired_sale_contacts", {
+      p_retention_days: GLOBAL.retention.buyer_contact_days,
+      p_now: now.toISOString(),
+    });
+  } catch (err) {
+    if (err instanceof RetentionStoreError) throw err;
+    throw new RetentionStoreError(`retention: purge_expired_sale_contacts threw (${err instanceof Error ? err.name : "unknown"})`);
+  }
+}
+
 /**
  * Deletes expired buyer contacts via one set-based SQL function (public.purge_expired_sale_contacts).
  * Never logs or includes buyer email addresses in thrown errors.
  */
 export async function purgeExpiredBuyerData(now: Date = new Date()): Promise<{ contacts_deleted: number }> {
-  const supabase = await getSupabaseAdmin();
-  if (!supabase) throw new RetentionStoreError("retention: Supabase service client is not configured");
-
-  const { data, error } = await supabase.rpc("purge_expired_sale_contacts", {
-    p_retention_days: GLOBAL.retention.buyer_contact_days,
-    p_now: now.toISOString(),
-  });
+  const { data, error } = await callPurge(now);
   if (error) {
     // Emit only the error code, never raw store messages that could echo a row value.
     const code = "code" in error && typeof error.code === "string" && error.code ? error.code : undefined;

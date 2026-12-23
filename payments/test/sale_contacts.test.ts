@@ -452,7 +452,7 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
     expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", tags: { path: "hash_changed", provider: "polar" } });
   });
 
-  it("orders.email_hash mismatch (and missing hash) refuses write, reports conflict (no email), and does NOT throw", async () => {
+  it("orders.email_hash mismatch refuses write, reports conflict (no email), and does NOT throw", async () => {
     const res = await persistSaleContact({
       sale: recordedSale({ email_hash: OTHER_HASH }),
       buyerEmail: LEAK_EMAIL,
@@ -462,13 +462,22 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
     expect(state.saleContactUpserts).toHaveLength(0);
     expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", tags: { path: "hash_mismatch", provider: "polar" } });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
+  });
 
-    const resMissing = await persistSaleContact({
-      sale: recordedSale({ email_hash: undefined }),
-      buyerEmail: LEAK_EMAIL,
-    });
-    expect(resMissing).toBe("conflict");
+  it("saves the contact of a sale booked before its email arrived (no orders.email_hash)", async () => {
+    const res = await persistSaleContact({ sale: recordedSale({ email_hash: undefined }), buyerEmail: NORMALIZED_EMAIL });
+    expect(res).toBe("inserted");
+    expect(state.saleContactUpserts).toHaveLength(1);
+    expect(faultState.calls).toHaveLength(0);
+  });
+
+  it("an invalid email on a delivered sale is reported without the email and does NOT throw", async () => {
+    const res = await persistSaleContact({ sale: recordedSale(), buyerEmail: "secret-buyer-991-no-at-sign" });
+    expect(res).toBe("conflict");
     expect(state.saleContactUpserts).toHaveLength(0);
+    expect(faultState.calls).toHaveLength(1);
+    expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", tags: { path: "invalid_contact" } });
+    expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
   });
 
   it("never leaks buyer email in logs, Sentry payloads, or errors across all failure modes", async () => {
@@ -522,7 +531,8 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
       email_hash: VALID_HASH,
     });
     expect(() => parseSaleContact({ provider: "", saleId: "s1", buyerEmail: NORMALIZED_EMAIL })).toThrow(OrderSchemaError);
-    expect(() => parseSaleContact({ provider: "polar", saleId: "x".repeat(129), buyerEmail: NORMALIZED_EMAIL })).toThrow(OrderSchemaError);
+    // orders.sale_id has no length cap, so a long id must not lose its contact.
+    expect(parseSaleContact({ provider: "polar", saleId: "x".repeat(129), buyerEmail: NORMALIZED_EMAIL }).sale_id).toHaveLength(129);
     expect(() => parseSaleContact({ provider: "polar", saleId: "s1", buyerEmail: "not-an-email" })).toThrow(OrderSchemaError);
     expect(() => parseSaleContact({ provider: "polar", saleId: "s1", buyerEmail: "@example.com" })).toThrow(OrderSchemaError);
   });

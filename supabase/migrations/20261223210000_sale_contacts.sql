@@ -3,7 +3,7 @@
 
 create table if not exists public.sale_contacts (
   provider     text        not null,
-  sale_id      text        not null check (length(sale_id) between 1 and 128),
+  sale_id      text        not null check (length(sale_id) >= 1),
   buyer_email  text        not null check (buyer_email = lower(btrim(buyer_email)) and position('@' in buyer_email) > 1),
   email_hash   text        not null constraint sale_contacts_email_hash_hex check (email_hash ~ '^[0-9a-f]{64}$'),
   captured_at  timestamptz not null default now(),
@@ -15,6 +15,11 @@ comment on table public.sale_contacts is
 
 alter table public.sale_contacts enable row level security;
 revoke all on table public.sale_contacts from public, anon, authenticated;
+-- Explicit, so the write does not depend on the project's default privileges. No update: a stored contact is never overwritten.
+grant select, insert, delete on table public.sale_contacts to service_role;
+
+-- The daily purge starts from captured_at.
+create index if not exists sale_contacts_captured_at_idx on public.sale_contacts (captured_at);
 
 -- Single set-based purge for buyer contacts (does not touch orders.email_hash).
 -- Deletes contacts only when the contact and every sale for the same email_hash are older than p_retention_days,
@@ -73,3 +78,5 @@ $$;
 
 revoke all on function public.purge_expired_sale_contacts(integer, timestamptz) from public, anon, authenticated;
 grant execute on function public.purge_expired_sale_contacts(integer, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';

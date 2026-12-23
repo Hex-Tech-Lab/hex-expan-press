@@ -1998,7 +1998,12 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
-/** retention: positive integer window and non-empty trimmed purge settings; invalid values report and fall back. */
+/** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
+export const RETENTION_MAX_DAYS = 36_500;
+/** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */
+const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/;
+
+/** retention: bounded integer window, cron-shaped schedule and non-empty trimmed purge settings; invalid values report and fall back. */
 export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
   const defaults = DEFAULT_GLOBAL.retention;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -2009,13 +2014,13 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
   let buyerContactDays = defaults.buyer_contact_days;
   if (record.buyer_contact_days !== undefined) {
     const v = record.buyer_contact_days;
-    if (typeof v === "number" && Number.isInteger(v) && v > 0) buyerContactDays = v;
+    if (intInRange(v, 1, RETENTION_MAX_DAYS)) buyerContactDays = v;
     else fallbacks.push("buyer_contact_days");
   }
-  const nonEmptyText = (key: "purge_cron" | "purge_schedule_id"): string => {
+  const matchingText = (key: "purge_cron" | "purge_schedule_id", shape: RegExp): string => {
     if (record[key] === undefined) return defaults[key];
     const v = record[key];
-    if (typeof v === "string" && v.trim() !== "") return v.trim();
+    if (typeof v === "string" && shape.test(v.trim())) return v.trim();
     fallbacks.push(key);
     return defaults[key];
   };
@@ -2028,9 +2033,9 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
   }
   const out = {
     buyer_contact_days: buyerContactDays,
-    purge_cron: nonEmptyText("purge_cron"),
+    purge_cron: matchingText("purge_cron", CRON_SHAPE),
     purge_path: purgePath,
-    purge_schedule_id: nonEmptyText("purge_schedule_id"),
+    purge_schedule_id: matchingText("purge_schedule_id", /\S/),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);
   return out;

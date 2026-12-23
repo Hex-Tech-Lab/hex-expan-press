@@ -28,7 +28,7 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     expect(r.purge_schedule_id).toBe("custom-schedule");
   });
 
-  it.each([0, -5, 365.5, "365", null, NaN, Infinity])(
+  it.each([0, -5, 36_501, 2_147_483_648, 365.5, "365", null, NaN, Infinity])(
     "rejects invalid buyer_contact_days (%s), warns via console.error, and falls back to default",
     (bad) => {
       const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -37,6 +37,20 @@ describe("retention settings loader (GLOBAL.retention)", () => {
       expect(err).toHaveBeenCalledWith(expect.stringContaining("buyer_contact_days"));
     },
   );
+
+  it("accepts the largest window", () => {
+    expect(loadRetentionSection({ buyer_contact_days: 36_500 }).buyer_contact_days).toBe(36_500);
+  });
+
+  it.each(["0 1 * *", "0 1 * * * *", "daily", "0 1 * * $"])("rejects a purge_cron that is not five cron fields (%s)", (bad) => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(loadRetentionSection({ purge_cron: bad }).purge_cron).toBe("0 1 * * *");
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_cron"));
+  });
+
+  it.each(["*/15 0-6 1,15 * MON-FRI", "CRON_TZ=Africa/Cairo 0 3 * * *"])("accepts a valid purge_cron (%s)", (good) => {
+    expect(loadRetentionSection({ purge_cron: good }).purge_cron).toBe(good);
+  });
 
   it("rejects blank or malformed purge_path, purge_cron, and purge_schedule_id", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);

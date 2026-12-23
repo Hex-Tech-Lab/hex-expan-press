@@ -38,7 +38,7 @@ export const assertLaunchConsents = async (
   const base = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!base || !key) {
-    blocked("missing consent(s): SUPABASE_URL/SUPABASE_SECRET_KEY not configured");
+    return blocked("missing consent(s): SUPABASE_URL/SUPABASE_SECRET_KEY not configured");
   }
   const doFetch = fetchImpl ?? fetch;
   // Launch refusal: SQL launch_block_reason cannot read the settings registry, so this lives in the TS pre-launch gate.
@@ -49,7 +49,7 @@ export const assertLaunchConsents = async (
   let probeRes: Response;
   try {
     probeRes = await doFetch(`${base}/rest/v1/sale_contacts?select=sale_id&limit=1`, {
-      headers: { apikey: key!, Authorization: `Bearer ${key}` },
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
     });
   } catch (e) {
     return blocked(`sale_contacts table is unreadable: ${(e as Error).message}`);

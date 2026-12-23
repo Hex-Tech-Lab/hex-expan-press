@@ -48,6 +48,13 @@ describe("public.sale_contacts RLS and grants (ADR-0067)", () => {
     expect(await deniedFor(role, "select * from public.sale_contacts")).toBe(true);
   });
 
+  it("grants service_role exactly select, insert and delete", async () => {
+    const r = await db.query<{ privilege_type: string }>(
+      "select privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'sale_contacts' and grantee = 'service_role' order by 1",
+    );
+    expect(r.rows.map((x) => x.privilege_type)).toEqual(["DELETE", "INSERT", "SELECT"]);
+  });
+
   it.each(["anon", "authenticated"] as const)("%s cannot insert a buyer email", async (role) => {
     expect(await deniedFor(role, ROW)).toBe(true);
   });

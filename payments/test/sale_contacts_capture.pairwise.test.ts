@@ -181,6 +181,9 @@ const ageIso = (kind: string): string => {
   return new Date(PW_NOW.getTime() - (WINDOW_DAYS + 1) * DAY_MS).toISOString();
 };
 
+/** Activity at the exact cutoff still keeps the contact (the SQL compares with >=). */
+const holds = (kind: string): boolean => kind === "inside" || kind === "exact";
+
 const launchFetchFor = (mode: string): typeof fetch => {
   const okJson = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200, headers: { "content-range": Array.isArray(body) && body.length ? `0-${body.length - 1}/${body.length}` : "*/0" } });
@@ -387,7 +390,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         );
       }
       const expectedDeleted =
-        row.contact_age === "past" && row.latest_purchase !== "inside" && row.adjustment_hold !== "inside" ? 1 : 0;
+        row.contact_age === "past" && !holds(row.latest_purchase) && !holds(row.adjustment_hold) ? 1 : 0;
       const res = await pg.query<{ n: number }>("select public.purge_expired_sale_contacts($1, $2) as n", [WINDOW_DAYS, PW_NOW.toISOString()]);
       expect(res.rows[0].n, label).toBe(expectedDeleted);
       // orders.email_hash is never cleared by the purge.

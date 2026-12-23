@@ -703,7 +703,7 @@ export class SaleContactConflictError extends OrderSchemaError {
 
 export const SaleContactUpsertSchema = z.strictObject({
   provider: z.string().min(1),
-  sale_id: z.string().min(1).max(128),
+  sale_id: z.string().min(1),
   buyer_email: z
     .string()
     .min(1)
@@ -757,7 +757,7 @@ function reportAndBuildRetryableContactError(
 function reportSaleContactConflict(
   provider: string,
   saleId: string,
-  reason: "hash_mismatch" | "email_changed" | "hash_changed",
+  reason: "hash_mismatch" | "email_changed" | "hash_changed" | "invalid_contact",
 ): void {
   reportPaymentFault(new SaleContactConflictError(`ledger: sale_contacts conflict (${reason}) for sale ${saleId}`), {
     area: "sale_contacts.conflict",
@@ -843,13 +843,18 @@ export async function persistSaleContact(input: {
   buyerEmail: string;
   signal?: AbortSignal;
 }): Promise<SaleContactWriteOutcome> {
-  const contact = parseSaleContact({
-    provider: input.sale.provider,
-    saleId: input.sale.sale_id,
-    buyerEmail: input.buyerEmail,
-  });
+  let contact: z.infer<typeof SaleContactUpsertSchema>;
+  try {
+    contact = parseSaleContact({ provider: input.sale.provider, saleId: input.sale.sale_id, buyerEmail: input.buyerEmail });
+  } catch (err) {
+    if (!(err instanceof OrderSchemaError)) throw err;
+    // The sale is already booked and delivered: report the bad contact, never turn the webhook into a terminal 400.
+    reportSaleContactConflict(input.sale.provider, input.sale.sale_id, "invalid_contact");
+    return "conflict";
+  }
   const { provider, sale_id: saleId } = contact;
-  if ((input.sale.email_hash ?? "") !== contact.email_hash) {
+  // A sale booked before its email arrived (deferred buyer email) has no hash to compare, so its contact is still saved.
+  if (input.sale.email_hash && input.sale.email_hash !== contact.email_hash) {
     reportSaleContactConflict(provider, saleId, "hash_mismatch");
     return "conflict";
   }
