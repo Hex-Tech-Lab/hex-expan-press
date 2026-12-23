@@ -519,17 +519,9 @@ function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse
 // Next passes a context object as the second argument, so GET takes only the request.
 // A browser navigation or form post (Accept: text/html) gets the branded page for any error, never raw JSON (audit H2).
 // An unexpected rejection becomes a reported JSON 500 first, so it is branded too.
-function reportUnexpected(err: unknown): void {
-  reportPaymentFault(err instanceof Error ? err : new Error(String(err)), {
-    area: CHECKOUT_AREA,
-    level: "error",
-    tags: { path: "checkout_unexpected" },
-  });
-}
-
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
-  const res = await settleCheckout(() => getCheckout(request, false), reportUnexpected);
+  const res = await settleCheckout(() => getCheckout(request, false), CHECKOUT_AREA);
   return brandedForBuyer(request, res, sp.get("product"), { src: sp.get("src"), dub_id: sp.get("dub_id") });
 }
 
@@ -546,7 +538,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     product = parsed.value.product;
     attribution = { src: parsed.value.getAttr("src"), dub_id: parsed.value.getAttr("dub_id") };
     return handleCheckout(request, parsed.value, 303);
-  }, reportUnexpected);
+  }, CHECKOUT_AREA);
   return brandedForBuyer(request, res, product, attribution);
 }
 

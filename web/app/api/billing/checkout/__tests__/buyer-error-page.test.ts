@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
-import { brandedForBuyer, settleCheckout } from "../buyer-error-page";
+
+const reportPaymentFault = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault }));
+
+const { brandedForBuyer, settleCheckout } = await import("../buyer-error-page");
 
 function req(accept: string): NextRequest {
   return new NextRequest("https://pay.expanpress.com/api/billing/checkout", { method: "POST", headers: { accept } });
@@ -79,10 +83,10 @@ describe("brandedForBuyer (audit H2: no raw JSON page for a buyer)", () => {
   });
 
   it("turns an unexpected rejection into a reported JSON 500 that a browser then sees branded", async () => {
-    const reported: unknown[] = [];
-    const res = await settleCheckout(() => Promise.reject(new Error("boom")), (err) => reported.push(err));
+    const res = await settleCheckout(() => Promise.reject(new Error("boom")), "checkout");
     expect(res.status).toBe(500);
-    expect(reported).toHaveLength(1);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(new Error("boom"), { area: "checkout", level: "error", tags: { path: "checkout_unexpected" } });
     const branded = await brandedForBuyer(req(BROWSER_ACCEPT), res, null);
     expect(branded.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await branded.text()).toContain("checkout_unexpected");

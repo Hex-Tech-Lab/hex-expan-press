@@ -22,7 +22,6 @@ export function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** True when the HTTP request explicitly accepts HTML documents (browser navigation). */
 /** True when the Accept header names text/html with a quality above zero ("text/html;q=0" refuses it). */
 export function acceptsHtml(headers: Headers): boolean {
   return (headers.get("accept") ?? "")
@@ -33,8 +32,7 @@ export function acceptsHtml(headers: Headers): boolean {
       if (media !== "text/html") return false;
       const q = params.find((param) => param.startsWith("q="));
       if (q === undefined) return true;
-      const value = Number(q.slice(2));
-      return Number.isFinite(value) && value > 0;
+      return Number.parseFloat(q.slice(2)) > 0;
     });
 }
 

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-html";
 
 /**
@@ -62,7 +63,8 @@ export async function brandedForBuyer(
   let body: ErrorBody | null = null;
   try {
     body = (await res.clone().json()) as ErrorBody;
-  } catch {
+  } catch (err) {
+    console.error("[checkout] an error answer was not valid JSON:", err instanceof Error ? err.name : "unknown error");
     body = null;
   }
   const message = typeof body?.error === "string" && body.error.trim() !== "" ? body.error : "Please go back and try again.";
@@ -91,11 +93,11 @@ export async function brandedForBuyer(
  * Runs a checkout handler and turns an unexpected rejection into the route's JSON 500, reported once, so a buyer's browser
  * still gets the branded page and never the framework's raw error.
  */
-export async function settleCheckout(run: () => Promise<NextResponse>, report: (err: unknown) => void): Promise<NextResponse> {
+export async function settleCheckout(run: () => Promise<NextResponse>, area: string): Promise<NextResponse> {
   try {
     return await run();
   } catch (err) {
-    report(err);
+    reportPaymentFault(err instanceof Error ? err : new Error(String(err)), { area, level: "error", tags: { path: "checkout_unexpected" } });
     return NextResponse.json({ ok: false, error: "Checkout failed unexpectedly.", code: "checkout_unexpected" }, { status: 500 });
   }
 }
