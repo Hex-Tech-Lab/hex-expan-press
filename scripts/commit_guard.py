@@ -15,9 +15,9 @@ Jev layer on added TEXT hunks (<=60 lines each): two noul questions per hunk:
   business_sensitive - pricing strategy, revenue split, contract terms, council decisions,
                        creator financial details, legal strategy
   secret_like        - looks like a credential, key or secret
-Limits come from commit_guard_settings.json; a missing or invalid file blocks, whatever the override (--no-jev does not read
-it). p >= block_at -> BLOCK (exit 1), even if the other score is unusable; p >= flag_at -> FLAG (printed, exit 0); below that
--> PASS.
+Limits come from commit_guard_settings.json; a missing or invalid file, or a looser limit than the bounds below, blocks
+whatever the override (--no-jev does not read it). p >= block_at -> BLOCK (exit 1), even if the other score is unusable;
+p >= flag_at -> FLAG (printed, exit 0); below that -> PASS.
 Transient Jev errors are retried. A hunk without two usable scores -> BLOCK, unless COMMIT_GUARD_ALLOW_UNCHECKED=1 lets it
 through (CLEAR-WITH-UNCHECKED). After outage_after such hunks in a row Jev counts as down: later hunks get no call, or one
 attempt each with the override. --no-jev -> UNCHECKED (deterministic checks only).
@@ -39,8 +39,10 @@ from jev import decide  # noqa: E402
 
 # Kept beside the script, not in the app's settings registry: the guard runs in git hooks and from an archived scripts/ in CI.
 SETTINGS = Path(__file__).resolve().parent / "commit_guard_settings.json"
-# The settings file is part of the commit it judges, so it may make the guard stricter than these values, never looser.
+# The guard reads the settings file from the working tree, where the author of the commit can edit it. These bounds keep it
+# from loosening the guard: no higher flag or block limit, and no shorter wait, which would leave more hunks unchecked.
 MAX_FLAG_AT, MAX_BLOCK_AT = 0.5, 0.8
+MIN_TIMEOUT, MAX_TIMEOUT = 20, 600  # seconds, for each attempt
 MAX_ATTEMPTS = 3  # AGENTS.md: at most 3 attempts for one OpenRouter call
 SETTING_NAMES = {"flag_at", "block_at", "timeout_seconds", "attempts", "outage_after"}
 FORBIDDEN_DIRS = ("data/", "adr/", "manuscript/book/", "docs/history/", "typst_prototype/img_v3/")
@@ -221,8 +223,8 @@ def load_settings():
         raise ValueError("flag_at must be above 0 and below block_at")
     if s["flag_at"] > MAX_FLAG_AT or s["block_at"] > MAX_BLOCK_AT:
         raise ValueError(f"flag_at must be at most {MAX_FLAG_AT} and block_at at most {MAX_BLOCK_AT}")
-    if not 0 < s["timeout_seconds"] <= 600:
-        raise ValueError("timeout_seconds must be above 0 and at most 600")
+    if not MIN_TIMEOUT <= s["timeout_seconds"] <= MAX_TIMEOUT:
+        raise ValueError(f"timeout_seconds must be from {MIN_TIMEOUT} to {MAX_TIMEOUT}")
     if not all(isinstance(s[k], int) and s[k] >= 1 for k in ("attempts", "outage_after")):
         raise ValueError("attempts and outage_after must be whole numbers from 1")
     if s["attempts"] > MAX_ATTEMPTS:

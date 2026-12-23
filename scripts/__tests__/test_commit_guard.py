@@ -371,7 +371,7 @@ class JevClientTests(unittest.TestCase):
                 self.assertIn("COMMIT-GUARD: CLEAR (checked 1, unchecked 0)", out)
 
     def test_guard_obeys_the_values_in_its_settings_file(self):
-        custom = {"flag_at": 0.1, "block_at": 0.3, "timeout_seconds": 7, "attempts": 2, "outage_after": 1}
+        custom = {"flag_at": 0.1, "block_at": 0.3, "timeout_seconds": 25, "attempts": 2, "outage_after": 1}
 
         def answer(score):
             return {"business_sensitive": {"noul": score}, "secret_like": {"noul": 0.01}}
@@ -385,19 +385,19 @@ class JevClientTests(unittest.TestCase):
         self.assertIn("FLAG (p=0.20): f0.md", out)
         self.assertIn("BLOCK: Jev p=0.40 on f1.md", out)
         # outage_after is 1, so the fourth hunk gets no call.
-        self.assertEqual([c.kwargs for c in decide.call_args_list], [{"timeout": 7, "attempts": 2}] * 3)
+        self.assertEqual([c.kwargs for c in decide.call_args_list], [{"timeout": 25, "attempts": 2}] * 3)
         self.assertIn("Jev counts as down after 1 hunks", err.getvalue())
         self.assertIn("COMMIT-GUARD: BLOCK (checked 2, unchecked 2)", out)
 
     def test_guard_blocks_when_its_settings_are_missing_or_invalid(self):
         good = commit_guard.load_settings()
         self.assertEqual(good, {"flag_at": 0.5, "block_at": 0.8, "timeout_seconds": 20, "attempts": 3, "outage_after": 3})
-        whole, wait, score = "must be whole numbers", "timeout_seconds must be", "flag_at must be above"
+        whole, wait, score = "must be whole numbers", "timeout_seconds must be from 20 to 600", "flag_at must be above"
         limit = "flag_at must be at most 0.5 and block_at at most 0.8"
         bad = [(None, "No such file"), ("not json", "Expecting value"), ("[]", "exactly these keys"), ("{}", "exactly these keys")]
         bad += [(json.dumps({**good, **change}), reason) for change, reason in (
             ({"attempts": 0}, whole), ({"attempts": True}, "must be a number"), ({"attempts": 2.5}, whole),
-            ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": float("nan")}, wait),
+            ({"outage_after": 0}, whole), ({"timeout_seconds": 0}, wait), ({"timeout_seconds": 19}, wait), ({"timeout_seconds": float("nan")}, wait),
             ({"timeout_seconds": 9999}, wait), ({"flag_at": 0.9}, score), ({"flag_at": 0}, score), ({"flag_at": 0.8}, score), ({"attempts": 4}, "attempts must be at most 3"), ({"block_at": 0.81}, limit), ({"flag_at": 0.51}, limit), ({"block_at": 1.1}, limit),
             ({"extra": 1}, "exactly these keys"))]
         for text, reason in bad:
