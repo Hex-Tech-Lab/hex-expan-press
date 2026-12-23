@@ -11,7 +11,7 @@
     "ffmpeg": { "version": "6.1.1", "path": "/usr/bin/ffmpeg", "distro": "Ubuntu 24.04 LTS (noble), package ffmpeg 7:6.1.1-3ubuntu5", "note": "tagged LTS distro release; replaced git-master N-126455 on 2026-09-21 with founder approval; old build kept at ~/.local/bin/ffmpeg.gitmaster.bak-2026-09-21" }
   },
   "decisions": [
-    { "tool": "pnpm", "installed": "12.30.1", "decision": "upgrade from 12.3.4, founder-approved 2026-12-23", "note": "closes the critical advisory GHSA-jg5c-8mvg-5wph (12.x before 12.10.0); same major, so the lockfile format and every resolved package stay the same" },
+    { "tool": "pnpm", "installed": "12.30.1", "decision": "upgrade from 12.3.4, founder-approved 2026-12-23", "note": "closes the critical advisory GHSA-jg5c-8mvg-5wph (12.x before 12.10.0); same major, so the lockfile format and every project dependency stay the same; only the entries of pnpm itself change" },
     { "tool": "node", "installed": "24.21.0", "decision": "keep, host environment update 2026-10-19", "note": "host Node version 24.21.0 verified across test suite" }
   ]
 }
