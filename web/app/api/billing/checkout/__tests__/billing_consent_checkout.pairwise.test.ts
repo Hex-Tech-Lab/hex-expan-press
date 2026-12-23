@@ -90,7 +90,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -204,6 +204,7 @@ function buildAdminMock(row: PairwiseRow) {
           maybeSingle: async () => ({
             data: {
               id: PID,
+              store_product_id: PID, // the assertions below expect the product id as the sale metadata
               creator_id: "c0a80101-0000-4000-8000-000000000001",
               release_sha256: RELEASE_SHA, price_usd: "39.00",
               checkout_mode: row.checkout_mode,
