@@ -15,7 +15,7 @@ vi.mock("../src/lib/paddle-overlay", () => ({
 }));
 
 import { BuyerEmailStep } from "../src/components/storefront/buyer-email-step";
-import { buyerConsentText } from "../src/lib/buyer-email";
+import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../src/lib/buyer-email";
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const PRODUCT_ID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -35,11 +35,12 @@ function mount(paddleClient: typeof PADDLE_CLIENT | null = PADDLE_CLIENT, railPr
         productId: PRODUCT_ID,
         domains: [...DEFAULT_GLOBAL.email_address.typo_domains],
         maxEmailLength: DEFAULT_GLOBAL.email_address.max_length,
-        consentText: buyerConsentText(
+        deliveryText: buyerDeliveryNotice(
           DEFAULT_GLOBAL.delivery.buyer_typical_minutes,
           DEFAULT_GLOBAL.delivery.buyer_support_after_hours,
           DEFAULT_GLOBAL.email.reply_to,
         ),
+        updatesConsentText: BUYER_UPDATES_CONSENT_LABEL,
         initialAttribution: { src: "ig" },
         paddleClient,
         railProvider,
@@ -144,10 +145,8 @@ describe("BuyerEmailStep client overlay & redirect flows", () => {
     const el = mount();
     setInput(el.querySelector("#buyer-email")!, "buyer@example.com");
     setInput(el.querySelector("#buyer-email-confirm")!, "buyer@example.com");
+    // Audit H3: the updates box starts unticked, so an untouched form sends buyer_consent false.
     const checkbox = el.querySelector('input[name="buyer_consent"]') as HTMLInputElement;
-    act(() => {
-      checkbox.click();
-    });
     expect(checkbox.checked).toBe(false);
 
     await act(async () => {

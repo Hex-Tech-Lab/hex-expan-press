@@ -57,7 +57,7 @@ push(
 );
 
 // 2b. Header suppression / presence (back cover = last page excluded)
-const headerBad: string[] = [];
+const headerBad: number[] = [];
 for (let p = 4; p <= N - 1; p++) {
   const lines = pageLines[p - 1];
   const hasHeader = lines.some(
