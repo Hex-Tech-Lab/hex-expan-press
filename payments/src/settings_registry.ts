@@ -3372,11 +3372,13 @@ export function checkoutSellerLine(provider: string): string {
   return `${seller} Any sales tax or VAT added to your order is shown before you pay.`;
 }
 
-/** The refund line on checkout. Only a sale by ExpanPress carries our own promise; a seller of record decides its own refunds. */
+/** The refund line on checkout. Only a sale by ExpanPress carries our own promise; a seller of record decides its own refunds.
+ *  A null provider means none or several usable rails, so the seller is not known yet and the promise stays conditional. */
 export function checkoutRefundLine(provider: string | null, days: number): string {
-  return provider !== null && !PAYMENT_PROCESSOR_ONLY.has(provider)
-    ? "Refund requests follow our Refund Policy and the seller of record's buyer terms."
-    : `Full refund within ${days} days, for any reason.`;
+  if (provider === null) return `Full refund within ${days} days, for any reason, when ExpanPress is the seller.`;
+  return PAYMENT_PROCESSOR_ONLY.has(provider)
+    ? `Full refund within ${days} days, for any reason.`
+    : "Refund requests follow our Refund Policy and the seller of record's buyer terms.";
 }
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */

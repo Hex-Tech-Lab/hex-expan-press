@@ -505,6 +505,11 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     expect(html).not.toContain("for any reason");
   });
 
+  it("keeps the refund promise conditional when several rails are usable and the seller is not known yet", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ paddle_price_id: null }, { railProvider: "paddle", activeRailCount: 2 }) as never);
+    expect(renderToStaticMarkup(await render("p1"))).toContain("Full refund within 14 days, for any reason, when ExpanPress is the seller.");
+  });
+
   it("with no active rail the page names no merchant of record and no default provider", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: null }) as never);
     const html = renderToStaticMarkup(await render("p1"));
