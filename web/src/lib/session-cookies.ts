@@ -12,7 +12,9 @@ function decodeSession(raw: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(raw.startsWith(BASE64_PREFIX) ? stringFromBase64URL(raw.slice(BASE64_PREFIX.length)) : raw);
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
+  } catch (err) {
+    // The library's own warning no longer fires once the cookie is blanked. The name only: the message can quote the cookie.
+    console.warn("[session] the session cookie does not decode:", err instanceof Error ? err.name : "unknown error");
     return null;
   }
 }
