@@ -194,3 +194,28 @@ describe("CatchReturnsEmptyRule (PR #129)", () => {
     expect(run(CatchReturnsEmptyRule, code)).toHaveLength(0);
   });
 });
+
+describe("finding identity: an accepted exception covers only the reviewed code", () => {
+  const matchFor = (rule: Rule, code: string) => {
+    const found = run(rule, code);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.match).toMatch(/^[0-9a-f]{16}$/);
+    return found[0]!.match;
+  };
+
+  test.each([
+    ["protocol check", (then: string) => `export function m(u: URL) { if (u.protocol === "http:") { ${then} } }`],
+    ["allowlist includes()", (then: string) => `export function m(u: URL) { if (["http:", "https:"].includes(u.protocol)) { ${then} } }`],
+  ])("HttpSchemeAcceptRule %s: reformatting keeps the identity, a new branch body changes it", (_kind, code) => {
+    const reviewed = matchFor(HttpSchemeAcceptRule, code("send(u);"));
+    expect(matchFor(HttpSchemeAcceptRule, code("\n    send(u);\n  "))).toBe(reviewed);
+    expect(matchFor(HttpSchemeAcceptRule, code("send(u, token);"))).not.toBe(reviewed);
+  });
+
+  test("CatchReturnsEmptyRule: reformatting keeps the identity, a new try body changes it", () => {
+    const code = (body: string) => `export function m() { try { ${body} } catch { return []; } }`;
+    const reviewed = matchFor(CatchReturnsEmptyRule, code("return a();"));
+    expect(matchFor(CatchReturnsEmptyRule, code("\n    return a();\n  "))).toBe(reviewed);
+    expect(matchFor(CatchReturnsEmptyRule, code("return b();"))).not.toBe(reviewed);
+  });
+});
