@@ -161,6 +161,7 @@ function seed(): Record<string, Row[]> {
             disclaimers: [],
             checkout_mode: "gated",
             book_registry: "books/sample_the_quiet_workshop.json",
+            release_path: "release/sample_the_quiet_workshop.pdf",
             inside: [{ label: "Chapter 1", text: "Setting Up the Bench — choosing a corner, good light, and a starter kit." }],
           },
         ],

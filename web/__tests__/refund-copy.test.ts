@@ -26,7 +26,7 @@ describe("refund copy matches code", () => {
 describe("buyer refund copy (B2C set)", () => {
   it("says that a full refund switches the download link off, which the code does", () => {
     for (const page of ["public/books/legal/refund-policy.html", "public/books/legal/terms.html"]) {
-      expect(read(page), page).toContain("Once a full refund is issued, the download link for that order is switched off.");
+      expect(read(page), page).toContain("Once a full refund is issued, any active download link for that order is switched off.");
     }
   });
 

@@ -1455,8 +1455,8 @@ export function loadStorefrontSection(raw: Record<string, unknown> | undefined):
   if (raw.brand_name !== undefined && !(typeof raw.brand_name === "string" && raw.brand_name.trim() !== "")) {
     fallbacks.push("brand_name");
   }
-  // Text that goes into static legal HTML and checkout: plain text only, so markup characters are refused.
-  const plainText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 120 && !/[<>&"]/.test(v);
+  // Text that goes into static legal HTML and checkout: plain text only, so angle brackets and quotes are refused. The page sync escapes "&".
+  const plainText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 120 && !/[<>"]/.test(v);
   let sellerName = defaults.seller_name;
   if (raw.seller_name !== undefined) {
     if (plainText(raw.seller_name)) sellerName = raw.seller_name.trim();
@@ -3327,6 +3327,10 @@ function applyLaunchSwitches(map: Record<string, PaymentProviderSetting>): Recor
         registryFault(`providers.json '${providerLabel(name)}.display_name' is blank — catalogue value kept`, "error", "display_name_blank", providerLabel(name));
         base = { ...base, display_name: catalogueEntry?.display_name };
       }
+      if (base.seller_role !== undefined && base.seller_role !== "processor" && base.seller_role !== "seller_of_record") {
+        registryFault(`providers.json '${providerLabel(name)}.seller_role' is not processor or seller_of_record — catalogue value kept`, "error", "seller_role_invalid", providerLabel(name));
+        base = { ...base, seller_role: catalogueEntry?.seller_role };
+      }
     }
     if (rejected.length > 0) {
       registryFault(`providers.json '${providerLabel(name)}' has values rejected (wrong type, not a catalogue field, or a non-HTTPS base URL): ${rejected.join(", ")}`, "error", "catalogue_field_type_mismatch", providerLabel(name));
@@ -3422,7 +3426,7 @@ export function checkoutSellerLine(provider: string): string {
 export function checkoutRefundLine(provider: string | null): string {
   const offer = `Full refund within ${GLOBAL.delivery.refund_window_days} days, for any reason`;
   if (provider === null) return `${offer}, subject to the payment provider's rules.`;
-  if (sellerIsUs(provider)) return `${offer}.`;
+  if (sellerIsUs(provider)) return `${offer}, subject to ${paymentProviderDisplayName(provider)}'s payment rules.`;
   const name = paymentProviderDisplayName(provider);
   return `${offer}, subject to ${name}'s buyer terms. ${name} has the final say as Merchant of Record.`;
 }

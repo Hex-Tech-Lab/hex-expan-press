@@ -169,7 +169,7 @@ async function handleWebhook(
     // through to the generic 400 below and writes no row.
     if (err instanceof WebhookValidationError && (err as { senderVerified?: boolean }).senderVerified === false) {
       const offRail = switchedOffAdapters.find((a) => a.canHandleWebhook(headers, body));
-      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer);
+      if (offRail) return refuseSwitchedOffDelivery(offRail, headers, body, bodyBuffer, deadlineAt);
     }
     // Ledger schema violations are permanent for the payload (e.g. sub-cent amounts):
     // a 500 would make Paddle/Polar retry forever. Terminal 400 halts the retry loop;
@@ -207,6 +207,7 @@ async function handleWebhook(
       const alreadyReported = (err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported === true;
       const refund = err instanceof WebhookValidationError ? err.refund : undefined;
       if (refund && endpointProvider && !(await endDownloadLinks(endpointProvider, refund, deadlineAt))) {
+        await audit503({ ...auditContext(headers, body, endpointProvider), reason: "link_revocation_failed" }, deadlineAt);
         return NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
       }
       return terminalAck(headers, bodyBuffer, err instanceof Error ? err.name : "unknown", error, endpointProvider, deadlineAt, alreadyReported);
@@ -232,7 +233,7 @@ async function handleWebhook(
 
 /** Ends the buyer's download link after a verified refund, before the notice is acknowledged. False means it could not be ended, so
  *  the caller answers 503 and the provider sends the notice again: a 200 here would leave a refunded buyer with a working link. */
-async function endDownloadLinks(provider: string, refund: { saleId: string; refundedCents?: number }, deadlineAt: number): Promise<boolean> {
+async function endDownloadLinks(provider: string, refund: NonNullable<WebhookValidationError["refund"]>, deadlineAt: number): Promise<boolean> {
   try {
     const result = await revokeDownloadLinks({ providerName: provider, ...refund }, requestSignal(deadlineAt));
     console.log(`[webhook.refund] download link of sale ${refund.saleId}: ${result}`);
@@ -285,6 +286,7 @@ async function refuseSwitchedOffDelivery(
   headers: Record<string, string | string[] | undefined>,
   body: string,
   bodyBuffer: Buffer,
+  deadlineAt: number,
 ): Promise<NextResponse> {
   const unavailable = () => NextResponse.json({ ok: false, error: "Temporarily unavailable — retry" }, { status: 503, headers: retryAfterHeaders() });
   // The verifier's status decides the answer. 401 (bad signature or stale timestamp) and anything unclassified are
@@ -312,7 +314,7 @@ async function refuseSwitchedOffDelivery(
       return unavailable();
     }
     // A refund on a rail that is now switched off still ends the link of the sale it refunds.
-    if (result.refund && !(await endDownloadLinks(rail.providerName, result.refund, webhookDeadlineAt()))) return unavailable();
+    if (result.refund && !(await endDownloadLinks(rail.providerName, result.refund, deadlineAt))) return unavailable();
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) {
       // Unverified (bad signature, stale timestamp, unclassified). No adapter reports its 401s (Whop logs them, Paddle, Polar and

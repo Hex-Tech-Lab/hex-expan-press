@@ -18,7 +18,7 @@ vi.mock("@supabase/supabase-js", () => ({
 import { createWebhookHandler } from "../handler";
 
 const refusal = (over: Record<string, unknown> = {}) => ({
-  isValid: false, error: "refund.created recorded for manual review", httpStatus: 422, reported: true, refund: { saleId: "pay_1", refundedCents: 900 }, ...over,
+  isValid: false, error: "refund.created recorded for manual review", httpStatus: 422, reported: true, refund: { saleId: "pay_1", refunded: { amount: 9, currency: "usd" } }, ...over,
 });
 const rail = (result: unknown, claims = true) => ({ providerName: "whop", canHandleWebhook: () => claims, parseAndValidateWebhook: async () => result }) as never;
 const post = (on: never[], off: never[] = []) =>
@@ -40,7 +40,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
   it.each([["the live rail", () => post([rail(refusal())])], ["a switched-off rail", () => post([], [rail(refusal())])]])("on %s, then records the notice", async (_name, send) => {
     const res = await send();
     expect(res.status).toBe(200);
-    expect(revokeDownloadLinks).toHaveBeenCalledWith({ providerName: "whop", saleId: "pay_1", refundedCents: 900 }, expect.any(AbortSignal));
+    expect(revokeDownloadLinks).toHaveBeenCalledWith({ providerName: "whop", saleId: "pay_1", refunded: { amount: 9, currency: "usd" } }, expect.any(AbortSignal));
     expect(audit.rows).toBe(1);
   });
 

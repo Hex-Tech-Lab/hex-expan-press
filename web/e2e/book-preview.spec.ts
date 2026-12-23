@@ -12,14 +12,14 @@ test.beforeAll(async () => {
   mkdirSync(SCREENSHOTS_DIR, { recursive: true });
 });
 
-test("book cards on /books show DIGITAL PDF header, aspect-preserving cover, and (Sample) footer (desktop + mobile)", async ({
+test("book cards on /books show the file format header, aspect-preserving cover, and (Sample) footer (desktop + mobile)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const res = await page.goto("/books");
   expect(res?.status()).toBe(200);
 
-  await expect(page.getByText("DIGITAL PDF").first()).toBeVisible();
+  await expect(page.getByText("PDF e-book").first()).toBeVisible();
   const sampleImg = page.locator('img[src="/books/covers/sample_the_quiet_workshop.webp"]');
   await expect(sampleImg).toBeVisible();
 

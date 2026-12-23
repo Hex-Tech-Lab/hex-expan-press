@@ -6,7 +6,7 @@ import { LEGAL_SETTING_TARGETS, legalSettingValues, syncLegalPages, syncLegalSet
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const VALUES = { "storefront.seller_name": "ExpanPress LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10" };
+const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10" };
 
 describe("legal pages follow the settings", () => {
   it("the committed pages match the default settings", () => {
@@ -23,8 +23,10 @@ describe("legal pages follow the settings", () => {
     const terms = text("web/public/books/legal/terms.html");
     expect(terms).toContain("within 30 days of purchase");
     expect(terms).toContain("valid for 10 days");
-    expect(terms).toContain("ExpanPress LLC is the seller unless");
-    expect(text("web/public/books/legal/refund-policy.html")).not.toMatch(/14[ -]day/);
+    expect(terms).toContain("Expan &amp; Press LLC is the seller unless");
+    expect(text("web/public/books/legal/refund-policy.html")).toMatch(/30-day refund/);
+    // The legal withdrawal right stays 14 days whatever refund window we choose.
+    expect(text("web/public/books/legal/refund-policy.html")).toContain("legal right to withdraw from a purchase within 14 days");
     expect(syncLegalPages(tmp, true, VALUES)).toEqual([]);
   });
 
@@ -32,7 +34,8 @@ describe("legal pages follow the settings", () => {
     expect(() => syncLegalSettings('<span data-setting="nope">x</span>', VALUES)).toThrow("unknown data-setting key 'nope'");
     const tmp = mkdtempSync(path.join(tmpdir(), "legal-"));
     for (const t of LEGAL_SETTING_TARGETS) cpSync(path.join(ROOT, t.path), path.join(tmp, t.path));
-    writeFileSync(path.join(tmp, LEGAL_SETTING_TARGETS[0].path), "<main></main>");
-    expect(() => syncLegalPages(tmp, true, VALUES)).toThrow("missing data-setting");
+    const terms = path.join(tmp, LEGAL_SETTING_TARGETS[0].path);
+    writeFileSync(terms, readFileSync(terms, "utf8").replace('<span data-setting="delivery.refund_window_days">14</span>', "14"));
+    expect(() => syncLegalPages(tmp, true, VALUES)).toThrow(/0 data-setting tags for delivery\.refund_window_days, expected 1/);
   });
 });

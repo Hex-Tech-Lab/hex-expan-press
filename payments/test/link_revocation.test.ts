@@ -1,76 +1,107 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const findSaleAsync = vi.hoisted(() => vi.fn());
 const getSupabaseAdmin = vi.hoisted(() => vi.fn());
-vi.mock("../src/ledger.ts", () => ({ findSaleAsync }));
+const reportPaymentFault = vi.hoisted(() => vi.fn());
 vi.mock("../src/supabase_admin.ts", () => ({ getSupabaseAdmin }));
+vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault }));
 
-import { revokeDownloadLinks } from "../src/link_revocation.ts";
+import { isFullRefund, revokeDownloadLinks } from "../src/link_revocation.ts";
 
-type Row = { id: number; sale_id: string; event_type: string; expires_at: string };
+type Row = Record<string, unknown>;
+type Tables = { download_events: Row[]; payment_sale_snapshots: Row[]; orders: Row[] };
 
-/** A small in-memory download_events table that applies the filters the module sends. */
-function fakeDb(rows: Row[], error: { message: string } | null = null) {
-  const update = vi.fn((patch: Partial<Row>) => {
-    const filters: Array<(r: Row) => boolean> = [];
-    const q = {
-      eq: (k: keyof Row, v: string) => (filters.push((r) => r[k] === v), q),
-      gt: (k: keyof Row, v: string) => (filters.push((r) => String(r[k]) > v), q),
-      abortSignal: () => q,
-      select: async () => {
-        if (error) return { data: null, error };
-        const hit = rows.filter((r) => filters.every((f) => f(r)));
-        for (const r of hit) Object.assign(r, patch);
-        return { data: hit.map((r) => ({ id: r.id })), error: null };
-      },
-    };
-    return q;
+/** In-memory tables that apply the filters the module sends. `failing` names a table whose query returns an error. */
+function fakeDb(tables: Tables, failing?: keyof Tables) {
+  getSupabaseAdmin.mockResolvedValue({
+    from: (table: keyof Tables) => {
+      const filters: Array<(r: Row) => boolean> = [];
+      let patch: Row | null = null;
+      const run = () => {
+        if (table === failing) return { data: null, error: { message: "down" } };
+        const hit = tables[table].filter((r) => filters.every((f) => f(r)));
+        if (patch) for (const r of hit) Object.assign(r, patch);
+        return { data: hit, error: null };
+      };
+      const q = {
+        select: () => q,
+        limit: () => q,
+        abortSignal: () => q,
+        update: (p: Row) => ((patch = p), q),
+        eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+        neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
+        gt: (k: string, v: string) => (filters.push((r) => String(r[k]) > v), q),
+        maybeSingle: async () => {
+          const { data, error } = run();
+          return { data: data?.[0] ?? null, error };
+        },
+        then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => Promise.resolve(run()).then(ok, bad),
+      };
+      return q;
+    },
   });
-  getSupabaseAdmin.mockResolvedValue({ from: () => ({ update }) });
-  return update;
 }
 
 const FUTURE = "2999-01-01T00:00:00.000Z";
 const PAST = "2020-01-01T00:00:00.000Z";
-const row = (id: number, over: Partial<Row> = {}): Row => ({ id, sale_id: "pay_1", event_type: "link_issued", expires_at: FUTURE, ...over });
+const link = (over: Row = {}): Row => ({ id: 1, sale_id: "pay_1", event_type: "link_issued", expires_at: FUTURE, ...over });
+// A 9.00 USD book with 1.26 USD tax. The buyer paid 9.50 EUR in all.
+const PAID = { provider: "whop", sale_id: "pay_1", total_usd: "10.26", presentment_currency: "EUR", presentment_total: "9.500" };
+const tables = (links: Row[], over: Partial<Tables> = {}): Tables => ({ download_events: links, payment_sale_snapshots: [PAID], orders: [{ provider: "whop", sale_id: "pay_1" }], ...over });
+const NOTICE = { providerName: "whop", saleId: "pay_1" };
+const usd = (amount: number) => ({ amount, currency: "usd" });
+const active = (r: Row) => Date.parse(String(r.expires_at)) > Date.now();
 
 describe("revokeDownloadLinks", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    findSaleAsync.mockResolvedValue({ amount_usd: 9 });
-  });
+  beforeEach(() => vi.clearAllMocks());
 
-  it("ends every active link of the refunded sale and touches nothing else", async () => {
-    const rows = [row(1), row(2), row(3, { sale_id: "pay_2" }), row(4, { event_type: "download_completed" }), row(5, { expires_at: PAST })];
-    fakeDb(rows);
-    expect(await revokeDownloadLinks({ providerName: "whop", saleId: "pay_1", refundedCents: 900 })).toBe("revoked");
-    const now = Date.now();
-    expect(rows.slice(0, 2).every((r) => Date.parse(r.expires_at) <= now)).toBe(true);
-    expect(rows.slice(2).map((r) => r.expires_at)).toEqual([FUTURE, FUTURE, PAST]);
-  });
-
-  it("is harmless when repeated", async () => {
-    fakeDb([row(1)]);
-    const notice = { providerName: "whop", saleId: "pay_1" };
-    expect(await revokeDownloadLinks(notice)).toBe("revoked");
-    expect(await revokeDownloadLinks(notice)).toBe("no_active_link");
+  it("ends every active link of the refunded sale, touches nothing else, and is harmless when repeated", async () => {
+    const links = [link(), link({ id: 2 }), link({ sale_id: "pay_2" }), link({ event_type: "download_completed" }), link({ expires_at: PAST })];
+    fakeDb(tables(links));
+    expect(await revokeDownloadLinks({ ...NOTICE, refunded: usd(10.26) })).toBe("revoked");
+    expect(links.map(active)).toEqual([false, false, true, true, false]);
+    expect(links[4].expires_at).toBe(PAST);
+    expect(await revokeDownloadLinks({ ...NOTICE, refunded: usd(10.26) })).toBe("no_active_link");
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 
   it.each([
-    [899, "partial_refund"],
-    [900, "revoked"],
-    [1026, "revoked"],
-    [undefined, "revoked"],
-  ])("a refund of %s cents on a 9.00 USD sale gives %s", async (refundedCents, want) => {
-    const update = fakeDb([row(1)]);
-    expect(await revokeDownloadLinks({ providerName: "whop", saleId: "pay_1", refundedCents })).toBe(want);
-    expect(update).toHaveBeenCalledTimes(want === "revoked" ? 1 : 0);
+    ["all of it with tax", usd(10.26), "revoked"],
+    ["the price without the tax", usd(9), "partial_refund"],
+    ["all of it in the buyer's currency", { amount: 9.5, currency: "eur" }, "revoked"],
+    ["part of it in the buyer's currency", { amount: 9.49, currency: "EUR" }, "partial_refund"],
+    ["a currency the sale never used", { amount: 500, currency: "egp" }, "amount_unverified"],
+    ["no amount", undefined, "amount_unverified"],
+    ["an amount the ledger already checked", "full" as const, "revoked"],
+  ])("refund of %s", async (_name, refunded, want) => {
+    const links = [link()];
+    fakeDb(tables(links));
+    expect(await revokeDownloadLinks({ ...NOTICE, refunded })).toBe(want);
+    expect(active(links[0])).toBe(want !== "revoked");
+    // A link kept because nothing could be compared needs a person, so it is reported. A partial refund is normal.
+    expect(reportPaymentFault).toHaveBeenCalledTimes(want === "amount_unverified" ? 1 : 0);
   });
 
-  it("throws on a database fault or a missing client, so the provider retries", async () => {
-    fakeDb([row(1)], { message: "down" });
-    await expect(revokeDownloadLinks({ providerName: "whop", saleId: "pay_1" }, AbortSignal.timeout(1000))).rejects.toThrow("update failed: down");
+  it("keeps the link and reports it when the sale has no recorded total or its id belongs to two providers", async () => {
+    const links = [link()];
+    fakeDb(tables(links, { payment_sale_snapshots: [] }));
+    expect(await revokeDownloadLinks({ ...NOTICE, refunded: usd(10.26) })).toBe("amount_unverified");
+    fakeDb(tables(links, { orders: [{ provider: "whop", sale_id: "pay_1" }, { provider: "paddle", sale_id: "pay_1" }] }));
+    expect(await revokeDownloadLinks({ ...NOTICE, refunded: "full" })).toBe("ambiguous_sale");
+    expect(active(links[0])).toBe(true);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["payment_sale_snapshots", "orders", "download_events"] as const)("throws when %s cannot be read or written, so the provider retries", async (table) => {
+    fakeDb(tables([link()]), table);
+    await expect(revokeDownloadLinks({ ...NOTICE, refunded: usd(10.26) })).rejects.toThrow("down");
+  });
+
+  it("throws without a database client", async () => {
     getSupabaseAdmin.mockResolvedValue(null);
-    await expect(revokeDownloadLinks({ providerName: "whop", saleId: "pay_1" })).rejects.toThrow("client unavailable");
+    await expect(revokeDownloadLinks({ ...NOTICE, refunded: "full" })).rejects.toThrow("client unavailable");
+  });
+
+  it("is not fooled by float noise", () => {
+    expect(isFullRefund(usd(0.1 + 0.2), { total_usd: "0.30", presentment_currency: null, presentment_total: null })).toBe(true);
   });
 });

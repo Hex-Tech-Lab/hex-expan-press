@@ -516,7 +516,10 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
     // provider redelivers, and the replay repeats only this step. A refund held for manual review leaves the link alone.
     const reason = refundResult?.payload.reason;
     if (reason === undefined || reason === "duplicate") {
-      await revokeDownloadLinks({ providerName: refundEvent.providerName, saleId: refundEvent.saleId }, requestSignal(deadlineAt));
+      // The ledger accepts full reversals only, so the amount is already checked.
+      await revokeDownloadLinks({ providerName: refundEvent.providerName, saleId: refundEvent.saleId, refunded: "full" }, requestSignal(deadlineAt)).catch((err: unknown) => {
+        throw Object.assign(collisionRetryable("LinkRevocationError", `download link of refunded sale ${refundEvent.saleId} could not be ended`), { cause: err });
+      });
     }
     return conflictPending;
   }

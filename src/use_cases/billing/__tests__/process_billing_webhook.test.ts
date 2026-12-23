@@ -565,11 +565,11 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     const deliver = () => processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...REFUND, totalCents: 3900 })]);
     // The refund row is written, the link step fails: the delivery is retryable, never a terminal validation error.
     const failure = await deliver().then(() => null, (err: unknown) => err);
-    expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(WebhookValidationError);
+    expect(failure).toMatchObject({ name: "LinkRevocationError", httpStatus: 503 });
     await deliver();
     expect(revokeDownloadLinks).toHaveBeenCalledTimes(2);
-    expect(revokeDownloadLinks).toHaveBeenLastCalledWith({ providerName: REFUND.providerName, saleId: REFUND.saleId }, undefined);
+    expect(revokeDownloadLinks).toHaveBeenLastCalledWith({ providerName: REFUND.providerName, saleId: REFUND.saleId, refunded: "full" }, undefined);
     const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean);
     expect(rows.filter((r) => r.includes('"event_type":"refund"'))).toHaveLength(1);
   });

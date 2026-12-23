@@ -494,7 +494,7 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
   it("states the format, how long the link works and the refund window before the buyer pays", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ release_path: "release/book.pdf" }, { railProvider: "whop" }) as never);
     expect(renderToStaticMarkup(await render("p1"))).toContain(
-      "PDF e-book. A download link is emailed after purchase and works for 7 days, so save your copy. Full refund within 14 days, for any reason.",
+      "PDF e-book. A download link is emailed after purchase and works for 7 days, so save your copy. Full refund within 14 days, for any reason, subject to Whop&#x27;s payment rules.",
     );
   });
 

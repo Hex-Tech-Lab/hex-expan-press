@@ -148,16 +148,17 @@ const WhopRefundNoticeSchema = z.object({
   }),
 });
 
-/** The refunded sale of a verified refund notice, or undefined while the refund is not settled or names no payment. */
-function settledRefund(verified: unknown): { saleId: string; refundedCents?: number } | undefined {
+/** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
+function settledRefund(verified: unknown): { saleId: string; refunded?: { amount: number; currency: string } } | undefined {
   const parsed = WhopRefundNoticeSchema.safeParse(verified);
   if (!parsed.success || parsed.data.data.status !== "succeeded") return undefined;
   const { payment_id, payment, amount, currency } = parsed.data.data;
   const saleId = payment_id ?? payment?.id;
   if (!saleId) return undefined;
-  const money = typeof amount === "number" ? { amount: String(amount), currency: currency ?? "" } : amount;
-  const refundedCents = money && money.currency.toLowerCase() === "usd" ? parseUsdDecimalToCents(money.amount) : undefined;
-  return { saleId, ...(refundedCents !== undefined ? { refundedCents } : {}) };
+  const value = typeof amount === "number" ? amount : toFiniteNumber(amount?.amount);
+  const code = typeof amount === "object" ? amount?.currency : currency;
+  // An amount without a currency, or one that does not parse, stays absent: the link is then kept and a person is told.
+  return value !== undefined && code ? { saleId, refunded: { amount: value, currency: code } } : { saleId };
 }
 
 const WhopUsdMoneySchema = z.object({
