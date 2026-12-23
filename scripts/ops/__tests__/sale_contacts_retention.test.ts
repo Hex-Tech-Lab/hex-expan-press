@@ -101,6 +101,15 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     expect(await remainingContacts()).toEqual(["exact"]);
   });
 
+  it.each([
+    [0, 0],
+    [1, 1],
+  ])("a purchase %i ms past the cutoff deletes %i contacts of an expired sale", async (pastMs, deleted) => {
+    await addContact("old", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 50));
+    await addOrder("later", "sale", BUYER_A, atAgeMs(WINDOW_DAYS * DAY_MS + pastMs));
+    expect(await purge()).toBe(deleted);
+  });
+
   it("keeps a contact when its own captured_at is inside the window even if orders.occurred_at is older", async () => {
     await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 20));
     await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(10));
