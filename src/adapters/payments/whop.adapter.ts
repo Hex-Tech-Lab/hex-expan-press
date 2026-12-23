@@ -137,6 +137,30 @@ const MinimalWhopEventSchema = z.object({
   type: z.string(),
 });
 
+// The two refund shapes Whop sends: the dated API carries payment_id and a Money object, the legacy one a nested payment and a number.
+const WhopRefundNoticeSchema = z.object({
+  data: z.object({
+    status: z.string(),
+    payment_id: z.string().min(1).optional(),
+    payment: z.object({ id: z.string().min(1) }).nullish(),
+    currency: z.string().nullish(),
+    amount: z.union([z.number(), z.object({ amount: z.string(), currency: z.string() })]).nullish(),
+  }),
+});
+
+/** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
+function settledRefund(verified: unknown): { saleId: string; refunded?: { amount: number; currency: string } } | undefined {
+  const parsed = WhopRefundNoticeSchema.safeParse(verified);
+  if (!parsed.success || parsed.data.data.status !== "succeeded") return undefined;
+  const { payment_id, payment, amount, currency } = parsed.data.data;
+  const saleId = payment_id ?? payment?.id;
+  if (!saleId) return undefined;
+  const value = typeof amount === "number" ? amount : toFiniteNumber(amount?.amount);
+  const code = typeof amount === "object" ? amount?.currency : currency;
+  // An amount without a currency, or one that does not parse, stays absent: the link is then kept and a person is told.
+  return value !== undefined && code ? { saleId, refunded: { amount: value, currency: code } } : { saleId };
+}
+
 const WhopUsdMoneySchema = z.object({
   amount: z.string().refine((s) => parseUsdDecimalToCents(s) !== undefined, {
     message: "USD Money.amount must be a non-negative decimal string with at most 2 decimals",
@@ -509,7 +533,7 @@ export class WhopAdapter implements PaymentProviderPort {
       const minimal = MinimalWhopEventSchema.safeParse(verified);
       if (minimal.success && this.refundEvents().has(minimal.data.type)) {
         // A verified refund is refused with 422 (terminal, provider stops retrying). The handler quarantines it, so the
-        // delivery is recorded for manual review and nothing is applied to the sale.
+        // delivery is recorded for manual review and nothing is applied to the sale. A settled refund also ends the download link.
         reportPaymentFault(new Error(`refused: verified ${minimal.data.type} held for manual review`), {
           area: "whop.adapter",
           level: "warning",
@@ -520,6 +544,7 @@ export class WhopAdapter implements PaymentProviderPort {
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
           httpStatus: 422,
           reported: true,
+          refund: settledRefund(verified),
         };
       }
       // The mode gates run after verification and the refund refusal. An unverified request keeps its 401 and a verified refund

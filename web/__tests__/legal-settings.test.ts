@@ -1,0 +1,41 @@
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { LEGAL_SETTING_TARGETS, legalSettingValues, syncLegalPages, syncLegalSettings } from "../../scripts/sync_legal_settings";
+import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
+const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10" };
+
+describe("legal pages follow the settings", () => {
+  it("the committed pages match the default settings", () => {
+    expect(syncLegalPages(ROOT, true, legalSettingValues(DEFAULT_GLOBAL))).toEqual([]);
+  });
+
+  it("a changed seller, refund window and link lifetime reach every page, and check mode writes nothing", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "legal-"));
+    for (const t of LEGAL_SETTING_TARGETS) cpSync(path.join(ROOT, t.path), path.join(tmp, t.path));
+    expect(syncLegalPages(tmp, true, VALUES)).toHaveLength(LEGAL_SETTING_TARGETS.length);
+    const text = (rel: string) => readFileSync(path.join(tmp, rel), "utf8").replace(/<[^>]+>/g, "");
+    expect(text("web/public/books/legal/terms.html")).toContain("within 14 days of purchase");
+    syncLegalPages(tmp, false, VALUES);
+    const terms = text("web/public/books/legal/terms.html");
+    expect(terms).toContain("within 30 days of purchase");
+    expect(terms).toContain("valid for 10 days");
+    expect(terms).toContain("Expan &amp; Press LLC is the seller unless");
+    expect(text("web/public/books/legal/refund-policy.html")).toMatch(/30-day refund/);
+    // The legal withdrawal right stays 14 days whatever refund window we choose.
+    expect(text("web/public/books/legal/refund-policy.html")).toContain("legal right to withdraw from a purchase within 14 days");
+    expect(syncLegalPages(tmp, true, VALUES)).toEqual([]);
+  });
+
+  it("refuses an unknown key and a page that lost a tagged value", () => {
+    expect(() => syncLegalSettings('<span data-setting="nope">x</span>', VALUES)).toThrow("unknown data-setting key 'nope'");
+    const tmp = mkdtempSync(path.join(tmpdir(), "legal-"));
+    for (const t of LEGAL_SETTING_TARGETS) cpSync(path.join(ROOT, t.path), path.join(tmp, t.path));
+    const terms = path.join(tmp, LEGAL_SETTING_TARGETS[0].path);
+    writeFileSync(terms, readFileSync(terms, "utf8").replace('<span data-setting="delivery.refund_window_days">14</span>', "14"));
+    expect(() => syncLegalPages(tmp, true, VALUES)).toThrow(/0 data-setting tags for delivery\.refund_window_days, expected 1/);
+  });
+});
