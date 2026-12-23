@@ -81,7 +81,7 @@ export const fastspringProvider: CheckoutProvider = {
 
     let body: Record<string, unknown> | null;
     try {
-      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown> | null;
     } catch {
       return { ok: false, status: 400, error: "invalid JSON body" };
     }
