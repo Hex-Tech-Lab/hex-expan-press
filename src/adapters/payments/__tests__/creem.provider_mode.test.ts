@@ -1,8 +1,9 @@
-// F-09 provider mode for Creem: read from Creem's own `mode` fields, never defaulted. Missing or conflicting
-// values yield no mode, and the use case refuses the sale.
+// F-09 provider mode for Creem: taken from the credential (ADR-0078), never from Creem's own `mode` fields or a default.
+// The conflict cases are in provider_mode_from_credential.test.ts.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
-import { CreemAdapter, creemProviderMode } from "../creem.adapter.ts";
+import { CreemAdapter } from "../creem.adapter.ts";
+import { useCredential } from "./support/credential.ts";
 
 const SECRET = "whsec_creem_provider_mode_fixture";
 
@@ -25,34 +26,8 @@ function headersFor(body: string): Record<string, string> {
   return { "creem-signature": sign(body), "content-type": "application/json" };
 }
 
-describe("creemProviderMode", () => {
-  it.each([
-    ["live", undefined, "live"],
-    [undefined, "live", "live"],
-    ["live", "live", "live"],
-    ["test", undefined, "sandbox"],
-    ["test", "test", "sandbox"],
-  ] as const)("object.mode %s / order.mode %s → %s", (objectMode, orderMode, expected) => {
-    expect(creemProviderMode({ mode: objectMode, order: { mode: orderMode } })).toBe(expected);
-  });
-
-  it("no mode field anywhere → undefined (refused downstream)", () => {
-    expect(creemProviderMode({ order: {} })).toBeUndefined();
-  });
-
-  it("conflicting object and order modes → undefined (refused downstream)", () => {
-    expect(creemProviderMode({ mode: "live", order: { mode: "test" } })).toBeUndefined();
-  });
-
-  it("an unknown mode string → undefined", () => {
-    expect(creemProviderMode({ mode: "staging", order: {} })).toBeUndefined();
-  });
-});
-
 describe("CreemAdapter sale event carries providerMode", () => {
-  beforeEach(() => {
-    vi.stubEnv("CREEM_WEBHOOK_SECRET", SECRET);
-  });
+  beforeEach(() => useCredential("creem", "live", SECRET));
   afterEach(() => vi.unstubAllEnvs());
 
   it("a live checkout yields a live sale", async () => {
@@ -61,8 +36,9 @@ describe("CreemAdapter sale event carries providerMode", () => {
     expect(res).toMatchObject({ isValid: true, event: { eventType: "sale_completed", providerMode: "live" } });
   });
 
-  it("a checkout with no mode field yields a sale with no mode (the use case refuses it)", async () => {
-    const body = checkoutCompleted(undefined, undefined);
+  it.each([undefined, "live"])("a credential with no mode yields a sale with no mode, whatever the payload says (%s)", async (flag) => {
+    useCredential("creem", undefined, SECRET);
+    const body = checkoutCompleted(flag, flag);
     const res = await new CreemAdapter({ accept: false }).parseAndValidateWebhook(headersFor(body), body);
     expect(res.isValid).toBe(true);
     expect(res).toMatchObject({ event: { eventType: "sale_completed" } });
@@ -71,6 +47,7 @@ describe("CreemAdapter sale event carries providerMode", () => {
 
   it("a test-mode checkout passes only through the open test gate, and then maps to sandbox", async () => {
     const body = checkoutCompleted("test", "test");
+    useCredential("creem", "sandbox", SECRET);
     const gate = { accept: true, databaseRef: "branchref", supabaseUrl: "https://branchref.supabase.co" };
     const res = await new CreemAdapter(gate).parseAndValidateWebhook(headersFor(body), body);
     expect(res).toMatchObject({ isValid: true, event: { providerMode: "sandbox" } });
