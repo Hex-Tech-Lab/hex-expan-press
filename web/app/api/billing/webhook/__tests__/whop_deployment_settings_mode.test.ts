@@ -1,7 +1,7 @@
 // The Whop sandbox deployment loads its providers from EXPAN_SETTINGS_PROVIDERS, a JSON built from DEFAULT_PAYMENT_PROVIDERS with
 // whop enabled. A sale verified with that deployment's secret must resolve to sandbox (ADR-0078 Decision 1) and pass the booking
 // switches. The registry loader, the endpoint lookup, the Whop verifier and the mode code are all real here.
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { randomBytes } from "node:crypto";
 import { Webhook } from "standardwebhooks";
 import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
@@ -50,6 +50,10 @@ async function verifySale(settings: string, secret: string) {
 }
 
 describe("Whop sale mode with the sandbox deployment's settings", () => {
+  // The first load compiles the whole webhook module graph. Done here with its own limit, so a busy machine cannot time out the first sale.
+  beforeAll(async () => {
+    await import("../verifiers");
+  }, 60_000);
   beforeEach(() => {
     vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SANDBOX_SECRET);
     vi.stubEnv("WHOP_SANDBOX_API_KEY", "unit-test-placeholder");
