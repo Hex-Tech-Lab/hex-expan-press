@@ -50,13 +50,14 @@ async function verifySale(settings: string, secret: string) {
 }
 
 describe("Whop sale mode with the sandbox deployment's settings", () => {
-  // The first load compiles the whole webhook module graph. Done here with its own limit, so a busy machine cannot time out the first sale.
+  // The first load compiles the whole webhook module graph. Done here, under the longer hook limit, so a busy machine cannot time out the first sale.
   beforeAll(async () => {
     await import("../verifiers");
-  }, 60_000);
+  });
   beforeEach(() => {
     vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", SANDBOX_SECRET);
     vi.stubEnv("WHOP_SANDBOX_API_KEY", "unit-test-placeholder");
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
   });
   afterEach(() => {
     vi.unstubAllEnvs();

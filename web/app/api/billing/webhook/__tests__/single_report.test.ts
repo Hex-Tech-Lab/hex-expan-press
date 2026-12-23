@@ -65,4 +65,14 @@ describe("billing webhook: one Sentry event per refusal", () => {
     expect(res.status).toBe(500);
     expect(reportMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [422, true, 200, 0], [422, false, 200, 1], [500, true, 503, 0], [500, false, 503, 1],
+  ] as const)("a switched-off rail that refuses with %s (reported: %s) answers %s with %s reports from the route", async (httpStatus, reported, answer, reports) => {
+    const off = refusingAdapter({ isValid: false, error: "refused", httpStatus, ...(reported ? { reported } : {}) });
+    const handler = createWebhookHandler(() => [], () => [off as never], "paddle");
+    const res = await handler(new Request(URL_, { method: "POST", body: "{}" }) as unknown as NextRequest);
+    expect(res.status).toBe(answer);
+    expect(reportMock).toHaveBeenCalledTimes(reports);
+  });
 });

@@ -5,9 +5,9 @@ import { reportPaymentFault } from "./fault_reporter.ts";
 /** The mode in a credential's env var name, `<PROVIDER>_LIVE_*` or `<PROVIDER>_SANDBOX_*` (ADR-0078 Decision 2). A name with
  *  no mode gives undefined: the sale then carries no mode, and the billing engine refuses it. */
 export function credentialMode(secretEnv: string | undefined): ProviderMode | undefined {
-  const token = /^[A-Z0-9]+_(LIVE|SANDBOX)_/.exec(secretEnv ?? "")?.[1];
-  if (token === "LIVE") return "live";
-  if (token === "SANDBOX") return "sandbox";
+  const word = /^[A-Z0-9]+_(LIVE|SANDBOX)_/.exec(secretEnv ?? "")?.[1];
+  if (word === "LIVE") return "live";
+  if (word === "SANDBOX") return "sandbox";
   return undefined;
 }
 

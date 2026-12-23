@@ -308,11 +308,13 @@ async function refuseSwitchedOffDelivery(
   let refusalStatus: 400 | 422 = 400;
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
-      reportPaymentFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}); retrying, nothing recorded`), {
-        area: WEBHOOK_SWITCHED_OFF_AREA,
-        level: "error",
-        tags: { path: "verifier_server_fault", provider: rail.providerName },
-      });
+      if (!result.reported) {
+        reportPaymentFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}); retrying, nothing recorded`), {
+          area: WEBHOOK_SWITCHED_OFF_AREA,
+          level: "error",
+          tags: { path: "verifier_server_fault", provider: rail.providerName },
+        });
+      }
       return unavailable();
     }
     // A refund on a rail that is now switched off still ends the link of the sale it refunds.
@@ -339,11 +341,14 @@ async function refuseSwitchedOffDelivery(
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", rail.providerName, `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
   if (!recorded) return unavailable();
   // Recorded for manual review, so this is a terminal refusal: answer 2xx (spec D4), or the provider retries it.
-  reportPaymentFault(new Error(`switched-off delivery recorded for review: ${rail.providerName}`), {
-    area: "webhook.switched_off",
-    level: "warning",
-    tags: { path: "provider_switched_off", provider: rail.providerName },
-  });
+  // An adapter that reported its own refusal has already sent this delivery's one event.
+  if (result.isValid || !result.reported) {
+    reportPaymentFault(new Error(`switched-off delivery recorded for review: ${rail.providerName}`), {
+      area: "webhook.switched_off",
+      level: "warning",
+      tags: { path: "provider_switched_off", provider: rail.providerName },
+    });
+  }
   return NextResponse.json({ ok: false, error: refusalStatus === 422 ? "Unprocessable Entity" : "Bad Request", recorded: true }, { status: 200 });
 }
 
