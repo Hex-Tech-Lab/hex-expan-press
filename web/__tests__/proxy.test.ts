@@ -791,7 +791,26 @@ describe("B2C/B2B routing matrix: host x path", () => {
     expect(blockedHtml.headers.get("content-type")).toContain("text/html");
     const htmlBody = await blockedHtml.text();
     expect(htmlBody).toContain("403 Forbidden");
+    expect(htmlBody).toContain("<code>country_not_supported</code>");
     expect(htmlBody).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
+  });
+
+  it.each([
+    ["the branded page to a browser form post", "text/html,application/xhtml+xml", "text/html"],
+    ["JSON to the script path", "application/json", "application/json"],
+  ])("answers a blocked checkout API post with %s, on both hosts", async (_name, accept, want) => {
+    const { proxy } = await import("../proxy");
+    for (const host of ["pay.expanpress.com", "expanpress.com"]) {
+      const res = await proxy({
+        cookies: { getAll: () => [], set: () => {} },
+        url: `https://${host}/api/billing/checkout`,
+        method: "POST",
+        headers: new Headers({ "x-vercel-ip-country": "DE", accept }),
+      } as never);
+      expect(res.status).toBe(403);
+      expect(res.headers.get("content-type")).toContain(want);
+      expect(await res.text()).toContain("country_not_supported");
+    }
   });
 
   it("sets X-Robots-Tag noindex, nofollow on service-provider pages", async () => {

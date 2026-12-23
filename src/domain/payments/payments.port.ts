@@ -122,8 +122,8 @@ export interface SaleCompletedEvent {
   buyerEmailHash: HashedEmail;   // sha256 of trim+lowercase email
   // Transient, for the receipt email only. Never persisted; the ledger keeps buyerEmailHash.
   buyerEmail?: string;
-  /** Buyer-supplied consent to email delivery, as the checkout carried it (custom_data). Recorded on the order; never a trust
-   *  decision. Absent when the provider sent no value (NULL on the order). */
+  /** Buyer-supplied opt-in to updates, as the checkout carried it; see SaleRecord.buyer_email_consent for orders before PR 184.
+   *  Recorded on the order; never a trust decision. Absent when the provider sent no value (NULL on the order). */
   buyerEmailConsent?: boolean;
 
   // --- Time ---

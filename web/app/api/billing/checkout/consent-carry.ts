@@ -28,8 +28,8 @@ export interface ConsentCarryInput {
  * - Carried as is: no consent given, the overlay answers, or the rail's link carries consent metadata (Creem).
  * - Whop: a checkout configuration carries it as metadata; the buyer goes to its purchase_url. If Whop cannot make one, the
  *   checkout answers 503 with Retry-After (the fault is reported by whop_checkout.ts).
- * - Any other rail (the Paddle redirect, for one): 409 consent_not_carried, reported as an error, so the buyer can untick the box
- *   or try again later. Nothing is charged and no provider label is written.
+ * - Any other rail (the Paddle redirect, for one): 409 consent_not_carried, reported as an error, so the buyer can untick the updates
+ *   box or try again later. Nothing is charged and no provider label is written.
  */
 export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCarry> {
   const { rail, redirectUrl } = input;
@@ -44,7 +44,7 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
     return {
       ok: false,
       response: retryAfterUnavailable(
-        "We could not record your email preference with the payment provider just now. Please try again shortly, or untick the updates box to continue.",
+        "We could not record your email preference with the payment provider just now. Please try again shortly, or untick the box about email updates to continue.",
         "consent_checkout_unavailable",
         GLOBAL.payments.checkout_no_rail_retry_after_seconds,
       ),
@@ -58,7 +58,7 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
     ok: false,
     response: jsonError(
       409,
-      "This payment provider cannot record your email preference. Untick the updates box to continue, or try again later.",
+      "This payment provider cannot record your email preference. Untick the box about email updates to continue, or try again later.",
       "consent_not_carried",
     ),
   };

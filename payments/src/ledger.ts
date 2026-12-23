@@ -24,7 +24,8 @@ export interface SaleRecord {
   currency: string;
   event_type?: LedgerEventType; // absent = "sale" (legacy records predate the field)
   email_hash?: string; // buyer-email sha256 from the webhook event (optional; never raw email)
-  /** Buyer-supplied consent to email delivery (custom_data.buyer_consent). Recorded only; absent = not supplied (stored as NULL). */
+  /** Buyer-supplied opt-in to updates only (unticked box, PR 184, 2026-12-19). Orders placed before PR 184 was deployed used one
+   *  default-ticked box that also covered delivery, so their true is not an opt-in. Recorded only; absent = no value reached us (NULL). */
   buyer_email_consent?: boolean;
   attribution_id?: string; // our own canonical cross-provider attribution ID (see provider.ts SaleEvent)
   provider_adjustment_id?: string; // provider's own adjustment id on refund/refund_reversal rows (replay dedupe); absent on sale rows
