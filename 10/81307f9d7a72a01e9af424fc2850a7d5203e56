@@ -1,0 +1,107 @@
+.github/workflows/commit-guard.yml
+  s_39358bebae2990::t_26be118335bb2e 5-7,70-82
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_445da4dc86d595 1051-1062,1069-1077,1086
+package.json
+  s_39358bebae2990::t_d3a2f1d1d461b3 68
+payments/src/delivery.ts
+  s_39358bebae2990::t_1ab09efaf4ff52 41,162-163,483-490,732
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_c06e354abd6b3f 235-239,669,1054-1055,1175,1269,1676,1679-1681,1687-1688,1697-1698,1918,1920-1925,1992,3151-3213
+payments/test/delivery_origin_env.test.ts
+  s_39358bebae2990::t_5e1d02c3490556 1-116
+payments/test/registry_scalar_sections.test.ts
+  s_39358bebae2990::t_131ff4e587440b 133-149
+payments/test/test_setup_guard.test.ts
+  s_39358bebae2990::t_683c007f9d715a 1-23
+pnpm-lock.yaml
+  s_39358bebae2990::t_da84ece74f70a8 116,184-185,1082-1181,2402-2403,2755-2756,2758,2764-2765,2767-2768,2771-2772,2777-2782,2787-2793,2795,2801-2806,2808,2813-2814,2816,2818-2819,2821,2823-2825,2830-2831,2833-2834,2836,2838-2839,2841,2843-2844,2846,2848-2849,2851,2853-2854,2856,2858-2859,2861,2863-2864,2866,2873-2874,2876,2882-2884,2886-2887,2889-2893,2895,2897-2898,2900,2902-2903,2905,2907-2908,2910,2912-2913,2915,2917-2918,2920-2921,2923,2925-2926,2928-2929,2933-2934,2938-2945,2948-2954,2956-2957,2960,4252-4254,4788-4790,4984-4985,5206-5207,5419-5421,6256-6315,6324,7142,7420,7422,7424,7452,7457,7459,7468,7471,7475-7476,7483-7492,7497-7548,7550-7552,7556-7558,7560-7562,7572,7574-7575,7577-7578,7590,7592-7594,7602,7604,7611,7614,7628,7631,7636,7638,7640,7642-7644,7652,7654,7656-7657,7669,7671-7672,7678,7680-7682,7690,7692-7694,7702,7704,7730,7736,7739,7767-7773,7775,7784,7786-7787,7789,7791,7793,7803,7805,7808,7819,7821,7823,7825,7830,7832-7833,7849,7851,7853-7854,7860,7870-7876,7879,7882,7885,9434-9457,9970-9971,10226,10228,10513,10766,10768,10770-10794,10800,10806-10812
+pnpm-workspace.yaml
+  s_39358bebae2990::t_79b1f786b9be2d 12,18-20
+scripts/__tests__/test_commit_guard.py
+  s_39358bebae2990::t_13e69d8beacbe5 8,10,187-472
+scripts/commit_guard.py
+  s_39358bebae2990::t_79bbf058f452c4 2,4,18-24,30,40-48,110,112,211-264,273,284,305-315,330,337-338,340-359,362,368,371,381
+scripts/commit_guard_settings.json
+  s_39358bebae2990::t_fb8dedd489f3f6 1-7
+scripts/jev.py
+  s_39358bebae2990::t_fea89f6baeef47 10-11,14,18,21-22,67-79,81-85,90-91,94-109
+src/adapters/payments/__tests__/whop_checkout.test.ts
+  s_39358bebae2990::t_09757790fae729 85-101
+src/adapters/payments/whop_checkout.ts
+  s_39358bebae2990::t_74cb6571ee652e 25,115-118,184-189
+src/adapters/storage/__tests__/composite_fallback.test.ts
+  s_39358bebae2990::t_9574f8911705c2 1-38
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_89fdf1a4323058 613,622-632
+tech-freeze.json
+  s_39358bebae2990::t_b37650c8f31815 3,6
+tests/setup/providers.setup.ts
+  s_39358bebae2990::t_d9a2230e5b9b65 12-38
+web/__tests__/proxy-auth-fault.test.ts
+  s_39358bebae2990::t_acc60996947304 1-94
+web/__tests__/proxy.test.ts
+  s_39358bebae2990::t_244a5529d24d5f 58-59,444-446,448-449,461-462,473,475-476,484
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_39358bebae2990::t_241234d4879f7e 727-728
+web/app/api/billing/checkout/__tests__/link-origin.test.ts
+  s_39358bebae2990::t_663f8182c4be40 1-80
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_9dc636678baf0f 7,1746-1747,2109-2110,2174-2175,2435
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_65c7bbc866fd34 4,8,247-249,253-258
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_e2e2dcacdd8318 26,73-75,82-84,89,112-118,171-173,308-314
+web/app/books/d/[token]/__tests__/download-faults.test.ts
+  s_39358bebae2990::t_3d41ed8417509d 1-194
+web/app/books/d/[token]/__tests__/download-token-sentry.test.ts
+  s_39358bebae2990::t_575ffbcf6f0e3e 1-83
+web/app/books/d/[token]/route.ts
+  s_39358bebae2990::t_ddc50aa035046f 7-9,91-117,127-135,137,139,142-144,146,149,153,159-166,170-171,173-176,178,181-189,191,210-213
+web/proxy.ts
+  s_39358bebae2990::t_c1173e78cf4b44 2,6,8,175-178,188,204,207-208,222-234,244-249,265-270,273-274,282,286-302
+web/sentry.client.config.ts
+  s_39358bebae2990::t_074e5dca6da964 2,9-11,16-18
+web/sentry.edge.config.ts
+  s_39358bebae2990::t_0aaed6fe9ad4a9 2-3,9-12,14-16
+web/sentry.server.config.ts
+  s_39358bebae2990::t_31dd32fd96e6bc 2-3,9-12,14-16
+web/src/lib/__tests__/payments-role.test.ts
+  s_39358bebae2990::t_96b1f66f7be343 1-15
+web/src/lib/__tests__/session-cookies.test.ts
+  s_39358bebae2990::t_d6532fd4051a08 1-83
+web/src/lib/__tests__/supabase-server.test.ts
+  s_39358bebae2990::t_f46e9d628d693d 26-27,94-106
+web/src/lib/buyer-read.ts
+  s_39358bebae2990::t_33d749766ef532 1-24
+web/src/lib/download-faults.ts
+  s_39358bebae2990::t_587c29ed583264 1-62
+web/src/lib/paddle-overlay-server.ts
+  s_39358bebae2990::t_351562c2af46ba 6,44-45,55
+web/src/lib/paddle-overlay.ts
+  s_39358bebae2990::t_f119d74e6f11fa 30-31
+web/src/lib/payments-role.ts
+  s_39358bebae2990::t_768c3e5bff4464 1-14
+web/src/lib/session-cookies.ts
+  s_39358bebae2990::t_09ef851426a4a1 1-34
+web/src/lib/supabase-server.ts
+  s_39358bebae2990::t_dd1c48631accab 6,95,100,106,158
+web/src/lib/supabase-ssr.ts
+  s_39358bebae2990::t_6542ec7fdd1760 5,18,41,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1081307f9d7a72a01e9af424fc2850a7d5203e56",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
