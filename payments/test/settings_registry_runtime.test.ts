@@ -3,7 +3,7 @@
 // pure loader directly — they must NEVER move, rename or delete the real data/settings
 // directory (an earlier version renamed it and left it stranded on 2026-10-01).
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection, buyerCountryGateOn, saleContactsCaptureOn, loadDeliverySection, loadEmailSection, loadStorefrontSection, paymentProviderDisplayName, getPath } from "../src/settings_registry.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -339,6 +339,23 @@ describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_
   it("buyerCountryGateOn reads the switch only", () => {
     expect(buyerCountryGateOn({ buyer_country_gate_enabled: true })).toBe(true);
     expect(buyerCountryGateOn({ buyer_country_gate_enabled: false })).toBe(false);
+  });
+});
+
+describe("settings registry: sale_contacts_capture_enabled (payments.sale_contacts_capture_enabled)", () => {
+  it("defaults off, reads a boolean, and reports/falls back to off on a non-boolean", () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(GLOBAL.payments.sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection(undefined).sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: true }).sale_contacts_capture_enabled).toBe(true);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: false }).sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: "yes" as unknown as boolean }).sale_contacts_capture_enabled).toBe(false);
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("saleContactsCaptureOn reads the switch only", () => {
+    expect(saleContactsCaptureOn({ sale_contacts_capture_enabled: true })).toBe(true);
+    expect(saleContactsCaptureOn({ sale_contacts_capture_enabled: false })).toBe(false);
   });
 });
 

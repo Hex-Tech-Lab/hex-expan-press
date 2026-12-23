@@ -1,0 +1,7 @@
+# Pairwise (PICT) model for buyer contact capture (ADR-0067, Part 1).
+# Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/sale_contacts_capture.model.txt > docs/testing/pairwise/sale_contacts_capture.rows.tsv
+
+switch: off, on
+contact_store: ok, fails, times_out
+sale: new, replayed
+email: same, changed, missing

@@ -291,6 +291,8 @@ export interface GlobalSettings {
     /** Switch for the buyer-country gate. Off (false) lets buyers from any country reach checkout. The list above is kept so the
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
+    /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). Off (false) makes zero calls to sale_contacts. */
+    sale_contacts_capture_enabled: boolean;
   };
   /** Buyer-facing storefront links, publisher name, card copy, and registry-driven asset paths. `b2c_landing_url` is the logo
    *  target on the thank-you page. `brand_name` is the publisher's name: a creator whose display name equals it is the house, and
@@ -690,6 +692,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     buyer_country_gate_enabled: false,
+    sale_contacts_capture_enabled: false,
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
       js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js",
@@ -1258,6 +1261,11 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     if (typeof p.buyer_country_gate_enabled === "boolean") buyerCountryGateEnabled = p.buyer_country_gate_enabled;
     else fallbacks.push("buyer_country_gate_enabled");
   }
+  let saleContactsCaptureEnabled = defaults.sale_contacts_capture_enabled;
+  if (p.sale_contacts_capture_enabled !== undefined) {
+    if (typeof p.sale_contacts_capture_enabled === "boolean") saleContactsCaptureEnabled = p.sale_contacts_capture_enabled;
+    else fallbacks.push("sale_contacts_capture_enabled");
+  }
   let allowedBuyerCountries = defaults.allowed_buyer_countries;
   if (p.allowed_buyer_countries !== undefined) {
     const list = Array.isArray(p.allowed_buyer_countries)
@@ -1302,12 +1310,18 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     sandbox_database_ref: sandboxDatabaseRef,
     allowed_buyer_countries: allowedBuyerCountries,
     buyer_country_gate_enabled: buyerCountryGateEnabled,
+    sale_contacts_capture_enabled: saleContactsCaptureEnabled,
   };
 }
 
 /** True when the buyer-country gate refuses non-listed countries. Read by the checkout route, the pay-host proxy and the checkout helper. */
 export function buyerCountryGateOn(payments: Pick<GlobalSettings["payments"], "buyer_country_gate_enabled"> = GLOBAL.payments): boolean {
   return payments.buyer_country_gate_enabled === true;
+}
+
+/** True when the webhook saves the buyer's email beside each sale in public.sale_contacts (ADR-0067, Part 1). */
+export function saleContactsCaptureOn(payments: Pick<GlobalSettings["payments"], "sale_contacts_capture_enabled"> = GLOBAL.payments): boolean {
+  return payments.sale_contacts_capture_enabled === true;
 }
 
 export const STOREFRONT_PRODUCT_LAYOUT_LIMITS = {
