@@ -37,6 +37,10 @@ FAKE_JEV = """import os
 
 
 def decide(state, questions, timeout=5.0):
+    log = os.environ.get("FAKE_JEV_LOG")
+    if log:
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(repr(state.get("id")) + "\\n")
     if os.environ.get("FAKE_JEV_MODE") == "fail":
         raise RuntimeError("provider down")
     return {"vector": {"choice": "V11"}, "family": {"choice": "data_integrity"},
@@ -170,7 +174,7 @@ class WriteAtomicTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     """main() run as a subprocess, against a fake jev.py in a temporary directory."""
 
-    def _run_main(self, mode, rows):
+    def _run_main(self, mode, rows, jev_log=None):
         with tempfile.TemporaryDirectory() as d:
             jev_dir = os.path.join(d, "jevdir")
             os.mkdir(jev_dir)
@@ -179,6 +183,8 @@ class MainTests(unittest.TestCase):
             out = os.path.join(d, "out.json")
             crf.write_atomic(inp, rows)
             env = dict(os.environ, FAKE_JEV_MODE=mode)
+            if jev_log is not None:
+                env["FAKE_JEV_LOG"] = jev_log
             proc = subprocess.run(
                 [sys.executable, _SCRIPT, inp, out, "--jev-dir", jev_dir],
                 capture_output=True, text=True, env=env, timeout=60,
@@ -221,6 +227,30 @@ class MainTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(written[0]["classifier"], "JEV")
         self.assertIn("UNCHECKED 0", proc.stdout)
+
+    def test_null_sev_is_accepted_matching_summariser(self):
+        proc, written = self._run_main("ok", [dict(ITEM, sev=None)])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(written[0]["classifier"], "JEV")
+        self.assertIsNone(written[0]["sev"])
+
+    def test_invalid_id_or_sev_is_refused_before_jev_calls(self):
+        bad_rows = [
+            ("int_id", dict(ITEM, id=1)),
+            ("null_id", dict(ITEM, id=None)),
+            ("missing_id", {k: v for k, v in ITEM.items() if k != "id"}),
+            ("missing_sev", {k: v for k, v in ITEM.items() if k != "sev"}),
+            ("int_sev", dict(ITEM, sev=1)),
+            ("newline_id", dict(ITEM, id="X1\nX2")),
+        ]
+        for label, bad in bad_rows:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as d:
+                jev_log = os.path.join(d, "jev.log")
+                proc, written = self._run_main("ok", [bad], jev_log=jev_log)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIsNone(written)
+                self.assertFalse(os.path.exists(jev_log), "decide() must not be called for invalid rows")
 
 
 if __name__ == "__main__":

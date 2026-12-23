@@ -47,20 +47,102 @@ function isComment(line: string): boolean {
  * quoted $(...), can be misread.
  */
 function stripShellComment(line: string): string {
-  let quote = "";
+  let quote: "" | "'" | '"' | "$'" = "";
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (c === "\\" && quote !== "'") i++;
-    else if (quote !== "") quote = c === quote ? "" : quote;
-    else if (c === "'" || c === '"') quote = c;
-    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line[i - 1]))) return line.slice(0, i);
+    if (quote === "$'") {
+      if (c === "\\") i++;
+      else if (c === "'") quote = "";
+    } else if (quote === "'") {
+      if (c === "'") quote = "";
+    } else if (quote === '"') {
+      if (c === "\\") i++;
+      else if (c === '"') quote = "";
+    } else if (c === "\\") {
+      i++;
+    } else if (c === "$" && line[i + 1] === "'") {
+      quote = "$'";
+      i++;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line[i - 1]))) {
+      return line.slice(0, i);
+    }
   }
   return line;
 }
 
-/** Remove SQL line comments and block comments so a comment cannot satisfy a rule. */
+/**
+ * Lex PostgreSQL text so comments and ordinary single-quoted strings do not disguise each other.
+ * Dollar-quoted bodies ($$...$$) are walked transparently so actual function SQL stays visible.
+ */
+function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean }): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i];
+    if (c === "-" && sql[i + 1] === "-") {
+      const nl = sql.indexOf("\n", i + 2);
+      const end = nl === -1 ? sql.length : nl;
+      out.push(opts.stripComments ? " " : sql.slice(i, end));
+      i = end;
+    } else if (c === "/" && sql[i + 1] === "*") {
+      let j = i + 2;
+      let depth = 1;
+      while (j < sql.length && depth > 0) {
+        if (sql[j] === "/" && sql[j + 1] === "*") {
+          depth++;
+          j += 2;
+        } else if (sql[j] === "*" && sql[j + 1] === "/") {
+          depth--;
+          j += 2;
+        } else {
+          j++;
+        }
+      }
+      out.push(opts.stripComments ? " " : sql.slice(i, j));
+      i = j;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql[j] === '"') {
+          j++;
+          if (sql[j] !== '"') break;
+        }
+        j++;
+      }
+      out.push(sql.slice(i, j));
+      i = j;
+    } else if (
+      c === "'" ||
+      ((c === "e" || c === "E") && sql[i + 1] === "'" && (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1])))
+    ) {
+      const isEscape = c !== "'";
+      let j = isEscape ? i + 2 : i + 1;
+      while (j < sql.length) {
+        if (isEscape && sql[j] === "\\") {
+          j += 2;
+        } else if (sql[j] === "'") {
+          j++;
+          if (sql[j] !== "'") break;
+          j++;
+        } else {
+          j++;
+        }
+      }
+      out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
+      i = j;
+    } else {
+      out.push(c);
+      i++;
+    }
+  }
+  return out.join("");
+}
+
+/** Remove SQL line comments and block comments while preserving string literals. */
 function stripSqlComments(sql: string): string {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
 }
 
 export const ShellSubstitutionFailOpenRule: Rule = {
@@ -81,13 +163,16 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       // The assignment may carry a declaration keyword: `local X=`, `export X=`, `declare X=`, `readonly X=`.
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
       const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}(?::?-)?\\})`);
+      const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
+      const firstExitZero = following.findIndex(exitsZero);
+      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0.
+      const guardWindow = firstExitZero === -1 ? following : following.slice(0, firstExitZero);
       const guarded =
         reference !== undefined &&
-        following.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
+        guardWindow.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
       // An exit 0 on the lookup's own line runs before any check on a later line, so such a check cannot excuse it.
       // A check on that same line is not read, so it is reported too: a false alarm is preferred to a miss.
-      const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
-      if (exitsZero(line) || (!guarded && following.some(exitsZero))) {
+      if (exitsZero(line) || (!guarded && firstExitZero !== -1)) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",
@@ -140,7 +225,7 @@ export const CommonDirParentAsCheckoutRule: Rule = {
         severity: "medium",
         title: "Git common dir parent used as the checkout root",
         why: "The parent of the git common dir is the checkout only for a standard layout. With an external git dir it is not (PR #165 F3).",
-        fix: "Take the main worktree from `git worktree list --porcelain` (first entry), and test an external git dir with `git init --separate-git-dir`.",
+        fix: "Resolve an actual checkout from `git worktree list --porcelain` or `git rev-parse --show-toplevel` and verify it is a working tree containing the target file (under `--separate-git-dir`, the first entry can name the git metadata directory).",
       });
     });
     return findings;
@@ -167,40 +252,49 @@ function unquote(identifier: string): string {
   return identifier.startsWith('"') ? identifier.slice(1, -1) : identifier.toLowerCase();
 }
 
+type TableRef = { key: string; label: string };
+
 /**
- * The key `schema.table` for a (possibly schema-qualified, possibly quoted) name. A name with
- * no schema belongs to public. Returns undefined when the text is not a plain name.
+ * A distinct `JSON.stringify([schema, table])` key plus readable `schema.table` label for a
+ * (possibly schema-qualified, possibly quoted) name. A name with no schema belongs to public.
+ * Returns undefined when the text is not a plain name.
  */
-function tableKey(qualified: string): string | undefined {
+function tableRef(qualified: string): TableRef | undefined {
   const parts = NAME_PARTS.exec(qualified.trim());
   if (!parts) return undefined;
   const schema = parts[1] === undefined ? "public" : unquote(parts[1]);
-  return `${schema}.${unquote(parts[2])}`;
+  const table = unquote(parts[2]);
+  return { key: JSON.stringify([schema, table]), label: `${schema}.${table}` };
 }
 
 /**
- * The tables that hold an email column, as `schema.table` keys. Each statement (split on `;`)
- * is read once: a CREATE TABLE or ALTER TABLE statement that declares an email column names
- * its table. A column inside a function signature (RETURNS TABLE, parameters) names no table
- * and is not returned here; the caller then fails closed if no table is found at all.
+ * The tables that hold an email column. Each statement (split on `;`) is read once: a CREATE
+ * TABLE or ALTER TABLE statement that declares an email column names its table. A column inside
+ * a function signature (RETURNS TABLE, parameters) names no table and is not returned here; the
+ * caller then fails closed if no table is found at all.
  */
-function emailTables(code: string): string[] {
-  const tables = new Set<string>();
+function emailTables(code: string): TableRef[] {
+  const tables = new Map<string, string>();
   for (const statement of code.split(";")) {
     if (!EMAIL_COLUMN.test(statement)) continue;
     const named = CREATE_TABLE.exec(statement)?.[1] ?? ALTER_TABLE.exec(statement)?.[1];
-    const key = named === undefined ? undefined : tableKey(named);
-    if (key !== undefined) tables.add(key);
+    const ref = named === undefined ? undefined : tableRef(named);
+    if (ref !== undefined) tables.set(ref.key, ref.label);
   }
-  return [...tables];
+  return [...tables.entries()].map(([key, label]) => ({ key, label }));
 }
 
-/** The `schema.table` keys that some DELETE FROM in the migration names. */
+/**
+ * The distinct table keys that some real DELETE FROM in the migration names.
+ * Ordinary single-quoted strings are cleared first so descriptive text cannot count as a delete,
+ * while dollar-quoted function bodies remain visible.
+ */
 function deleteTargets(code: string): Set<string> {
   const targets = new Set<string>();
-  for (const match of code.matchAll(DELETE_FROM)) {
-    const key = tableKey(match[1]);
-    if (key !== undefined) targets.add(key);
+  const executable = scanSql(code, { stripComments: false, stripOrdinaryStrings: true });
+  for (const match of executable.matchAll(DELETE_FROM)) {
+    const ref = tableRef(match[1]);
+    if (ref !== undefined) targets.add(ref.key);
   }
   return targets;
 }
@@ -242,7 +336,7 @@ export const PiiColumnWithoutRetentionRule: Rule = {
     }
     const deleted = deleteTargets(code);
     return tables
-      .filter((table) => !(deleted.has(table) && keyword))
-      .map((table) => piiFinding(file, `table ${table} holds an email column and has no delete from that table`));
+      .filter(({ key }) => !(deleted.has(key) && keyword))
+      .map(({ label }) => piiFinding(file, `table ${label} holds an email column and has no delete from that table`));
   },
 };

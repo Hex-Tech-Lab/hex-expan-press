@@ -1,4 +1,4 @@
-import { Node } from "ts-morph";
+import { Node, VariableDeclarationKind } from "ts-morph";
 import type { SourceFile } from "ts-morph";
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
@@ -20,15 +20,22 @@ function isRegExpLiteral(expr: Node | undefined): boolean {
 }
 
 /**
- * True when the expression is a regex literal, or an identifier whose declaration
- * is initialised with a regex literal. Only these receivers make `.source` valid.
+ * True when the expression is a regex literal, or a single immutable (`const`) binding
+ * initialised with a regex literal. Only these receivers make `.source` valid.
  */
 function isKnownRegExp(expr: Node): boolean {
   if (Node.isParenthesizedExpression(expr)) return isKnownRegExp(expr.getExpression());
   if (Node.isRegularExpressionLiteral(expr)) return true;
   if (Node.isIdentifier(expr)) {
-    return (expr.getSymbol()?.getDeclarations() ?? []).some(
-      (decl) => Node.isVariableDeclaration(decl) && isRegExpLiteral(decl.getInitializer()),
+    const decls = expr.getSymbol()?.getDeclarations() ?? [];
+    if (decls.length !== 1) return false;
+    const decl = decls[0];
+    if (!Node.isVariableDeclaration(decl)) return false;
+    const list = decl.getParent();
+    return (
+      Node.isVariableDeclarationList(list) &&
+      list.getDeclarationKind() === VariableDeclarationKind.Const &&
+      isRegExpLiteral(decl.getInitializer())
     );
   }
   return false;
@@ -63,10 +70,18 @@ export const RegExpCtorUnguardedRule: Rule = {
       if (arg.getName() === "source" && isKnownRegExp(arg.getExpression())) return;
       // Exempt only inside an enclosing try block that has a catch clause. try/finally with no
       // catch lets the SyntaxError escape, so it is not a guard.
-      // The search stops at the nearest function: it may be called after the try has ended. A callback that
-      // runs at once, such as one passed to map, is reported too although the catch does cover it.
+      // The search stops at the nearest deferred boundary: a function body or an instance-field
+      // initializer runs later, after the try has ended. Static fields and computed property names run
+      // during class evaluation, so the enclosing try still covers them.
+      // A callback that runs at once, such as one passed to map, is reported too although the catch does cover it.
+      const isDeferredBoundary = (ancestor: Node): boolean => {
+        if (Node.isFunctionLikeDeclaration(ancestor) || Node.isFunctionExpression(ancestor)) return true;
+        if (!Node.isPropertyDeclaration(ancestor) || ancestor.isStatic()) return false;
+        const init = ancestor.getInitializer();
+        return init !== undefined && init.getPos() <= node.getPos() && node.getEnd() <= init.getEnd();
+      };
       const ancestors = node.getAncestors();
-      const boundary = ancestors.findIndex((a) => Node.isFunctionLikeDeclaration(a) || Node.isFunctionExpression(a));
+      const boundary = ancestors.findIndex(isDeferredBoundary);
       const caught = (boundary === -1 ? ancestors : ancestors.slice(0, boundary)).some((a) => {
         if (!Node.isTryStatement(a) || a.getCatchClause() === undefined) return false;
         const block = a.getTryBlock();

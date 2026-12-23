@@ -42,6 +42,15 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
     expect(run(RegExpCtorUnguardedRule, `const re = /a/; export const r = new RegExp(re.source, "gi");`)).toHaveLength(0);
   });
 
+  test("flags a .source read on a mutable binding reassigned from a regex literal", () => {
+    const code = `export function m(cfg: { source: string }) {
+      let re: RegExp | { source: string } = /a/;
+      re = cfg;
+      return new RegExp(re.source);
+    }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(1);
+  });
+
   test("passes a regex literal argument", () => {
     expect(run(RegExpCtorUnguardedRule, `export const r = new RegExp("^a$");`)).toHaveLength(0);
   });
@@ -88,6 +97,24 @@ describe("RegExpCtorUnguardedRule (PR #129)", () => {
       try { try { return new RegExp(s.x); } finally { cleanup(); } } catch { return null; }
     }`;
     expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(0);
+  });
+
+  test("flags a constructor in an instance-field initializer inside a try block", () => {
+    const code = `export function m(cfg: { pattern: string }) {
+      try { return class { regex = new RegExp(cfg.pattern); }; } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, code)).toHaveLength(1);
+  });
+
+  test("passes a constructor in a static initializer or computed property name inside a try block", () => {
+    const staticField = `export function m(cfg: { pattern: string }) {
+      try { return class { static regex = new RegExp(cfg.pattern); }; } catch { return null; }
+    }`;
+    const computedName = `export function m(cfg: { pattern: string }) {
+      try { return class { [new RegExp(cfg.pattern).source] = 1; }; } catch { return null; }
+    }`;
+    expect(run(RegExpCtorUnguardedRule, staticField)).toHaveLength(0);
+    expect(run(RegExpCtorUnguardedRule, computedName)).toHaveLength(0);
   });
 });
 

@@ -148,6 +148,23 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     ].join("\n");
     expect(run(ShellSubstitutionFailOpenRule, "scripts/install_commit_guard.sh", sh)).toHaveLength(0);
   });
+
+  it("tracks ANSI-C quoting ($'...') so an escaped apostrophe before # does not hide exit 0", () => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      String.raw`echo $'it\'s # ok'; exit 0`,
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
+  it("flags when exit 0 appears before an empty-value guard on a later line", () => {
+    const sh = [
+      'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
+      "exit 0",
+      'if [ -z "$X" ]; then exit 1; fi',
+    ].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
 });
 
 describe("GeneratedShellSingleQuotedInterpolationRule (PR #165 F2)", () => {
@@ -384,6 +401,30 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
 
   it("fails closed when an email column is present but no table can be identified", () => {
     const sql = "create function public.f(email text) returns void language sql as $$ select 1; $$;";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("preserves SQL string literals containing -- when stripping comments", () => {
+    const sql = "create table public.contacts (note text default '--', buyer_email text);";
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it('does not let a delete from "public.a".b satisfy public."a.b"', () => {
+    const sql = [
+      'create table public."a.b" (id uuid primary key, buyer_email text);',
+      "create function public.purge_other() returns void language sql as $$",
+      '  delete from "public.a".b where created_at < now() - interval \'3 years\';',
+      "$$;",
+    ].join("\n");
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it("does not count a DELETE written inside a comment-on string literal", () => {
+    const sql = [
+      "create table public.contacts (buyer_email text);",
+      "comment on table public.contacts is",
+      "  'retention: delete from public.contacts after 30 days';",
+    ].join("\n");
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 });

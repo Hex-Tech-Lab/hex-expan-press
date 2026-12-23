@@ -31,18 +31,35 @@ if [ ! -d "$COMMON_DIR" ]; then
   echo "install_commit_guard: the git common dir '$COMMON_DIR' is not an existing directory; refusing to install" >&2
   exit 1
 fi
-# The checkout root is the main worktree, read from git. The parent of the common dir is
-# only right for the standard layout, not for an external git dir (PR #165 F3).
+# Validate that a candidate path is a real git checkout containing the fallback guard
+# (under --separate-git-dir, git worktree list can name the git metadata directory).
+is_valid_checkout() {
+  local wt="$1"
+  [ -n "$wt" ] || return 1
+  [[ "$wt" != *$'\n'* ]] || return 1
+  [ -d "$wt" ] || return 1
+  [ -f "$wt/scripts/commit_guard.py" ] || return 1
+  local toplevel
+  toplevel="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$toplevel" ] && [ "$(cd "$wt" && pwd -P)" = "$(cd "$toplevel" && pwd -P)" ]
+}
+
 git_value "git worktree list failed for $TOP" git -C "$TOP" worktree list --porcelain
 WT_LIST="$VALUE"
-MAIN_WT="$(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p' | sed -n '1p')"
-# The line above cuts a path at a line break. A result that is not a directory is refused; a cut path that
-# happens to name another directory is not detected.
-if [ -z "$MAIN_WT" ] || [ ! -d "$MAIN_WT" ]; then
+FALLBACK_REPO=""
+while IFS= read -r wt; do
+  if is_valid_checkout "$wt"; then
+    FALLBACK_REPO="$wt"
+    break
+  fi
+done < <(printf '%s\n' "$WT_LIST" | sed -n 's/^worktree //p')
+if [ -z "$FALLBACK_REPO" ] && is_valid_checkout "$TOP"; then
+  FALLBACK_REPO="$TOP"
+fi
+if [ -z "$FALLBACK_REPO" ]; then
   echo "install_commit_guard: cannot resolve the main worktree for $TOP" >&2
   exit 1
 fi
-FALLBACK_REPO="$MAIN_WT"
 INSTALL_COMMON="$COMMON_DIR"
 # Paths are embedded in the generated hook with %q, so an apostrophe or space in a
 # path cannot break the hook's quoting.

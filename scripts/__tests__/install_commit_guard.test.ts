@@ -207,4 +207,32 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(ran.status, ran.stderr).toBe(0);
     expect(ran.stderr).toContain("GUARD-RAN");
   });
+
+  it("a linked sparse checkout without scripts falls back to the main checkout, not external git metadata", () => {
+    const main = join(SCRATCH, "separate-meta-main");
+    const meta = join(main, "git-metadata");
+    const linked = join(SCRATCH, "separate-meta-linked");
+    mkdirSync(main, { recursive: true });
+    const init = git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", meta]);
+    expect(init.status, init.stderr).toBe(0);
+    installerInto(main);
+    expect(git(main, ["add", "scripts"]).status).toBe(0);
+    const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
+    expect(commit.status, commit.stderr).toBe(0);
+    const wt = git(main, ["worktree", "add", "-q", linked]);
+    expect(wt.status, wt.stderr).toBe(0);
+    const sparse = git(linked, ["sparse-checkout", "set", "--no-cone", "/*", "!scripts/"]);
+    expect(sparse.status, sparse.stderr).toBe(0);
+    expect(existsSync(join(linked, "scripts", "commit_guard.py"))).toBe(false);
+
+    const install = installerRun(main, ["--install"]);
+    expect(install.status, install.stderr).toBe(0);
+    const hook = hookPathOf(main);
+    const pass = hookRun(hook, linked, testEnv({ GUARD_MODE: "pass" }));
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(pass.stderr).toContain("GUARD-RAN");
+    const block = hookRun(hook, linked, testEnv({ GUARD_MODE: "block" }));
+    expect(block.status).toBe(1);
+    expect(block.stderr).toContain("GUARD-RAN");
+  });
 });
