@@ -1,0 +1,57 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_154a91d330379d 1110
+src/adapters/payments/__tests__/audit-paddle.test.ts
+  s_39358bebae2990::t_2464d909858d78 5,9
+src/adapters/payments/__tests__/paddle.adapter.test.ts
+  s_39358bebae2990::t_1ed19c85152b81 64,166,405
+src/adapters/payments/__tests__/provider_mode_from_credential.test.ts
+  s_39358bebae2990::t_52dc522a74140f 221,223-225
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_39358bebae2990::t_334e4da96e2f05 390-400
+src/adapters/payments/__tests__/whop_checkout.test.ts
+  s_39358bebae2990::t_baf7a6ed64a253 170-172,175-176
+src/adapters/payments/paddle.adapter.ts
+  s_39358bebae2990::t_8324b129d298e2 175-178
+src/adapters/payments/whop.adapter.ts
+  s_39358bebae2990::t_02cfd3892ffd3b 338-342
+src/adapters/payments/whop_checkout.ts
+  s_39358bebae2990::t_4d062af451bd37 27,135
+web/__tests__/consent_parser.pairwise.test.ts
+  s_39358bebae2990::t_381a223200295e 9,117
+web/app/api/billing/checkout/__tests__/rail_credential_mode.test.ts
+  s_39358bebae2990::t_f5b8d05caa1b06 12,27-32,52-54,126-151
+web/app/api/billing/checkout/__tests__/support/provider_in_mode.ts
+  s_39358bebae2990::t_fd81604d3027fd 1-14
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_12769130efb661 15,143-157
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_5ff57afa742580 459
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_39358bebae2990::t_96e4bd46e56d4b 261-271
+web/app/api/billing/webhook/withheld_message_fault.ts
+  s_39358bebae2990::t_083eb8f6c5ac6e 23-30,36
+web/app/checkout/[productId]/__tests__/checkout_page_rails.pairwise.test.ts
+  s_39358bebae2990::t_9be4905b3cdd5a 13-19
+web/app/checkout/[productId]/__tests__/page.test.ts
+  s_39358bebae2990::t_26503c7cd94984 10-16
+web/app/checkout/[productId]/__tests__/page_sandbox_origin.test.ts
+  s_39358bebae2990::t_9b11337b9cbd63 27,32,135,149-166,183
+web/app/checkout/[productId]/page.tsx
+  s_39358bebae2990::t_d4dccae0c8229d 24,113-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc0bf3070a0236155dec9c83439b1ac1f589c4b1",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
