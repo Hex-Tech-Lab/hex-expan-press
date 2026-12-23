@@ -1,0 +1,41 @@
+.qa-intel/baseline.json
+  s_39358bebae2990::t_58e3c1cea3cf14 1072-1073,1081-1082,1090-1091,1099-1100,1108-1109,1117-1118,1126-1127,1135-1136
+CLAUDE.md
+  s_39358bebae2990::t_5539b310e25c9e 36
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_08c86bdd96cbbe 1104
+scripts/__tests__/install_commit_guard.test.ts
+  s_39358bebae2990::t_a7d437550ede5d 9,13,133-175
+scripts/install_commit_guard.sh
+  s_39358bebae2990::t_bf4a5242c47fcc 109-113,115-120
+scripts/qa-intel.ts
+  s_39358bebae2990::t_3b402b3d04a902 17,283,366-368,378
+scripts/qa-intel/__tests__/compare.test.ts
+  s_39358bebae2990::t_950a65be980f9c 2-4,36-84
+scripts/qa-intel/compare.ts
+  s_39358bebae2990::t_e369fc49bf6d3f 5-11,17,19-20,22,25-40,42-44,46,50
+scripts/qa-intel/engine/domain/Finding.ts
+  s_39358bebae2990::t_48df8470e5f95c 7-8
+scripts/qa-intel/engine/domain/match.ts
+  s_39358bebae2990::t_2b99a085b2ba27 1-9
+scripts/qa-intel/engine/rules/lessons-20261130.ts
+  s_39358bebae2990::t_3d2ba64e8bee0e 5,16-23,161,182,221
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_39358bebae2990::t_81732863f2d71c 32,240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "263c4d1564dd56b7a541e7d30b35d191926a0c1d",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
