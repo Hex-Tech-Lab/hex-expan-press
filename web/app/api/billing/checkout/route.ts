@@ -24,6 +24,7 @@ import { normalizeSha256, strictActiveConsentKinds, strictChainHead } from "../.
 import { guidSchema, productRefSchema } from "../../../../src/lib/zod-rules";
 import { MatrixRouterUnavailableError } from "../../../../../src/infrastructure/matrix_router/matrix_router_errors";
 import { buyerRead } from "../../../../src/lib/buyer-read";
+import { brandedForBuyer, settleCheckout } from "./buyer-error-page";
 import { carryConsent } from "./consent-carry";
 import {
   buildAttributionRef,
@@ -514,16 +515,29 @@ function getCheckout(request: NextRequest, probe: boolean): Promise<NextResponse
 }
 
 // Next passes a context object as the second argument, so GET takes only the request.
-export function GET(request: NextRequest): Promise<NextResponse> {
-  return getCheckout(request, false);
+// A browser navigation or form post (Accept: text/html) gets the branded page for any error, never raw JSON (audit H2).
+// An unexpected rejection becomes a reported JSON 500 first, so it is branded too.
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const sp = request.nextUrl.searchParams;
+  const res = await settleCheckout(() => getCheckout(request, false), CHECKOUT_AREA);
+  return brandedForBuyer(request, res, sp.get("product"), { src: sp.get("src"), dub_id: sp.get("dub_id") });
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // Country-blocked and malformed posts carry no usable product here: the proxy already answers a blocked browser with the
+  // branded 403, and an unparsed body has no product to link back to, so both get the catalog link.
   const geoErr = buyerCountryError(request);
-  if (geoErr) return geoErr;
-  const parsed = await parsePostBody(request);
-  if (!parsed.ok) return parsed.response;
-  return handleCheckout(request, parsed.value, 303);
+  if (geoErr) return brandedForBuyer(request, geoErr);
+  let product: string | null = null;
+  let attribution: { src: string | null; dub_id: string | null } | undefined;
+  const res = await settleCheckout(async () => {
+    const parsed = await parsePostBody(request);
+    if (!parsed.ok) return parsed.response;
+    product = parsed.value.product;
+    attribution = { src: parsed.value.getAttr("src"), dub_id: parsed.value.getAttr("dub_id") };
+    return handleCheckout(request, parsed.value, 303);
+  }, CHECKOUT_AREA);
+  return brandedForBuyer(request, res, product, attribution);
 }
 
 export async function HEAD(request: NextRequest): Promise<NextResponse> {
