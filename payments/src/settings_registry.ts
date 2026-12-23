@@ -291,6 +291,8 @@ export interface GlobalSettings {
     /** Switch for the buyer-country gate. Off (false) lets buyers from any country reach checkout. The list above is kept so the
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
+    /** Minutes a creator_terms row must already have been in force before the TS launch gate allows launch (ADR 0100 (private register)). */
+    creator_terms_lead_minutes: number;
   };
   /** Buyer-facing storefront links, publisher name, card copy, and registry-driven asset paths. `b2c_landing_url` is the logo
    *  target on the thank-you page. `brand_name` is the publisher's name: a creator whose display name equals it is the house, and
@@ -690,6 +692,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     buyer_country_gate_enabled: false,
+    creator_terms_lead_minutes: 60,
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },
       js_cdn_url: "https://cdn.paddle.com/paddle/v2/paddle.js",
@@ -1080,6 +1083,8 @@ export const PAYMENTS_LIMITS = {
   rail_label_log_max_chars: { min: 8, max: 512 },
   route_tag_max_chars: { min: 8, max: 512 },
   unknown_route_sentry_max_tags: { min: 1, max: 4096 },
+  // Minutes a creator_terms row must already have been in force before the TS launch gate allows launch.
+  creator_terms_lead_minutes: { min: 1, max: 1440 },
 } as const;
 
 function intInRange(value: unknown, min: number, max: number): value is number {
@@ -1201,6 +1206,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const railLabelLogMaxChars = num("rail_label_log_max_chars");
   const routeTagMaxChars = num("route_tag_max_chars");
   const unknownRouteSentryMaxTags = num("unknown_route_sentry_max_tags");
+  const creatorTermsLeadMinutes = num("creator_terms_lead_minutes");
   const paddleUrl = (v: unknown, expected: string, label: string, validateAndNormalize: (x: unknown) => string | null): string => {
     const normalized = v === undefined ? null : validateAndNormalize(v);
     if (normalized !== null) return normalized;
@@ -1302,6 +1308,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     sandbox_database_ref: sandboxDatabaseRef,
     allowed_buyer_countries: allowedBuyerCountries,
     buyer_country_gate_enabled: buyerCountryGateEnabled,
+    creator_terms_lead_minutes: creatorTermsLeadMinutes,
   };
 }
 

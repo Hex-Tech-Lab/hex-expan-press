@@ -2,11 +2,22 @@
 // agree with strictActiveConsentKinds / strictChainHead (the checkout route's
 // resolver). Runs the real migration in an in-process Postgres (pglite) — no
 // network, no keys.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { assertLaunchConsents } from "../../../../payments/src/launch_gate";
+import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { strictActiveConsentKinds } from "../consent-chain";
+import {
+  CREATOR_TERMS_TABLE_SQL,
+  creatorTermsRow,
+  insertCreatorTerms,
+  TERM_BY_OWNER,
+  TERMS_VALUES,
+  type CreatorTermsFixtureRow,
+} from "./support/creator_terms";
 
 const migration = (name: string) => readFileSync(join(__dirname, "../../../../supabase/migrations", name), "utf8");
 // Applied in order: 20261011 replaces the trigger with the live-change re-check;
@@ -17,6 +28,7 @@ const MIGRATIONS = [
   "20261011000000_launch_gate_rechecks_live_changes.sql",
   "20261116142329_consents_supersedes_set.sql",
   "20261119130000_house_title_exemption.sql",
+  "20261223200000_creator_split_launch_check.sql",
 ].map(migration);
 
 // Minimal stand-ins for the tables/types the migration depends on.
@@ -32,6 +44,7 @@ const SCHEMA = `
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
     decision text not null, document_sha256 text, supersedes uuid
   );
+  ${CREATOR_TERMS_TABLE_SQL}
 `;
 
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -92,13 +105,19 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated") {
   // reset briefly disables its guards — superuser-only, as in production.
   await db.exec(`
     truncate public.consents;
+    delete from public.creator_terms;
+    delete from public.house_release_pins;
     alter table public.audit_launch_events disable trigger user;
     truncate public.audit_launch_events;
     alter table public.audit_launch_events enable trigger user;
     delete from public.products;
+    delete from public.creators;
   `);
+  await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator_main', 'Creator Main', false)", [CREATOR]);
+  await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator_other', 'Creator Other', false)", [OTHER_CREATOR]);
   for (const p of [P1, P2]) {
     await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, $4)", [p, CREATOR, release, mode]);
+    await insertCreatorTerms(db, { creatorId: CREATOR, productId: p, value: TERM_BY_OWNER.creator });
   }
   for (const x of rows) {
     await db.query(
@@ -275,5 +294,195 @@ describe("audit_launch_events integrity", () => {
     } finally {
       await db.exec("reset role;");
     }
+  });
+});
+
+describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pairwise)", () => {
+  const MODEL_PATH = join(__dirname, "../../../../docs/testing/pairwise/launch_gate.model.txt");
+  const ROWS_PATH = join(__dirname, "../../../../docs/testing/pairwise/launch_gate.rows.tsv");
+  const ROWS_TSV = readFileSync(ROWS_PATH, "utf8");
+  type TermsCase = "missing" | "zero" | "mid" | "max" | "future_only";
+  const TERMS_ROWS = ROWS_TSV.trim()
+    .split(/\r?\n/)
+    .slice(1)
+    .map((line) => {
+      const [house, terms] = line.split("\t");
+      return { house: house as "yes" | "no", terms: terms as TermsCase };
+    });
+
+  const HOUSE_ID = u(910);
+  const termsForCase = (creatorId: string, termsCase: TermsCase): CreatorTermsFixtureRow[] => {
+    if (termsCase === "missing") return [];
+    if (termsCase === "future_only") {
+      const value = creatorId === HOUSE_ID ? TERM_BY_OWNER.house : TERM_BY_OWNER.creator;
+      return [creatorTermsRow(creatorId, P1, value, "2999-01-01T00:00:00Z")];
+    }
+    return [creatorTermsRow(creatorId, P1, TERMS_VALUES[termsCase])];
+  };
+
+  const expectedReason = (house: "yes" | "no", termsCase: TermsCase): string | null => {
+    if (termsCase === "missing" || termsCase === "future_only") return "creator terms missing";
+    if (house === "yes" && termsCase !== "zero") return "creator terms do not match the owner type";
+    if (house === "no" && termsCase === "zero") return "creator terms do not match the owner type";
+    return null;
+  };
+
+  const makeFetch = (
+    ownerId: string,
+    isHouse: boolean,
+    terms: CreatorTermsFixtureRow[],
+    consents: Row[],
+  ): typeof fetch => {
+    const ok = (body: unknown) => {
+      const n = Array.isArray(body) ? body.length : 0;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-range": n ? `0-${n - 1}/${n}` : "*/0" } });
+    };
+    return (async (url: string) => {
+      const parsed = new URL(String(url));
+      if (parsed.pathname.endsWith("/rest/v1/products")) return ok([{ id: P1, creator_id: ownerId, release_sha256: SHA }]);
+      if (parsed.pathname.endsWith("/rest/v1/creators")) return ok([{ is_house: isHouse }]);
+      if (parsed.pathname.endsWith("/rest/v1/house_release_pins")) return ok(isHouse ? [{ sha256: SHA }] : []);
+      if (parsed.pathname.endsWith("/rest/v1/consents")) {
+        return ok(consents.map((c) => ({ ...c, signed_at: "2026-10-01T00:00:00Z" })));
+      }
+      if (parsed.pathname.endsWith("/rest/v1/creator_terms")) {
+        const lte = parsed.searchParams.get("effective_from")?.replace(/^lte\./, "");
+        const creatorEq = parsed.searchParams.get("creator_id")?.replace(/^eq\./, "");
+        const productEq = parsed.searchParams.get("product_id")?.replace(/^eq\./, "");
+        let filtered = terms.filter((t) => {
+          if (creatorEq && t.creator_id !== creatorEq) return false;
+          if (productEq && t.product_id !== productEq) return false;
+          if (lte && Date.parse(t.effective_from) > Date.parse(lte)) return false;
+          return true;
+        });
+        if (parsed.searchParams.get("order") === "effective_from.desc") {
+          filtered = [...filtered].sort((a, b) => Date.parse(b.effective_from) - Date.parse(a.effective_from));
+        }
+        const limit = parsed.searchParams.get("limit");
+        if (limit) filtered = filtered.slice(0, Number(limit));
+        return ok(filtered);
+      }
+      throw new Error(`unexpected lookup ${url}`);
+    }) as unknown as typeof fetch;
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("saved launch_gate rows file matches live PICT output (10 rows)", () => {
+    const liveOut = execFileSync("/usr/local/bin/pict", [MODEL_PATH], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    expect(liveOut.trim()).toBe(ROWS_TSV.trim());
+    expect(TERMS_ROWS).toHaveLength(10);
+  });
+
+  it.each(TERMS_ROWS)("house=$house terms=$terms agrees between SQL and TS", async ({ house, terms: termsCase }) => {
+    vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test");
+    const isHouse = house === "yes";
+    const owner = isHouse ? HOUSE_ID : CREATOR;
+    const terms = termsForCase(owner, termsCase);
+    const consents = isHouse ? [] : allGiven();
+
+    await load(consents, SHA, "gated");
+    await db.query("delete from public.creator_terms");
+    if (isHouse) {
+      await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'house_pw', 'ExpanPress', true)", [HOUSE_ID]);
+      await db.query("update public.products set creator_id = $2 where id = $1", [P1, HOUSE_ID]);
+      await db.query("insert into public.house_release_pins (product_id, sha256) values ($1, $2)", [P1, SHA]);
+    }
+    for (const t of terms) {
+      await insertCreatorTerms(db, { creatorId: t.creator_id, productId: t.product_id, effectiveFrom: t.effective_from, value: t.creator_split_pct });
+    }
+
+    const { rows: sqlRows } = await db.query<{ reason: string | null }>(
+      "select public.launch_block_reason($1, $2, $3) as reason",
+      [P1, owner, SHA],
+    );
+    const sqlReason = sqlRows[0].reason;
+    const want = expectedReason(house, termsCase);
+
+    expect(sqlReason).toBe(want);
+    if (want === null) {
+      await expect(assertLaunchConsents(P1, makeFetch(owner, isHouse, terms, consents))).resolves.toBeUndefined();
+    } else {
+      await expect(assertLaunchConsents(P1, makeFetch(owner, isHouse, terms, consents))).rejects.toThrow(`launch blocked: ${P1}: ${want}`);
+    }
+  });
+
+  // Deliberate difference from SQL launch_block_reason (ADR 0100 (private register)): TS also enforces creator_terms_lead_minutes.
+  it("deliberate difference: TS refuses terms started within creator_terms_lead_minutes while SQL allows them", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test");
+    const consents = allGiven();
+    const recent = new Date(Date.now() - (GLOBAL.payments.creator_terms_lead_minutes - 1) * 60_000).toISOString();
+    const terms = [creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.creator, recent)];
+
+    await load(consents, SHA, "gated");
+    await db.query("delete from public.creator_terms");
+    await insertCreatorTerms(db, { creatorId: CREATOR, productId: P1, effectiveFrom: recent, value: TERM_BY_OWNER.creator });
+
+    const { rows: sqlRows } = await db.query<{ reason: string | null }>(
+      "select public.launch_block_reason($1, $2, $3) as reason",
+      [P1, CREATOR, SHA],
+    );
+    expect(sqlRows[0].reason).toBeNull();
+    await expect(assertLaunchConsents(P1, makeFetch(CREATOR, false, terms, consents))).rejects.toThrow(
+      `launch blocked: ${P1}: creator terms started too recently`,
+    );
+  });
+
+  it("latest effective_from <= now wins, future rows and other products/creators are ignored", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test");
+    const consents = allGiven();
+    const terms = [
+      // Earlier in-force row overridden by newer in-force row; future row ignored.
+      creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.house, "2025-01-01T00:00:00Z"),
+      creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.creator, "2026-01-01T00:00:00Z"),
+      creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.house, "2999-01-01T00:00:00Z"),
+      // Other product and other creator rows ignored.
+      creatorTermsRow(OTHER_CREATOR, P1, TERM_BY_OWNER.house, "2026-06-01T00:00:00Z"),
+      creatorTermsRow(CREATOR, P2, TERM_BY_OWNER.house, "2026-06-01T00:00:00Z"),
+    ];
+
+    await load(consents, SHA, "gated");
+    await db.query("delete from public.creator_terms");
+    for (const t of terms) {
+      await insertCreatorTerms(db, { creatorId: t.creator_id, productId: t.product_id, effectiveFrom: t.effective_from, value: t.creator_split_pct });
+    }
+
+    const { rows: sqlRows } = await db.query<{ reason: string | null }>("select public.launch_block_reason($1, $2, $3) as reason", [P1, CREATOR, SHA]);
+    expect(sqlRows[0].reason).toBeNull();
+    await expect(assertLaunchConsents(P1, makeFetch(CREATOR, false, terms, consents))).resolves.toBeUndefined();
+  });
+
+  it("blocks a live release_sha256 change when the product has no creator_terms row", async () => {
+    const OTHER = "d".repeat(64);
+    await load(allGiven(), SHA, "gated");
+    await db.query("update public.products set checkout_mode = 'live' where id = $1", [P1]);
+    await db.query("delete from public.creator_terms where creator_id = $1 and product_id = $2", [CREATOR, P1]);
+    await db.query(
+      "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, supersedes) values ($1, 'C2_release_approval', $2, $3, 'given', $4, $5)",
+      [u(4), P1, CREATOR, OTHER, u(2)],
+    );
+    await expect(db.query("update public.products set release_sha256 = $2 where id = $1", [P1, OTHER])).rejects.toThrow(
+      /creator terms missing/,
+    );
+  });
+
+  it("blocks a live creator_id change when the new creator has no valid creator_terms row", async () => {
+    await load(allGiven(), SHA, "gated");
+    await db.query("update public.products set checkout_mode = 'live' where id = $1", [P1]);
+    // Give OTHER_CREATOR valid consents for P1 so the creator_terms check is the gate that blocks.
+    for (const [idx, kind] of KINDS.entries()) {
+      await db.query(
+        "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256) values ($1, $2, $3, $4, 'given', $5)",
+        [u(800 + idx), kind, P1, OTHER_CREATOR, kind === "C2_release_approval" ? SHA : null],
+      );
+    }
+    await expect(db.query("update public.products set creator_id = $2 where id = $1", [P1, OTHER_CREATOR])).rejects.toThrow(
+      /creator terms missing/,
+    );
   });
 });
