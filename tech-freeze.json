@@ -2,7 +2,7 @@
   "_note": "Machine-readable tech freeze (method copied from hex-yt-intel's Frozen Stack Protocol). Source of truth for versions; docs/TECH_FREEZE.md explains it. Verify with: pnpm freeze:check. Change a pin only with founder approval, in the same commit as this file.",
   "frozen_on": "2026-12-23",
   "policy": "Stable releases only: no beta, no RC, no nightly/master builds. LTS where the tool has one. Versions must be known to work together. No self-updating tools (never run yt-dlp -U or an auto-updater).",
-  "runtime": { "node": "24.21.0", "pnpm": "12.3.4", "python": "3.12.3" },
+  "runtime": { "node": "24.21.0", "pnpm": "12.30.1", "python": "3.12.3" },
   "npm_exact": { "@electric-sql/pglite": "0.5.8", "@sentry/node": "11.0.0", "@supabase/supabase-js": "2.117.1", "@types/node": "26.6.3", "@upstash/blob": "0.0.13", "@vitest/coverage-v8": "5.0.2", "@whop/sdk": "2.8.1", "cheerio": "1.2.0", "creem": "1.13.0", "dotenv": "17.4.2", "esbuild": "0.28.2", "eslint": "9.39.5", "glob": "13.0.6", "resend": "6.28.1", "standardwebhooks": "1.1.1", "ts-morph": "28.0.0", "tsx": "4.23.13", "typescript": "7.0.2", "undici": "8.12.2", "vercel": "65.9.0", "vitest": "5.0.1", "zod": "4.6.6" },
   "binaries": {
     "typst": { "version": "0.15.1", "path": ".tools/typst-0.15.1/typst", "sha256": "29273eaa04f6d00edd0c2bec578f565fc9c65be856bfbffc894567c68ed0b237", "source": "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz", "archive_sha256": "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c" },
@@ -11,7 +11,7 @@
     "ffmpeg": { "version": "6.1.1", "path": "/usr/bin/ffmpeg", "distro": "Ubuntu 24.04 LTS (noble), package ffmpeg 7:6.1.1-3ubuntu5", "note": "tagged LTS distro release; replaced git-master N-126455 on 2026-09-21 with founder approval; old build kept at ~/.local/bin/ffmpeg.gitmaster.bak-2026-09-21" }
   },
   "decisions": [
-    { "tool": "pnpm", "installed": "12.3.4", "decision": "keep, founder-approved 2026-09-21", "note": "hex-yt-intel is on 11.9.0; cross-project parity is not worth a lockfile migration on a verified-working frozen stack" },
+    { "tool": "pnpm", "installed": "12.30.1", "decision": "upgrade from 12.3.4, founder-approved 2026-12-23", "note": "closes the critical advisory GHSA-jg5c-8mvg-5wph (12.x before 12.10.0); same major, so the lockfile format and every project dependency stay the same; only the entries of pnpm itself change" },
     { "tool": "node", "installed": "24.21.0", "decision": "keep, host environment update 2026-10-19", "note": "host Node version 24.21.0 verified across test suite" }
   ]
 }
