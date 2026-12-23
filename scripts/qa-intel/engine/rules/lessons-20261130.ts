@@ -33,8 +33,9 @@ function isKnownRegExp(expr: Node): boolean {
  * PR #129 (cubic P2, sourcery): a regex built at runtime from a value that
  * is not a literal throws `SyntaxError` on a malformed pattern. When the
  * pattern comes from config (e.g. `storeSignalRegex`), one bad entry aborts
- * the whole scan. Flags `new RegExp(<non-literal>)` that is not inside a
- * `try` block. Gap: does not follow the value into a helper that wraps it.
+ * the whole scan. Flags `new RegExp(<object.property>)` that is not inside a
+ * `try` block with a catch. Gaps: a plain identifier (`new RegExp(pattern)`) is not
+ * flagged, and the value is not followed into a helper that wraps it.
  */
 export const RegExpCtorUnguardedRule: Rule = {
   name: "regexp-ctor-unguarded",
@@ -109,14 +110,16 @@ function isOptInConjunct(node: Node): boolean {
   // comparison against "false" never exempts: `FLAG === "false"` accepts http: while the
   // opt-in is off. A negation (`!FLAG`) never exempts, because whether it guards or accepts
   // depends on control flow the rule does not read. An `||` group (`(x || FLAG)`) never exempts.
-  // `FLAG === "true"` exempts: the http: accept runs only when the opt-in is explicit.
-  // `FLAG !== "true"` exempts only when its guard rejects (see guardRejects): with the flag
-  // unset the test is true, so an accepting body would send over plaintext.
+  // The opt-in must match what the condition is used for (see conditionUse). A positive flag
+  // (`FLAG`, `FLAG === "true"`) exempts only an accepting use: http: passes only when opted in.
+  // `FLAG !== "true"` exempts only a rejecting use: http: is refused unless opted in. The
+  // opposite pairings let http: through while the opt-in is off, so they are reported. A
+  // condition the rule cannot read, such as a negated one, is reported too.
   const COMPARISON_OPS = ["===", "==", "!==", "!="];
   const NEGATIVE_OPS = ["!==", "!="];
   return conjuncts.some((c) => {
     if (!OPT_IN_FLAG.test(c.getText())) return false;
-    if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return true;
+    if (Node.isIdentifier(c) || Node.isPropertyAccessExpression(c)) return conditionUse(c) === "accepts";
     if (!Node.isBinaryExpression(c) || !COMPARISON_OPS.includes(c.getOperatorToken().getText())) return false;
     const comparesTrue = [c.getLeft(), c.getRight()].some(
       (side) =>
@@ -125,13 +128,8 @@ function isOptInConjunct(node: Node): boolean {
           side.getLiteralText() === "true"),
     );
     if (!comparesTrue) return false;
-    return NEGATIVE_OPS.includes(c.getOperatorToken().getText()) ? guardRejects(c) : true;
+    return conditionUse(c) === (NEGATIVE_OPS.includes(c.getOperatorToken().getText()) ? "rejects" : "accepts");
   });
-}
-
-/** True when `inner` lies within the source span of `outer`. */
-function spans(outer: Node, inner: Node): boolean {
-  return inner.getStart() >= outer.getStart() && inner.getEnd() <= outer.getEnd();
 }
 
 /**
@@ -150,20 +148,8 @@ function isRejectingReturn(ret: Node): boolean {
   );
 }
 
-/**
- * True when the nearest if statement whose condition contains the comparison rejects: its then
- * branch begins with `throw`, a rejecting `return` (bare, `false`, `null` or `undefined`, see
- * isRejectingReturn) or `process.exit(...)`. A negated opt-in in any other position (an
- * assignment, a returned value, an else branch, a branch that sends) does not reject, so it
- * does not exempt. A negated condition (`if (!(... !== "true")) throw`) is not read as a
- * rejection and is reported. That is the precision-first choice.
- */
-function guardRejects(comparison: Node): boolean {
-  const ancestor = comparison
-    .getAncestors()
-    .find((a) => Node.isIfStatement(a) && spans(a.getExpression(), comparison));
-  if (!ancestor || !Node.isIfStatement(ancestor)) return false;
-  const thenBranch = ancestor.getThenStatement();
+/** True when the then branch of an if statement begins by rejecting: throw, a rejecting return, or process.exit(...). */
+function branchRejects(thenBranch: Node): boolean {
   const first = Node.isBlock(thenBranch) ? thenBranch.getStatements()[0] : thenBranch;
   if (!first) return false;
   return (
@@ -171,6 +157,32 @@ function guardRejects(comparison: Node): boolean {
     isRejectingReturn(first) ||
     (Node.isExpressionStatement(first) && /^process\.exit\(/.test(first.getText()))
   );
+}
+
+/**
+ * How the condition that holds an opt-in is used. The walk goes up through `&&`, `||` and
+ * parentheses only, so the condition is never negated on the way:
+ * - "rejects": it is the condition of an if statement whose then branch rejects.
+ * - "accepts": it is any other if condition, or a value (an assignment, a returned value, an argument).
+ * - "unreadable": something else changes its meaning first, such as `!(...)` or `(...) === false`.
+ */
+function conditionUse(optIn: Node): "rejects" | "accepts" | "unreadable" {
+  let node: Node = optIn;
+  for (;;) {
+    const parent = node.getParent();
+    if (!parent) return "unreadable";
+    const logical = Node.isBinaryExpression(parent) && ["&&", "||"].includes(parent.getOperatorToken().getText());
+    if (logical || Node.isParenthesizedExpression(parent)) {
+      node = parent;
+      continue;
+    }
+    if (Node.isIfStatement(parent)) return branchRejects(parent.getThenStatement()) ? "rejects" : "accepts";
+    const changesMeaning =
+      Node.isPrefixUnaryExpression(parent) ||
+      Node.isConditionalExpression(parent) ||
+      (Node.isBinaryExpression(parent) && parent.getOperatorToken().getText() !== "=");
+    return changesMeaning ? "unreadable" : "accepts";
+  }
 }
 
 /**
@@ -187,10 +199,10 @@ const OPT_IN_FLAG = /(?<!DIS)ALLOW_INSECURE|(?<!dis)allowInsecure/;
  * accepts `"http:"` lets a secret-bearing request go out in plaintext.
  * Flags `=== "http:"` and `.includes("http:")`, which are the accept shapes.
  * Exempt: only a named, explicit insecure opt-in (OPT_IN_FLAG) that is a direct conjunct
- * of the enclosing && chain. `FLAG === "true"` exempts. `FLAG !== "true"` exempts only when
- * its if statement rejects (throw, a rejecting return, or process.exit in the then branch). The same
- * opt-in rule applies to the includes() allowlist path. A loopback check is not an
- * exemption; loopback dev exceptions (upload_sample_release.ts) are baseline entries with a reason.
+ * of the enclosing && chain, and only when it matches the use (see conditionUse): a positive
+ * flag on an accepting condition, or `FLAG !== "true"` on an if statement whose then branch
+ * rejects. The same opt-in rule applies to the includes() allowlist path. A loopback check is
+ * not an exemption; a reviewed loopback dev exception is a baseline entry with a reason.
  * A `return` in the rejecting branch counts only when bare or returning false, null or
  * undefined; `return send(secret)` or `return true` does not reject and is reported.
  * The other operand must be an identifier or property access, so a rule that

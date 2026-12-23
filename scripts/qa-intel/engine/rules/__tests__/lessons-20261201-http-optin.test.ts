@@ -143,6 +143,32 @@ describe("HttpSchemeAcceptRule: explicit insecure opt-in (2026-12-01)", () => {
     expect(run(HttpSchemeAcceptRule, guarded(branch))).toHaveLength(0);
   });
 
+  const HTTP = 'parsedUrl.protocol === "http:"';
+  const OFF = 'process.env.R2_ALLOW_INSECURE_HTTP !== "true"';
+  const ON = 'process.env.R2_ALLOW_INSECURE_HTTP === "true"';
+  test.each([
+    `if (!(${HTTP} && ${OFF})) { throw new Error("x"); } send(secret);`,
+    `if (other || !(${HTTP} && ${OFF})) { throw new Error("x"); } send(secret);`,
+    `if ((${HTTP} && ${OFF}) === false) { throw new Error("x"); } send(secret);`,
+    `if (${HTTP} && ${ON}) { throw new Error("x"); } send(secret);`,
+    `if (${HTTP} && ALLOW_INSECURE) { throw new Error("x"); } send(secret);`,
+    `if (${HTTP} && config.allowInsecure) return; send(secret);`,
+    `if (other || (${HTTP} && ${ON})) { throw new Error("x"); } send(secret);`,
+    `const blocked = !(${HTTP} && ${ON});`,
+    `const to = ${HTTP} && ${ON} ? refuse() : send(secret);`,
+  ])("flags an opt-in used the wrong way round or behind a negation: %s", (code) => {
+    expect(run(HttpSchemeAcceptRule, `function f() { ${code} }`)).toHaveLength(1);
+  });
+
+  test.each([
+    `if (other || (${HTTP} && ${OFF})) { throw new Error("x"); } send(secret);`,
+    `const ok = parsedUrl.protocol === "https:" || (${HTTP} && ${ON});`,
+    `return ${HTTP} && ${ON};`,
+    `if (${HTTP} && ${ON}) { send(secret); }`,
+  ])("exempts an opt-in that matches its use: %s", (code) => {
+    expect(run(HttpSchemeAcceptRule, `function f() { ${code} }`)).toHaveLength(0);
+  });
+
   test("exempts an includes() allowlist that the explicit true opt-in gates", () => {
     const code = `
       if (["http:", "https:"].includes(parsedUrl.protocol) && process.env.R2_ALLOW_INSECURE_HTTP === "true") {

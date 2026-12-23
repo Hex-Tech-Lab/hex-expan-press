@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as registered from "../rules/index";
-import { rulesForScriptFile, scriptLanguageOf } from "../infra/ScriptPass";
+import { rulesForScriptFile, runScriptPass, scriptLanguageOf } from "../infra/ScriptPass";
 
 // The rules the runner reads (scripts/qa-intel.ts builds its list from Object.values(rules/index)).
 type RuleLike = { name: string; check: unknown; languages?: readonly string[] };
@@ -49,5 +49,30 @@ describe("rulesForScriptFile (the language gate on the script pass)", () => {
     const noLanguages: RuleLike = { name: "no-languages", check: () => [] };
     expect(rulesForScriptFile("scripts/x.sh", [noLanguages])).toEqual([]);
     expect(rulesForScriptFile("scripts/x.py", [noLanguages])).toEqual([]);
+  });
+});
+
+describe("runScriptPass (the dispatch the runner calls)", () => {
+  const rule = (name: string, languages?: string[]) => ({
+    name,
+    languages,
+    check: (ctx: { filePath: string; ast: { getText(): string }; allFiles: string[] }) => [
+      `${name}:${ctx.filePath}:${ctx.ast.getText()}:${ctx.allFiles.length}`,
+    ],
+  });
+
+  it("runs each script through its own language's rules only, and reads no other file", () => {
+    const read: string[] = [];
+    const out = runScriptPass(
+      ["a.sh", "b.py", "c.md", "d.ts"],
+      [rule("sh", ["sh"]), rule("py", ["py"]), rule("ts", ["ts"]), rule("none")],
+      (f) => { read.push(f); return `text of ${f}`; },
+    );
+    expect(out).toEqual(["sh:a.sh:text of a.sh:2", "py:b.py:text of b.py:2"]);
+    expect(read).toEqual(["a.sh", "b.py"]);
+  });
+
+  it("lets a read error through, so an unreadable script never counts as clean", () => {
+    expect(() => runScriptPass(["a.sh"], [rule("sh", ["sh"])], () => { throw new Error("EACCES"); })).toThrow("EACCES");
   });
 });

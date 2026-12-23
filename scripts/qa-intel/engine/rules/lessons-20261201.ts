@@ -16,7 +16,11 @@
  *
  * Text-based rules: they read the raw file text (ctx.ast.getText()). Shell and Python
  * files reach them through the runner's script pass (scripts/qa-intel.ts), not the
- * TypeScript pass, so the TypeScript rules never see shell text.
+ * TypeScript pass. Only the conflict-marker rule also reads scripts, in the text pass.
+ *
+ * Known gaps of the shell and Python rules: they read one line at a time (the fail-open rule also
+ * looks at the next three), so a lookup in a subshell such as `$(cd dir && git ...)`, a command split
+ * over several lines, or an exit further away is not flagged.
  */
 import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
@@ -195,7 +199,8 @@ function piiFinding(file: string, detail: string): Finding {
  * table can be identified for its email columns fails closed.
  * Known limits: when at least one table is identified, an email column outside any CREATE or
  * ALTER TABLE statement (a function signature) is not reported. The check confirms that a
- * delete exists for each table, not that its window or predicate is correct.
+ * delete exists for each table, not that its window or predicate is correct. The mechanism word is
+ * matched as text, so one inside an SQL string also counts.
  */
 export const PiiColumnWithoutRetentionRule: Rule = {
   name: "lessons-20261201-pii-column-without-retention",

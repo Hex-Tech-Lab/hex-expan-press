@@ -1,6 +1,7 @@
 /**
  * The script pass of the qa-intel runner (2026-12-01, cubic review of PR #165): shell and Python files
- * reach only the rules that declare the "sh" or "py" language, so no TypeScript rule sees shell text.
+ * reach only the rules that declare the "sh" or "py" language. The runner's separate text pass also
+ * runs the conflict-marker rule on every text file, scripts included.
  *
  * Pure functions, so the routing can be tested without running the runner. scripts/qa-intel.ts
  * calls these and keeps its behaviour.
@@ -26,4 +27,21 @@ export function rulesForScriptFile<R extends { languages?: readonly string[] }>(
   const language = scriptLanguageOf(filePath);
   if (language === undefined) return [];
   return rules.filter((rule) => rule.languages?.includes(language) === true);
+}
+
+/**
+ * Runs the script pass: each shell or Python file, read once, through the rules for its language.
+ * The reader is passed in, so the runner's dispatch is tested without touching the disk.
+ */
+export function runScriptPass<F>(
+  files: readonly string[],
+  rules: readonly { languages?: readonly string[]; check: (ctx: never) => F[] }[],
+  readText: (filePath: string) => string,
+): F[] {
+  const scripts = files.filter((f) => scriptLanguageOf(f) !== undefined);
+  return scripts.flatMap((filePath) => {
+    const text = readText(filePath);
+    const ctx = { filePath, ast: { getText: () => text }, graph: undefined, allFiles: scripts };
+    return rulesForScriptFile(filePath, rules).flatMap((rule) => rule.check(ctx as never));
+  });
 }
