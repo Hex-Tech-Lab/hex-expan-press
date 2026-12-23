@@ -2795,7 +2795,7 @@ export interface PaymentProviderSetting {
   api_key_env?: string;
   token_env?: string;
   base_urls?: { sandbox?: string | null; live?: string | null } | null;
-  /** Which environment every sale from this provider belongs to. The webhook adapter stamps it on the sale; a missing or unknown value fails closed. */
+  /** The provider's environment, used for its API base. The sale's mode comes from the name of secret_env (ADR-0078); the Whop adapter refuses a value here that is missing, unknown or different. */
   provider_mode?: "live" | "sandbox";
   base_urls_note?: string;
   field_map?: Record<string, unknown> | null;

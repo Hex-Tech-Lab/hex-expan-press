@@ -1,13 +1,15 @@
 // Creem adapter (ADR 0061 rail behind pay.expanpress.com). Verification and parsing use Creem's official SDK
 // (`creem/webhooks`), not hand-written signature code. The SDK returns { type, data, raw, id, createdAt }:
 // `type` is the event name, `data` is the event object, `raw` is the original JSON body.
-// Test-mode deliveries (mode === "test") are refused (400) unless `creemTestModeAllowed` passes (`accept` enabled
-// AND `SUPABASE_URL` hostname equals `${databaseRef}.supabase.co`), in which case `creemProviderMode` maps "test" to "sandbox".
+// The mode comes from the credential (ADR-0078 Decision 1); Creem's own `mode` fields only have to agree with it.
+// Sandbox deliveries are refused (400) unless `creemTestModeAllowed` passes (`accept` enabled AND `SUPABASE_URL` hostname
+// equals `${databaseRef}.supabase.co`).
 import { z } from "zod";
 import { constructWebhookEvent, WebhookVerificationError } from "creem/webhooks";
 import { cleanAttributionId, hashEmail } from "../../../payments/src/provider.ts";
-import { GLOBAL, readProviderField } from "../../../payments/src/settings_registry.ts";
-import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent, ProviderMode } from "../../domain/payments/payments.port.ts";
+import { credentialMode, refuseModeConflict } from "../../../payments/src/credential_mode.ts";
+import { GLOBAL, paymentProviderSetting, readProviderField } from "../../../payments/src/settings_registry.ts";
+import type { PaymentProviderPort, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent } from "../../domain/payments/payments.port.ts";
 import { parseBuyerConsent } from "./buyer_consent.ts";
 
 /** Test-mode gate. Test events are accepted only when the flag is on AND the database they would write to is the
@@ -47,18 +49,6 @@ const CreemCheckoutDataSchema = z.object({
   customer: z.object({ email: z.string().min(3) }),
 });
 
-/**
- * Creem's own mode field: `mode` is "live" or "test" on the checkout object and on the order. Both must agree when both are
- * present. A missing or conflicting value returns undefined, and the sale is refused. "test" maps to the sandbox mode.
- */
-export function creemProviderMode(data: { mode?: string; order: { mode?: string } }): ProviderMode | undefined {
-  const modes = [data.mode, data.order.mode].filter((m): m is string => m !== undefined);
-  if (modes.length === 0 || new Set(modes).size !== 1) return undefined;
-  if (modes[0] === "live") return "live";
-  if (modes[0] === "test") return "sandbox";
-  return undefined;
-}
-
 export class CreemAdapter implements PaymentProviderPort {
   readonly providerName = "creem";
   private readonly testMode: CreemTestModeGate;
@@ -77,8 +67,10 @@ export class CreemAdapter implements PaymentProviderPort {
   }
 
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
-    const secret = process.env.CREEM_WEBHOOK_SECRET;
-    if (!secret) return { isValid: false, error: "CREEM_WEBHOOK_SECRET not configured", httpStatus: 500 };
+    const secretEnv = paymentProviderSetting(this.providerName)?.secret_env ?? "CREEM_WEBHOOK_SECRET";
+    const secret = process.env[secretEnv];
+    if (!secret) return { isValid: false, error: `${secretEnv} not configured`, httpStatus: 500 };
+    const mode = credentialMode(secretEnv);
 
     let verified: Awaited<ReturnType<typeof constructWebhookEvent>>;
     try {
@@ -108,8 +100,13 @@ export class CreemAdapter implements PaymentProviderPort {
     if (!parsed.success) return { isValid: false, error: "Schema validation failed: checkout.completed shape", httpStatus: 400 };
 
     const data = parsed.data;
+    const flags = [data.mode, data.order.mode].filter((m) => m !== undefined);
+    if (mode !== undefined && flags.some((flag) => flag !== (mode === "live" ? "live" : "test"))) {
+      const { error, status, reported } = refuseModeConflict(this.providerName, mode);
+      return { isValid: false, error, httpStatus: status, reported };
+    }
     // Test-mode payloads are refused unless the test gate is open (flag on AND the test database). Live is unaffected.
-    if (data.mode === "test" || data.order.mode === "test") {
+    if (mode === "sandbox" || flags.includes("test")) {
       if (!creemTestModeAllowed(this.testMode)) {
         if (this.testMode.accept) console.error("[creem-adapter] test-mode flag is on but the database is not the configured test branch; refusing");
         return { isValid: false, error: "Creem test-mode delivery refused", httpStatus: 400 };
@@ -163,7 +160,7 @@ export class CreemAdapter implements PaymentProviderPort {
         key: GLOBAL.delivery.buyer_consent_metadata_key,
         transactionId: saleId,
       }),
-      providerMode: creemProviderMode(data),
+      providerMode: mode,
       rawPayload: verified.raw,
     };
     return { isValid: true, event };
