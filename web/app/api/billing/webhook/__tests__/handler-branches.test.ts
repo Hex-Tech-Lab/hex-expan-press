@@ -248,7 +248,7 @@ describe("billing webhook handler: edge branches", () => {
 
 describe("withheldMessageFault: the generic webhook report carries no error message (cubic P2, PR 170)", () => {
   it("keeps the class, status and stack frames and drops the message", async () => {
-    const { withheldMessageFault } = await import("../handler");
+    const { withheldMessageFault } = await import("../withheld_message_fault");
     const raw = new TypeError("lookup failed for buyer jane@example.com");
     const fault = withheldMessageFault(raw, 500);
     expect(fault.name).toBe("TypeError");
@@ -259,7 +259,7 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
   });
 
   it("keeps the cause chain's classes and frames, with every message withheld and the depth bounded (cubic, PR 175)", async () => {
-    const { withheldMessageFault } = await import("../handler");
+    const { withheldMessageFault } = await import("../withheld_message_fault");
     const root = new RangeError("row for jane@example.com rejected");
     const middle = new Error("ledger write for jane@example.com failed", { cause: root });
     middle.name = "LedgerDualWriteError";

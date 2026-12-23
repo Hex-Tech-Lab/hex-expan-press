@@ -18,10 +18,10 @@ function payhip(body: Record<string, unknown>): ParseResult {
   return payhipProvider.parseWebhook({}, Buffer.from(JSON.stringify({ ...body, signature })), SECRET);
 }
 
-function fastspring(events: Record<string, unknown>[]): ParseResult {
+function fastspring(events: Record<string, unknown>[], mode?: "live" | "sandbox"): ParseResult {
   const raw = Buffer.from(JSON.stringify({ events }));
   const sig = createHmac("sha256", SECRET).update(raw).digest("base64");
-  return fastspringProvider.parseWebhook({ "x-fs-signature": sig }, raw, SECRET);
+  return fastspringProvider.parseWebhook({ "x-fs-signature": sig }, raw, SECRET, mode);
 }
 
 function fungies(body: Record<string, unknown>): ParseResult {
@@ -186,14 +186,16 @@ describe("fastspring, fungies, lemonsqueezy sales: null or blank totals never bo
 });
 
 describe("fastspring provider_mode (F-09)", () => {
-  it("explicit data.live=true sets provider_mode to 'live'", () => {
+  it("data.live=true sets no mode by itself; the credential's mode does", () => {
     const r = fastspring([FS_ORDER]);
     expect(r.ok).toBe(true);
     if (!r.ok || !("sale" in r)) throw new Error("expected sale");
-    expect(r.sale.provider_mode).toBe("live");
+    expect("provider_mode" in r.sale).toBe(false);
+    const live = fastspring([FS_ORDER], "live");
+    expect(live.ok && "sale" in live ? live.sale.provider_mode : undefined).toBe("live");
   });
 
-  it.each([undefined, null, "true", 1])("missing or non-boolean data.live (%j) leaves provider_mode unset", (liveVal) => {
+  it.each([undefined, null, "true", 1])("credential with no mode: missing or non-boolean data.live (%j) leaves provider_mode unset", (liveVal) => {
     const data: Record<string, unknown> = { ...FS_ORDER.data };
     if (liveVal === undefined) {
       delete data.live;
@@ -208,7 +210,7 @@ describe("fastspring provider_mode (F-09)", () => {
     expect("provider_mode" in r.sale).toBe(false);
   });
 
-  it("data.live=false is refused 202 and never emits a live sale", () => {
+  it("credential with no mode: data.live=false is refused 202 and never emits a live sale", () => {
     const r = fastspring([{ ...FS_ORDER, data: { ...FS_ORDER.data, live: false } }]);
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected refusal");

@@ -35,6 +35,7 @@ vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) =
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === "whop" || actual.isEnabledPaymentProvider(name),
@@ -42,7 +43,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
       const real = actual.paymentProviderSetting(name);
       if (name !== "whop" && name !== "paddle") return real;
       const mode = (name === "whop" ? providerMode.whop : providerMode.paddle) ?? undefined;
-      return real ? { ...real, provider_mode: mode } : { route: name, provider_mode: mode };
+      return mode ? providerInMode(name, real, mode) : { route: name, ...real, provider_mode: undefined };
     },
   };
 });

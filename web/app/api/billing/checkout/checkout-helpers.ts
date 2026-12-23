@@ -11,6 +11,7 @@ import {
   type PaymentProviderSetting,
 } from "../../../../../payments/src/settings_registry";
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
+import { credentialMode } from "../../../../../payments/src/credential_mode";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
@@ -134,6 +135,13 @@ export function liveRailReadinessProblem(
   const kycPassed = kycPassedMap[provider] === true;
   if (providerMode === "live" && kycPassed) return null;
   return { providerMode: providerMode ?? "unset", kycPassed };
+}
+
+/** The webhook takes a sale's mode from the name of the secret that verified it (ADR-0078) and refuses any other mode. A rail whose
+ *  secret names no mode, or the other one, would take the buyer's money for a sale that cannot be booked, so checkout refuses it. */
+export function railCredentialProblem(checkoutMode: string | null | undefined, provider: string): { secretMode: string } | null {
+  const secretMode = credentialMode(paymentProviderSetting(provider)?.secret_env);
+  return secretMode !== undefined && secretMode === checkoutMode ? null : { secretMode: secretMode ?? "unnamed" };
 }
 
 function providerCapabilities(provider: string): PaymentProviderSetting | undefined {

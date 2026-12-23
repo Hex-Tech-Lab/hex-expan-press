@@ -8,6 +8,7 @@ import { revokeDownloadLinks } from "../../../../../payments/src/link_revocation
 import { budgetLeftMs, requestSignal, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { claimUnknownRouteReport } from "./unknown_route_dedupe";
+import { withheldMessageFault } from "./withheld_message_fault";
 
 // Fault reporter areas for the webhook handler (labels, not tunable values).
 const WEBHOOK_AUDIT_AREA = "webhook.audit";
@@ -246,38 +247,6 @@ async function endDownloadLinks(provider: string, refund: NonNullable<WebhookVal
   }
 }
 
-/** The webhook failure as Sentry and the log see it: the error's class and the HTTP status, never its message, which can carry
- *  buyer data from the provider payload or a downstream response (cubic P2, PR 170). The stack frames are kept for triage; the
- *  stack's first line, which repeats the message, is replaced. */
-export function withheldMessageFault(err: unknown, status: number): Error {
-  const name = err instanceof Error ? err.name : "non-Error";
-  const fault = withheldError(err, `webhook delivery failed with ${status} (${name}); message withheld because it may carry buyer data`);
-  // The cause chain (for example a ledger dual-write error wrapping the database error) keeps each cause's class and frames,
-  // with its message withheld too, so Sentry still shows the root cause (cubic P2, PR 175). The depth is bounded.
-  let source: unknown = err instanceof Error ? err.cause : undefined;
-  let tail: Error = fault;
-  for (let depth = 0; depth < WITHHELD_CAUSE_DEPTH && source !== undefined && source !== null; depth += 1) {
-    const sourceName = source instanceof Error ? source.name : "non-Error";
-    const link = withheldError(source, `caused by ${sourceName}; message withheld`);
-    tail.cause = link;
-    tail = link;
-    source = source instanceof Error ? source.cause : undefined;
-  }
-  return fault;
-}
-
-const WITHHELD_CAUSE_DEPTH = 5;
-
-/** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
-function withheldError(err: unknown, message: string): Error {
-  const name = err instanceof Error ? err.name : "non-Error";
-  const copy = new Error(message);
-  copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split("\n").filter((line) => /^\s+at /.test(line)) : [];
-  copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
-  return copy;
-}
-
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
  *  recorded (WEBHOOK_PROVIDER_SWITCHED_OFF, shown in the admin queue) and then answered with a terminal 400, so the
  *  provider stops retrying a rail we are not taking. If that record cannot be written, the delivery is the only
@@ -308,11 +277,13 @@ async function refuseSwitchedOffDelivery(
   let refusalStatus: 400 | 422 = 400;
   if (!result.isValid) {
     if (result.httpStatus !== undefined && result.httpStatus >= 500) {
-      reportPaymentFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}); retrying, nothing recorded`), {
-        area: WEBHOOK_SWITCHED_OFF_AREA,
-        level: "error",
-        tags: { path: "verifier_server_fault", provider: rail.providerName },
-      });
+      if (!result.reported) {
+        reportPaymentFault(new Error(`switched-off rail ${rail.providerName} verifier server fault (httpStatus=${result.httpStatus}); retrying, nothing recorded`), {
+          area: WEBHOOK_SWITCHED_OFF_AREA,
+          level: "error",
+          tags: { path: "verifier_server_fault", provider: rail.providerName },
+        });
+      }
       return unavailable();
     }
     // A refund on a rail that is now switched off still ends the link of the sale it refunds.
@@ -339,11 +310,14 @@ async function refuseSwitchedOffDelivery(
   const recorded = await auditTerminalBounded(headers, bodyBuffer, "provider_switched_off", "WEBHOOK_PROVIDER_SWITCHED_OFF", rail.providerName, `WEBHOOK_PROVIDER_SWITCHED_OFF:${rail.providerName}:${payloadSha256}`);
   if (!recorded) return unavailable();
   // Recorded for manual review, so this is a terminal refusal: answer 2xx (spec D4), or the provider retries it.
-  reportPaymentFault(new Error(`switched-off delivery recorded for review: ${rail.providerName}`), {
-    area: "webhook.switched_off",
-    level: "warning",
-    tags: { path: "provider_switched_off", provider: rail.providerName },
-  });
+  // An adapter that reported its own refusal has already sent this delivery's one event.
+  if (result.isValid || !result.reported) {
+    reportPaymentFault(new Error(`switched-off delivery recorded for review: ${rail.providerName}`), {
+      area: "webhook.switched_off",
+      level: "warning",
+      tags: { path: "provider_switched_off", provider: rail.providerName },
+    });
+  }
   return NextResponse.json({ ok: false, error: refusalStatus === 422 ? "Unprocessable Entity" : "Bad Request", recorded: true }, { status: 200 });
 }
 

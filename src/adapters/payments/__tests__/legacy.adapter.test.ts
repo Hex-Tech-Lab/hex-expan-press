@@ -10,6 +10,7 @@ import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
 import { payhipProvider } from "../../../../payments/src/providers/payhip.ts";
 import { fastspringProvider } from "../../../../payments/src/providers/fastspring.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
+import { useCredential } from "./support/credential.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
 
@@ -125,7 +126,7 @@ describe("R04: Payhip routing and FastSpring multi-event deliveries", () => {
 });
 
 describe("F-09: LegacyPaymentAdapterWrapper providerMode forwarding", () => {
-  it("leaves providerMode unset when Fungies sale omits testMode", async () => {
+  it("leaves providerMode unset when the Fungies credential carries no mode", async () => {
     const { headers, body } = fungiesSale();
     const r = await new LegacyPaymentAdapterWrapper(fungiesProvider).parseAndValidateWebhook(headers, body);
     expect(r.isValid).toBe(true);
@@ -136,7 +137,7 @@ describe("F-09: LegacyPaymentAdapterWrapper providerMode forwarding", () => {
     expect("providerMode" in ev).toBe(false);
   });
 
-  it("forwards providerMode='live' when FastSpring order has live=true and leaves it unset when live is absent", async () => {
+  it("forwards providerMode='live' from a live FastSpring credential and leaves it unset for a credential with no mode", async () => {
     const makeSigned = (live?: boolean) => {
       const data: Record<string, unknown> = {
         id: "ord_mode_1",
@@ -151,7 +152,7 @@ describe("F-09: LegacyPaymentAdapterWrapper providerMode forwarding", () => {
       return { headers: { "x-fs-signature": sig }, body };
     };
 
-    const absent = makeSigned(undefined);
+    const absent = makeSigned(true);
     const rAbsent = await new LegacyPaymentAdapterWrapper(fastspringProvider).parseAndValidateWebhook(absent.headers, absent.body);
     expect(rAbsent.isValid).toBe(true);
     if (!rAbsent.isValid) throw new Error("expected valid");
@@ -159,7 +160,8 @@ describe("F-09: LegacyPaymentAdapterWrapper providerMode forwarding", () => {
     expect(evAbsent.providerMode).toBeUndefined();
     expect("providerMode" in evAbsent).toBe(false);
 
-    const live = makeSigned(true);
+    useCredential("fastspring", "live", SECRET);
+    const live = makeSigned(undefined);
     const rLive = await new LegacyPaymentAdapterWrapper(fastspringProvider).parseAndValidateWebhook(live.headers, live.body);
     expect(rLive.isValid).toBe(true);
     if (!rLive.isValid) throw new Error("expected valid");
