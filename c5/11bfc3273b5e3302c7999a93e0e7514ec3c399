@@ -1,0 +1,27 @@
+payments/src/ledger.ts
+  s_39358bebae2990::t_28cfc19978c4f3 460-461,463-469
+scripts/ops/__tests__/stuck_report.test.ts
+  s_39358bebae2990::t_03cae75029c0d0 81-91
+scripts/ops/stuck_report.ts
+  s_39358bebae2990::t_2f709267af9f0b 124
+web/app/admin/dashboard/__tests__/page.test.ts
+  s_39358bebae2990::t_bcc1cd3187d6fa 1-111
+web/app/admin/dashboard/page.tsx
+  s_39358bebae2990::t_fbf5189b8cdb73 22-25,189,199-200,222-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c511bfc3273b5e3302c7999a93e0e7514ec3c399",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
