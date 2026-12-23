@@ -13,6 +13,11 @@ import { GLOBAL, paymentProviderSetting, readProviderField } from "../../../paym
 import type { PaymentProviderPort, ProviderMode, WebhookParseFailure, WebhookParseResult, CheckoutCommand, CheckoutResult, SaleCompletedEvent } from "../../domain/payments/payments.port.ts";
 import { parseBuyerConsent } from "./buyer_consent.ts";
 
+// Creem names its modes `test`, `prod` and `sandbox` (EnvironmentMode in the creem package). `live` and `local` are kept
+// because this shop's fixtures use the first and Creem's webhook docs show the second. Any other name is refused.
+const LIVE_FLAGS: ReadonlySet<string> = new Set(["live", "prod"]);
+const TEST_FLAGS: ReadonlySet<string> = new Set(["test", "sandbox", "local"]);
+
 /** Test-mode gate. Test events are accepted only when the flag is on AND the database they would write to is the
  *  configured test branch. Any other combination refuses. This is why the flag alone is never enough. */
 export interface CreemTestModeGate {
@@ -162,12 +167,12 @@ export class CreemAdapter implements PaymentProviderPort {
   }
 
   private checkMode(mode: ProviderMode | undefined, flags: string[]): WebhookParseFailure | null {
-    if (mode !== undefined && flags.some((flag) => flag !== (mode === "live" ? "live" : "test"))) {
+    if (mode !== undefined && flags.some((flag) => !(mode === "live" ? LIVE_FLAGS : TEST_FLAGS).has(flag))) {
       const { error, status, reported } = refuseModeConflict(this.providerName, mode);
       return { isValid: false, error, httpStatus: status, reported };
     }
     // Test-mode payloads are refused unless the test gate is open (flag on AND the test database). Live is unaffected.
-    if (mode === "sandbox" || flags.includes("test")) {
+    if (mode === "sandbox" || flags.some((flag) => TEST_FLAGS.has(flag))) {
       if (!creemTestModeAllowed(this.testMode)) {
         if (this.testMode.accept) console.error("[creem-adapter] test-mode flag is on but the database is not the configured test branch; refusing");
         return { isValid: false, error: "Creem test-mode delivery refused", httpStatus: 400 };
