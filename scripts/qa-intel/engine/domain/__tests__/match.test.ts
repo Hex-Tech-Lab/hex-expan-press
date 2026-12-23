@@ -25,6 +25,12 @@ describe("matchOf", () => {
     expect(matchOf(changed)).not.toBe(matchOf(reviewed));
   });
 
+  test("a line break that ends a statement is part of the identity", () => {
+    const body = (b: string) => matchOf(`function m() { if (a) { ${b} } }`);
+    expect(body("return\nsend(x);")).not.toBe(body("return send(x);"));
+    expect(body("return\nsend(x)")).toBe(body("return;\n  send(x);"));
+  });
+
   test("code around a literal can still be reformatted", () => {
     expect(matchOf('f("x  y",   `a ${ b }`);')).toBe(matchOf('f("x  y",\n  `a ${\n b }`);'));
   });
@@ -41,6 +47,14 @@ describe("matchOfLines", () => {
 
   test("keeps spaces inside a line, because they can be in a quoted argument", () => {
     expect(matchOfLines('[ "$X" = "a  b" ]')).not.toBe(matchOfLines('[ "$X" = "a b" ]'));
+  });
+
+  test.each([
+    ["single-quoted value", "printf '%s' 'a\n  b'\nexit 0", "printf '%s' 'a\n b'\nexit 0"],
+    ["double-quoted value", 'echo "a\n  b"\nexit 0', 'echo "a\n b"\nexit 0'],
+    ["here-document", "cat <<E\n  b\nE", "cat <<E\n b\nE"],
+  ])("keeps leading spaces in a %s that spans lines", (_kind, reviewed, changed) => {
+    expect(matchOfLines(changed)).not.toBe(matchOfLines(reviewed));
   });
 
   test("preserves line order", () => {

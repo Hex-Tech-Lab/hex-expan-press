@@ -127,7 +127,8 @@ if [ "${1:-}" = "--install" ]; then
   # Written beside the hook and renamed into place, so a failed write leaves the installed hook as it was.
   NEW_HOOK="$(mktemp "$HOOK.XXXXXX")"
   KEPT=""
-  trap 'rm -f "$NEW_HOOK" ${KEPT:+"$KEPT"}' EXIT
+  # The trap never names the kept copy: a signal after the rename would delete the only copy of the old hook.
+  trap 'rm -f "$NEW_HOOK"' EXIT
   printf '%s\n' "$BODY" > "$NEW_HOOK"
   chmod 755 "$NEW_HOOK"
   # Our own hook may be an older version or carry lines someone added: keep a copy of anything that differs.
@@ -135,12 +136,12 @@ if [ "${1:-}" = "--install" ]; then
     KEPT="$(mktemp "$HOOK.replaced.XXXXXX")"
     cp -p "$HOOK" "$KEPT"
   fi
-  mv -f "$NEW_HOOK" "$HOOK"
-  # The old hook now exists only as the copy: from here the exit trap must not delete it, even if the message below fails.
-  SAVED="$KEPT"
-  KEPT=""
-  if [ -n "$SAVED" ]; then
-    echo "install_commit_guard: the hook that was there differed; kept a copy at $SAVED" >&2
+  if ! mv -f "$NEW_HOOK" "$HOOK"; then
+    [ -z "$KEPT" ] || rm -f "$KEPT"
+    exit 1
+  fi
+  if [ -n "$KEPT" ]; then
+    echo "install_commit_guard: the hook that was there differed; kept a copy at $KEPT" >&2
   fi
   echo "installed: $HOOK"
 else

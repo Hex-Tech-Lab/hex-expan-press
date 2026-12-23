@@ -47,7 +47,7 @@ describe("an accepted exception covers only the code that was reviewed", () => {
 
   test("unchanged guards stay accepted, reformatted ones too", () => {
     expect(accepted).toHaveLength(3);
-    expect(newFindingsAgainstBaseline(scan([GUARD("a"), GUARD("a"), GUARD("a").replaceAll(" ", "\n  ")].join("\n")), accepted)).toEqual([]);
+    expect(newFindingsAgainstBaseline(scan([GUARD("a"), GUARD("a"), GUARD("a").replace("{ ", "{\n    ").replace(" }", "\n}").replace("&& ", "&&\n  ")].join("\n")), accepted)).toEqual([]);
   });
 
   test("one guard replaced by another http: acceptance: same file, title and count, and it is reported", () => {
