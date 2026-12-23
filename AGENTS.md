@@ -23,7 +23,7 @@ This project is sometimes worked by more than one agent session at once (e.g. th
 
 ## Decisions are recorded in the same turn (founder, 2026-12-23; ADR 0101)
 
-A decision that is not committed and pushed is not recorded. For every technical, product, policy or business decision:
+A decision that is not committed and pushed is not recorded. The founder's standing permission covers committing and pushing these records on a branch, and nothing else: other changes and every merge follow the usual rules. For every technical, product, policy or business decision:
 
 1. **Search first.** Read the ADR indexes (public `docs/adr/README.md` and the private register) and the rolling THOS for an earlier decision on the topic. If one exists, amend or supersede it by number; never write a second record.
 2. **Decide.** Industry norm first with a named source (or "none found"), then the council lenses and chairman. Differ from the norm only for a stated reason.
