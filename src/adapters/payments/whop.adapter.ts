@@ -154,9 +154,10 @@ const WhopRefundNoticeSchema = z.object({
   }),
 });
 
-/** An amount without a currency, or one that does not parse, is absent. */
-function refundMoney(value: number | undefined, currency: string | null | undefined): { amount: number; currency: string } | undefined {
-  return value !== undefined && currency ? { amount: value, currency } : undefined;
+/** An amount without a currency, below zero, or finer than the thousandths the sale total is stored in, is absent. */
+function refundMoney(value: number | null | undefined, currency: string | null | undefined): { amount: number; currency: string } | undefined {
+  if (value === null || value === undefined || !currency || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6 ? { amount: value, currency } : undefined;
 }
 
 /** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
@@ -166,9 +167,9 @@ function settledRefund(verified: unknown): SettledRefund | undefined {
   const { id, payment_id, payment, amount, currency, original_amount } = parsed.data.data;
   const saleId = payment_id ?? payment?.id;
   if (!saleId) return undefined;
-  const settled = typeof amount === "object" ? refundMoney(toFiniteNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
+  const settled = typeof amount === "object" ? refundMoney(parseStrictDecimalNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
   // Whop sends no settled amount for some older payments. The amount the processor moved then stands on its own.
-  const original = refundMoney(toFiniteNumber(original_amount?.amount), original_amount?.currency);
+  const original = refundMoney(parseStrictDecimalNumber(original_amount?.amount), original_amount?.currency);
   const money = settled ?? original;
   // With no usable amount the refund still names its sale: the link is then kept and a person is told.
   return { saleId, ...(id ? { refundId: id } : {}), ...(money ? { refunded: { ...money, ...(original ? { original } : {}) } } : {}) };

@@ -30,19 +30,20 @@ const thousandths = (value: number | string): number => Math.round(Number.parseF
  */
 export function isFullRefund(parts: readonly RefundPart[], totals: Totals | null): boolean | null {
   if (parts.length === 0 || !totals) return null;
-  const buyer = totals.presentment_total === null ? undefined : totals.presentment_currency?.toUpperCase();
+  const buyer = totals.presentment_currency?.toUpperCase();
+  const foreign = buyer !== undefined && buyer !== "USD";
   const paid = new Map<string, number>([["USD", thousandths(totals.total_usd)]]);
-  if (buyer !== undefined && buyer !== "USD") paid.set(buyer, thousandths(totals.presentment_total ?? Number.NaN));
+  if (foreign && totals.presentment_total !== null) paid.set(buyer, thousandths(totals.presentment_total));
   const back = new Map<string, number>();
   let certain = true;
   for (const part of parts) {
     const amounts = [part.original, part].map((money) => ({ currency: money?.currency.toUpperCase(), value: money?.amount ?? Number.NaN }));
-    const used = amounts.find((m) => m.currency === buyer && Number.isFinite(m.value)) ?? amounts.find((m) => m.currency === "USD" && Number.isFinite(m.value));
+    const used = amounts.find((m) => m.currency === buyer && paid.has(m.currency ?? "") && Number.isFinite(m.value)) ?? amounts.find((m) => m.currency === "USD" && Number.isFinite(m.value));
     if (!used?.currency || !Number.isFinite(paid.get(used.currency))) {
       certain = false;
       continue;
     }
-    if (used.currency === "USD" && paid.size > 1) certain = false;
+    if (used.currency === "USD" && foreign) certain = false;
     back.set(used.currency, (back.get(used.currency) ?? 0) + thousandths(used.value));
   }
   let share = 0;
@@ -50,6 +51,7 @@ export function isFullRefund(parts: readonly RefundPart[], totals: Totals | null
     const total = paid.get(currency) ?? Number.NaN;
     share += total > 0 ? value / total : 1;
   }
+  // Parts that could not be compared only add to this, so they cannot undo a total that is already covered.
   // The tolerance only absorbs float division when two currencies are added; one currency compares exactly.
   if (back.size > 0 && share >= (back.size > 1 ? 1 - 1e-9 : 1)) return true;
   return certain ? false : null;

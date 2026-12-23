@@ -152,6 +152,17 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(isFullRefund([{ amount: 4.75, currency: "eur" }, { amount: 1, currency: "egp" }], PAID)).toBeNull();
   });
 
+  it("a part in an unknown currency cannot undo a sale the other parts already cover", () => {
+    expect(isFullRefund([{ amount: 9.5, currency: "eur" }, { amount: 1, currency: "egp" }], PAID)).toBe(true);
+  });
+
+  it("stays open when the sale was in another currency but its total in that currency is not known", () => {
+    const noTotal = { ...PAID, presentment_total: null };
+    expect(isFullRefund([usd(9)], noTotal)).toBeNull();
+    expect(isFullRefund([{ amount: 9.5, currency: "eur" }], noTotal)).toBeNull();
+    expect(isFullRefund([usd(10.26)], noTotal)).toBe(true);
+  });
+
   it("a refund that arrives first is kept, and marks the sale once the sale is recorded", async () => {
     const db = tables([], { payment_sale_snapshots: [] });
     fakeDb(db);

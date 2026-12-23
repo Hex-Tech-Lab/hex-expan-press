@@ -19,7 +19,10 @@ refund can look smaller than the sale.
 3. After a sale and its total are stored, and before delivery, refunds already recorded for it are applied. A sale refunded in full
    by then gets the refund mark and no link.
 4. A result that stays open is reported, and the link is kept until a person decides. This includes a dollars-only amount below the
-   total on a sale in another currency.
+   total on a sale in another currency, also when the sale's total in that currency is not known.
+5. A refund that cannot be compared leaves the result open, unless the refunds that can be compared already cover the sale.
+6. A refund amount that is negative, not a plain decimal, or finer than thousandths (the precision of the stored total) is treated as
+   not given. It then falls under rule 4 or 5; it is never rounded into a full or partial result.
 
 ## Consequences / Tradeoffs
 
