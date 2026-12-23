@@ -194,6 +194,7 @@ const launchFetchFor = (mode: string): typeof fetch => {
     if (target.includes("/rest/v1/products")) return okJson([{ id: "p1", creator_id: "cr1", release_sha256: PW_SHA }]);
     if (target.includes("/rest/v1/creators")) return okJson([{ is_house: true }]);
     if (target.includes("/rest/v1/house_release_pins")) return okJson([{ sha256: PW_SHA }]);
+    if (target.includes("/rest/v1/creator_terms")) return okJson([{ creator_split_pct: "0.00", effective_from: "2026-01-01T00:00:00Z" }]);
     throw new Error(`unexpected URL: ${target}`);
   }) as unknown as typeof fetch;
 };
