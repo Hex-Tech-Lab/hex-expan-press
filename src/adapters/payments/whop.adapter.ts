@@ -50,6 +50,7 @@ import type {
   ProviderMode,
   SaleCompletedEvent,
   WebhookParseResult,
+  SettledRefund,
 } from "../../domain/payments/payments.port.ts";
 
 const STANDARD_WEBHOOK_HEADERS = ["webhook-id", "webhook-timestamp", "webhook-signature"] as const;
@@ -139,28 +140,40 @@ const MinimalWhopEventSchema = z.object({
   type: z.string(),
 });
 
-// The two refund shapes Whop sends: the dated API carries payment_id and a Money object, the legacy one a nested payment and a number.
+// The two refund shapes Whop sends: the dated API carries payment_id and Money objects, the legacy one a nested payment and a number.
+const WhopRefundMoneySchema = z.object({ amount: z.string(), currency: z.string().trim().min(1) });
+// Only the status is strict: an unreadable id or amount must not hide which sale was refunded.
 const WhopRefundNoticeSchema = z.object({
   data: z.object({
+    id: z.string().min(1).nullish().catch(undefined),
     status: z.string(),
-    payment_id: z.string().min(1).optional(),
-    payment: z.object({ id: z.string().min(1) }).nullish(),
-    currency: z.string().nullish(),
-    amount: z.union([z.number(), z.object({ amount: z.string(), currency: z.string() })]).nullish(),
+    payment_id: z.string().min(1).nullish().catch(undefined),
+    payment: z.object({ id: z.string().min(1) }).nullish().catch(undefined),
+    currency: z.string().trim().nullish().catch(undefined),
+    amount: z.union([z.number(), WhopRefundMoneySchema]).nullish().catch(undefined),
+    original_amount: WhopRefundMoneySchema.nullish().catch(undefined),
   }),
 });
 
+/** An amount without a currency, below zero, or finer than the thousandths the sale total is stored in, is absent. */
+function refundMoney(value: number | null | undefined, currency: string | null | undefined): { amount: number; currency: string } | undefined {
+  const amount = parseStrictDecimalNumber(String(value), 3);
+  return amount !== undefined && currency ? { amount, currency } : undefined;
+}
+
 /** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
-function settledRefund(verified: unknown): { saleId: string; refunded?: { amount: number; currency: string } } | undefined {
+function settledRefund(verified: unknown): SettledRefund | undefined {
   const parsed = WhopRefundNoticeSchema.safeParse(verified);
   if (!parsed.success || parsed.data.data.status !== "succeeded") return undefined;
-  const { payment_id, payment, amount, currency } = parsed.data.data;
+  const { id, payment_id, payment, amount, currency, original_amount } = parsed.data.data;
   const saleId = payment_id ?? payment?.id;
   if (!saleId) return undefined;
-  const value = typeof amount === "number" ? amount : toFiniteNumber(amount?.amount);
-  const code = typeof amount === "object" ? amount?.currency : currency;
-  // An amount without a currency, or one that does not parse, stays absent: the link is then kept and a person is told.
-  return value !== undefined && code ? { saleId, refunded: { amount: value, currency: code } } : { saleId };
+  const settled = typeof amount === "object" ? refundMoney(parseStrictDecimalNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
+  // Whop sends no settled amount for some older payments. The amount the processor moved then stands on its own.
+  const original = refundMoney(parseStrictDecimalNumber(original_amount?.amount), original_amount?.currency);
+  const money = settled ?? original;
+  // With no usable amount the refund still names its sale: the link is then kept and a person is told.
+  return { saleId, ...(id ? { refundId: id } : {}), ...(money ? { refunded: { ...money, ...(original ? { original } : {}) } } : {}) };
 }
 
 const WhopUsdMoneySchema = z.object({

@@ -17,7 +17,8 @@ vi.mock("../../../../payments/src/delivery.ts", () => delivery);
 
 // Ending the download link has its own tests (payments/test/link_revocation.test.ts). Here only when it is asked for.
 const revokeDownloadLinks = vi.hoisted(() => vi.fn(async (_notice: unknown, _signal?: unknown) => "revoked"));
-vi.mock("../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
+const applyRecordedRefunds = vi.hoisted(() => vi.fn(async (_provider: string, _saleId: string, _signal?: unknown) => undefined));
+vi.mock("../../../../payments/src/link_revocation.ts", () => ({ applyRecordedRefunds, revokeDownloadLinks }));
 
 const setnx = vi.fn<(...args: unknown[]) => Promise<number>>();
 let mockFenceSeq = 0;
@@ -233,6 +234,32 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
       billing_country: "EG",
       snapshot: WHOP_SNAPSHOT,
     });
+  });
+
+  it("applies refunds that arrived early after the snapshot is stored and before delivery, on the first sale and on a replay", async () => {
+    const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: WHOP_SNAPSHOT };
+    for (const run of ["first", "replay"]) {
+      const storedBefore = supa.snapshots.length;
+      let storedWhenApplied = -1;
+      applyRecordedRefunds.mockReset().mockImplementation(async () => void (storedWhenApplied = supa.snapshots.length));
+      delivery.deliverSaleForWebhook.mockClear();
+      await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
+      expect(applyRecordedRefunds.mock.calls.map(([provider, saleId]) => [provider, saleId]), run).toEqual([["whop", BASE_SALE.saleId]]);
+      expect(storedWhenApplied, run).toBe(storedBefore + 1);
+      expect(applyRecordedRefunds.mock.invocationCallOrder[0], run).toBeLessThan(delivery.deliverSaleForWebhook.mock.invocationCallOrder[0]!);
+    }
+  });
+
+  it("sends no book when the early refunds cannot be read, so the provider retries the sale", async () => {
+    applyRecordedRefunds.mockReset().mockRejectedValueOnce(new Error("refund part: lookup failed: down"));
+    delivery.deliverSaleForWebhook.mockClear();
+    const send = () => processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor({ ...BASE_SALE, saleSnapshot: WHOP_SNAPSHOT })]);
+    await expect(send()).rejects.toThrow("lookup failed");
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+    await send();
+    expect(applyRecordedRefunds).toHaveBeenCalledTimes(2);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(applyRecordedRefunds.mock.invocationCallOrder[1]).toBeLessThan(delivery.deliverSaleForWebhook.mock.invocationCallOrder[0]!);
   });
 
   it("writes no snapshot row when saleSnapshot is absent", async () => {
