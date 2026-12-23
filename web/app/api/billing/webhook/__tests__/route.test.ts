@@ -151,6 +151,25 @@ describe("billing webhook native route (Wave 6)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
   });
+
+  it("verifies a body whose multi-byte characters are split across network chunks", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("POLAR_WEBHOOK_SECRET", HMAC_TEST_KEY);
+    const payload = IGNORED_PAYLOAD.replace("Jürgen Müller", "Jürgen €漢字");
+    const bytes = new TextEncoder().encode(payload);
+    // One byte per chunk, so every multi-byte character is split. Decoding each chunk alone would corrupt the signed body.
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    const res = await billingPost(
+      asNextRequest(new Request(WEBHOOK_URL, { method: "POST", headers: signedHeaders(payload), body: stream, duplex: "half" } as RequestInit)),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
 });
 
 // F-10: default production registry (Polar/Creem switched off, Paddle enabled) through the real route.
