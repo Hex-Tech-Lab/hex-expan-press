@@ -74,16 +74,6 @@ function stripShellComment(line: string): string {
   return line;
 }
 
-// A leading echo or printf whose words are plain or quoted, that ends at `;` or the end of the line, with at most `>&2`.
-// Nothing here runs: no substitution, pipe or file. Text given to eval, trap, source or any other command is not a message.
-const SHELL_MESSAGE =
-  /^\s*(?:echo|printf)(?:\s+(?:'[^']*'|\$'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\`$]|\$(?!\())*"|[\w.,:%=/-]+))+\s*(?:>&2\s*)?(?=;|$)/;
-
-/** Whether the line can exit 0, not counting a message that only prints the words. */
-function mayExitZero(line: string): boolean {
-  return /\bexit\s+0\b/.test(line.replace(SHELL_MESSAGE, " "));
-}
-
 // A lookahead, because two delimiters can share a dollar sign ($a$b$).
 const DOLLAR_DELIMITERS = /(?=(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$))/g;
 
@@ -230,16 +220,16 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
       const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}(?::?-)?\\})`);
       const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
-      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0. A printed
-      // "exit 0" does not end the window. The report below still reads the raw lines: a false alarm is preferred to a miss.
-      const firstExitZero = following.findIndex(mayExitZero);
+      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0. A quoted "exit 0" counts too:
+      // eval, trap and printf -v can run it, and a false alarm on a message is preferred to a miss.
+      const firstExitZero = following.findIndex(exitsZero);
       const guardWindow = firstExitZero === -1 ? following : following.slice(0, firstExitZero);
       const guarded =
         reference !== undefined &&
         guardWindow.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
       // An exit 0 on the lookup's own line runs before any check on a later line, so such a check cannot excuse it.
       // A check on that same line is not read, so it is reported too: a false alarm is preferred to a miss.
-      if (exitsZero(line) || (!guarded && following.some(exitsZero))) {
+      if (exitsZero(line) || (!guarded && firstExitZero !== -1)) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",
