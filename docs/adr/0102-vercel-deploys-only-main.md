@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
+**Amends:** ADR 0078, workflow item "Review deployments". Its other rules stand, the sandbox release gate included.
 
 ## Context
 
