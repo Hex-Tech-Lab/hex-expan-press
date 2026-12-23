@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { paymentsRole } from "./src/lib/payments-role";
+import { redactDownloadTokens } from "./src/lib/download-faults";
 import { MINIMAL_DATA_COLLECTION } from "./src/lib/sentry-data-collection";
 
 Sentry.init({
@@ -10,6 +11,9 @@ Sentry.init({
   environment: process.env.SENTRY_ENVIRONMENT?.trim() || process.env.VERCEL_ENV || "development",
   initialScope: { tags: { payments_role: paymentsRole() } },
   tracesSampleRate: 0.1,
+  // The buyer's download token is in the request path. Error events and trace spans are sent separately, so both are masked.
+  beforeSend: redactDownloadTokens,
+  beforeSendSpan: redactDownloadTokens,
   // Sentry 11 replaced sendDefaultPii with dataCollection; collect nothing about the buyer.
   dataCollection: { ...MINIMAL_DATA_COLLECTION, httpBodies: [...MINIMAL_DATA_COLLECTION.httpBodies] },
 });
