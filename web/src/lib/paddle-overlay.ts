@@ -27,8 +27,7 @@ export interface PaddleOverlayPayload {
     displayMode: "overlay";
     theme: "light" | "dark";
     locale: string;
-    /** Absent on a sandbox deployment with no origin of its own: Paddle then shows its own confirmation. */
-    successUrl?: string;
+    successUrl: string;
   };
 }
 

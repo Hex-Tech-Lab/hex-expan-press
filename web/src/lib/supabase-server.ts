@@ -3,7 +3,6 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import "server-only";
 import { jwtSkewRetryDelayMs } from "../../../payments/src/settings_registry";
-import { SESSION_COOKIE, safeSessionCookies } from "./session-cookies";
 import { createSkewRetryFetch } from "./skew-retry-fetch";
 
 /**
@@ -22,6 +21,7 @@ import { createSkewRetryFetch } from "./skew-retry-fetch";
 
 const SUPABASE_URL = process.env.SUPABASE_URL ?? "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
+const SSR_COOKIE = "sb-portal-auth";
 
 export interface PortalSession {
   user: User;
@@ -92,18 +92,18 @@ function safeErrorName(err: unknown): string {
 async function readPortalSession(): Promise<ReadPortalSession | null> {
   const cookieStore = await cookies();
 
-  const hasSsrCookie = cookieStore.getAll().some((c) => c.name.startsWith(SESSION_COOKIE));
+  const hasSsrCookie = cookieStore.getAll().some((c) => c.name.startsWith(SSR_COOKIE));
   if (!hasSsrCookie) return null;
 
   try {
     const ssr = createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      cookieOptions: { name: SESSION_COOKIE },
+      cookieOptions: { name: SSR_COOKIE },
       // READ-ONLY: Server Components cannot mutate cookies (next/headers
       // set() is ignored during RSC render) — session refresh happens in
       // proxy.ts, the only legal Set-Cookie boundary (Wave 5.1).
       cookies: {
         getAll() {
-          return safeSessionCookies(cookieStore.getAll());
+          return cookieStore.getAll();
         },
       },
     });
@@ -155,6 +155,6 @@ export async function getVerifiedPortalSession(): Promise<PortalSession | null> 
 export async function clearPortalCookies(): Promise<void> {
   const cookieStore = await cookies();
   for (const name of cookieStore.getAll().map((c) => c.name)) {
-    if (name.startsWith(SESSION_COOKIE)) cookieStore.delete(name);
+    if (name.startsWith(SSR_COOKIE)) cookieStore.delete(name);
   }
 }

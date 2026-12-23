@@ -3,7 +3,7 @@
  * holds (payments.paddle.overlay), fails closed when either is missing or not allowed, and builds the Paddle.Checkout.open()
  * payload the checkout route returns. Nothing here is imported by client code.
  */
-import { GLOBAL, buyerLinkOrigin } from "../../../payments/src/settings_registry";
+import { GLOBAL } from "../../../payments/src/settings_registry";
 import { paddleInitializeCheckoutSettings } from "../../../payments/src/checkout_branding";
 import { resolvePaddleEnvironment } from "./paddle-env";
 import type { PaddleEnvironmentName, PaddleOverlayClient, PaddleOverlayPayload } from "./paddle-overlay";
@@ -19,7 +19,9 @@ export function paddleOverlayConfig(env: Record<string, string | undefined> = pr
   if (raw !== "sandbox" && raw !== "production") {
     return { ok: false, reason: `${o.environment_env} must be sandbox or production` };
   }
-  const resolved = resolvePaddleEnvironment(raw);
+  // An empty VERCEL_ENV and NODE_ENV are passed as "" (not undefined): resolvePaddleEnvironment would otherwise read its own
+  // process.env defaults. An empty value takes the fail-closed branch: sandbox needs a positive non-production signal.
+  const resolved = resolvePaddleEnvironment(raw, env.VERCEL_ENV ?? "", env.NODE_ENV ?? "");
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   return { ok: true, client: { token, environment: resolved.env } };
 }
@@ -41,8 +43,7 @@ export function buildPaddleOverlayPayload(input: {
 }): PaddleOverlayPayload {
   const o = GLOBAL.payments.paddle.overlay;
   const brandingSettings = paddleInitializeCheckoutSettings(GLOBAL.branding, o);
-  // Null on a sandbox deployment with no origin of its own: no successUrl, so Paddle shows its own confirmation, never the live site.
-  const origin = buyerLinkOrigin()?.replace(/\/$/, "");
+  const origin = GLOBAL.delivery.download_origin.replace(/\/$/, "");
   const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(input.creatorHandle));
   const customData: Record<string, string> = { [o.buyer_consent_key]: input.buyerConsent ? "true" : "false" };
   if (input.orderRef !== "") customData[o.order_ref_key] = input.orderRef;
@@ -52,7 +53,7 @@ export function buildPaddleOverlayPayload(input: {
     customData,
     settings: {
       ...brandingSettings,
-      ...(origin ? { successUrl: `${origin}${thanks}` } : {}),
+      successUrl: `${origin}${thanks}`,
     },
   };
 }

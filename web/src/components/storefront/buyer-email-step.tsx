@@ -16,10 +16,8 @@ interface BuyerEmailStepProps {
   domains: string[];
   /** Email length ceiling (settings registry: email_address.max_length). */
   maxEmailLength: number;
-  /** The delivery promise, shown as plain text (see buyerDeliveryNotice). */
-  deliveryText: string;
-  /** The optional updates consent, the label of its own unticked box (see BUYER_UPDATES_CONSENT_LABEL). */
-  updatesConsentText: string;
+  /** The consent line, built from the registry's delivery promise (see buyerConsentText). */
+  consentText: string;
   /** Server-read attribution parameters from searchParams so SSR / no-JS POST preserves attribution. */
   initialAttribution?: Record<string, string>;
   /** The single rail the page labelled as merchant of record. Sent so the route charges that rail or answers 409 rail_changed. */
@@ -65,24 +63,21 @@ type CheckoutJsonResponse =
  * without JavaScript; once hydrated, the button disables until the email is valid and confirmed.
  * When `paddleClient` is configured, submitting requests the overlay payload and opens Paddle.js on pay.expanpress.com
  * (falling back to `window.location.assign` when the server routes another provider's redirect URL).
- * A probable typo is suggested with a one-click accept and is never applied silently. The delivery notice is plain text; the
- * optional updates box starts unticked (opt-in, audit H3).
+ * A probable typo is suggested with a one-click accept and is never applied silently. The consent box is checked by default.
  */
 export function BuyerEmailStep({
   action = "/api/billing/checkout",
   productId,
   domains,
   maxEmailLength,
-  deliveryText,
-  updatesConsentText,
+  consentText,
   initialAttribution = EMPTY_ATTRIBUTION,
   railProvider = null,
   paddleClient = null,
 }: BuyerEmailStepProps) {
   const [email, setEmail] = useState("");
   const [confirm, setConfirm] = useState("");
-  // Audit H3 (2026-12-19): marketing consent is opt-in, so the box starts unticked.
-  const [consent, setConsent] = useState(false);
+  const [consent, setConsent] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
@@ -203,8 +198,6 @@ export function BuyerEmailStep({
           </p>
         </div>
 
-        <p className="text-sm text-gray-700 leading-relaxed">{deliveryText}</p>
-
         <label className="flex items-start gap-3 text-sm text-gray-700 leading-relaxed">
           <input
             type="checkbox"
@@ -214,7 +207,7 @@ export function BuyerEmailStep({
             onChange={(event) => setConsent(event.target.checked)}
             className="mt-1 h-4 w-4 shrink-0 accent-[#2A2A2A]"
           />
-          <span>{updatesConsentText}</span>
+          <span>{consentText}</span>
         </label>
 
         {errorMessage && (

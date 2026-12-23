@@ -38,13 +38,12 @@
  * A store that failed and was read back as landed nowhere releases its claim, so the retry starts clean.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { buyerLinkOrigin, DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
+import { DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
 import { EmailSendError, sendEmail as realSendEmail } from "./email.ts";
 import { DeliveryBlockedError, DeliveryPendingError, StaleFenceError } from "./delivery_errors.ts";
 import { createDeliverySendsStore, type DeliverySendClaim } from "./delivery_sends_store.ts";
 import { claimMessageKeyId, decryptClaimMessage, encryptClaimMessage, loadDeliveryLinkKey } from "./delivery_link_crypto.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
-import { saleIsRefunded } from "./refund_mark.ts";
 import { bounded, budgetLeftMs, requestSignal, webhookDeadlineAt } from "./webhook_budget.ts";
 
 export { StaleFenceError, DeliveryPendingError, type DeliverySendClaim };
@@ -100,8 +99,6 @@ export interface DeliveryDb {
   linkStillIssued(row: { saleId: string; tokenHash: string; now: Date }): Promise<boolean>;
   /** True once a send for this provider's sale has been confirmed accepted. Sale IDs are scoped by provider. */
   deliveryConfirmed(provider: string, saleId: string): Promise<boolean>;
-  /** True once this provider's sale was refunded in full (refund_mark.ts). Nothing is sent for it. */
-  saleRefunded(provider: string, saleId: string): Promise<boolean>;
   /** Records that the send for this provider's sale link was accepted. Called only after the send resolves. */
   confirmDelivery(row: { provider: string; saleId: string; tokenHash: string }): Promise<void>;
   /** Option A + B: atomically claims (provider, saleId, sendKind) with ON CONFLICT DO NOTHING and fence check. */
@@ -162,8 +159,7 @@ export interface DeliveryDeps {
   }) => Promise<unknown>;
   /** `timeoutMs` is the time left in the request budget: the link call must not outlast it. */
   createShortLink: (targetUrl: string, timeoutMs?: number) => Promise<string>;
-  /** Origin of the download link, or null when this deployment must not send one (buyerLinkOrigin): the sale is refused, retryable. */
-  origin: string | null;
+  origin: string;
   replyTo: string;
   /** Dedicated billing/refund inquiry address (`GLOBAL.email.billing`), shown when distinct from `replyTo`. */
   billingEmail?: string;
@@ -261,12 +257,7 @@ async function releaseVerifiedNonSend(
   }
 }
 
-export type DeliveryOutcome = "sent" | "duplicate" | "no_email" | "no_release_file" | "refunded";
-
-/** The sale was refunded while its receipt was being prepared. Thrown before the send, so the claim and the link are released. */
-class SaleRefundedError extends Error {
-  override name = "SaleRefundedError";
-}
+export type DeliveryOutcome = "sent" | "duplicate" | "no_email" | "no_release_file";
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -416,20 +407,10 @@ async function resendStoredMessage(
   }
   const now = deps.now ? deps.now() : new Date();
   let live: boolean;
-  let refunded: boolean;
   try {
-    [live, refunded] = await Promise.all([
-      deps.db.linkStillIssued({ saleId: input.saleId, tokenHash: message.tokenHash, now }),
-      deps.db.saleRefunded(key.provider, key.saleId),
-    ]);
+    live = await deps.db.linkStillIssued({ saleId: input.saleId, tokenHash: message.tokenHash, now });
   } catch (err) {
     throw new DeliveryPendingError(input.saleId, err);
-  }
-  // A full refund closes the sale, even in the moment before it expires the link. Nothing is owed to the buyer, so the claim and
-  // its stored message are closed and the provider is told to stop retrying.
-  if (refunded) {
-    await deps.db.releaseDeliverySend({ ...key, fence: input.fence });
-    return "refunded";
   }
   if (!live) {
     flagForManualReconciliation(
@@ -498,14 +479,6 @@ export async function deliverSale(
     throw new Error("delivery: delivery.send_kind is missing in settings registry");
   }
   if (!input.buyerEmail) return "no_email";
-  // Before any claim or link row: a sandbox deployment with no origin of its own never emails a live link. Retryable (503), so
-  // the provider's retry delivers the sale once DELIVERY_DOWNLOAD_ORIGIN is set.
-  if (deps.origin === null) {
-    throw new DeliveryPendingError(
-      input.saleId,
-      new Error("this sandbox deployment has no download origin of its own (set DELIVERY_DOWNLOAD_ORIGIN); no live link is sent"),
-    );
-  }
   const key = { provider: input.provider, saleId: input.saleId, sendKind };
   const idempotencyKey = claimKey(input.provider, input.saleId, sendKind);
   if (idempotencyKey.length > RESEND_IDEMPOTENCY_KEY_MAX_CHARS) {
@@ -604,17 +577,7 @@ export async function deliverSale(
     }
 
     assertBudget(deadlineAt, input.saleId);
-    // With the link row in place, a refund is either seen here or expires this row itself: it writes its mark before it expires
-    // links. Asked together with the short link, so it adds no waiting time.
-    // A refund wins over a failed short link: a refunded sale needs no link, so it must not be retried because of one.
-    const [shortLink, refund] = await Promise.allSettled([
-      deps.createShortLink(`${deps.origin}/books/d/${token}`, budgetLeftMs(deadlineAt)),
-      deps.db.saleRefunded(input.provider, input.saleId),
-    ]);
-    if (refund.status === "fulfilled" && refund.value) throw new SaleRefundedError(input.saleId);
-    if (shortLink.status === "rejected") throw shortLink.reason;
-    if (refund.status === "rejected") throw refund.reason;
-    const link = shortLink.value;
+    const link = await deps.createShortLink(`${deps.origin}/books/d/${token}`, budgetLeftMs(deadlineAt));
     if (input.fence !== undefined) {
       await deps.db.assertSendFence({
         provider: input.provider,
@@ -650,11 +613,7 @@ export async function deliverSale(
   } catch (err) {
     if (!sendAttempted && storeAttempted) {
       // The store may have landed (lost response), or another worker already holds the message. A newer fence owner keeps its claim.
-      // This worker's own link was never stored or sent, so its row goes; the claim is not touched.
-      if (err instanceof StaleFenceError) {
-        await releaseVerifiedNonSend({ ...key, fence: input.fence, releaseClaim: false, linkInserted, tokenHash: hash }, deps);
-        throw err;
-      }
+      if (err instanceof StaleFenceError) throw err;
       // Read back. If no message landed, nothing was stored and nothing was sent: a verified non-send, so the claim and link are
       // released and the retry starts clean. If a message landed, both are kept and the retry resends that message.
       let nothingStored = false;
@@ -687,7 +646,6 @@ export async function deliverSale(
       // stored message against a live link, or flags the claim if it was created before the change.
       console.error(`[delivery] sale ${input.saleId}: could not release send claim: ${errorText(releaseErr)}`);
     }
-    if (err instanceof SaleRefundedError) return "refunded";
     // A pre-send step cut by the request budget is a retryable 503, not a raw 500 with no Retry-After.
     if (budgetLeftMs(deadlineAt) <= 0 && !(err instanceof StaleFenceError) && !(err instanceof EmailSendError)) {
       throw new DeliveryPendingError(input.saleId, err);
@@ -762,7 +720,7 @@ function withFreshCleanupSignals(budgeted: DeliveryDb): DeliveryDb {
 
 /** Production wiring: Supabase for persistence, Resend for mail, Dub for the short link. */
 export function productionDeps(deadlineAt?: number): DeliveryDeps {
-  const origin = buyerLinkOrigin();
+  const origin = GLOBAL.delivery.download_origin;
   const replyTo = GLOBAL.email.support;
   const billingEmail = GLOBAL.email.billing;
   return {
@@ -890,11 +848,6 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .limit(1), signal);
       if (error) throw new Error(`link lookup failed: ${error.message}`);
       return (data ?? []).length > 0;
-    },
-    async saleRefunded(provider, saleId) {
-      const sb = await getSupabaseAdmin();
-      if (!sb) throw new Error("Supabase admin client unavailable");
-      return saleIsRefunded(sb, saleId, signal ?? AbortSignal.timeout(GLOBAL.payments.http_timeout_ms), provider);
     },
     async deliveryConfirmed(provider, saleId) {
       const sb = await getSupabaseAdmin();

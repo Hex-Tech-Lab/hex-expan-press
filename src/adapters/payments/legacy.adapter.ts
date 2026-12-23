@@ -22,7 +22,6 @@
  */
 import { PaymentProviderPort, WebhookParseResult, CheckoutResult, BillingEvent } from "../../domain/payments/payments.port.ts";
 import { cleanAttributionId, type CheckoutProvider, type SaleEvent, type RefundEvent } from "../../../payments/src/provider.ts";
-import { credentialMode } from "../../../payments/src/credential_mode.ts";
 import { getSecret } from "../../../payments/src/webhook_core.ts";
 import { DEFAULT_PAYMENT_PROVIDERS, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 
@@ -50,12 +49,6 @@ export class LegacyPaymentAdapterWrapper implements PaymentProviderPort {
 
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body: string): boolean {
     const setting = providerSetting(this.providerName);
-    if (this.legacyProvider.claimsWebhook) {
-      // The signature header is the first gate: a body with the right shape but no signature is not claimed.
-      const header = setting?.signature_header;
-      const hasSignatureHeader = header ? Boolean(headers[header] || headers[header.toLowerCase()]) : true;
-      return hasSignatureHeader && this.legacyProvider.claimsWebhook(body);
-    }
     if (setting?.signature_header === null && setting?.signature_field) {
       return hasBodySignature(body, setting.signature_field);
     }
@@ -67,8 +60,7 @@ export class LegacyPaymentAdapterWrapper implements PaymentProviderPort {
   async parseAndValidateWebhook(headers: Record<string, string | string[] | undefined>, body: string): Promise<WebhookParseResult> {
     const secret = getSecret(this.legacyProvider.name);
     const rawBody = Buffer.from(body, "utf8");
-    const mode = credentialMode(paymentProviderSetting(this.legacyProvider.name)?.secret_env);
-    const result = this.legacyProvider.parseWebhook(headers, rawBody, secret, mode);
+    const result = this.legacyProvider.parseWebhook(headers, rawBody, secret);
 
     if (!result.ok) {
       const status = result.status;
@@ -79,7 +71,7 @@ export class LegacyPaymentAdapterWrapper implements PaymentProviderPort {
       if (status === 202) {
         return { isValid: true, event: { eventType: "ignored", providerName: this.providerName, reason: result.error || "Skipped by legacy adapter" } };
       }
-      return { isValid: false, error: result.error || "Legacy parse failed", httpStatus, ...(result.reported ? { reported: true } : {}) };
+      return { isValid: false, error: result.error || "Legacy parse failed", httpStatus };
     }
 
     const actions: ({ sale: SaleEvent } | { refund: RefundEvent })[] =
@@ -133,7 +125,7 @@ export class LegacyPaymentAdapterWrapper implements PaymentProviderPort {
         buyerEmail: sale.buyer_email,
         attributionId: cleanAttributionId(sale.attribution_id),
         occurredAt: sale.ts,
-        // Passed through unchanged: undefined means the credential carries no mode, and the use case refuses that sale.
+        // Passed through unchanged: undefined means the parser found no mode field, and the use case refuses that sale.
         ...(sale.provider_mode !== undefined ? { providerMode: sale.provider_mode } : {}),
         rawPayload,
       },

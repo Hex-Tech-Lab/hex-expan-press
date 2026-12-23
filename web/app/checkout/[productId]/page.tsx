@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import * as Sentry from "@sentry/nextjs";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import { BuyerEmailStep } from "../../../src/components/storefront/buyer-email-step";
@@ -15,13 +14,11 @@ import {
   priceOf,
 } from "../../../src/components/storefront/storefront";
 import { ATTRIBUTION_KEYS } from "../../../src/lib/attribution";
-import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../../../src/lib/buyer-email";
+import { buyerConsentText } from "../../../src/lib/buyer-email";
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
-import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
-import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
-import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
+import { GLOBAL, paymentProviderDisplayName } from "../../../../payments/src/settings_registry";
 
 /**
  * Checkout page on pay.expanpress.com (ADR 0061). The only origin that starts a
@@ -73,43 +70,7 @@ export default async function CheckoutPage({
   const live = p.checkout_mode === "live";
   // The one buyer rule (checkoutRailView, shared with the route's rails): the buy form needs at least one usable rail, and the
   // merchant of record (and so the overlay) only with exactly one. No selection logic lives on this page.
-  // A sandbox product gets the form only where the route would book it: the same rule (S2, a non-production deployment, I1),
-  // which holds on the pay-test deployment alone (ADR 0061 amendment, PR 172).
-  // On pay-test the route also refuses any rail whose provider is not in sandbox mode or whose URL is not on that provider's own
-  // sandbox host (sandboxOriginProblem). The form counts only the rails that gate would pass, so it never offers a checkout that
-  // always answers 403 (cubic P2, PR 174). On any other host the gate passes every rail, as it does in the route.
-  const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", resolveBookingSwitches(GLOBAL.payments));
-  // Product-level refusal on pay-test (a live product there): the route answers 403 before any rail is read, so the page
-  // offers no form at all. This holds for every mode, not only bookable sandbox products (review F-01, PR 174).
-  const h = await headers();
-  const host = pageRequestHost(h.get("host"), h.get("x-forwarded-host"));
-  let railsForView = usableRails;
-  const productOriginProblem = sandboxOriginProblem(host, p.checkout_mode);
-  if (productOriginProblem !== null) {
-    railsForView = [];
-    // The route refuses this product on every request, so the form is suppressed here. A suppressed form that had usable rails would
-    // otherwise fail silently for the buyer, so it is reported as the route reports its refusal (PR 178 review). With no usable rail,
-    // the no-rail report below already covers it, so it is not reported twice.
-    if (usableRails.length > 0) {
-      reportPaymentFault(new Error(`checkout page suppressed: ${productOriginProblem} for product '${productId}'`), {
-        area: "billing.checkout",
-        level: "error",
-        tags: { path: productOriginProblem, surface: "checkout_page" },
-      });
-    }
-  } else if (sandboxBookable) {
-    railsForView = usableRails.filter((r) => sandboxOriginProblem(host, p.checkout_mode, r.provider, r.checkout_url) === null);
-  }
-  // Every usable rail refused by the origin gate leaves an empty form. The route reports each such refusal, but the buyer sees only the
-  // empty page, so the page reports it too (cubic P2, PR 178). Not reported for a product-level refusal (above, already reported).
-  if (productOriginProblem === null && usableRails.length > 0 && railsForView.length === 0) {
-    reportPaymentFault(new Error(`checkout page: every usable rail refused by the sandbox origin gate for product '${productId}'`), {
-      area: "billing.checkout",
-      level: "error",
-      tags: { path: "rails_refused_on_sandbox_origin", surface: "checkout_page" },
-    });
-  }
-  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
+  const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, usableRails);
   const brand = GLOBAL.storefront.brand_name;
   if (usableRails.length === 0) {
     console.error("[checkout] no active enabled rail for product; no provider is named on the page", { productId });
@@ -120,15 +81,13 @@ export default async function CheckoutPage({
     }
   }
   // More than one usable rail: no merchant of record is named and the overlay is skipped, so the buyer gets the POST fallback.
-  // Counted on the rails the view uses (railsForView), which on pay-test drops rails the origin gate refuses (cubic P3, PR 174).
-  if (railsForView.length > 1) {
+  if (usableRails.length > 1) {
     console.warn(
       "[checkout] more than one active rail; no merchant of record is named and the overlay is skipped, buyer gets the POST fallback",
-      { productId, activeRailCount: railsForView.length },
+      { productId, activeRailCount: usableRails.length },
     );
   }
-  const formatLabel = productFormatLabel(p.release_path);
-  const sellerLine = activeProvider ? checkoutSellerLine(activeProvider) : null;
+  const morName = activeProvider ? paymentProviderDisplayName(activeProvider) : null;
   const overlayCfg = paddleOverlayConfig();
   const hasPaddlePrice = typeof p.paddle_price_id === "string" && p.paddle_price_id.trim() !== "";
   // A purchasable (live and priced) Paddle checkout with a Paddle price: the only case where the overlay is attempted.
@@ -177,9 +136,9 @@ export default async function CheckoutPage({
           <span className="text-xs font-normal text-gray-600">{`${priceDisplay.currency} · one-time`}</span>
         </p>
 
-        {sellerLine && (
+        {morName && (
           <p className="text-xs text-gray-600 leading-relaxed">
-            {sellerLine}
+            {`Your order is processed by ${morName}, which acts as Merchant of Record. Sales tax and VAT are calculated and collected at checkout.`}
           </p>
         )}
 
@@ -190,8 +149,7 @@ export default async function CheckoutPage({
             railProvider={activeProvider}
             domains={[...GLOBAL.email_address.typo_domains]}
             maxEmailLength={GLOBAL.email_address.max_length}
-            deliveryText={buyerDeliveryNotice(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support)}
-            updatesConsentText={BUYER_UPDATES_CONSENT_LABEL}
+            consentText={buyerConsentText(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support)}
             initialAttribution={initialAttribution}
             paddleClient={paddleClient}
           />
@@ -206,13 +164,11 @@ export default async function CheckoutPage({
           </p>
         )}
 
-        <p className="text-xs text-gray-600 leading-relaxed">
-          {`${formatLabel}. A download link is emailed after purchase and works for ${GLOBAL.delivery.link_ttl_days} days, so save your copy. ${checkoutRefundLine(activeProvider)}`}
-        </p>
+        <p className="text-xs text-gray-600">A download link is emailed after purchase</p>
       </main>
 
       {/* Buyer legal links always show when storefront.always_show_buyer_legal is enabled (KYC requirement). */}
-      <StorefrontFooter showBuyerLegal={GLOBAL.storefront.always_show_buyer_legal || live || purchasable} />
+      <StorefrontFooter showBuyerLegal={GLOBAL.storefront.always_show_buyer_legal || live} />
     </BrandFrame>
   );
 }

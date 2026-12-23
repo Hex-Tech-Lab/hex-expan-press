@@ -16,7 +16,6 @@
  */
 
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead, type ConsentChainRow } from "../../web/src/lib/consent-chain.ts";
-import { GLOBAL, saleContactsCaptureOn } from "./settings_registry.ts";
 
 export type ConsentKind = "C1_data_accuracy" | "C2_release_approval" | "C3_revenue_split";
 const CONSENT_KINDS: ConsentKind[] = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
@@ -38,41 +37,9 @@ export const assertLaunchConsents = async (
   const base = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!base || !key) {
-    return blocked("missing consent(s): SUPABASE_URL/SUPABASE_SECRET_KEY not configured");
+    blocked("missing consent(s): SUPABASE_URL/SUPABASE_SECRET_KEY not configured");
   }
   const doFetch = fetchImpl ?? fetch;
-  // Launch refusal: SQL launch_block_reason cannot read the settings registry, so this lives in the TS pre-launch gate.
-  if (!saleContactsCaptureOn()) {
-    blocked("buyer contact capture is off (payments.sale_contacts_capture_enabled is false)");
-  }
-  // Probe without selecting any email address so a missing or unreadable table blocks launch clearly.
-  let probeRes: Response;
-  try {
-    probeRes = await doFetch(`${base}/rest/v1/sale_contacts?select=sale_id&limit=1`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
-    });
-  } catch (e) {
-    return blocked(`sale_contacts table is unreadable: ${(e as Error).message}`);
-  }
-  if (!probeRes.ok) {
-    let rawErr = "";
-    try {
-      rawErr = await probeRes.text();
-    } catch (err) {
-      console.error("[launch_gate] failed to read sale_contacts error body:", err instanceof Error ? err.name : "unknown");
-      rawErr = "";
-    }
-    const missing = probeRes.status === 404 || rawErr.includes("PGRST205") || rawErr.includes("42P01");
-    if (missing) blocked(`sale_contacts table is missing (HTTP ${probeRes.status})`);
-    blocked(`sale_contacts table is unreadable (HTTP ${probeRes.status})`);
-  }
-  try {
-    const probeBody = await probeRes.json();
-    if (!Array.isArray(probeBody)) blocked("sale_contacts table is unreadable: unexpected response shape");
-  } catch (e) {
-    if (e instanceof Error && e.message.startsWith(`launch blocked: ${dbProductId}: `)) throw e;
-    blocked(`sale_contacts table is unreadable: ${(e as Error).message}`);
-  }
   const getJson = async <T>(url: string, label: string, requireComplete = false): Promise<T> => {
     let res: Response;
     try {
@@ -113,54 +80,8 @@ export const assertLaunchConsents = async (
   const ownerId = productRow?.creator_id;
   if (!ownerId) blocked("product has no owner");
 
-  // Checks the creator_terms row in force now (ADR 0100 (private register)); unlike SQL launch_block_reason, also requires it to predate now by creator_terms_lead_minutes.
-  const assertCreatorTerms = async (isHouse: boolean): Promise<void> => {
-    const leadMinutes = GLOBAL.payments.creator_terms_lead_minutes;
-    if (!Number.isInteger(leadMinutes) || leadMinutes <= 0) {
-      blocked("invalid payments.creator_terms_lead_minutes in settings registry");
-    }
-    const nowMs = Date.now();
-    const asOf = new Date(nowMs).toISOString();
-    const termsRows = await getJson<Array<{ creator_split_pct?: string | number | null; effective_from?: string | null }>>(
-      `${base}/rest/v1/creator_terms?creator_id=eq.${encodeURIComponent(ownerId!)}` +
-        `&product_id=eq.${encodeURIComponent(dbProductId)}` +
-        `&effective_from=lte.${encodeURIComponent(asOf)}` +
-        `&select=creator_split_pct,effective_from` +
-        `&order=effective_from.desc` +
-        `&limit=1`,
-      "creator terms",
-    );
-    const currentTerms = Array.isArray(termsRows) ? termsRows?.[0] : undefined;
-    if (!currentTerms) return blocked("creator terms missing");
-    // Require a numeric value before Number() so blank strings, null, or booleans fail closed.
-    const rawPct = currentTerms.creator_split_pct;
-    const pct =
-      typeof rawPct === "number" || (typeof rawPct === "string" && rawPct.trim() !== "")
-        ? Number(rawPct)
-        : Number.NaN;
-    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-      blocked("creator terms invalid");
-    }
-    if (isHouse) {
-      if (pct !== 0) blocked("creator terms do not match the owner type");
-    } else if (pct <= 0) {
-      blocked("creator terms do not match the owner type");
-    }
-    const rawEffectiveFrom = currentTerms.effective_from;
-    const effectiveFromMs =
-      typeof rawEffectiveFrom === "string" && rawEffectiveFrom.trim() !== ""
-        ? Date.parse(rawEffectiveFrom)
-        : Number.NaN;
-    if (!Number.isFinite(effectiveFromMs)) {
-      blocked("creator terms invalid");
-    }
-    if (effectiveFromMs > nowMs - leadMinutes * 60_000) {
-      blocked("creator terms started too recently");
-    }
-  };
-
   // House title (founder decision, 2026-11-19): no creator consents C1-C3 and no C2 approval. The release file must still
-  // match the digest the operator pinned in house_release_pins. Mirrors launch_block_reason (migration 20261223200000).
+  // match the digest the operator pinned in house_release_pins. Mirrors launch_block_reason (migration 20261119130000).
   const creatorRows = await getJson<Array<{ is_house?: boolean | null }>>(
     `${base}/rest/v1/creators?id=eq.${encodeURIComponent(ownerId!)}&select=is_house`,
     "creator",
@@ -174,7 +95,6 @@ export const assertLaunchConsents = async (
     if (pinnedSha !== releaseSha) {
       blocked(`house release hash does not match the pinned release file (pinned ${pinnedSha ?? "none"}, current ${releaseSha})`);
     }
-    await assertCreatorTerms(true);
     return;
   }
 
@@ -200,5 +120,4 @@ export const assertLaunchConsents = async (
   if (approvedSha !== releaseSha) {
     blocked(`C2 approved a different release (approved ${approvedSha}, current ${releaseSha})`);
   }
-  await assertCreatorTerms(false);
 };

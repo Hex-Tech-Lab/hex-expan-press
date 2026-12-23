@@ -88,9 +88,8 @@ export function usableRailsOf(resolution: RailResolution): UsableRail[] {
 export function checkoutRailView(
   product: { checkout_mode?: string | null; price_usd?: unknown },
   usable: ReadonlyArray<UsableRail>,
-  sandboxBookable = false,
 ): { purchasable: boolean; merchantOfRecordProvider: string | null } {
-  const purchasable = isPurchasableProduct(product, usable.length, sandboxBookable);
+  const purchasable = isPurchasableProduct(product, usable.length);
   const merchantOfRecordProvider = purchasable && usable.length === 1 ? usable[0]!.provider : null;
   return { purchasable, merchantOfRecordProvider };
 }
