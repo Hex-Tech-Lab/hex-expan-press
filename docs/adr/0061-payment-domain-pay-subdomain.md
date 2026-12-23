@@ -74,8 +74,10 @@ Decision 3 asks for a merchant-of-record line. Whop's Seller Terms (14 July 2026
 3. Refunds: in full within 14 days, for any reason. The founder set 14 days; "any reason" was chosen by the 13-lens council.
 4. Governing law of the buyer Terms: Wyoming, United States, without removing mandatory consumer rights where the buyer lives.
 5. No country restriction. The buyer-country check stays off (founder, 2026-12-23).
+6. The refund promise applies when ExpanPress is the seller. A seller of record, such as Paddle, decides refunds for its own orders, and checkout says so. The 14-day setting is fixed, so checkout cannot differ from the published policy.
+7. Tax: the Whop account is set to "Whop collects and remits", added on top of the price (read by the founder on 23 December 2026).
 
-**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, VAT responsibility for Whop orders, the online withdrawal function, and legal review of these pages. A refund does not yet end the download link.
+**Known gaps before live EU and UK sales, not blocking KYC:** trader name and address disclosure, the online withdrawal function, and legal review of these pages. A refund does not yet end the download link.
 
 ## Sources
 

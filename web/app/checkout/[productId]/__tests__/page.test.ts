@@ -498,6 +498,13 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     );
   });
 
+  it("does not promise our own refund when the payment provider is the seller of record", async () => {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: "paddle" }) as never);
+    const html = renderToStaticMarkup(await render("p1"));
+    expect(html).toContain("Refund requests follow our Refund Policy and the seller of record&#x27;s buyer terms.");
+    expect(html).not.toContain("for any reason");
+  });
+
   it("with no active rail the page names no merchant of record and no default provider", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({}, { railProvider: null }) as never);
     const html = renderToStaticMarkup(await render("p1"));

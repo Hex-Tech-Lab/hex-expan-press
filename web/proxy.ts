@@ -43,6 +43,7 @@ const PAY_ALLOWED_EXACT = [
   "/books/legal/refund-policy.html",
   "/books/legal/providers.html",
   "/favicon.ico",
+  "/icon.svg",
 ];
 const NOINDEX_LEGAL_PATHS = ["/books/legal/providers.html", "/legal/providers.html"];
 

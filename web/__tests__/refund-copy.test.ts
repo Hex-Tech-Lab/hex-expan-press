@@ -44,6 +44,14 @@ describe("buyer refund copy (B2C set)", () => {
     for (const page of BUYER_PAGES) expect(read(page), page).not.toMatch(/refunds are decided by|decides refunds for that order/i);
   });
 
+  it("limits the refund promise to sales by ExpanPress, on the buyer and creator pages", () => {
+    for (const page of ["public/books/legal/refund-policy.html", "public/refund-policy.html"]) {
+      expect(read(page), page).toMatch(/when ExpanPress is the seller/i);
+      expect(read(page), page).toMatch(/seller of record on your receipt, it decides/i);
+      expect(read(page), page).not.toMatch(/paddle/i);
+    }
+  });
+
   it("names no payment or infrastructure provider on the buyer pages", () => {
     for (const page of BUYER_PAGES) {
       expect(read(page), page).not.toMatch(PROVIDER_NAME);

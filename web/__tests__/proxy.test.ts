@@ -817,6 +817,14 @@ describe("B2C/B2B routing matrix: host x path", () => {
     }
   });
 
+  it("serves /icon.svg on the pay host, and still sends other unknown paths away", async () => {
+    const { proxy } = await import("../proxy");
+    const icon = await proxy(req("https://pay.expanpress.com/icon.svg") as never);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("location")).toBeNull();
+    expect((await proxy(req("https://pay.expanpress.com/icon.svg.evil") as never)).status).not.toBe(200);
+  });
+
   it("sets X-Robots-Tag noindex, nofollow on service-provider pages", async () => {
     const { proxy } = await import("../proxy");
     const payProviders = await proxy(req("https://pay.expanpress.com/books/legal/providers.html") as never);

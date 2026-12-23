@@ -1984,7 +1984,8 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
   const out = {
     bucket: str("bucket"),
     link_ttl_days: posInt("link_ttl_days", 1, 365),
-    refund_window_days: posInt("refund_window_days", 14, 365),
+    // Fixed at 14: the published refund policy and terms state 14 days, so no override may differ from them.
+    refund_window_days: posInt("refund_window_days", 14, 14),
     signed_url_seconds: posInt("signed_url_seconds", 30, 3600),
     short_domain: str("short_domain"),
     send_kind: str("send_kind"),
@@ -3363,12 +3364,19 @@ export function paymentProviderDisplayName(name: string): string {
 const PAYMENT_PROCESSOR_ONLY: ReadonlySet<string> = new Set(["whop"]);
 
 /** The seller line on checkout for the one provider that takes the order. */
-export function checkoutSellerLine(provider: string, brand: string): string {
+export function checkoutSellerLine(provider: string): string {
   const name = paymentProviderDisplayName(provider);
   const seller = PAYMENT_PROCESSOR_ONLY.has(provider)
-    ? `Sold by ${brand}. ${name} processes your payment.`
+    ? `Sold by ${STOREFRONT_BRAND}. ${name} processes your payment.`
     : `Your order is processed by ${name}, which acts as Merchant of Record.`;
   return `${seller} Any sales tax or VAT added to your order is shown before you pay.`;
+}
+
+/** The refund line on checkout. Only a sale by ExpanPress carries our own promise; a seller of record decides its own refunds. */
+export function checkoutRefundLine(provider: string | null, days: number): string {
+  return provider !== null && !PAYMENT_PROCESSOR_ONLY.has(provider)
+    ? "Refund requests follow our Refund Policy and the seller of record's buyer terms."
+    : `Full refund within ${days} days, for any reason.`;
 }
 
 /** Provider-specific external product-id column on `public.products` (`product_id_column`), if any. */
