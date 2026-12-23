@@ -17,7 +17,7 @@ const verifierOverride = vi.hoisted(() => ({ names: undefined as Set<string> | u
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => adminModule.mockAdminClient),
+  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -37,7 +37,7 @@ const PID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const OWNER_ID = "c0a80101-0000-4000-8000-000000000001";
 const RELEASE_SHA = "a".repeat(64);
 const CHECKOUT_URL = `http://localhost:3000/api/billing/checkout?product=${PID}`;
-const PRODUCT = { id: PID, creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00" };
+const PRODUCT = { id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } };
 const CONSENTS = [
   { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: PID, supersedes: null },
   { id: "c2", kind: "C2_release_approval", decision: "given", product_id: PID, supersedes: null, document_sha256: RELEASE_SHA },
