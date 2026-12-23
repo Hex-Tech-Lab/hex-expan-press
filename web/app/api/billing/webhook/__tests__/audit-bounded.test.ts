@@ -72,6 +72,10 @@ function captureConsole() {
   return { errors, warns };
 }
 
+// Node reports an unhandled rejection only after the microtasks, so a check must wait a real turn, also under fake timers.
+const realSetImmediate = setImmediate;
+const eventLoopTurn = () => new Promise<void>((resolve) => realSetImmediate(() => resolve()));
+
 function trackUnhandledRejections() {
   const unhandled: unknown[] = [];
   const listener = (reason: unknown) => {
@@ -119,6 +123,7 @@ describe("auditBounded", () => {
     expect(seenSignal).toBeInstanceOf(AbortSignal);
     expect(seenSignal?.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
   });
 
@@ -188,8 +193,7 @@ describe("auditBounded", () => {
     expect(vi.getTimerCount()).toBe(0);
 
     rejectLate(new Error("late failure after timeout"));
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
   });
 
@@ -287,8 +291,7 @@ describe("auditBounded", () => {
     expect(vi.getTimerCount()).toBe(0);
 
     rejectLate(lateErr);
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
     expect(errors).toHaveLength(1);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
@@ -352,8 +355,7 @@ describe("audit503 caller characterisation", () => {
     expect(vi.getTimerCount()).toBe(0);
 
     rejectLate(new Error("late budget abort"));
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
     expect(errors.length).toBeGreaterThanOrEqual(1);
     expect(sentry.captureException).toHaveBeenCalledWith(
@@ -498,8 +500,7 @@ describe("auditTerminalBounded caller characterisation: terminalAck", () => {
     );
 
     rejectLate(lateErr);
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
     expect(sentry.captureException).toHaveBeenCalledWith(
       lateErr,
@@ -617,8 +618,7 @@ describe("auditTerminalBounded caller characterisation: refuseSwitchedOffDeliver
     expect(vi.getTimerCount()).toBe(0);
 
     rejectLate(lateErr);
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventLoopTurn();
     expect(tracker.unhandled).toHaveLength(0);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
     expect(sentry.captureException.mock.calls[0][0]).toBe(lateErr);
