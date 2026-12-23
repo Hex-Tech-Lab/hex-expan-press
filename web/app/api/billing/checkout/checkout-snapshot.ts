@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { NextResponse } from "next/server";
 import { z } from "zod";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
+import { buyerRead } from "../../../../src/lib/buyer-read";
 import { checkoutDb } from "../../../../src/lib/checkout-db";
 import { jsonError, productNotFound, transientLookupUnavailable, type ProductRow } from "./checkout-helpers";
 
@@ -57,7 +58,8 @@ export async function readCheckoutSnapshot(product: string): Promise<SnapshotRea
     Sentry.captureException(new Error("checkout: database client unavailable"), { tags: { surface: "checkout_route", reason: "checkout_db_unavailable" } });
     return { response: jsonError(500, CONSENT_VERIFICATION_FAILED) };
   }
-  const { data, error } = await db.rpc("checkout_snapshot", { p_product: product });
+  // The buyer waits on this call, so it has the registry deadline. A call aborted at the deadline comes back as an error below.
+  const { data, error } = await buyerRead(db.rpc("checkout_snapshot", { p_product: product }));
   if (error) {
     console.error(`[billing/checkout] checkout_snapshot failed for '${product}': ${error.message}`);
     // A failed read on a revenue path is an incident: report it. It is a transient database read, so 503 with Retry-After.

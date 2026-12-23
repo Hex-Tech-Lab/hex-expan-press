@@ -4,7 +4,7 @@ import { GET, HEAD, POST } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { portRails } from "../../../../../../scripts/lib/heritage-rails";
 import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
-import { DEFAULT_GLOBAL, GLOBAL, loadPaymentsSection } from "../../../../../../payments/src/settings_registry";
+import { DEFAULT_GLOBAL, GLOBAL, PRODUCTION_SUPABASE_REF, loadPaymentsSection } from "../../../../../../payments/src/settings_registry";
 import { testRouting } from "./support/test_routing";
 
 // The router pick the mocked MatrixRouter gives: the first route checkout offered for the case (mirrors the real router's single-route pick).
@@ -1700,6 +1700,8 @@ describe("billing/checkout HEAD handler", () => {
   });
 
   it("forwards buyer params on HEAD for Polar and Creem rails with empty body (F-11)", async () => {
+    // A live sale runs on the live database: on the sandbox database a live return URL is left out (link-origin.test.ts).
+    vi.stubEnv("SUPABASE_URL", `https://${PRODUCTION_SUPABASE_REF}.supabase.co`);
     registryOverride.polarEnabled = true;
     testRouting.provider = "polar";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("polar");
@@ -2048,6 +2050,8 @@ describe("billing/checkout buyer email and consent (product page email step)", (
   });
 
   it("sets Creem metadata[order_ref], metadata[product_id], and success_url without overwriting an existing success_url (F-04, F-07)", async () => {
+    // A live sale runs on the live database: on the sandbox database a live return URL is left out (link-origin.test.ts).
+    vi.stubEnv("SUPABASE_URL", `https://${PRODUCTION_SUPABASE_REF}.supabase.co`);
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("creem");
@@ -2111,6 +2115,8 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
   });
 
   it("treats omitted buyer_consent checkbox on POST as false and forwards Creem metadata + order_ref + success_url", async () => {
+    // A live sale runs on the live database: on the sandbox database a live return URL is left out (link-origin.test.ts).
+    vi.stubEnv("SUPABASE_URL", `https://${PRODUCTION_SUPABASE_REF}.supabase.co`);
     registryOverride.creemEnabled = true;
     testRouting.provider = "creem";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("creem");
@@ -2370,6 +2376,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
   });
 
   it("returns 200 paddle_overlay JSON when Accept: application/json is sent for a Paddle rail with paddle_price_id", async () => {
+    vi.stubEnv("SUPABASE_URL", `https://${PRODUCTION_SUPABASE_REF}.supabase.co`); // a live sale runs on the live database
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_route");
     vi.stubEnv(o.environment_env, "production");
