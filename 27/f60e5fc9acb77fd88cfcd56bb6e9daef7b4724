@@ -1,0 +1,19 @@
+web/app/api/billing/webhook/__tests__/audit-bounded.test.ts
+  s_39358bebae2990::t_73653e277526a6 75-78,126,196,294,358,503,621
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "27f60e5fc9acb77fd88cfcd56bb6e9daef7b4724",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
