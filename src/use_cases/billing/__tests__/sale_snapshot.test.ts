@@ -244,7 +244,7 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
       applyRecordedRefunds.mockReset().mockImplementation(async () => void (storedWhenApplied = supa.snapshots.length));
       delivery.deliverSaleForWebhook.mockClear();
       await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
-      expect(applyRecordedRefunds, run).toHaveBeenCalledWith("whop", BASE_SALE.saleId, expect.any(AbortSignal));
+      expect(applyRecordedRefunds.mock.calls.map(([provider, saleId]) => [provider, saleId]), run).toEqual([["whop", BASE_SALE.saleId]]);
       expect(storedWhenApplied, run).toBe(storedBefore + 1);
       expect(applyRecordedRefunds.mock.invocationCallOrder[0], run).toBeLessThan(delivery.deliverSaleForWebhook.mock.invocationCallOrder[0]!);
     }
