@@ -2,6 +2,9 @@
 # T37-W1c: prints (default) or installs (--install) a pre-commit hook that runs
 # scripts/commit_guard.py on staged changes across main checkouts and linked worktrees.
 set -euo pipefail
+# An inherited GIT_DIR or similar would make every lookup below answer for that repository, whatever path it is given.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 

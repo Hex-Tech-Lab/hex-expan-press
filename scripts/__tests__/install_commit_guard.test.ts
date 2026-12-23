@@ -269,17 +269,20 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(block.stderr).toContain("GUARD-RAN");
   });
 
-  it("never falls back to another repository: a reused worktree path, or the first line of a path with a line break", () => {
-    const main = join(SCRATCH, "other-repo-main");
+  it.each([
+    ["other-repo", {}],
+    ["other-repo-env", { GIT_DIR: "other-repo-env-meta" }],
+  ])("never falls back to another repository through a reused path or a line break in a path (%s)", (name, inherited: { GIT_DIR?: string }) => {
+    const main = join(SCRATCH, `${name}-main`);
     mkdirSync(main, { recursive: true });
-    expect(git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", join(SCRATCH, "other-repo-meta")]).status).toBe(0);
+    expect(git(main, ["-c", "init.defaultBranch=main", "init", "-q", "--separate-git-dir", join(SCRATCH, `${name}-meta`)]).status).toBe(0);
     installerInto(main);
     expect(git(main, ["add", "scripts"]).status).toBe(0);
     const commit = git(main, ["-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-m", "init", "-q"]);
     expect(commit.status, commit.stderr).toBe(0);
-    const reused = join(SCRATCH, "other-repo-a");
-    const prefix = join(SCRATCH, "other-repo-b");
-    const good = join(SCRATCH, "other-repo-c");
+    const reused = join(SCRATCH, `${name}-a`);
+    const prefix = join(SCRATCH, `${name}-b`);
+    const good = join(SCRATCH, `${name}-c`);
     for (const path of [reused, `${prefix}\nrest`, good]) {
       const added = git(main, ["worktree", "add", "-q", "--detach", path]);
       expect(added.status, added.stderr).toBe(0);
@@ -289,7 +292,8 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     makeRepo(prefix);
     rmSync(join(main, "scripts", "commit_guard.py"));
 
-    const install = installerRun(main, ["--install"]);
+    const extra: Record<string, string> = inherited.GIT_DIR ? { GIT_DIR: join(SCRATCH, inherited.GIT_DIR) } : {};
+    const install = installerRun(main, ["--install"], testEnv(extra));
     expect(install.status, install.stderr).toBe(0);
     const hook = readFileSync(hookPathOf(main), "utf8");
     expect(hook).toContain(good);

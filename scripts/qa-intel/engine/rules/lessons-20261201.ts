@@ -74,6 +74,11 @@ function stripShellComment(line: string): string {
   return line;
 }
 
+/** The line with its closed quoted strings blanked. An unclosed quote keeps its text, so what follows it is still read. */
+function withoutQuotedText(line: string): string {
+  return line.replace(/\\.|\$\$|\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"/g, " ");
+}
+
 // A lookahead, because two delimiters can share a dollar sign ($a$b$).
 const DOLLAR_DELIMITERS = /(?=(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$))/g;
 
@@ -117,8 +122,9 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
     }
     const c = sql[i];
     if (c === "-" && sql[i + 1] === "-") {
-      const nl = sql.indexOf("\n", i + 2);
-      const end = nl === -1 || nl > limit ? limit : nl;
+      // Read only to the end of the current body: a search of the whole text for each comment would be quadratic.
+      let end = Math.min(i + 2, limit);
+      while (end < limit && sql[end] !== "\n") end++;
       out.push(opts.stripComments ? " " : sql.slice(i, end));
       i = end;
     } else if (c === "/" && sql[i + 1] === "*") {
@@ -219,15 +225,16 @@ export const ShellSubstitutionFailOpenRule: Rule = {
       const assigned = /^\s*(?:(?:local|export|declare|readonly)\s+)?\\?"?([A-Za-z_]\w*)=/.exec(line)?.[1];
       const reference = assigned === undefined ? undefined : new RegExp(`\\$(?:${assigned}(?!\\w)|\\{${assigned}(?::?-)?\\})`);
       const exitsZero = (l: string): boolean => /\bexit\s+0\b/.test(l);
-      const firstExitZero = following.findIndex(exitsZero);
-      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0.
+      // Only a guard on an earlier line than the first exit 0 can prevent reaching that exit 0. A quoted "exit 0" is a
+      // message, so it does not end the window.
+      const firstExitZero = following.findIndex((l) => exitsZero(withoutQuotedText(l)));
       const guardWindow = firstExitZero === -1 ? following : following.slice(0, firstExitZero);
       const guarded =
         reference !== undefined &&
         guardWindow.some((l) => /\[\s*-z\b/.test(l) && reference.test(l) && /\bexit\s+[1-9]\d*\b/.test(l));
       // An exit 0 on the lookup's own line runs before any check on a later line, so such a check cannot excuse it.
       // A check on that same line is not read, so it is reported too: a false alarm is preferred to a miss.
-      if (exitsZero(line) || (!guarded && firstExitZero !== -1)) {
+      if (exitsZero(line) || (!guarded && following.some(exitsZero))) {
         findings.push({
           file: posix(ctx.filePath),
           severity: "high",

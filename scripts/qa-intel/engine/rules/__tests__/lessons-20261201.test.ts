@@ -162,6 +162,25 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
   });
 
+  it.each([
+    ['echo "do not exit 0"', 0],
+    ["echo 'do not exit 0'", 0],
+    [String.raw`echo $'don\'t exit 0'`, 0],
+    ['echo "done"; exit 0', 1],
+    ['echo "a \\" b"; exit 0', 1],
+    ["echo $$; exit 0", 1],
+    ['echo "open; exit 0', 1],
+  ])("reads %s before the guard as a message or as an exit", (before, count) => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', before, '[ -z "$X" ] && exit 1', "exit 0"].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/a.sh", sh)).toHaveLength(count);
+  });
+
+  it("scans many line comments that end at a dollar-quote closer in linear time", () => {
+    const start = performance.now();
+    run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", `create table public.contacts (buyer_email text);select ${"$$--$$,".repeat(300_000)}1;`);
+    expect(performance.now() - start).toBeLessThan(4_000);
+  });
+
   it("flags when exit 0 appears before an empty-value guard on a later line", () => {
     const sh = [
       'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
