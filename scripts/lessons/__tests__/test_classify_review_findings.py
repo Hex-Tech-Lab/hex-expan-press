@@ -196,12 +196,25 @@ class MainTests(unittest.TestCase):
         self.assertIn("UNCHECKED 1", proc.stdout)
 
     def test_input_that_is_not_a_list_of_objects_is_refused_and_writes_nothing(self):
-        for bad in ({"id": "X1"}, [None], ["text"]):
+        for bad in ({}, {"id": "X1"}, None, [None], ["text"]):
             with self.subTest(value=bad):
                 proc, written = self._run_main("ok", bad)
                 self.assertEqual(proc.returncode, 2, proc.stderr)
                 self.assertNotIn("Traceback", proc.stderr)
                 self.assertIsNone(written)
+
+    def test_malformed_json_and_a_missing_file_exit_2_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write_atomic_text(os.path.join(d, "jev.py"), FAKE_JEV)
+            bad, out = os.path.join(d, "bad.json"), os.path.join(d, "out.json")
+            _write_atomic_text(bad, "{not json")
+            for target in (bad, os.path.join(d, "absent.json")):
+                with self.subTest(target=target):
+                    proc = subprocess.run([sys.executable, _SCRIPT, target, out, "--jev-dir", d],
+                                          capture_output=True, text=True, timeout=60)
+                    self.assertEqual(proc.returncode, 2, proc.stderr)
+                    self.assertTrue(proc.stderr.startswith("classify_review_findings: "), proc.stderr)
+                    self.assertFalse(os.path.exists(out))
 
     def test_exit_code_is_0_when_every_row_is_jev(self):
         proc, written = self._run_main("ok", [ITEM])

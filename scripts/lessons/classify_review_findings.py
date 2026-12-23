@@ -113,7 +113,7 @@ def is_known_family(value):
 def row_problem(row):
     """Why a classifier output row is not valid, or None when it is valid.
 
-    Shared with summarise_classified.py, so the two scripts cannot disagree about a valid row.
+    Shared with summarise_classified.py, so the two scripts agree on what a valid answer is.
     An UNCHECKED row must carry null answers (it is legitimate output). A JEV row needs a declared
     vector and family and a probability for each yes/no answer.
     """
@@ -196,8 +196,12 @@ def main():
     args = ap.parse_args()
     sys.path.insert(0, os.path.abspath(args.jev_dir))
     from jev import decide  # the repo's JEV client; reads OPENROUTER_API_KEY from its checkout .env
-    with open(args.input, encoding="utf-8") as fh:
-        items = json.load(fh)
+    try:
+        with open(args.input, encoding="utf-8") as fh:
+            items = json.load(fh)
+    except (OSError, ValueError) as exc:  # ValueError covers malformed JSON and bad encoding
+        print(f"classify_review_findings: {exc}", file=sys.stderr)
+        return 2
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         print("classify_review_findings: the input must be a list of objects", file=sys.stderr)
         return 2

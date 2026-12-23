@@ -1,7 +1,7 @@
 """Tests for scripts/lessons/summarise_classified.py. Loaded by path; sys.path is not changed.
 
 The row validation is the classifier's own (classify_review_findings.row_problem), loaded by path
-here, so the two cannot disagree about what a valid row is.
+here, so the two agree on what a valid answer is.
 """
 import contextlib
 import importlib.util

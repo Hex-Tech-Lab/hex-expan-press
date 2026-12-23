@@ -84,6 +84,11 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
   });
 
+  it.each(["echo hi;", "echo hi &", "echo hi |", "(", "(echo hi)"])("a # right after %s starts a comment", (before) => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', `${before}# [ -z "$X" ] && exit 1`, "exit 0"].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
   it("does not report an exit 0 that sits only in a trailing comment", () => {
     const sh = 'X="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1 # never exit 0 here';
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(0);

@@ -48,6 +48,7 @@ describe("classifyVector: words that also have an everyday meaning", () => {
     ["the workflow trigger is missing", "V14"],
     ["the transaction rollback is skipped", "V12"],
     ["purge of old emails never runs", "V11"],
+    ["old emails are never purged", "V11"],
   ] as const)("%s is %s", (text, vector) => {
     expect(vectorScores(text)[vector]).toBeGreaterThan(0);
   });

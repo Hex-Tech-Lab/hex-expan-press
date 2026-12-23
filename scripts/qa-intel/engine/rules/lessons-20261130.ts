@@ -63,7 +63,8 @@ export const RegExpCtorUnguardedRule: Rule = {
       if (arg.getName() === "source" && isKnownRegExp(arg.getExpression())) return;
       // Exempt only inside an enclosing try block that has a catch clause. try/finally with no
       // catch lets the SyntaxError escape, so it is not a guard.
-      // A function between the two runs later, after the try has ended, so the search stops there.
+      // The search stops at the nearest function: it may be called after the try has ended. A callback that
+      // runs at once, such as one passed to map, is reported too although the catch does cover it.
       const ancestors = node.getAncestors();
       const boundary = ancestors.findIndex((a) => Node.isFunctionLikeDeclaration(a) || Node.isFunctionExpression(a));
       const caught = (boundary === -1 ? ancestors : ancestors.slice(0, boundary)).some((a) => {

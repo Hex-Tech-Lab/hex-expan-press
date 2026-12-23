@@ -43,7 +43,8 @@ function isComment(line: string): boolean {
 
 /**
  * The line without its shell comment. A # starts a comment only outside quotes, at the start of a word.
- * Quotes are followed within one line, so a string that spans lines is not tracked.
+ * Quotes are followed within one line and are not nested, so a string that spans lines, or quotes inside a
+ * quoted $(...), can be misread.
  */
 function stripShellComment(line: string): string {
   let quote = "";
@@ -91,7 +92,7 @@ export const ShellSubstitutionFailOpenRule: Rule = {
           file: posix(ctx.filePath),
           severity: "high",
           title: "Shell: git lookup failure suppressed, then exit 0",
-          why: "A failed `git` lookup inside $(...) with 2>/dev/null produces an empty value, and the following exit 0 lets the check pass. The gate fails open (PR #165 F1).",
+          why: "A failed `git` lookup inside $(...) with 2>/dev/null produces an empty value, and an exit 0 on that line or in the next three lets the check pass. The gate fails open (PR #165 F1).",
           fix: "Capture the failure and exit nonzero, or name the reason on stderr. Test the failure path with a marker file that proves the guarded step did not run.",
         });
       }

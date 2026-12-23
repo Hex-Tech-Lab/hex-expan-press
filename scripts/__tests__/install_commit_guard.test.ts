@@ -155,6 +155,14 @@ describe("install_commit_guard.sh: real runs in temporary repos", () => {
     expect(existsSync(hookPathOf(repo))).toBe(false);
   });
 
+  it("refuses to install when the main worktree path has a line break, and writes no hook", () => {
+    const repo = makeRepo(join(SCRATCH, "line\nbreak"));
+    const result = installerRun(repo, ["--install"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("cannot resolve the main worktree");
+    expect(existsSync(join(repo, ".git", "hooks", "pre-commit"))).toBe(false);
+  });
+
   it("stops with the git reason when the installer is run outside any git worktree", () => {
     const outside = join(SCRATCH, "not a repo");
     installerInto(outside);

@@ -2,10 +2,10 @@
 
 Usage: python3 scripts/lessons/summarise_classified.py CLASSIFIED.json
 
-Every row is validated before anything is printed, so a malformed file prints nothing
-and exits nonzero with the offending row named. A partial table is never shown as complete.
+Every row is validated before anything is printed, so a bad row prints nothing and exits
+nonzero with that row named. A missing file or malformed JSON exits nonzero with the reason. A partial table is never shown as complete.
 The validation is the classifier's own (classify_review_findings.row_problem), loaded by path,
-so the two scripts cannot disagree about what a valid row is. An UNCHECKED row (a failed or
+so the two scripts agree on what a valid answer is. The table also needs a one-line id and sev. An UNCHECKED row (a failed or
 invalid JEV answer, recorded with null answers) is valid output and prints as UNCHECKED.
 """
 import importlib.util
