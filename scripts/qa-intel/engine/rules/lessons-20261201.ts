@@ -60,6 +60,8 @@ function stripShellComment(line: string): string {
       else if (c === '"') quote = "";
     } else if (c === "\\") {
       i++;
+    } else if (c === "$" && line[i + 1] === "$") {
+      i++; // $$ is the process id, so a quote after it is an ordinary quote
     } else if (c === "$" && line[i + 1] === "'") {
       quote = "$'";
       i++;
@@ -72,27 +74,54 @@ function stripShellComment(line: string): string {
   return line;
 }
 
-const DOLLAR_TAG_OPENER = /\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/y;
+// A lookahead, because two delimiters can share a dollar sign ($a$b$).
+const DOLLAR_DELIMITERS = /(?=(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$))/g;
+
+/** Every dollar-quote delimiter by position, and the positions of each one in order. One pass, so finding closers stays linear. */
+function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Map<string, { list: number[]; next: number }> } {
+  const at = new Map<number, string>();
+  const positions = new Map<string, { list: number[]; next: number }>();
+  for (const match of sql.matchAll(DOLLAR_DELIMITERS)) {
+    at.set(match.index, match[1]);
+    const known = positions.get(match[1]);
+    if (known) known.list.push(match.index);
+    else positions.set(match[1], { list: [match.index], next: 0 });
+  }
+  return { at, positions };
+}
 
 /**
  * Lex PostgreSQL text so comments, dollar-quoted literals, and ordinary single-quoted strings do not
- * disguise each other. Dollar-quoted bodies ($$...$$ and $tag$...$tag$) are scanned recursively with
- * the same options so quote state never leaks out while actual function SQL stays visible.
+ * disguise each other. A dollar-quoted body ($$...$$ or $tag$...$tag$) is scanned as SQL of its own: no
+ * token in it reaches past its closer, so quote state never leaks out while function SQL stays visible.
+ * An opener with no closer is plain text. Open bodies are kept on a stack, not in recursion, so deep
+ * nesting cannot overflow.
  */
 function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean }): string {
   const out: string[] = [];
+  const { at, positions } = dollarDelimiters(sql);
+  const open: Array<{ delim: string; outerLimit: number }> = [];
+  let limit = sql.length;
   let i = 0;
-  while (i < sql.length) {
+  while (true) {
+    if (i >= limit) {
+      const body = open.pop();
+      if (body === undefined) break;
+      out.push(body.delim);
+      i = limit + body.delim.length;
+      limit = body.outerLimit;
+      continue;
+    }
     const c = sql[i];
     if (c === "-" && sql[i + 1] === "-") {
       const nl = sql.indexOf("\n", i + 2);
-      const end = nl === -1 ? sql.length : nl;
+      const end = nl === -1 || nl > limit ? limit : nl;
       out.push(opts.stripComments ? " " : sql.slice(i, end));
       i = end;
     } else if (c === "/" && sql[i + 1] === "*") {
       let j = i + 2;
       let depth = 1;
-      while (j < sql.length && depth > 0) {
+      while (j < limit && depth > 0) {
         if (sql[j] === "/" && sql[j + 1] === "*") {
           depth++;
           j += 2;
@@ -103,17 +132,19 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
           j++;
         }
       }
+      j = Math.min(j, limit);
       out.push(opts.stripComments ? " " : sql.slice(i, j));
       i = j;
     } else if (c === '"') {
       let j = i + 1;
-      while (j < sql.length) {
+      while (j < limit) {
         if (sql[j] === '"') {
           j++;
           if (sql[j] !== '"') break;
         }
         j++;
       }
+      j = Math.min(j, limit);
       out.push(sql.slice(i, j));
       i = j;
     } else if (
@@ -122,7 +153,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
     ) {
       const isEscape = c !== "'";
       let j = isEscape ? i + 2 : i + 1;
-      while (j < sql.length) {
+      while (j < limit) {
         if (isEscape && sql[j] === "\\") {
           j += 2;
         } else if (sql[j] === "'") {
@@ -133,25 +164,24 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
           j++;
         }
       }
+      j = Math.min(j, limit);
       out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
       i = j;
     } else if (c === "$" && (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
-      DOLLAR_TAG_OPENER.lastIndex = i;
-      const opener = DOLLAR_TAG_OPENER.exec(sql);
-      if (!opener) {
+      const delim = at.get(i);
+      const bodyStart = i + (delim?.length ?? 0);
+      const same = delim === undefined ? undefined : positions.get(delim);
+      // The scan only moves forward, so each list is walked once.
+      while (same && same.list[same.next] < bodyStart) same.next++;
+      const close = same?.list[same.next];
+      if (delim === undefined || close === undefined || close + delim.length > limit) {
         out.push(c);
         i++;
-        continue;
-      }
-      const delim = opener[0];
-      const bodyStart = i + delim.length;
-      const closeIdx = sql.indexOf(delim, bodyStart);
-      if (closeIdx === -1) {
-        out.push(delim, scanSql(sql.slice(bodyStart), opts));
-        i = sql.length;
       } else {
-        out.push(delim, scanSql(sql.slice(bodyStart, closeIdx), opts), delim);
-        i = closeIdx + delim.length;
+        out.push(delim);
+        open.push({ delim, outerLimit: limit });
+        limit = close;
+        i = bodyStart;
       }
     } else {
       out.push(c);

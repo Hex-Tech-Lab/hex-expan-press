@@ -157,6 +157,11 @@ describe("ShellSubstitutionFailOpenRule (PR #165 F1)", () => {
     expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
   });
 
+  it("reads the quote after $$ as an ordinary quote, so exit 0 behind it is seen", () => {
+    const sh = ['X="$(git rev-parse --show-toplevel 2>/dev/null)"', String.raw`echo $$'it\'' # ' ; exit 0`].join("\n");
+    expect(run(ShellSubstitutionFailOpenRule, "scripts/x.sh", sh)).toHaveLength(1);
+  });
+
   it("flags when exit 0 appears before an empty-value guard on a later line", () => {
     const sh = [
       'X="$(git rev-parse --show-toplevel 2>/dev/null)"',
@@ -409,6 +414,20 @@ describe("PiiColumnWithoutRetentionRule (PR #167 F2)", () => {
     ["an escape string", String.raw`select E'it\'s: purge, delete from public.contacts';`],
   ])("does not count a DELETE written inside %s", (_name, text) => {
     const sql = `create table public.contacts (buyer_email text);\n${text}`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each([
+    ["with no closer", (tags: string[]) => tags],
+    ["nested", (tags: string[]) => [...tags, ...[...tags].reverse()]],
+  ])("survives thousands of dollar tags %s", (_name, build) => {
+    const tags = build(Array.from({ length: 15_000 }, (_, i) => `$t${i}$`)).join(" ");
+    const sql = `create table public.contacts (buyer_email text);\n${tags}`;
+    expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
+  });
+
+  it.each(["'", '"', "/*", "--", "E'\\"])("does not let an unclosed %s in a dollar-quoted body hide what follows it", (opener) => {
+    const sql = `create table public.a (note text default $$x ${opener}$$);\ncreate table public.contacts (buyer_email text);`;
     expect(run(PiiColumnWithoutRetentionRule, "supabase/migrations/20261201000000_x.sql", sql)).toHaveLength(1);
   });
 
