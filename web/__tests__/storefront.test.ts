@@ -425,13 +425,15 @@ describe("BookCover and BookCard layout, cover aspect ratio, and (Sample) footer
           cover_image: null,
           is_sample: false,
           checkout_mode: "live",
+          release_path: "release/e2e_live_book.m4b",
           usable_rail_count: 1,
         },
         creatorHandle: "e2e_live_creator",
         creatorName: "E2E Live Creator",
       }),
     );
-    expect(html).toContain("DIGITAL PDF");
+    // The header strip names the format of the file the buyer receives.
+    expect(html).toContain("M4B audiobook");
     expect(html).not.toContain("<img");
     expect(html).toContain("E2E Live Book");
     expect(html).not.toContain("(Sample)");

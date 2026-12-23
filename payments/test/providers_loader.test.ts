@@ -612,6 +612,19 @@ describe("settings delivered as environment variables", () => {
     );
   });
 
+  it("an unknown seller_role in providers.json keeps the catalogue value and is reported as seller_role_invalid", async () => {
+    fsState.files = { "providers.json": JSON.stringify({ payments: { whop: { enabled: false, route: "whop", seller_role: "procesor" } } }) };
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    const m = await import("../src/settings_registry");
+    expect(m.PAYMENT_PROVIDERS.whop.seller_role).toBe("processor");
+    expect(m.checkoutSellerLine("whop")).toContain("Sold by ExpanPress.");
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ path: "seller_role_invalid", provider: "whop" }) }),
+    );
+  });
+
   it("a blank display_name in providers.json keeps the catalogue value and is reported as display_name_blank", async () => {
     fsState.files = {
       "providers.json": JSON.stringify({ payments: { paddle: { enabled: false, route: "paddle", display_name: "   " } } }),

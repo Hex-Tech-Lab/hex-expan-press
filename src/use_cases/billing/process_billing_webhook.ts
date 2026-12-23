@@ -16,6 +16,7 @@ import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
+import { revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
 import {
   absentBookingKey,
@@ -274,6 +275,7 @@ export async function processBillingWebhookUseCase(
       validation.httpStatus,
     );
     if (validation.reported === true) refusal.alreadyReported = true;
+    if (validation.refund) refusal.refund = validation.refund;
     throw refusal;
   }
 
@@ -509,7 +511,17 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         return { status: 200, payload: { ok: true, recorded: true, event_type: "refund", sale_id: refundEvent.saleId } };
       },
     );
-    return asConflictPending(refundResult);
+    const conflictPending = asConflictPending(refundResult);
+    // The refund is in the ledger (now or from an earlier delivery), so the buyer's download link ends too. A fault throws, the
+    // provider redelivers, and the replay repeats only this step. A refund held for manual review leaves the link alone.
+    const reason = refundResult?.payload.reason;
+    if (reason === undefined || reason === "duplicate") {
+      // The ledger accepts full reversals only, so the amount is already checked.
+      await revokeDownloadLinks({ providerName: refundEvent.providerName, saleId: refundEvent.saleId, refunded: "full" }, requestSignal(deadlineAt)).catch((err: unknown) => {
+        throw Object.assign(collisionRetryable("LinkRevocationError", `download link of refunded sale ${refundEvent.saleId} could not be ended`), { cause: err });
+      });
+    }
+    return conflictPending;
   }
 
   // 4b. Refund reversed (won chargeback / dispute reversal)

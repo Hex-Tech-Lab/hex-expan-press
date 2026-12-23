@@ -2,10 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry";
 
-// The code does not revoke download access on refund or chargeback (backlog: refund revocation). Refund copy
-// must therefore not promise that access ends. No buyer page names a specific provider. The creator (B2B) page still says that the
+// A full refund ends the download link (payments/src/link_revocation.ts), and the buyer pages say so. No buyer page names a specific provider. The creator (B2B) page still says that the
 // Merchant of Record decides refunds; the buyer pages state ExpanPress's own refund window (Whop's Seller Terms: refunds are the seller's).
-const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8").replace(/<\/?span\b[^>]*data-setting[^>]*>([^<]*)<\/span>/g, "$1");
 const REVOCATION_CLAIM = /revok|access (ends|will end|is removed|is terminated|stops)|lose (your )?access|no longer (have|hold) access|terminat\w* (your )?access/i;
 
 // Payment and infrastructure provider names. Buyer pages must not name any of them: provider names live only in
@@ -25,9 +24,10 @@ describe("refund copy matches code", () => {
 });
 
 describe("buyer refund copy (B2C set)", () => {
-  it("does not promise that download access is revoked on refund", () => {
-    expect(read("public/books/legal/refund-policy.html")).not.toMatch(REVOCATION_CLAIM);
-    expect(read("public/books/legal/terms.html")).not.toMatch(REVOCATION_CLAIM);
+  it("says that a full refund switches the download link off, which the code does", () => {
+    for (const page of ["public/books/legal/refund-policy.html", "public/books/legal/terms.html"]) {
+      expect(read(page), page).toContain("Once a full refund is issued, any active download link for that order is switched off.");
+    }
   });
 
   it("states the refund and link windows from the settings, on both pages", () => {
@@ -44,10 +44,10 @@ describe("buyer refund copy (B2C set)", () => {
     for (const page of BUYER_PAGES) expect(read(page), page).not.toMatch(/refunds are decided by|decides refunds for that order/i);
   });
 
-  it("limits the refund promise to sales by ExpanPress, on the buyer and creator pages", () => {
+  it("offers the refund for any reason and leaves the final say to a provider that is the seller of record", () => {
     for (const page of ["public/books/legal/refund-policy.html", "public/refund-policy.html"]) {
-      expect(read(page), page).toMatch(/when ExpanPress is the seller/i);
-      expect(read(page), page).toMatch(/seller of record on your receipt, it decides/i);
+      expect(read(page), page).toMatch(/We offer a full refund within 14 days of purchase, for any reason/);
+      expect(read(page), page).toMatch(/seller of record on your receipt, it has the final say/i);
       expect(read(page), page).not.toMatch(/paddle/i);
     }
   });
