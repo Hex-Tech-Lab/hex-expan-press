@@ -1,0 +1,21 @@
+scripts/ops/__tests__/launch_product.test.ts
+  s_39358bebae2990::t_763e06d4127a18 67-68,73-79
+scripts/ops/launch_product.ts
+  s_39358bebae2990::t_fdfd2664c22a94 22,37,41,44-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "281835e8883342d623572a38a55c1504aa7b5a91",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
