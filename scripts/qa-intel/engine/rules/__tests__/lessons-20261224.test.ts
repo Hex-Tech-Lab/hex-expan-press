@@ -24,6 +24,8 @@ describe("AmountOrderedWithoutCurrencyRule (PR #220)", () => {
     ["an order", "const least = (a: P, b: P) => (a.amount < b.amount ? a : b);"],
     ["a difference", "const order = (a: P, b: P) => a.amount - b.amount;"],
     ["an order with the currency only as a tie-break", "function order(a: P, b: P) { if (a.amount !== b.amount) return a.amount - b.amount; return a.currency === b.currency ? 0 : 1; }"],
+    ["an order after a currency check of other records", "function f(a: P, b: P, c: P, d: P) { if (c.currency !== d.currency) return 0; return a.amount - b.amount; }"],
+    ["an order after a currency check on another path", "function f(a: P, b: P, x: boolean) { if (x) { if (a.currency !== b.currency) return 0; } return a.amount - b.amount; }"],
   ])("flags %s", (_name, code) => {
     expect(run(rule, code)).toHaveLength(1);
   });
@@ -48,6 +50,16 @@ describe("WriteFailureHiddenBeforeRethrowRule (PR #219)", () => {
   it("flags the shape PR #219 had: a logged .catch() inside a condition", () => {
     expect(run(rule, "async function run() { try { await deliver(); } catch (err) { if (blocked(err)) { await saveContact().catch((e: unknown) => { console.error(e); }); } throw err; } }")).toHaveLength(1);
     expect(run(rule, "async function run() { try { await deliver(); } catch (err) { await saveContact().catch(() => undefined); throw err; } }")).toHaveLength(1);
+  });
+  const handled = (handler: string, before = "") =>
+    `${before} async function run() { try { await deliver(); } catch (err) { await saveContact().catch(${handler}); throw err; } }`;
+  it.each([["(e) => { return undefined; }"], ["log"], ["report.fault"]])("flags the handler %s, which settles the promise", (handler) => {
+    expect(run(rule, handled(handler))).toHaveLength(1);
+  });
+  it("reads a handler named in the same file", () => {
+    expect(run(rule, handled("log", "function log(e: unknown) { console.error(e); }"))).toHaveLength(1);
+    expect(run(rule, handled("retry", "function retry(e: unknown): never { throw new RetryableError(e); }"))).toHaveLength(0);
+    expect(run(rule, handled("retry", "const retry = (e: unknown) => Promise.reject(new RetryableError(e));"))).toHaveLength(0);
   });
   it("is not fooled by a return inside a callback", () => {
     expect(run(rule, sample("report(() => { return e; });"))).toHaveLength(1);
@@ -74,6 +86,11 @@ describe("WallClockCacheAgeRule (PR #218)", () => {
     expect(run(rule, sample("performance.now()"))).toHaveLength(0);
     expect(run(rule, sample("Date.now()", "declare const kept: Store;"))).toHaveLength(0);
   });
+  it("flags only the clock the age is read from", () => {
+    expect(run(rule, `${sample("Date.now()")}\nexport const stamp = () => ({ savedAt: Date.now() });`)).toHaveLength(1);
+    expect(run(rule, `${sample("performance.now()")}\nexport const stamp = () => ({ savedAt: Date.now() });`)).toHaveLength(0);
+    expect(run(rule, "const kept = new Map();\nexport const age = (e: { at: number }) => Date.now() - e.at;")).toHaveLength(1);
+  });
   it("does not flag a time that is only stored", () => {
     expect(run(rule, "const kept = new Map();\nexport const add = (k: string) => kept.set(k, { at: Date.now() });")).toHaveLength(0);
   });
@@ -85,6 +102,13 @@ describe("UnreadablePrivacySwitchStaysOnRule (PR #219)", () => {
   it("flags a personal-data switch that keeps its default", () => {
     expect(run(rule, sample("sale_contacts_capture_enabled", 'fallbacks.push("NAME");'))).toHaveLength(1);
     expect(run(rule, sample("email_tracking_enabled", '{ on = true; fallbacks.push("NAME"); }'))).toHaveLength(1);
+  });
+  it.each([
+    ["another variable is set to false", '{ other = false; fallbacks.push("NAME"); }'],
+    ["it is only turned off in a callback", '{ later(() => { on = false; }); fallbacks.push("NAME"); }'],
+    ["it is only turned off sometimes", '{ if (strict) on = false; fallbacks.push("NAME"); }'],
+  ])("flags it when %s", (_name, branch) => {
+    expect(run(rule, sample("sale_contacts_capture_enabled", branch))).toHaveLength(1);
   });
   it("does not flag one that is turned off, or a switch about something else", () => {
     expect(run(rule, sample("sale_contacts_capture_enabled", '{ on = false; fallbacks.push("NAME"); }'))).toHaveLength(0);

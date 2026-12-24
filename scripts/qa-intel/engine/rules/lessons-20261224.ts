@@ -36,13 +36,23 @@ const ORDERS = new Set<SyntaxKind>([
   SyntaxKind.GreaterThanEqualsToken,
   SyntaxKind.MinusToken,
 ]);
+/** The variables an expression reads, without the functions it calls: `named(left)` reads left. */
+const variablesIn = (node: Node): string[] =>
+  [node, ...node.getDescendants()]
+    .filter((d) => Node.isIdentifier(d))
+    .filter((d) => {
+      const parent = d.getParent();
+      return !(Node.isCallExpression(parent) && parent.getExpression() === d) && !(Node.isPropertyAccessExpression(parent) && parent.getNameNode() === d);
+    })
+    .map((d) => d.getText());
 const EQUALITY = new Set<SyntaxKind>([SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken]);
 
 /**
  * PR #220: two refund notices were ordered by the number alone, although they can name two currencies.
- * Flags the same amount property of two objects, ordered or subtracted, when nothing earlier in that function compares currencies.
- * A currency compared later, or used only as a tie-break, does not count: that is how the mistake looked.
- * Gap: a caller that checks the currencies first is not seen, so such code needs a reviewed entry in the baseline.
+ * Flags the same amount property of two objects, ordered or subtracted, when nothing earlier on the way there compares the
+ * currencies of those two. A currency compared later, or used only as a tie-break, does not count: that is how the mistake looked.
+ * Gaps: a caller that checks the currencies first is not seen, so such code needs a reviewed entry in the baseline; and what the code
+ * does with an earlier comparison is not read, so one that is only logged counts as a check.
  */
 export const AmountOrderedWithoutCurrencyRule: Rule = {
   name: "lessons-20261224-amount-ordered-without-currency",
@@ -57,8 +67,14 @@ export const AmountOrderedWithoutCurrencyRule: Rule = {
       const field = left.getName();
       if (field !== right.getName() || !/(^|_)amount(_|$)|Amount/.test(field) || /usd|eur/i.test(field)) continue;
       if (left.getExpression().getText() === right.getExpression().getText()) continue;
-      const currencyComparedFirst = functionAround(node).getDescendantsOfKind(SyntaxKind.BinaryExpression).some((b) =>
-        b.getEnd() <= node.getStart() && EQUALITY.has(b.getOperatorToken().getKind()) && /currency/i.test(b.getText()));
+      const [leftNames, rightNames] = [variablesIn(left.getExpression()), variablesIn(right.getExpression())];
+      const currencyComparedFirst = functionAround(node).getDescendantsOfKind(SyntaxKind.BinaryExpression).some((b) => {
+        if (b.getEnd() > node.getStart() || !EQUALITY.has(b.getOperatorToken().getKind()) || !/currency/i.test(b.getText())) return false;
+        const names = variablesIn(b);
+        const aboutBoth = leftNames.some((name) => names.includes(name)) && rightNames.some((name) => names.includes(name));
+        const block = b.getFirstAncestor((a) => Node.isBlock(a) || Node.isSourceFile(a));
+        return aboutBoth && block !== undefined && node.getAncestors().includes(block);
+      });
       if (currencyComparedFirst) continue;
       findings.push(finding(ctx, node, {
         severity: "high",
@@ -79,7 +95,8 @@ const WRITE = /\b(save|persist|insert|upsert|store|record)\w*\s*\(/i;
  * refusal was rethrown, so the provider never retried and the contact was lost.
  * Flags a catch that ends with a throw and, before it, awaits a write whose own failure neither throws nor returns: as
  * `await save().catch(log)` or as a nested try.
- * Gap: only the names in WRITE count, and a helper that hides the failure itself is not followed.
+ * Gap: only the names in WRITE count, and a helper that hides the failure itself is not followed. A handler from another file is
+ * flagged, because it cannot be read here.
  */
 export const WriteFailureHiddenBeforeRethrowRule: Rule = {
   name: "lessons-20261224-write-failure-hidden-before-rethrow",
@@ -87,23 +104,32 @@ export const WriteFailureHiddenBeforeRethrowRule: Rule = {
   check: (ctx) => {
     if (isTestFile(ctx.filePath)) return [];
     const findings: Finding[] = [];
-    /** Whether this handler passes the failure on. Code inside a callback of its own does not count. */
-    const passesOn = (body: Node): boolean => {
-      if (!Node.isBlock(body)) return false;
-      const owner = functionAround(body);
-      return body.getDescendants().some((d) => (Node.isThrowStatement(d) || Node.isReturnStatement(d)) && functionAround(d) === owner);
+    /** Whether this code throws, or rejects. With `orReturns`, leaving the function counts too. A callback inside it does not count. */
+    const passesOn = (body: Node, orReturns: boolean): boolean => {
+      const owner = Node.isBlock(body) ? functionAround(body) : undefined;
+      return [body, ...body.getDescendants()].some((d) =>
+        (owner === undefined || functionAround(d) === owner) &&
+        (Node.isThrowStatement(d) || (orReturns && Node.isReturnStatement(d)) || (Node.isCallExpression(d) && d.getExpression().getText() === "Promise.reject")));
     };
+    /** The function a handler is, or names in the same file. */
+    const handlerBody = (handler: Node | undefined): Node | undefined => {
+      if (Node.isArrowFunction(handler) || Node.isFunctionExpression(handler) || Node.isFunctionDeclaration(handler)) return handler.getBody();
+      if (!Node.isIdentifier(handler)) return undefined;
+      const declared = handler.getSymbol()?.getDeclarations()[0];
+      return handlerBody(Node.isVariableDeclaration(declared) ? declared.getInitializer() : Node.isFunctionDeclaration(declared) ? declared : undefined);
+    };
+    // A value returned from a .catch() handler settles the promise as a success, so only a throw or a rejection passes the failure on.
     const hiddenByCall = (node: Node): boolean => {
       if (!Node.isCallExpression(node) || !Node.isAwaitExpression(node.getParent())) return false;
       const target = node.getExpression();
-      const handler = node.getArguments()[0];
-      return Node.isPropertyAccessExpression(target) && target.getName() === "catch" && WRITE.test(target.getExpression().getText()) &&
-        (Node.isArrowFunction(handler) || Node.isFunctionExpression(handler)) && !passesOn(handler.getBody());
+      if (!Node.isPropertyAccessExpression(target) || target.getName() !== "catch" || !WRITE.test(target.getExpression().getText())) return false;
+      const body = handlerBody(node.getArguments()[0]);
+      return body === undefined || !passesOn(body, false);
     };
     const hiddenByTry = (node: Node): boolean => {
       if (!Node.isTryStatement(node)) return false;
       const inner = node.getCatchClause();
-      return inner !== undefined && !passesOn(inner.getBlock()) &&
+      return inner !== undefined && !passesOn(inner.getBlock(), true) &&
         node.getTryBlock().getDescendantsOfKind(SyntaxKind.AwaitExpression).some((a) => WRITE.test(a.getExpression().getText()));
     };
     for (const outer of (ctx.ast as SourceFile).getDescendantsOfKind(SyntaxKind.CatchClause)) {
@@ -126,7 +152,7 @@ export const WriteFailureHiddenBeforeRethrowRule: Rule = {
 
 /**
  * PR #218: the age of a remembered entry was read from the system clock, so a corrected clock could keep an old entry alive.
- * Flags `Date.now()` in a file that keeps a module-level Map and subtracts a stored time (`now - entry.at`).
+ * Flags the `Date.now()` that a stored time is subtracted from (`now - entry.at`), in a file that keeps a module-level Map.
  * Gap: only the field names at, ts, storedAt, cachedAt, fetchedAt and createdAt count, and only a Map declared in the same file.
  */
 export const WallClockCacheAgeRule: Rule = {
@@ -136,19 +162,21 @@ export const WallClockCacheAgeRule: Rule = {
     if (isTestFile(ctx.filePath)) return [];
     const source = ctx.ast as SourceFile;
     if (!source.getVariableDeclarations().some((d) => /^new Map\b/.test(d.getInitializer()?.getText() ?? ""))) return [];
-    const subtractsStoredTime = source.getDescendantsOfKind(SyntaxKind.BinaryExpression).some((b) =>
-      b.getOperatorToken().getKind() === SyntaxKind.MinusToken &&
-      /^(now|Date\.now\(\))$/.test(b.getLeft().getText()) &&
-      /\.(at|ts|storedAt|cachedAt|fetchedAt|createdAt)$/.test(b.getRight().getText()));
-    if (!subtractsStoredTime) return [];
-    return source.getDescendantsOfKind(SyntaxKind.CallExpression)
-      .filter((call) => call.getExpression().getText() === "Date.now")
-      .map((call) => finding(ctx, call, {
-        severity: "medium",
-        title: "Age of an in-memory entry read from the system clock",
-        why: "The system clock can be set back. The entry then looks new for longer than its limit (PR #218).",
-        fix: "Use performance.now() for ages inside one process. Keep Date.now() for times that are stored or shown.",
-      }));
+    const isClock = (node: Node | undefined): node is Node => Node.isCallExpression(node) && node.getExpression().getText() === "Date.now";
+    const clocks = new Set<Node>();
+    for (const b of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
+      if (b.getOperatorToken().getKind() !== SyntaxKind.MinusToken || !/\.(at|ts|storedAt|cachedAt|fetchedAt|createdAt)$/.test(b.getRight().getText())) continue;
+      const left = b.getLeft();
+      const declared = Node.isIdentifier(left) ? left.getSymbol()?.getDeclarations()[0] : undefined;
+      const clock = Node.isParameterDeclaration(declared) || Node.isVariableDeclaration(declared) ? declared.getInitializer() : left;
+      if (isClock(clock)) clocks.add(clock);
+    }
+    return [...clocks].map((call) => finding(ctx, call, {
+      severity: "medium",
+      title: "Age of an in-memory entry read from the system clock",
+      why: "The system clock can be set back. The entry then looks new for longer than its limit (PR #218).",
+      fix: "Use performance.now() for ages inside one process. Keep Date.now() for times that are stored or shown.",
+    }));
   },
 };
 
@@ -157,6 +185,12 @@ export const WallClockCacheAgeRule: Rule = {
  * buyer emails. Flags `fallbacks.push("..._enabled")` for a setting about personal data when that branch does not set `= false`.
  * Gap: it knows the settings registry's own `fallbacks.push` form and the words in PERSONAL only.
  */
+/** The assignments a branch always runs: its own statements, not those in a nested condition or callback. */
+const assignmentsIn = (branch: Node | undefined) =>
+  (Node.isBlock(branch) ? branch.getStatements() : branch === undefined ? [] : [branch])
+    .map((statement) => (Node.isExpressionStatement(statement) ? statement.getExpression() : undefined))
+    .filter((e) => Node.isBinaryExpression(e))
+    .filter((e) => e.getOperatorToken().getKind() === SyntaxKind.EqualsToken);
 const PERSONAL = /(contact|email|tracking|analytics|marketing|consent)\w*_enabled$/;
 export const UnreadablePrivacySwitchStaysOnRule: Rule = {
   name: "lessons-20261224-unreadable-privacy-switch",
@@ -169,8 +203,12 @@ export const UnreadablePrivacySwitchStaysOnRule: Rule = {
       const setting = call.getArguments()[0];
       if (!Node.isStringLiteral(setting) || !PERSONAL.test(setting.getLiteralValue())) continue;
       const branch = call.getFirstAncestor((a) => Node.isIfStatement(a.getParent()) && Node.isStatement(a));
-      const turnsOff = branch?.getDescendantsOfKind(SyntaxKind.BinaryExpression).some((b) =>
-        b.getOperatorToken().getKind() === SyntaxKind.EqualsToken && b.getRight().getKind() === SyntaxKind.FalseKeyword);
+      const choice = branch?.getParent();
+      const other = Node.isIfStatement(choice) ? (choice.getThenStatement() === branch ? choice.getElseStatement() : choice.getThenStatement()) : undefined;
+      // The variable the readable value goes to is the switch. Without one, any variable set to false here counts.
+      const switches = assignmentsIn(other).map((a) => a.getLeft().getText());
+      const turnsOff = assignmentsIn(branch).some((a) =>
+        a.getRight().getKind() === SyntaxKind.FalseKeyword && (switches.length === 0 || switches.includes(a.getLeft().getText())));
       if (turnsOff) continue;
       findings.push(finding(ctx, call, {
         severity: "high",

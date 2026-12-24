@@ -26,9 +26,9 @@ const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
   ["V13", /duplicate (sentry|report|event|alert)|reported twice|double[- ]report|alert noise|reports? the same/g],
   ["V14", /workflow_dispatch|\bcron\b|(schedule|workflow|ci|pipeline) triggers?|rollout|apply before|migration (order|sequenc)|deploy order|change control|runbook/g],
   ["V15", /\bcurrenc(y|ies)\b|exchange rate|fx rate|presentment|\bminor units?\b|\bcents\b|(full|partial|part) refunds?|refund (amount|total)/g],
-  ["V16", /\bconsent\b|double opt-in|opt(ed)?[- ]?(in|out)\b|per[- ]buyer|shared (by|across|between) (all |every )?buyers?|proof of/g],
+  ["V16", /\bconsent\b|double opt-in|opt(ed)?[- ]?(in|out)\b|per[- ]buyer|shared (by|across|between) (all |every )?buyers?|proof of (\w+ )?(consent|identity|agreement)/g],
   ["V17", /early[- ]return|short[- ]circuit|skips? (the |a )?(check|guard|validation|lookup)|bypasses the (shared|normal) (path|check)|not (checked|applied) on (the |this )?\w+ path|sibling path|only one path/g],
-  ["V18", /(state|env|environment|mock|stub|spy|timer)s? (leaks?|leaked|carr(y|ies|ied) over)|leaks? (between|into|across) (other )?tests?|test order|order-dependent tests?|not (reset|restored) (between|after)|fake (does not|ignores)|mock (hides|ignores)/g],
+  ["V18", /(state|env|environment|mock|stub|spy|timer)s? (leaks?|leaked|carr(y|ies|ied) over)|leaks? (between|into|across) (other )?tests?|test order|order-dependent tests?|not (reset|restored) (between|after)|\b(fake|mock|stub)\b[^.]{0,40}\b(does not|did not|ignor(es|ed)|hides?|hid)\b/g],
 ];
 
 /** Hit count per vector. Exposed so every classification can be audited. */
