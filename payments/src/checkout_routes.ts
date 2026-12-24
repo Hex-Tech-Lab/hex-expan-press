@@ -75,6 +75,26 @@ export function validateRouting(
 // not offered. A product with no route at all has nothing to sell, and checkout refuses it. Routes for providers outside the
 // config are never built, so an unrouted rail row can never take a buyer.
 export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRouting = PAYMENT_ROUTING): ProviderRoute[] {
+  const { routes, dropped } = planRoutes(rails, routing);
+  if (routes.length > 0) {
+    for (const provider of new Set(dropped)) {
+      reportPaymentFault(new Error(`routing: configured provider '${provider}' has no rail for this product and is not offered`), {
+        area: "checkout_routes",
+        level: "warning",
+        tags: { provider, mode: routing.mode, path: "route_dropped" },
+      });
+    }
+  }
+  return routes;
+}
+
+/** The rails the routing can use. The checkout page reads them too, so it never offers a provider the routing leaves out. Reports nothing. */
+export function routedRails<R extends RailRow>(rails: readonly R[], routing: PaymentRouting = PAYMENT_ROUTING): R[] {
+  const { routes } = planRoutes(rails, routing);
+  return rails.filter((rail) => routes.some((route) => route.provider === rail.provider));
+}
+
+function planRoutes(rails: readonly RailRow[], routing: PaymentRouting): { routes: ProviderRoute[]; dropped: string[] } {
   const has = (provider: string) => rails.some((rail) => rail.provider === provider);
   // A configured provider with no rail for this product is dropped from the routes. That silently changes the split (distribute
   // 50/50 becomes 100/0), so each drop is reported at warning level. Drops are collected and reported only when a route remains:
@@ -109,15 +129,5 @@ export function checkoutRoutes(rails: readonly RailRow[], routing: PaymentRoutin
         return [];
     }
   };
-  const routes = build();
-  if (routes.length > 0) {
-    for (const provider of new Set(dropped)) {
-      reportPaymentFault(new Error(`routing: configured provider '${provider}' has no rail for this product and is not offered`), {
-        area: "checkout_routes",
-        level: "warning",
-        tags: { provider, mode: routing.mode, path: "route_dropped" },
-      });
-    }
-  }
-  return routes;
+  return { routes: build(), dropped };
 }

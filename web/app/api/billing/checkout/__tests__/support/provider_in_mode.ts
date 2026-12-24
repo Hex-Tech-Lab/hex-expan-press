@@ -14,3 +14,16 @@ export function providerInMode<S extends { api_key_env?: string }>(name: string,
     secret_env: secretEnv,
   };
 }
+
+/** Test world only: the routing config with every provider's verification passed, as a live sale requires. */
+export function everyProviderVerified<T extends { PAYMENT_ROUTING: { kyc_passed: object } }>(actual: T): T {
+  const passed = new Proxy(actual.PAYMENT_ROUTING.kyc_passed, { get: () => true });
+  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: passed } };
+}
+
+/** Test world only, for the checkout page: as above, and the routing uses every provider these suites give a rail. */
+export function everyProviderRouted<T extends { PAYMENT_ROUTING: { kyc_passed: object; mode: string; distribute: object } }>(actual: T): T {
+  const verified = everyProviderVerified(actual);
+  const weights = ["whop", "paddle", "creem"].map((provider) => ({ provider, weight: 1 }));
+  return { ...verified, PAYMENT_ROUTING: { ...verified.PAYMENT_ROUTING, mode: "distribute", distribute: { weights } } };
+}
