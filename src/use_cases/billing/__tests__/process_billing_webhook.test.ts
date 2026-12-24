@@ -232,9 +232,11 @@ vi.mock("../../../../payments/src/webhook_core.ts", async (importOriginal) => {
     resolveProductByAlias: (alias: string, provider: string) => {
       resolveCalls.push([alias, provider]);
       // One product per checkout_mode, so the mode gate can be exercised: live, sandbox and gated.
-      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string }> = {
+      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string; isHouse?: boolean }> = {
         p1: { productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live" },
         p_sandbox: { productId: "p_sandbox", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox" },
+        p_live_house: { productId: "p_live_house", creatorHandle: "c1", currency: "USD", checkoutMode: "live", isHouse: true },
+        p_sandbox_house: { productId: "p_sandbox_house", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox", isHouse: true },
         p_gated: { productId: "p_gated", creatorHandle: "c1", currency: "USD", checkoutMode: "gated" },
       };
       return Promise.resolve(products[alias] ?? null);
@@ -242,7 +244,8 @@ vi.mock("../../../../payments/src/webhook_core.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../../payments/src/terms.ts", () => ({
+vi.mock("../../../../payments/src/terms.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   effectiveCreatorSplitPct: () => 50,
   effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
 }));
@@ -620,6 +623,20 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, providerName: "fungies", saleId: "sale_fungies_new" })]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith(expect.objectContaining({ provider: "fungies", saleId: "sale_fungies_new" }));
+  });
+
+  it.each([
+    ["p_live_house", true],
+    ["p1", false],
+  ])("a live sale of %s is booked and delivered; a terms row that does not match the owner type is reported: %s", async (productId, reported) => {
+    setnx.mockResolvedValue(1);
+    delivery.deliverSaleForWebhook.mockClear();
+    sentry.captureException.mockClear();
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: `sale_owner_${productId}`, productId })]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    const hits = sentry.captureException.mock.calls.filter((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path === "split_owner_mismatch");
+    expect(hits).toHaveLength(reported ? 1 : 0);
+    if (reported) expect(hits[0]).toEqual([expect.any(Error), expect.objectContaining({ level: "error", tags: expect.objectContaining({ area: "billing.booking", provider: "polar" }) })]);
   });
 
   it("a delivery failure on retry propagates as a non-validation error, so the webhook answers 500 and the provider retries", async () => {
@@ -2046,6 +2063,13 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });
     expect(booked()).toEqual(["sale_mode_ok"]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sandbox sale is not checked against the owner type: test products may carry any terms row", async () => {
+    sentry.captureException.mockClear();
+    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox" });
+    expect(booked()).toEqual(["sale_sbx_house"]);
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it("a sandbox sale on a sandbox product is booked (the mode matches)", async () => {

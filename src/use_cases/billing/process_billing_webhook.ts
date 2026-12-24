@@ -12,7 +12,7 @@ import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, app
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
-import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
+import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
@@ -898,6 +898,15 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           ...(saleEvent.attributionId ? { attribution_id: saleEvent.attributionId } : {}),
           ...(saleEvent.buyerEmailConsent !== undefined ? { buyer_email_consent: saleEvent.buyerEmailConsent } : {}),
         }, fenceToken);
+        // Checkout refuses this before payment. A sale that still arrives (a provider link paid directly) is money already taken, so
+        // it is booked as the terms say and a person is told (ADR 0100, private register).
+        if (liveSplitContradictsOwner(saleEvent.providerMode, creatorPct, cfg.isHouse)) {
+          reportPaymentFault(new Error(`live sale ${saleEvent.saleId} is booked on a creator_terms row that does not match its owner type`), {
+            area: "billing.booking",
+            level: "error",
+            tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
+          });
+        }
         if (saleEvent.saleSnapshot) {
           await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
           // A refund can reach us before its sale. Applied before delivery, so a sale already refunded in full gets no link.

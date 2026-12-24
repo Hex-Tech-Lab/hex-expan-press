@@ -18,6 +18,7 @@
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead, type ConsentChainRow } from "../../web/src/lib/consent-chain.ts";
 import { GLOBAL, saleContactsCaptureOn } from "./settings_registry.ts";
 import { splitMatchesOwner } from "./terms.ts";
+import { isHouse } from "../../web/src/lib/house.ts";
 
 export type ConsentKind = "C1_data_accuracy" | "C2_release_approval" | "C3_revenue_split";
 const CONSENT_KINDS: ConsentKind[] = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
@@ -162,7 +163,7 @@ export const assertLaunchConsents = async (
     `${base}/rest/v1/creators?id=eq.${encodeURIComponent(ownerId!)}&select=is_house`,
     "creator",
   );
-  if (creatorRows?.[0]?.is_house === true) {
+  if (isHouse(creatorRows?.[0]?.is_house)) {
     const pinRows = await getJson<Array<{ sha256?: string | null }>>(
       `${base}/rest/v1/house_release_pins?product_id=eq.${encodeURIComponent(dbProductId)}&select=sha256`,
       "house pin",

@@ -112,6 +112,11 @@ export function splitMatchesOwner(pct: number, isHouse: boolean): boolean {
   return isHouse ? pct === 0 : pct > 0;
 }
 
+/** The same rule for a sale or a product in a known mode. Only live ones are held to it: test products may carry any terms row. */
+export function liveSplitContradictsOwner(mode: string | null | undefined, pct: number, isHouse: boolean): boolean {
+  return mode === "live" && !splitMatchesOwner(pct, isHouse);
+}
+
 /**
  * DB-backed split resolution (Sprint 15 heritage eradication — replaces the
  * terms.json file read in the webhook money path; creator_terms is the SSOT,

@@ -57,7 +57,8 @@ vi.mock("../../../../../../payments/src/webhook_core.ts", async (importOriginal)
       : Promise.resolve(null),
 }));
 
-vi.mock("../../../../../../payments/src/terms.ts", () => ({
+vi.mock("../../../../../../payments/src/terms.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   effectiveCreatorSplitPct: () => 50,
   effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
 }));

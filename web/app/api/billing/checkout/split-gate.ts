@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { NextResponse } from "next/server";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
-import { effectiveCreatorSplitPctAsync, splitMatchesOwner } from "../../../../../payments/src/terms";
+import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../../../payments/src/terms";
 import { buyerReadSignal } from "../../../../src/lib/buyer-read";
 import { creatorHandleOf, isHouseProduct, retryAfterUnavailable, transientLookupUnavailable, type ProductRow } from "./checkout-helpers";
 
@@ -35,7 +35,7 @@ export async function refuseUnresolvedSplit(product: ProductRow, productRef: str
     return transientLookupUnavailable();
   }
   if (split === null) return refuse("split_unresolved", `product '${productRef}' has no creator split in force (creator_terms), so its sale could not be booked`);
-  if (product.checkout_mode === "live" && !splitMatchesOwner(split, isHouseProduct(product))) {
+  if (liveSplitContradictsOwner(product.checkout_mode, split, isHouseProduct(product))) {
     return refuse("split_owner_mismatch", `the creator split in force for live product '${productRef}' does not match its owner type (creator_terms, creators.is_house)`);
   }
   return null;

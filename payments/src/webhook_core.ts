@@ -1,3 +1,4 @@
+import { isHouse } from "../../web/src/lib/house.ts";
 import { randomUUID } from "node:crypto";
 import { bounded } from "./webhook_budget.ts";
 import {
@@ -68,6 +69,8 @@ export interface ResolvedProduct {
   productId: string;
   /** Creator handle (creators.handle) — the ledger's creator_id namespace. */
   creatorHandle: string;
+  /** creators.is_house: the owner type its creator_terms row must match. */
+  isHouse: boolean;
   currency: string;
   /** products.checkout_mode ('live' | 'sandbox' | 'gated' | 'paddle' | null). Only 'live' and 'sandbox' can match a sale's mode. */
   checkoutMode: string | null;
@@ -102,7 +105,7 @@ export async function resolveProductByAlias(alias: string, providerName: string,
   const filter = resolveProductByProviderId(alias, providerName, isUuid);
   const primary = await bounded(supabase
     .from("products")
-    .select("store_product_id, currency, provider, checkout_mode, creators(handle)")
+    .select("store_product_id, currency, provider, checkout_mode, creators(handle, is_house)")
     .or(filter)
     .eq("provider", providerName), signal)
     .maybeSingle();
@@ -116,7 +119,7 @@ export async function resolveProductByAlias(alias: string, providerName: string,
     // for the sender. The inner join keeps only products with that rail.
     const viaRail = await bounded(supabase
       .from("products")
-      .select("store_product_id, currency, provider, checkout_mode, creators(handle), product_rails!inner(provider, active)")
+      .select("store_product_id, currency, provider, checkout_mode, creators(handle, is_house), product_rails!inner(provider, active)")
       .or(filter)
       .eq("product_rails.provider", providerName)
       .eq("product_rails.active", true), signal)
@@ -133,7 +136,7 @@ export async function resolveProductByAlias(alias: string, providerName: string,
     currency: string;
     provider: string | null;
     checkout_mode: string | null;
-    creators?: { handle?: string } | null;
+    creators?: { handle?: string; is_house?: boolean | null } | null;
   };
   // F-18: the product must belong to the provider that sent the sale. Another provider's product row is no match, so
   // the caller answers its terminal "unknown product" (422). Checked before the retryable branch below: a foreign row
@@ -146,7 +149,7 @@ export async function resolveProductByAlias(alias: string, providerName: string,
     // 503: the handler audits it and sends Retry-After, so each attempt leaves a row and the provider retries.
     throw new WebhookValidationError(`product '${alias}' exists but cannot sell yet (provider ${providerName} not enabled, or product incomplete)`, 503);
   }
-  return { productId: row.store_product_id, creatorHandle: row.creators.handle, currency: row.currency, checkoutMode: row.checkout_mode };
+  return { productId: row.store_product_id, creatorHandle: row.creators.handle, isHouse: isHouse(row.creators.is_house), currency: row.currency, checkoutMode: row.checkout_mode };
 }
 
 // Webhook idempotency lock: findSale/appendSale (and the refund equivalent) are a plain
