@@ -42,7 +42,7 @@ function client() {
 }
 
 beforeEach(() => {
-  row = { id: ID, release_path: "release/x.pdf", release_sha256: "a".repeat(64), checkout_mode: "gated" };
+  row = { id: ID, creator_id: "creator-1", release_path: "release/x.pdf", release_sha256: "a".repeat(64), checkout_mode: "gated" };
   updates = [];
   duringChecks = () => {};
   updateError = null;
@@ -88,7 +88,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, release_sha256: "a".repeat(64), release_path: "release/x.pdf", checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: "a".repeat(64), release_path: "release/x.pdf", checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -143,7 +143,7 @@ describe("launchProduct", () => {
     expect(row?.checkout_mode).toBe("live");
   });
 
-  it.each(["release_sha256", "release_path", "checkout_mode"])("launches nothing when %s changes during the checks", async (column) => {
+  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id"])("launches nothing when %s changes during the checks", async (column) => {
     duringChecks = () => (row![column] = "changed");
     await expect(launchProduct(APPLY)).rejects.toThrow("changed during the checks");
     expect(row?.checkout_mode).not.toBe("live");

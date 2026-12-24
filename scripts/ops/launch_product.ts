@@ -48,13 +48,14 @@ export function databaseRef(url: string | undefined): string | null {
 
 type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 interface Product {
+  creator_id: string;
   release_path: string | null;
   release_sha256: string | null;
   checkout_mode: string | null;
 }
 
 async function readProduct(sb: Admin, id: string): Promise<Product> {
-  const { data, error } = await sb.from("products").select("release_path, release_sha256, checkout_mode").eq("id", id).maybeSingle();
+  const { data, error } = await sb.from("products").select("creator_id, release_path, release_sha256, checkout_mode").eq("id", id).maybeSingle();
   if (error) throw new Error(`product lookup failed: ${error.message}`);
   if (!data) throw new Error("product not found");
   return data as Product;
@@ -78,7 +79,8 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("SUPABASE_SECRET_KEY is not set");
 
-  // Read before the checks. The update below names this release, so a release changed in between is not launched unchecked.
+  // Read before the checks. The update below names this release and creator (consents and terms are
+  // the creator's), so a change in between is not launched unchecked.
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
   await assertServedFromR2(sb, product.release_path);
@@ -89,6 +91,7 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
     .from("products")
     .update({ checkout_mode: "live" })
     .eq("id", args.productId)
+    .eq("creator_id", product.creator_id)
     .eq("release_sha256", product.release_sha256 as string)
     .eq("release_path", product.release_path as string);
   const mode = product.checkout_mode;
