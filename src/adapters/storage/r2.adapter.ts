@@ -479,7 +479,7 @@ export class R2StorageAdapter implements StoragePort {
   async createSignedDownloadUrl(
     path: string,
     expiresInSeconds: number,
-    now: Date = new Date(),
+    signal?: AbortSignal,
   ): Promise<string | null> {
     try {
       const stat = await statR2Object({
@@ -491,6 +491,7 @@ export class R2StorageAdapter implements StoragePort {
         region: this.region,
         fetchImpl: this.fetchImpl,
       });
+      if (signal?.aborted) return null;
       if (!stat.exists) {
         reportPaymentFault(new Error("R2 has no copy of the file; serving the Supabase copy"), r2Skipped("r2_copy_missing", path));
         return null;
@@ -499,6 +500,7 @@ export class R2StorageAdapter implements StoragePort {
       // Read the source only after the HEAD completes. A listing started before the HEAD could match a marker that was
       // written from an older source, and sign a stale copy. Read afterwards, a source change always shows as a mismatch.
       const sourceEtag = await this.resolveSourceEtag(path);
+      if (signal?.aborted) return null;
       if (!sourceEtag || !stat.sourceEtag || stat.sourceEtag !== sourceEtag) {
         if (!sourceEtag) {
           reportPaymentFault(new Error("source ETag unknown; serving the Supabase copy"), r2Skipped("source_etag_unknown", path));
@@ -518,9 +520,10 @@ export class R2StorageAdapter implements StoragePort {
         secretAccessKey: this.secretAccessKey,
         region: this.region,
         expiresInSeconds,
-        date: now,
+        date: new Date(),
       });
     } catch (err) {
+      if (signal?.aborted) return null;
       const message = err instanceof Error ? err.message : String(err);
       reportPaymentFault(new Error(`Checking or signing the R2 copy failed: ${message}; serving the Supabase copy`, { cause: err }), r2Skipped("r2_unavailable", path));
       return null;
@@ -576,7 +579,7 @@ export async function resolveSupabaseSourceEtag(
   try {
     const listing = sbAdmin.storage.from(bucket).list(directory, { search: name, limit: 100 }, { signal: controller.signal });
     const { data, error } = await Promise.race([listing, timeout]);
-    if (error) throw new Error(`source listing failed: ${error.message ?? "unknown error"}`, { cause: error });
+    if (error) throw new Error(`source listing failed: ${error.message || "unknown error"}`, { cause: error });
     const item = data?.find((entry) => entry.name === name);
     const eTag = item?.metadata?.eTag;
     return typeof eTag === "string" ? eTag : null;
@@ -621,16 +624,18 @@ export class CompositeStorageAdapter implements StoragePort {
 
   async createSignedDownloadUrl(path: string, expiresInSeconds: number): Promise<string | null> {
     // The buyer waits at most payments.buyer_db_read_timeout_ms for both. Half goes to the primary, so a hung R2 still leaves the
-    // fallback its turn. A primary that answers later is ignored: signing changes nothing.
+    // fallback its turn. A primary that answers later is ignored and told to stay quiet: signing changes nothing.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limitMs = GLOBAL.payments.buyer_db_read_timeout_ms / 2;
+    const tooLate = new AbortController();
     const limit = new Promise<"timeout">((resolve) => {
       timer = setTimeout(() => resolve("timeout"), limitMs);
     });
-    const outcome = await Promise.race([this.primary.createSignedDownloadUrl(path, expiresInSeconds), limit]).finally(() => clearTimeout(timer));
+    const outcome = await Promise.race([this.primary.createSignedDownloadUrl(path, expiresInSeconds, tooLate.signal), limit]).finally(() => clearTimeout(timer));
     if (outcome && outcome !== "timeout") return outcome;
     // A primary that answers null has reported its own reason.
     if (outcome === "timeout") {
+      tooLate.abort();
       reportPaymentFault(new Error(`R2 did not answer within ${limitMs} ms; serving the Supabase copy`), r2Skipped("r2_timeout", path));
     }
     return this.fallback.createSignedDownloadUrl(path, expiresInSeconds);
