@@ -20,6 +20,9 @@ export const ESIGN_CONFIG = {
   api_read_timeout_ms: 30_000,
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
+  // Oldest (or most future) Firma webhook signature timestamp accepted, in seconds. Firma documents 5 minutes and signs every
+  // retry again with a fresh timestamp, so an honest retry is never too old.
+  webhook_signature_tolerance_seconds: 300,
   // How long (ms) an e-sign provider that had a provider-wide outage stays out of rotation for every creator. The e-sign router
   // passes it to MatrixRouter.markProviderDown; payment routing has its own window (PAYMENT_ROUTING.breaker_down_ms).
   breaker_down_ms: 15 * 60 * 1000,
