@@ -117,7 +117,7 @@ function evidenceFetchMock(): Mock {
     if (method === "GET" && url.includes("/object/sign/")) {
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(AGREEMENT_PDF_BYTES.slice().buffer) });
     }
-    if (method === "PUT" && url.includes("/storage/v1/object/consents/")) {
+    if (method === "POST" && url.includes("/storage/v1/object/consents/")) {
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });
     }
     if (method === "GET" && url.includes("/storage/v1/object/consents/")) {
@@ -254,16 +254,16 @@ describe("esign webhook (Firma HMAC contract)", () => {
     expect(resourceUrl).toBe("https://api.firma.test/functions/v1/signing-request-api/signing-requests/env_123");
     const [signedUrl] = fetchMock.mock.calls[1] as unknown as [string];
     expect(signedUrl).toContain("/object/sign/");
-    const [putUrl, putInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
-    expect(putUrl).toBe(`https://unit.test.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
-    expect(putInit.method).toBe("PUT");
-    expect(putInit.headers).toMatchObject({
+    const [uploadUrl, uploadInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(uploadUrl).toBe(`https://unit.test.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);
+    expect(uploadInit.method).toBe("POST");
+    expect(uploadInit.headers).toMatchObject({
       "Content-Type": "application/pdf",
-      "x-upsert": "true",
       apikey: "unit-test-key",
       Authorization: "Bearer unit-test-key",
     });
-    const uploadedBytes = new Uint8Array(putInit.body as Uint8Array);
+    expect(uploadInit.headers).not.toHaveProperty("x-upsert");
+    const uploadedBytes = new Uint8Array(uploadInit.body as Uint8Array);
     expect(uploadedBytes).toEqual(AGREEMENT_PDF_BYTES);
     const [verifyUrl] = fetchMock.mock.calls[3] as unknown as [string];
     expect(verifyUrl).toBe(`https://unit.test.supabase.co/storage/v1/object/consents/${USER_UUID}/env_123.pdf`);

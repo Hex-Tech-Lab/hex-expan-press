@@ -77,11 +77,11 @@ export interface EsignEvidencePort {
    */
   fetchCompletedDocument(envelopeId: string): Promise<Uint8Array>;
   /**
-   * Uploads the evidence bytes to durable storage at `objectPath` and
-   * verifies the write with a read-back GET. Must throw unless the object
-   * round-trips; upsert semantics keep re-uploads idempotent for replays.
+   * Stores the evidence at `objectPath`, reads it back and returns the stored
+   * bytes. A stored file is never replaced: when one is already there, its
+   * bytes are returned, and the fingerprint must be taken from them.
    */
-  uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<void>;
+  uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<Uint8Array>;
   /**
    * What the provider's own record says: "finished" (everybody signed), "closed" (declined, cancelled or expired), or "open". Throws when
    * the provider cannot be asked.

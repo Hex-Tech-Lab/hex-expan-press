@@ -717,36 +717,36 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
     vi.unstubAllGlobals();
   });
 
-  it("PUTs the raw PDF bytes with service-role headers and verifies with a read-back GET", async () => {
+  it("POSTs the raw PDF bytes with service-role headers and verifies with a read-back GET", async () => {
     vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
     const fetchMock = vi.fn((input: unknown, init?: { method?: string }) =>
-      init?.method === "PUT"
+      init?.method === "POST"
         ? Promise.resolve(jsonResponse(200, {}))
         : Promise.resolve(bytesResponse(200, EVIDENCE_BYTES)),
     );
     vi.stubGlobal("fetch", fetchMock);
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
 
-    await expect(adapter.uploadConsentEvidence("user_9/env_f125.pdf", EVIDENCE_BYTES)).resolves.toBeUndefined();
+    await expect(adapter.uploadConsentEvidence("user_9/env_f125.pdf", EVIDENCE_BYTES)).resolves.toEqual(EVIDENCE_BYTES);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [putUrl, putInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(putUrl).toBe(`${SUPABASE_URL}/storage/v1/object/consents/user_9/env_f125.pdf`);
-    expect(putInit.method).toBe("PUT");
-    expect(putInit.headers).toMatchObject({
+    const [postUrl, postInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(postUrl).toBe(`${SUPABASE_URL}/storage/v1/object/consents/user_9/env_f125.pdf`);
+    expect(postInit.method).toBe("POST");
+    expect(postInit.headers).toMatchObject({
       apikey: SUPABASE_KEY,
       Authorization: `Bearer ${SUPABASE_KEY}`,
       "Content-Type": "application/pdf",
-      "x-upsert": "true",
     });
-    const uploadedBytes = new Uint8Array(putInit.body as Uint8Array);
+    expect(postInit.headers).not.toHaveProperty("x-upsert");
+    const uploadedBytes = new Uint8Array(postInit.body as Uint8Array);
     expect(uploadedBytes).toEqual(EVIDENCE_BYTES);
     const [verifyUrl] = fetchMock.mock.calls[1] as unknown as [string];
     expect(verifyUrl).toBe(`${SUPABASE_URL}/storage/v1/object/consents/user_9/env_f125.pdf`);
   });
 
-  it("throws on a failed PUT and never runs the verification GET", async () => {
+  it("throws on a failed upload and never runs the verification GET", async () => {
     vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
     const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(500, { error: "storage down" })));
@@ -756,14 +756,14 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
     await expect(adapter.uploadConsentEvidence("user_9/env_f125.pdf", EVIDENCE_BYTES)).rejects.toThrow(
       /Consent evidence upload failed \(500\)/,
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1); // PUT only
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the upload only
   });
 
   it("throws when the read-back verification GET is not 200", async () => {
     vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
     const fetchMock = vi.fn((input: unknown, init?: { method?: string }) =>
-      init?.method === "PUT"
+      init?.method === "POST"
         ? Promise.resolve(jsonResponse(200, {}))
         : Promise.resolve(jsonResponse(404, { error: "not found" })),
     );
@@ -779,7 +779,7 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
     vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
     const fetchMock = vi.fn((input: unknown, init?: { method?: string }) =>
-      init?.method === "PUT"
+      init?.method === "POST"
         ? Promise.resolve(jsonResponse(200, {}))
         : Promise.resolve(bytesResponse(200, new Uint8Array(0))),
     );
@@ -802,6 +802,28 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
       /SUPABASE_URL\/SUPABASE_SECRET_KEY are not configured/,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe("when the path already holds a file", () => {
+    const FIRST = new TextEncoder().encode("%PDF-1.7 first version");
+    const TAKEN = { statusCode: "409", error: "Duplicate", message: "The resource already exists" };
+    const upload = (refusal: Response, stored: Uint8Array) => {
+      vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
+      vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { method?: string }) => (init?.method === "POST" ? refusal : bytesResponse(200, stored))));
+      return new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload).uploadConsentEvidence("user_9/env_f125.pdf", EVIDENCE_BYTES);
+    };
+    it.each([["400 with statusCode 409", 400, TAKEN], ["a plain 409", 409, {}]])("keeps the first file and returns it (%s)", async (_name, status, body) => {
+      await expect(upload(jsonResponse(status, body), FIRST)).resolves.toEqual(FIRST);
+      await expect(upload(jsonResponse(status, body), EVIDENCE_BYTES)).resolves.toEqual(EVIDENCE_BYTES);
+    });
+    it("refuses a stored file that is not a PDF", async () => {
+      await expect(upload(jsonResponse(400, TAKEN), new Uint8Array(0))).rejects.toThrow(/verification mismatch/);
+    });
+    it.each([["another refusal", jsonResponse(400, { statusCode: "415" })], ["an unreadable refusal", new Response("<html>", { status: 400 })]])("does not take %s for a stored file", async (_name, refusal) => {
+      await expect(upload(refusal, FIRST)).rejects.toThrow(/upload failed \(400\)/);
+    });
   });
 });
 

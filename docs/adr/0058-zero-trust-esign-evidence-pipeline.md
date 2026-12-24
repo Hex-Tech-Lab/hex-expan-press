@@ -27,6 +27,8 @@ The e-sign evidence chain (`fetchCompletedDocument` → sha256 attestation check
 
 **Amendment 2 (2026-12-25).** Firma waits 5 seconds for an answer, tries 3 times in about 65 minutes and has no replay (docs.firma.dev/guides/webhooks). The evidence work of points 1 to 7 therefore moved out of the webhook, unchanged, into a job (`src/use_cases/complete_esign_envelope.ts`). The webhook verifies the sender, queues the job in Upstash QStash and answers 200 OK only after QStash accepted it; otherwise 5xx, and Firma delivers again. A final refusal in the job is quarantined and answered with 489, which ends the job and keeps it in QStash's list of failed messages. A daily check asks Firma about recorded envelopes without a consent and queues the job of each finished one; address and user agent are then unknown and stored as empty. The job may run twice: the unique (kind, external_ref) decides.
 
+**Amendment 3 (2026-12-25), replaces the upsert upload.** The evidence job can run twice, also at the same time. With an upsert, a second run could replace the PDF whose fingerprint is already in the consent, if Firma ever served other bytes. The upload now creates only: the first file wins and is never replaced, a later run reads the stored file, and the fingerprint is always that of the stored file. A second version is reported. Storage refuses an upload to a taken path with HTTP 400 and `statusCode: "409"` (supabase.com/docs/guides/storage/uploads/standard-uploads). Not yet seen against the real Storage.
+
 ## Consequences / Tradeoffs
 
 - **Easier:** the SSRF surface is no longer dependent on DNS behavior at request time; tests can prove the dial target with a NXDOMAIN-proof hostname (`.invalid`) — success itself is the proof that no second resolution occurred.

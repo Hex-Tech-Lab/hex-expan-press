@@ -10,7 +10,7 @@ const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const firma = vi.hoisted(() => ({
   parseResult: null as unknown,
   fetchCompletedDocument: vi.fn(async (_envelopeId: string) => new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])),
-  uploadConsentEvidence: vi.fn(async (_path: string, _bytes: Uint8Array) => undefined),
+  uploadConsentEvidence: vi.fn(async (_path: string, bytes: Uint8Array) => bytes),
 }));
 
 // A permissive registry override: it would accept anything, including a slash-containing segment.
