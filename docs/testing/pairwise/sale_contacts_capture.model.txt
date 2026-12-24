@@ -8,4 +8,8 @@ email: same, changed, missing
 contact_age: inside, exact, past
 latest_purchase: none, inside, exact, past
 adjustment_hold: none, inside, exact, past
+adjustment_record: none, orders, refund_mark, webhook_reject
 launch_contacts: ok, missing, unreadable
+
+# A record exists exactly when there is an adjustment.
+IF [adjustment_hold] = "none" THEN [adjustment_record] = "none" ELSE [adjustment_record] <> "none";
