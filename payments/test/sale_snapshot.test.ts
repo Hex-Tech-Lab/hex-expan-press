@@ -48,7 +48,7 @@ vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
   return { ...actual, reportPaymentFault: vi.fn(actual.reportPaymentFault) };
 });
 
-import { buildSaleSnapshotRow, currencyMinorUnits, decimalPlaces, recordSaleSnapshot, saleSnapshotRecorded, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, currencyMinorUnits, decimalPlaces, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment, type SaleSnapshotInput } from "../src/sale_snapshot.ts";
 import { NUMERIC_12_2_MAX, NUMERIC_14_4_MAX, NUMERIC_15_3_MAX } from "../src/provider.ts";
 import { reportPaymentFault } from "../src/fault_reporter.ts";
 
@@ -561,5 +561,47 @@ describe("payments/src/sale_snapshot minor units and signs (decision 13 Dec 2026
       expect(sql).toContain(`(${column} is null or ${column} >= 0)`);
     }
     expect(sql.trim().endsWith("notify pgrst, 'reload schema';")).toBe(true);
+  });
+});
+
+// Ultrareview finding 2 (PR 206): the webhook stores unusable presentment figures as not recorded instead of refusing the sale. That
+// is safe only if unusablePresentment agrees with the row check on every presentment case, and the stripped snapshot always passes.
+describe("unusablePresentment and withoutPresentment", () => {
+  const cases: Array<[string, Record<string, string | number | null>, ReturnType<typeof unusablePresentment>]> = [
+    ["EGP as sent", {}, null],
+    ["lowercase code", { presentment_currency: "egp" }, "presentment_currency_not_iso"],
+    ["made-up code", { presentment_currency: "ZZZ" }, "presentment_currency_not_iso"],
+    ["JPY with decimals", { presentment_currency: "JPY", presentment_subtotal: 1500, presentment_tax: 0, presentment_total: 1500.5 }, "presentment_amount_precision"],
+    ["JPY whole", { presentment_currency: "JPY", presentment_subtotal: 1500, presentment_tax: 0, presentment_total: 1500 }, null],
+    ["KWD three decimals", { presentment_currency: "KWD", presentment_subtotal: 3.1, presentment_tax: 0.004, presentment_total: 3.104 }, null],
+    // CLF has four minor digits where the runtime lists it, and is not a listed currency in some runtimes: refused either way.
+    ["CLF past the column scale", { presentment_currency: "CLF", presentment_total: 0.2501 }, currencyMinorUnits("CLF") === undefined ? "presentment_currency_not_iso" : "presentment_amount_precision"],
+    ["no currency, amount past the column scale", { presentment_currency: null, presentment_total: 1.2345 }, "presentment_amount_precision"],
+    ["no presentment at all", { presentment_currency: null, presentment_subtotal: null, presentment_tax: null, presentment_total: null }, null],
+    // cubic P1 and P2, PR 216: every presentment rule of the row check, not only the currency and the decimals.
+    ["a currency that is not a string", { presentment_currency: 818 }, "presentment_currency_not_iso"],
+    ["a finite amount past the column", { presentment_total: 1e307 }, "presentment_amount_out_of_range"],
+    ["a negative amount", { presentment_tax: -1 }, "presentment_amount_out_of_range"],
+    ["an amount that is not a number", { presentment_subtotal: "495.81" }, "presentment_amount_out_of_range"],
+    ["a rate below the column floor", { fx_rate_presentment_per_usd: 0.00001 }, "presentment_fx_rate_out_of_range"],
+    ["a rate past the column", { fx_rate_presentment_per_usd: 1e11 }, "presentment_fx_rate_out_of_range"],
+  ];
+
+  it.each(cases)("%s: agrees with the row check", (_name, over, expected) => {
+    const snap = { ...FULL_WHOP_SNAPSHOT, ...over } as SaleSnapshotInput;
+    expect(unusablePresentment(snap)).toBe(expected);
+    const build = () => buildSaleSnapshotRow("whop", "pay_x", snap);
+    if (expected === null) expect(build).not.toThrow();
+    else expect(build).toThrow(/presentment/);
+  });
+
+  it.each(cases.filter(([, , e]) => e !== null))("%s: the stripped snapshot passes and keeps the USD figures", (_name, over) => {
+    const snap = { ...FULL_WHOP_SNAPSHOT, ...over } as SaleSnapshotInput;
+    const stripped = withoutPresentment(snap, "presentment currency not iso");
+    const row = buildSaleSnapshotRow("whop", "pay_x", stripped);
+    expect(row).toMatchObject({ presentment_currency: null, presentment_total: null, fx_rate_presentment_per_usd: null, fx_rate_source: "not recorded: presentment currency not iso" });
+    expect(row.quote_id).toBeNull();
+    expect(row.total_usd).toBe(FULL_WHOP_SNAPSHOT.total_usd);
+    expect(row.subtotal_usd).toBe(FULL_WHOP_SNAPSHOT.subtotal_usd);
   });
 });

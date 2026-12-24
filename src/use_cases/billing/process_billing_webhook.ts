@@ -9,7 +9,7 @@
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
-import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment, type UnusablePresentment } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
@@ -239,6 +239,29 @@ export interface ProcessWebhookRequest {
   body: string;
   /** Absolute epoch-ms answer deadline (payments.webhook_total_budget_ms). Delivery and the buyer lookup take only what is left. */
   deadlineAt?: number;
+}
+
+/**
+ * A paid sale books and delivers on its USD figures. The buyer-currency (presentment) figures are a record only, so when the
+ * snapshot table would refuse them (unusablePresentment names each rule), they are stored as not recorded, instead of refusing the
+ * whole sale with no order and no link (ultrareview finding 2, PR 206). Any other snapshot fault, a USD one included, still refuses
+ * the sale before any write. Pure: the caller reports the dropped figures once, when the sale is first booked.
+ */
+function withRecordablePresentment(sale: SaleCompletedEvent): { sale: SaleCompletedEvent; presentmentDropped: UnusablePresentment | null } {
+  if (!sale.saleSnapshot) return { sale, presentmentDropped: null };
+  const reason = unusablePresentment(sale.saleSnapshot);
+  if (reason === null) return { sale, presentmentDropped: null };
+  return { sale: { ...sale, saleSnapshot: withoutPresentment(sale.saleSnapshot, reason.replace(/_/g, " ")) }, presentmentDropped: reason };
+}
+
+/** Reports presentment figures stored as not recorded. Called on the first booking only, so a provider retry adds no event (cubic P2, PR 216). */
+function reportPresentmentDropped(sale: SaleCompletedEvent, reason: UnusablePresentment): void {
+  console.warn(`[billing-webhook] sale ${sale.saleId} from ${sale.providerName}: presentment figures not recorded (${reason})`);
+  reportPaymentFault(new Error("sale snapshot presentment not recorded"), {
+    area: "billing.snapshot",
+    level: "warning",
+    tags: { path: reason, provider: sale.providerName },
+  });
 }
 
 export async function processBillingWebhookUseCase(
@@ -724,7 +747,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
 
   // 5. Sale completed
   if (event.eventType === "sale_completed") {
-    const saleEvent = event as SaleCompletedEvent;
+    const { sale: saleEvent, presentmentDropped } = withRecordablePresentment(event as SaleCompletedEvent);
     const saleLockPrefix = requireLockPrefix(GLOBAL.payments.webhook_lock_sale_prefix, "webhook_lock_sale_prefix");
     // Every Supabase read on the sale path takes this signal, so a hung read is cut at the request budget. The sale write does not.
     const readSignal = requestSignal(deadlineAt);
@@ -892,6 +915,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
           });
         }
+        // First booking of this sale: report presentment figures stored as not recorded here, once, not on each retry.
+        if (presentmentDropped !== null) reportPresentmentDropped(saleEvent, presentmentDropped);
         // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,
