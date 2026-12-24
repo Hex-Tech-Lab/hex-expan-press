@@ -204,6 +204,8 @@ describe("a refund that comes in parts, or before its sale", () => {
     ["a third notice that agrees with the smaller one does not settle it", PAID, [euros(4.7, 5.1), euros(4.75, 5.1), euros(4.7, 5.2)], "amount_unverified"],
     ["a clearer notice settles two that differ", PAID, [part("rf_1", 3), part("rf_1", 2), euros(4.75, 5)], "partial_refund"],
     ["equal euros with other dollars on a sale with no recorded currency", UNRECORDED, [euros(9.4, 10.26), euros(9.4, 10.2)], "amount_unverified"],
+    ["equal numbers in dollars and in pounds", UNRECORDED, [part("rf_1", 10.26), { ...part("rf_1", 0), refunded: { amount: 10.26, currency: "gbp" } }], "amount_unverified"],
+    ["equal euros settled in dollars and in pounds", UNRECORDED, [euros(9.4, 10.26), { ...part("rf_1", 0), refunded: { amount: 10.26, currency: "gbp", original: { amount: 9.4, currency: "eur" } } }], "amount_unverified"],
   ] as const)("%s, whatever order the rows come in", async (_name, sale, notices, result) => {
     for (const order of [[...notices], [...notices].reverse()]) {
       const db = tables([link()], { payment_sale_snapshots: [sale], audit_log: order.map(row) });
@@ -239,6 +241,18 @@ describe("a refund that comes in parts, or before its sale", () => {
     await revokeDownloadLinks(part("rf_1", 20));
     db.orders.push({ provider: "paddle", sale_id: "pay_1" });
     expect(await revokeDownloadLinks({ ...part("rf_2", 20), providerName: "paddle" })).toBe("ambiguous_sale");
+  });
+
+  it("a sale already marked keeps every link and is reported once another provider has sold under the same id", async () => {
+    const links = [link()];
+    const db = tables(links, { payment_sale_snapshots: [DOLLARS] });
+    fakeDb(db);
+    expect(await revokeDownloadLinks(part("rf_1", 20))).toBe("revoked");
+    db.orders.push({ provider: "paddle", sale_id: "pay_1" });
+    links.push(link({ id: 2 }));
+    expect(await revokeDownloadLinks(part("rf_1", 20))).toBe("ambiguous_sale");
+    expect(active(links[1])).toBe(true);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
   });
 
   it("the same money at another dollar rate is not a disagreement", async () => {

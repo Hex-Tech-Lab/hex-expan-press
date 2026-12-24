@@ -82,24 +82,24 @@ function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(resul
   return result;
 }
 
-/** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written. */
+/** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written, now or earlier. */
 async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
   const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
-  if (await saleIsRefunded(sb, notice.saleId, signal, notice.providerName)) {
-    // A mark is final. A later notice that does not show a full refund is reported, because a person may have to send the file.
-    if (!full) {
-      reportPaymentFault(new Error(`download link stays ended, but a later notice does not show a full refund (sale ${notice.saleId})`), {
-        area: "delivery.link_revocation",
-        level: "warning",
-        tags: { path: "refund_mark_contradicted", provider: notice.providerName },
-      });
-    }
-    return "marked";
-  }
-  if (full === null) return reportUndecided("amount_unverified", notice);
-  if (!full) return "partial_refund";
+  const alreadyMarked = await saleIsRefunded(sb, notice.saleId, signal, notice.providerName);
+  if (!alreadyMarked && full === null) return reportUndecided("amount_unverified", notice);
+  if (!alreadyMarked && !full) return "partial_refund";
+  // Asked for a marked sale too: "marked" ends every link of this sale id, and another provider may have sold under it since.
   if (await soldByAnotherProvider(sb, notice, signal)) return reportUndecided("ambiguous_sale", notice);
-  await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  if (!alreadyMarked) {
+    await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  } else if (!full) {
+    // A mark is final. A later notice that does not show a full refund is reported, because a person may have to send the file.
+    reportPaymentFault(new Error(`download link stays ended, but a later notice does not show a full refund (sale ${notice.saleId})`), {
+      area: "delivery.link_revocation",
+      level: "warning",
+      tags: { path: "refund_mark_contradicted", provider: notice.providerName },
+    });
+  }
   return "marked";
 }
 

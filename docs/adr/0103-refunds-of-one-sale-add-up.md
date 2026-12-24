@@ -15,11 +15,12 @@ refund can look smaller than the sale.
 
 1. Every settled refund with an id is recorded in `audit_log` (event `SALE_REFUND_PART`), before the sale total is read, also when
    its amount cannot be used. A later notice of the same refund with another amount is kept beside the first; the refund counts once,
-   by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller, and with equal
-   originals the one with the smaller dollars). Two equally clear
-   notices that differ can prove a full refund with the smaller amount, but never a partial one: the result stays open (rule 4).
+   by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller, with equal
+   originals the one with the smaller settled amount, and with equal numbers the one not in dollars, so the order in which rows
+   are read never matters). Two equally clear notices that name different money, or were settled in different currencies, can prove a full refund with the smaller amount, but never a partial one: the result stays open (rule 4).
    A sale once marked as refunded in full stays marked, also when a later notice names less or no usable
    amount. That is reported, and the founder sends the file by hand if the refund was not full after all.
+   A sale id that two providers share ends no link, also when the sale is already marked: it is reported and a person decides.
 2. The refunds of a sale are judged together. Each counts in the buyer's own currency when the provider names it
    (`original_amount` at Whop), else in US dollars, and is compared with the sale total in that same currency. Two currencies are
    never added together, because there is no common rate; one currency must cover its own total.

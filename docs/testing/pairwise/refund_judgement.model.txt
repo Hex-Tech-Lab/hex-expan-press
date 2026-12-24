@@ -11,6 +11,10 @@ dollars: below, equal
 euros: below, equal
 # A second, equally clear notice of the same refund.
 second_notice: none, same, larger
+# What that second notice settled: the same as the first, fewer dollars, or the same number in pounds.
+second_settled: same, less, pounds
 
 # Euros exist only when the refund names them.
 IF [original] <> "eur" THEN [euros] = "below";
+# A second settled amount of its own exists only when there is a second notice and it also names an original.
+IF [second_notice] = "none" OR [original] = "none" THEN [second_settled] = "same";
