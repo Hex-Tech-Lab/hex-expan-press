@@ -1,0 +1,37 @@
+src/domain/esign/__tests__/legal_name.test.ts
+  s_39358bebae2990::t_d58ecb7a8410a2 1-10
+src/domain/esign/legal_name.ts
+  s_39358bebae2990::t_82500e486c1784 1-5
+src/domain/esign/signer_name_unavailable.ts
+  s_39358bebae2990::t_8f65033567fc29 3
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_39358bebae2990::t_3de248e52a68b3 118,165,172,192-193
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_b69c5dd5ec15ee 4,21-23,25,38,45,61,64,66,77
+web/app/creator/consents/actions.ts
+  s_39358bebae2990::t_087e2b720331c3 11,41,43
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  s_39358bebae2990::t_955db80e28fe41 111,113
+web/app/creator/dashboard/dashboard-client.tsx
+  s_39358bebae2990::t_aa946242a6c557 73
+web/app/creator/review/__tests__/page-faults.test.ts
+  s_39358bebae2990::t_dde810dc9d6255 69-72,78
+web/app/creator/review/page.tsx
+  s_39358bebae2990::t_1f6608cd0a9329 107-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2df34fd92e628cadb6974007f13eaac8e45c8380",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
