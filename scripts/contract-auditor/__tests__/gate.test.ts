@@ -54,9 +54,9 @@ describe("readBaseline", () => {
     expect(() => readBaseline(path)).toThrow("is not a list of complete accepted entries");
   });
 
-  test("an entry with no written reason is refused, naming the count", () => {
+  test.each(["", "   "])("an entry with no written reason (%j) is refused, naming the count", (reason) => {
     const path = join(dir, "noreason.json");
-    writeFileSync(path, JSON.stringify([{ fingerprint: "a", rule: "R", file: "f.ts", snippet: "s", reason: "" }]));
+    writeFileSync(path, JSON.stringify([{ fingerprint: "a", rule: "R", file: "f.ts", snippet: "s", reason }]));
     expect(() => readBaseline(path)).toThrow("has 1 accepted entry with no reason");
   });
 
@@ -136,5 +136,6 @@ describe("writeBaseline", () => {
     const before = statSync(path).ino;
     writeBaseline(path, []);
     expect(statSync(path).ino).not.toBe(before);
+    expect(readFileSync(path, "utf-8")).toBe("[]\n");
   });
 });
