@@ -16,6 +16,7 @@ import { resolveDefaultBaseRef, type GitRun } from "./qa-intel/base-ref";
 import { resolveCacheMode } from "./qa-intel/cache-mode";
 import { newFindingsAgainstBaseline, refreshedBaseline, type BaselineEntry } from "./qa-intel/compare";
 import { FULL_MODE_CODE_GLOBS, baselineRefusal, codeFileInFullScope, diffNameOnlyArgs, restrictToTracked } from "./qa-intel/scan-scope";
+import { writeAtomic } from "./lib/write_atomic";
 import { createExpanRedisPort } from "./qa-intel/engine/redis-port";
 import { isRedisRestConfigured } from "../src/infrastructure/redis/redis.client";
 const gitRun: GitRun = (args) => execFileSync("git", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -363,9 +364,10 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
       process.exit(1);
     }
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
-    // A refresh keeps the reviewed entries, reasons included. A baseline that cannot be parsed stops it, so reasons are never lost.
+    // A refresh keeps the reviewed entry, reason included, of each finding that still matches it (compare.ts). Any other finding is
+    // written without a reason, and an entry whose finding is gone is dropped. A baseline that cannot be parsed is left as it was.
     const previous: BaselineEntry[] = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, "utf8")) : [];
-    fs.writeFileSync(baselinePath, JSON.stringify(refreshedBaseline(findings, previous), null, 2));
+    writeAtomic(baselinePath, JSON.stringify(refreshedBaseline(findings, previous), null, 2));
     console.log(`✅ Baseline written to ${baselinePath}`);
     process.exit(0);
   }

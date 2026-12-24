@@ -60,8 +60,17 @@ describe("matchOfLines", () => {
     ["single-quoted value", "printf '%s' 'a\n  b'\nexit 0", "printf '%s' 'a\n b'\nexit 0"],
     ["double-quoted value", 'echo "a\n  b"\nexit 0', 'echo "a\n b"\nexit 0'],
     ["here-document", "cat <<E\n  b\nE", "cat <<E\n b\nE"],
+    ["command continued with a backslash", "echo a\\\n  b\nexit 0", "echo a\\\nb\nexit 0"],
   ])("keeps leading spaces in a %s that spans lines", (_kind, reviewed, changed) => {
     expect(matchOfLines(changed)).not.toBe(matchOfLines(reviewed));
+  });
+
+  test("trims no line when one of them holds a backslash", () => {
+    expect(matchOfLines("echo x\n  exit 0\necho a\\")).not.toBe(matchOfLines("echo x\nexit 0\necho a\\"));
+  });
+
+  test("tells an escaped space at the end of a line from a backslash that continues it", () => {
+    expect(matchOfLines("echo a\\ \nexit 0")).not.toBe(matchOfLines("echo a\\\nexit 0"));
   });
 
   test("preserves line order", () => {
