@@ -7,12 +7,14 @@ import type { NextRequest } from "next/server";
 const revokeDownloadLinks = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../../payments/src/link_revocation.ts", () => ({ revokeDownloadLinks }));
 vi.mock("../../../../../../payments/src/fault_reporter.ts", () => ({ reportPaymentFault: vi.fn() }));
-const audit = vi.hoisted(() => ({ rows: 0, last: undefined as { details: Record<string, unknown> } | undefined }));
+const audit = vi.hoisted(() => ({ rows: 0, down: false, last: undefined as { details: Record<string, unknown> } | undefined }));
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: () => ({
       insert: (row: { details: Record<string, unknown> }) => ({ abortSignal: async () => ((audit.last = row), { error: null }) }),
-      upsert: (row: { details: Record<string, unknown> }) => ({ abortSignal: async () => ((audit.rows += 1), (audit.last = row), { error: null }) }),
+      upsert: (row: { details: Record<string, unknown> }) => ({
+        abortSignal: async () => (audit.down ? { error: { message: "down" } } : ((audit.rows += 1), (audit.last = row), { error: null })),
+      }),
     }),
   }),
 }));
@@ -29,6 +31,7 @@ const post = (on: never[], off: never[] = [], body = "{}") =>
 describe("billing webhook: a verified refund ends the download link", () => {
   beforeEach(() => {
     audit.rows = 0;
+    audit.down = false;
     audit.last = undefined;
     revokeDownloadLinks.mockReset().mockResolvedValue("revoked");
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -53,6 +56,17 @@ describe("billing webhook: a verified refund ends the download link", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBeTruthy();
     expect(audit.rows).toBe(0);
+  });
+
+  it.each([["the live rail", () => post([rail(refusal())])], ["a switched-off rail", () => post([], [rail(refusal())])]])("on %s, asks for a retry when the link is ended but the notice cannot be recorded, and the retry records it once", async (_name, send) => {
+    audit.down = true;
+    expect((await send()).status).toBe(503);
+    expect(audit.rows).toBe(0);
+    audit.down = false;
+    // Ending the link again is harmless: link_revocation.test.ts pins that a repeated notice changes nothing.
+    expect((await send()).status).toBe(200);
+    expect(revokeDownloadLinks).toHaveBeenCalledTimes(2);
+    expect(audit.rows).toBe(1);
   });
 
   // Ultrareview finding 7 (PR 206): a refund the switched-off rail's adapter maps as a valid event also ends the link. Before the
