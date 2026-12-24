@@ -64,10 +64,19 @@ describe("launch_product arguments", () => {
     [[ID, "--apply", "--database"], null],
     [[ID, "--aply", "--database", REF], null],
     [[ID, "--apply", "--database", REF, "extra"], null],
+    [[ID, "--apply", "--database", `https://${REF}.supabase.co`], null],
+    [[ID, "--apply", "--database", REF.toUpperCase()], null],
   ])("%j", (argv, parsed) => expect(parseLaunchArgs(argv)).toEqual(parsed));
 
   it.each([
     [`https://${REF}.supabase.co`, REF],
+    [`https://${REF}.supabase.co/`, REF],
+    [`http://${REF}.supabase.co`, null],
+    [`https://${REF}.supabase.co:8443`, null],
+    [`https://${REF}.supabase.co/rest/v1`, null],
+    [`https://${REF}.supabase.co?x=1`, null],
+    [`https://${REF}.supabase.co#x`, null],
+    [`https://user@${REF}.supabase.co`, null],
     [`https://${REF}.supabase.co.evil.test`, null],
     ["not a url", null],
     [undefined, null],

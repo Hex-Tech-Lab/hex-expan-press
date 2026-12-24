@@ -19,6 +19,7 @@ import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
 const USAGE = "usage: launch_product.ts <product id> [--apply --database <project ref>]";
+const PROJECT_REF = /^[a-z0-9]+$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export interface LaunchArgs {
@@ -33,14 +34,16 @@ export function parseLaunchArgs(argv: readonly string[]): LaunchArgs | null {
   if (!productId || !UUID.test(productId)) return null;
   if (rest.length === 0) return { productId, apply: false };
   const [apply, flag, database] = rest;
-  if (rest.length !== 3 || apply !== "--apply" || flag !== "--database" || !database) return null;
+  if (rest.length !== 3 || apply !== "--apply" || flag !== "--database" || !database || !PROJECT_REF.test(database)) return null;
   return { productId, apply: true, database };
 }
 
-/** The project ref in SUPABASE_URL, or null when the URL is not a Supabase project address. */
+/** The project ref in SUPABASE_URL, or null unless it is a plain https Supabase origin: the secret key is sent to this address. */
 export function databaseRef(url: string | undefined): string | null {
   if (!url || !URL.canParse(url)) return null;
-  return /^([a-z0-9]+)\.supabase\.co$/.exec(new URL(url).hostname)?.[1] ?? null;
+  const { protocol, host, origin, href } = new URL(url);
+  if (protocol !== "https:" || href !== `${origin}/`) return null;
+  return /^([a-z0-9]+)\.supabase\.co$/.exec(host)?.[1] ?? null;
 }
 
 type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
