@@ -2,9 +2,9 @@
 // (web/app/api/esign/webhook/route.ts -> src/use_cases/process_esign_webhook.ts;
 // legacy handler bridge retired in Wave 6).
 //
-// The real signature scheme (src/adapters/esign/firma.adapter.ts): Firma
-// HMAC-SHA256 over the RAW body, hex digest, compared against the exact
-// header `x-firma-signature`. Fail-closed since Wave 5.1: an unconfigured
+// The signature scheme (src/adapters/esign/firma_signature.ts): header
+// `x-firma-signature: t=<unix seconds>,v1=<hex>`, HMAC-SHA256 over
+// "<t>.<RAW body>", as Firma documents it. Fail-closed since Wave 5.1: an unconfigured
 // FIRMA_WEBHOOK_SECRET rejects instead of skipping verification. Validation
 // failures are the typed WebhookValidationError (sprint-10 F5): signature
 // failures carry httpStatus 401 (unauthenticated), payload-shape failures
@@ -24,6 +24,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import crypto from "node:crypto";
 import { FirmaAdapter } from "../../../../src/adapters/esign/firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
+import { firmaSignature } from "../../../../tests/helpers/firma-signature";
 
 // The esign use case builds its own adapter via the factory (whose default
 // download transport is the undici pinned fetch — secure by default). For
@@ -66,7 +67,7 @@ const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 
 function signedBody(payload: unknown, secret = SECRET): { body: string; headers: Record<string, string> } {
   const body = JSON.stringify(payload);
-  const signature = crypto.createHmac("sha256", secret).update(body).digest("hex");
+  const signature = firmaSignature(body, secret);
   return { body, headers: { "x-firma-signature": signature, "content-type": "application/json" } };
 }
 
@@ -451,7 +452,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
     const { POST } = await import("../../../app/api/esign/webhook/route");
     const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_q" } } });
-    const signature = crypto.createHmac("sha256", "route-secret").update(payload).digest("hex");
+    const signature = firmaSignature(payload, "route-secret");
     const req = new Request("https://expanpress.com/api/esign/webhook", {
       method: "POST",
       body: payload,
@@ -575,7 +576,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
     const { POST } = await import("../../../app/api/esign/webhook/route");
     const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_ip" } } });
-    const signature = crypto.createHmac("sha256", "route-secret").update(payload).digest("hex");
+    const signature = firmaSignature(payload, "route-secret");
     const req = new Request("https://expanpress.com/api/esign/webhook", {
       method: "POST",
       body: payload,
@@ -764,7 +765,7 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     const lines = captureLines();
     const { POST } = await import("../../../app/api/esign/webhook/route");
     const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_c1" } } });
-    const signature = crypto.createHmac("sha256", "route-secret").update(payload).digest("hex");
+    const signature = firmaSignature(payload, "route-secret");
     const req = new Request("https://expanpress.com/api/esign/webhook", { method: "POST", body: payload, headers: { "x-firma-signature": signature } });
     const res = await POST(req as never);
     expect(processMock).toHaveBeenCalledTimes(1);
