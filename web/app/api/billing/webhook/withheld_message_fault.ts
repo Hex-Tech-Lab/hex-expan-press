@@ -25,7 +25,15 @@ function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split(/\r?\n/).filter((line) => /^\s+at /.test(line)) : [];
-  copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  copy.stack = [`${name}: [message withheld]`, ...(err instanceof Error ? stackFrames(err) : [])].join("\n");
   return copy;
+}
+
+/** The frames of an error's stack. A message with several lines is part of the stack and can itself hold lines that start with "at",
+ *  so the message is cut off first, and a line then counts only when it ends like a frame does: a position, or no source at all. */
+function stackFrames(err: Error): string[] {
+  if (typeof err.stack !== "string") return [];
+  const start = err.stack.indexOf(err.message);
+  const rest = start === -1 ? err.stack : err.stack.slice(start + err.message.length);
+  return rest.split(/\r?\n/).filter((line) => /^\s+at /.test(line) && /(?::\d+:\d+|<anonymous>|native)\)?$/.test(line));
 }

@@ -73,6 +73,8 @@ describe("billing webhook: a verified refund ends the download link", () => {
     ["an uppercase refund event with no payment", { type: "REFUND.CREATED", data: { id: "rf_upper", payment: null } }, { sale_id: undefined, refund_id: "rf_upper" }],
     ["an empty type falling back to event_type", { type: "", event_type: "adjustment.created", data: { id: "adj_2", transaction_id: null } }, { sale_id: undefined, refund_id: "adj_2" }],
     ["a refund with array payment shape", { type: "refund.created", data: { id: "rf_arr", payment: [] } }, { sale_id: undefined, refund_id: "rf_arr" }],
+    ["a refund event name we have not seen", { type: "refund.canceled", data: { id: "rf_c", payment: null } }, { sale_id: undefined, refund_id: "rf_c" }],
+    ["a dispute being opened", { type: "dispute.opened", data: { id: "dp_1" } }, { sale_id: undefined, refund_id: "dp_1" }],
     ["a non-refund mentioning refundable", { type: "payment.non_refundable", data: { id: "pay_nr" } }, { sale_id: "pay_nr" }],
     ["a non-refund policy event", { type: "refund_policy.updated", data: { id: "pol_1" } }, { sale_id: "pol_1" }],
     ["a non-refund adjustment preview", { type: "subscription.adjustment_preview", data: { id: "sub_1" } }, { sale_id: "sub_1" }],
@@ -91,9 +93,12 @@ describe("billing webhook: a verified refund ends the download link", () => {
     expect(stored.refund_id).toBe(want.refund_id);
   });
 
-  it("carries refund_id without sale_id on WEBHOOK_503_RETRYING when a paymentless refund fails revocation", async () => {
+  it.each([
+    ["the live rail", (body: string) => post([rail(refusal())], [], body)],
+    ["a switched-off rail", (body: string) => post([], [rail(refusal())], body)],
+  ])("on %s, carries refund_id without sale_id on WEBHOOK_503_RETRYING when a paymentless refund fails revocation", async (_name, send) => {
     revokeDownloadLinks.mockRejectedValue(new Error("down"));
-    const res = await post([rail(refusal())], [], JSON.stringify({ type: "refund.created", data: { id: "rf_503", payment: null } }));
+    const res = await send(JSON.stringify({ type: "refund.created", data: { id: "rf_503", payment: null } }));
     expect(res.status).toBe(503);
     const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
     expect(Object.hasOwn(stored, "sale_id")).toBe(false);
