@@ -12,12 +12,15 @@
 //   5. Session token rejected by getUser → null (fail-closed).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { decodeAndVerifyJwt } from "../jwt-verify";
+import { resetDownloadReportThrottle } from "../download-faults";
 import { ASYMMETRIC_ALG_FIXTURES, MOCK_HMAC_KEY, makeTestJwt } from "./jwt-fixtures";
 
 const getUserMock = vi.fn();
 const getSessionMock = vi.fn();
 const createClientMock = vi.fn(() => ({ auth: { getUser: getUserMock } }));
 const createServerClientMock = vi.fn(() => ({ auth: { getSession: getSessionMock } }));
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: ((...args: unknown[]) => createClientMock(...(args as []))) as never,
@@ -516,5 +519,57 @@ describe("getVerifiedPortalSession (Argon F-08 revocation-safe)", () => {
     const { getVerifiedPortalSession } = await import("../supabase-server");
     expect(await getVerifiedPortalSession()).toBeNull();
     expect(getUserMock).not.toHaveBeenCalled();
+  });
+});
+
+// The read always fails closed. An auth service or setup fault is reported; a refused or malformed session is the visitor's own.
+describe("session faults", () => {
+  let consoleError: ReturnType<typeof vi.spyOn>;
+  const reports = () => captureException.mock.calls.map(([error]) => (error as Error).message);
+  const down = { name: "AuthRetryableFetchError", status: 503, message: "down" };
+  const refused = (code: string, status: number) => ({ name: "AuthApiError", status, code, message: "refused" });
+  const good = { data: { user: { id: "u1" } }, error: null };
+
+  beforeEach(() => {
+    cookieStore.clear();
+    setCookie("sb-portal-auth", "x");
+    captureException.mockReset();
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    consoleError.mockClear();
+    resetDownloadReportThrottle();
+    getSessionMock.mockReset().mockResolvedValue({ data: { session: { access_token: "not-local" } }, error: null });
+    getUserMock.mockReset().mockResolvedValue(good);
+  });
+
+  it.each([
+    ["the refresh is refused", () => getSessionMock.mockResolvedValue({ data: { session: null }, error: refused("refresh_token_not_found", 400) }), []],
+    ["the refresh hits an outage", () => getSessionMock.mockResolvedValue({ data: { session: null }, error: down }), ["auth session_read failed: AuthRetryableFetchError, status 503"]],
+    ["the token is refused", () => getUserMock.mockResolvedValue({ data: { user: null }, error: refused("bad_jwt", 403) }), []],
+    ["the token check hits an outage", () => getUserMock.mockResolvedValue({ data: { user: null }, error: down }), ["auth session_verify failed: AuthRetryableFetchError, status 503"]],
+    ["the setup is missing", () => createServerClientMock.mockImplementationOnce(() => { throw new Error("url required"); }), ["auth session_client failed: Error"]],
+    ["the token check throws", () => getUserMock.mockRejectedValue(new TypeError("boom")), ["auth session_verify failed: TypeError"]],
+  ])("getPortalSession is null when %s", async (_, arrange, expected) => {
+    arrange();
+    const { getPortalSession } = await import("../supabase-server");
+    expect(await getPortalSession()).toBeNull();
+    expect(reports()).toEqual(expected);
+  });
+
+  it("logs a malformed cookie by name only and does not report it", async () => {
+    getSessionMock.mockRejectedValue(new SyntaxError("secret cookie text"));
+    const { getPortalSession } = await import("../supabase-server");
+    expect(await getPortalSession()).toBeNull();
+    expect(reports()).toEqual([]);
+    expect(consoleError.mock.calls).toEqual([["[supabase-server] ssr session read failed: SyntaxError"]]);
+  });
+
+  it.each([
+    ["revoked", refused("session_not_found", 403), []],
+    ["an outage", down, ["auth session_verify failed: AuthRetryableFetchError, status 503"]],
+  ])("getVerifiedPortalSession is null when its own check answers %s", async (_, error, expected) => {
+    getUserMock.mockResolvedValueOnce(good).mockResolvedValueOnce({ data: { user: null }, error });
+    const { getVerifiedPortalSession } = await import("../supabase-server");
+    expect(await getVerifiedPortalSession()).toBeNull();
+    expect(reports()).toEqual(expected);
   });
 });

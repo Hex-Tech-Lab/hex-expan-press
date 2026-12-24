@@ -8,6 +8,7 @@ import { EnvSettingsAdapter } from "../../../../src/adapters/settings/env_settin
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
 import { toError } from "../../../src/lib/error-reporting";
 import { SignerNameUnavailableError } from "../../../../src/domain/esign/signer_name_unavailable";
 import { createEsignEnvelopeUseCase } from "../../../../src/use_cases/create_esign_envelope";
@@ -21,12 +22,11 @@ export async function signOutAction(): Promise<void> {
   try {
     const supabase = await createSsrClient();
     const { error } = await supabase.auth.signOut();
-    // signOut RESOLVES with an error on some revocation failures — surface
-    // it (Sentry sees server console errors) but clear cookies regardless:
-    // the portal must never stay authenticated on a revocation blip.
-    if (error) console.error("[signout] remote revocation failed", error);
+    // signOut RESOLVES with an error on some revocation failures: report it, but clear the cookies regardless, because the
+    // portal must never stay signed in on a revocation blip. A session that was already gone is not a fault.
+    if (error) reportUnlessVisitorRejection("sign_out", error);
   } catch (err) {
-    console.error("[signout] server-side revocation threw; clearing cookies anyway", err);
+    reportAuthFault("sign_out", err);
   }
   await clearPortalCookies();
   redirect("/creator/signin");
