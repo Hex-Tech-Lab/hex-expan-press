@@ -1,0 +1,29 @@
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_39358bebae2990::t_e25c24bc167173 390,392-393,398
+src/adapters/payments/__tests__/whop_checkout.test.ts
+  s_39358bebae2990::t_ba2e7e297e9f41 177-179
+web/app/api/billing/checkout/__tests__/rail_credential_mode.test.ts
+  s_39358bebae2990::t_8f7385523c55ce 128-132,136-138,140
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_05e4da845fb0de 150-151
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_39358bebae2990::t_936ac2bf3d0e5f 268,283-312
+web/app/api/billing/webhook/withheld_message_fault.ts
+  s_39358bebae2990::t_9ea7ef1b512e4b 23-28,30-31,33,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d87ee0977b2ab5045a47d4ad031330f1fef60a87",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
