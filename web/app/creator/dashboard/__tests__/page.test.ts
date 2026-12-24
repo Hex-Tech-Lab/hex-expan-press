@@ -100,7 +100,7 @@ describe("DashboardPage", () => {
     expect(dashboardClientMock).not.toHaveBeenCalled();
   });
 
-  it.each([["preparing", "preparing"], ["made_up", undefined]])("passes ?error=%s on as %s", async (error, actionError) => {
+  it.each([["preparing", "preparing"], ["name_missing", "name_missing"], ["made_up", undefined]])("passes ?error=%s on as %s", async (error, actionError) => {
     await renderDashboard({ error });
     const [[props]] = dashboardClientMock.mock.calls as unknown as [[{ actionError?: string }]];
     expect(props.actionError).toBe(actionError);

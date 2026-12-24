@@ -105,25 +105,27 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
       signers: [{ email: "creator@example.com", name: "Jane Example" }],
       metadata: expect.objectContaining({ creatorName: "Jane Example" }),
     }));
-    expect(reportFault).not.toHaveBeenCalled();
+    expect(reportFault.mock.calls).toEqual(logged.length === 0 ? [] : [
+      [expect.objectContaining({ message: "the signer's name was read only at attempt 3 of 3", cause: expect.any(Error) }), { area: "esign.prepare", level: "warning" }],
+    ]);
   });
 
   it.each([
-    ["every read fails", [down, down, down], 3],
-    ["no C1 is found", [{ data: [], error: null }], 1],
-    ["C1 holds no name", [signed(null)], 1],
-    ["C1 holds one word", [signed("Jane")], 1],
-  ] as [string, Read[], number][])("sends nothing and reports once when %s", async (_case, reads, readCount) => {
+    ["every read fails", [down, down, down], 3, "unreadable"],
+    ["no C1 is found", [{ data: [], error: null }], 1, "missing"],
+    ["C1 holds no name", [signed(null)], 1, "missing"],
+    ["C1 holds one word", [signed("Jane")], 1, "missing"],
+  ] as [string, Read[], number, string][])("sends nothing and reports once when %s", async (_case, reads, readCount, reason) => {
     const { run, limit } = create(reads);
-    await expect(run).rejects.toBeInstanceOf(SignerNameUnavailableError);
+    await expect(run).rejects.toMatchObject({ name: "SignerNameUnavailableError", reason });
     expect(limit).toHaveBeenCalledTimes(readCount);
     expect(mockCreateEnvelope).not.toHaveBeenCalled();
     expect(reportFault).toHaveBeenCalledTimes(1);
     expect(reportFault).toHaveBeenCalledWith(expect.any(SignerNameUnavailableError), { area: "esign.prepare", level: "error" });
   });
 
-  // Every order of six read results, for one, two and three attempts (6 + 36 + 216). Complete, so this area needs no PICT model.
-  it("sends the first name it can read, or sends nothing and reports once, in all 258 orders of reads", async () => {
+  // Every order of six read results, for one, two and three attempts (6 + 36 + 216). Complete for these results, so this area needs no PICT model.
+  it("sends the first name it can read, or nothing, and reports each trouble once, in all 258 orders of reads", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const answers = {
       refused: () => down,
@@ -149,7 +151,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
       else expect(outcome, order.join()).toBeInstanceOf(SignerNameUnavailableError);
       expect(limit, order.join()).toHaveBeenCalledTimes(answeredAt === -1 ? order.length : answeredAt + 1);
       expect(mockCreateEnvelope, order.join()).toHaveBeenCalledTimes(sent ? 1 : 0);
-      expect(reportFault, order.join()).toHaveBeenCalledTimes(sent ? 0 : 1);
+      const levels = reportFault.mock.calls.map(([, context]) => (context as { level: string }).level);
+      expect(levels, order.join()).toEqual(!sent ? ["error"] : answeredAt > 0 ? ["warning"] : []);
     }
   });
 

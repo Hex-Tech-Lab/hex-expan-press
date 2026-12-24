@@ -95,7 +95,7 @@ export async function startPublisherAgreementAction(): Promise<void> {
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
     // Sentry already has it: the use case reports faults before the provider call, the e-sign router reports the rest.
     console.error("[dashboard] envelope creation failed:", err);
-    if (err instanceof SignerNameUnavailableError) redirect("/creator/dashboard?error=preparing");
+    if (err instanceof SignerNameUnavailableError) redirect(`/creator/dashboard?error=${err.reason === "missing" ? "name_missing" : "preparing"}`);
     const causeStr = err instanceof Error && err.cause
       ? (typeof AggregateError !== "undefined" && err.cause instanceof AggregateError
           ? err.cause.errors.map((e) => (e instanceof Error ? e.message : String(e))).join(" ")

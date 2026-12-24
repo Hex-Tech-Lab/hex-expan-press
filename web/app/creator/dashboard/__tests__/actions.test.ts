@@ -368,12 +368,12 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
   });
 
-  it("redirects to ?error=preparing when the legal name cannot be read, and does not report it a second time", async () => {
+  it.each([["unreadable", "preparing"], ["missing", "name_missing"]] as const)("when the legal name is %s, redirects to ?error=%s and does not report it a second time", async (reason, code) => {
     consentsData = [c1("c1_p1"), c2("c2_p1")];
     sentryCaptureMock.mockClear();
-    createEnvelopeMock.mockRejectedValueOnce(new SignerNameUnavailableError("the signed C1 consent could not be read in 3 attempts"));
+    createEnvelopeMock.mockRejectedValueOnce(new SignerNameUnavailableError(reason, "no legal name"));
 
-    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=preparing");
+    await expect(startPublisherAgreementAction()).rejects.toThrow(new RegExp(`error=${code}$`));
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 });
