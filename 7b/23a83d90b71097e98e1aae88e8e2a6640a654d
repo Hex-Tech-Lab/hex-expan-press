@@ -1,0 +1,31 @@
+docs/adr/0103-refunds-of-one-sale-add-up.md
+  s_39358bebae2990::t_2f234e4e13db42 18
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_f5f70deabfd4af 1121-1122,1127
+payments/src/refund_mark.ts
+  s_39358bebae2990::t_1767a9b906d075 50,60
+web/app/api/billing/webhook/__tests__/handler-branches.test.ts
+  s_39358bebae2990::t_e08b185754ceec 261-286
+web/app/api/billing/webhook/__tests__/refund_ends_link.test.ts
+  s_39358bebae2990::t_f33683d583cf91 76-78,97-100,102
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_fd3fddfba78ecd 290-293,470
+web/app/api/billing/webhook/withheld_message_fault.ts
+  s_39358bebae2990::t_d99b38c5a3c12b 28,31-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b23a83d90b71097e98e1aae88e8e2a6640a654d",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
