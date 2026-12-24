@@ -63,8 +63,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
-  type Read = { data: { typed_name: string | null }[] | null; error: { message: string } | null } | Error;
-  const signed = (typed_name: string | null): Read => ({ data: [{ typed_name }], error: null });
+  type Read = { data: { typed_name: string | null; decision: string }[] | null; error: { message: string } | null } | Error;
+  const signed = (typed_name: string | null, decision = "given"): Read => ({ data: [{ typed_name, decision }], error: null });
   const down: Read = { data: null, error: { message: "read down" } };
   const create = (reads: Read[], attempts?: number) => {
     const limit = vi.fn(async () => {
@@ -116,6 +116,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     ["C1 holds no name", [signed(null)], 1, "missing"],
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
     ["C1 holds two words that are no name", [signed("Jane 123")], 1, "missing"],
+    ["the latest C1 is a refusal", [signed("Jane Example", "refused")], 1, "missing"],
+    ["no read returns rows or an error", [{ data: null, error: null }, { data: null, error: null }, { data: null, error: null }], 3, "unreadable"],
   ] as [string, Read[], number, string][])("sends nothing and reports once when %s", async (_case, reads, readCount, reason) => {
     const { run, limit } = create(reads);
     const failure = await run.catch((err: unknown) => err);
@@ -167,12 +169,12 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     await run;
     expect(steps).toEqual([
       ["from", "consents"],
-      ["select", "typed_name"],
+      ["select", "typed_name, decision"],
       ["eq", "product_id", "prod_1"],
       ["eq", "signed_by", "user_1"],
       ["eq", "kind", "C1_data_accuracy"],
-      ["eq", "decision", "given"],
       ["order", "signed_at", { ascending: false }],
+      ["order", "id", { ascending: false }],
     ]);
   });
 

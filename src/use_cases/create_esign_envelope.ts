@@ -20,7 +20,8 @@ interface CreateEsignEnvelopeResponse {
 /**
  * The name this user typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
  * sign-in profile name is never put on the agreement (ADR 0108 D3), and neither is the name of another user linked to the same
- * creator. A failed read is repeated up to `attempts` times.
+ * creator. Only the user's latest C1 counts, so a name from a consent they later refused is not used. A failed read is repeated up to
+ * `attempts` times.
  */
 async function readSignerName(productId: string, userId: string, attempts: number): Promise<string> {
   // A wrong setting is a setup fault, not a missing name: the creator must not be asked to try again.
@@ -33,16 +34,17 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
     try {
       const { data, error } = await supabase
         .from("consents")
-        .select("typed_name")
+        .select("typed_name, decision")
         .eq("product_id", productId)
         .eq("signed_by", userId)
         .eq("kind", "C1_data_accuracy")
-        .eq("decision", "given")
         .order("signed_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1);
       if (error) throw new Error(error.message, { cause: error });
-      const name = String(data?.[0]?.typed_name ?? "").trim();
-      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "no C1 consent signed by this user holds a full legal name", { cause: failure });
+      if (!data) throw new Error("the consents read returned neither rows nor an error");
+      const name = data[0]?.decision === "given" ? String(data[0].typed_name ?? "").trim() : "";
+      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "the latest C1 consent of this user is not given with a full legal name", { cause: failure });
       if (failure !== undefined) {
         reportPaymentFault(new Error(`the signer's name was read only at attempt ${attempt} of ${attempts}`, { cause: failure }), { area: "esign.prepare", level: "warning" });
       }

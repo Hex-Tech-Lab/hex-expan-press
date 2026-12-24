@@ -105,7 +105,7 @@ describe("DashboardClient actionError banner", () => {
 
   it("asks the creator to try again when the agreement could not be prepared", async () => {
     const el = await renderDashboard({ actionError: "preparing" });
-    expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/^Your agreement is being prepared — please try again in a few minutes\. If it keeps happening, contact \S+@\S+\.$/);
+    expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/^Your agreement could not be prepared just now — please try again in a few minutes\. If it keeps happening, contact \S+@\S+\.$/);
   });
 
   it("does not ask for another try when the signer has no consent with a full legal name", async () => {

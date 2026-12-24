@@ -68,7 +68,7 @@ function actionErrorCopy(
     case "no_product":
       return `No product is linked to your account yet — contact ${supportEmail}.`;
     case "preparing":
-      return `Your agreement is being prepared — please try again in a few minutes. If it keeps happening, contact ${supportEmail}.`;
+      return `Your agreement could not be prepared just now — please try again in a few minutes. If it keeps happening, contact ${supportEmail}.`;
     case "name_missing":
       return `No Data Accuracy consent signed by you with your full legal name was found, so your agreement was not sent — contact ${supportEmail}.`;
     case "load_failed":
