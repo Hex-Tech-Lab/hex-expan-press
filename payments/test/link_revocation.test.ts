@@ -219,16 +219,26 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(isFullRefund([{ ...usd(10.2), original: { amount: 8, currency } }], UNRECORDED)).toBeNull();
   });
 
-  it("a sale already marked as refunded in full stays marked when a later notice names less, and nothing false is reported", async () => {
+  it("a sale already marked as refunded in full stays marked when a later notice names less, which is reported as such", async () => {
     const links = [link()];
     const db = tables(links, { payment_sale_snapshots: [DOLLARS] });
     fakeDb(db);
     expect(await revokeDownloadLinks(part("rf_1", 20))).toBe("revoked");
+    expect(await revokeDownloadLinks(part("rf_1", 20))).toBe("no_active_link");
+    expect(reportPaymentFault).not.toHaveBeenCalled();
     expect(await revokeDownloadLinks(part("rf_1", 19.9))).toBe("no_active_link");
     expect(await revokeDownloadLinks({ ...part("rf_1", 0), refunded: { ...usd(9), original: usd(9) } })).toBe("no_active_link");
     expect(marks(db)).toHaveLength(1);
     expect(active(links[0])).toBe(false);
-    expect(reportPaymentFault).not.toHaveBeenCalled();
+    expect(reportPaymentFault.mock.calls.map(([, context]) => context.tags.path)).toEqual(["refund_mark_contradicted", "refund_mark_contradicted"]);
+  });
+
+  it("another provider's mark on the same sale id does not count as this provider's", async () => {
+    const db = tables([link()], { payment_sale_snapshots: [DOLLARS, { ...DOLLARS, provider: "paddle" }] });
+    fakeDb(db);
+    await revokeDownloadLinks(part("rf_1", 20));
+    db.orders.push({ provider: "paddle", sale_id: "pay_1" });
+    expect(await revokeDownloadLinks({ ...part("rf_2", 20), providerName: "paddle" })).toBe("ambiguous_sale");
   });
 
   it("the same money at another dollar rate is not a disagreement", async () => {
