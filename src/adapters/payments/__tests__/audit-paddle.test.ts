@@ -2,11 +2,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import { PaddleAdapter } from "../paddle.adapter.ts";
-import { useCredential } from "./support/credential.ts";
+import { stubCredential } from "./support/credential.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
 function signed(payload: unknown) {
-  useCredential("paddle", "sandbox", SECRET);
+  stubCredential("paddle", "sandbox", SECRET);
   const body = JSON.stringify(payload);
   const ts = String(Math.floor(Date.now() / 1000));
   const h1 = crypto.createHmac("sha256", SECRET).update(`${ts}:${body}`).digest("hex");

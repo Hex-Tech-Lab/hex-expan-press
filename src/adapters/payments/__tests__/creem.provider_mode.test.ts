@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 import { CreemAdapter } from "../creem.adapter.ts";
-import { useCredential } from "./support/credential.ts";
+import { stubCredential } from "./support/credential.ts";
 
 const SECRET = "whsec_creem_provider_mode_fixture";
 
@@ -27,7 +27,7 @@ function headersFor(body: string): Record<string, string> {
 }
 
 describe("CreemAdapter sale event carries providerMode", () => {
-  beforeEach(() => useCredential("creem", "live", SECRET));
+  beforeEach(() => stubCredential("creem", "live", SECRET));
   afterEach(() => vi.unstubAllEnvs());
 
   it("a live checkout yields a live sale", async () => {
@@ -37,7 +37,7 @@ describe("CreemAdapter sale event carries providerMode", () => {
   });
 
   it.each([undefined, "live"])("a credential with no mode yields a sale with no mode, whatever the payload says (%s)", async (flag) => {
-    useCredential("creem", undefined, SECRET);
+    stubCredential("creem", undefined, SECRET);
     const body = checkoutCompleted(flag, flag);
     const res = await new CreemAdapter({ accept: false }).parseAndValidateWebhook(headersFor(body), body);
     expect(res.isValid).toBe(true);
@@ -47,7 +47,7 @@ describe("CreemAdapter sale event carries providerMode", () => {
 
   it("a test-mode checkout passes only through the open test gate, and then maps to sandbox", async () => {
     const body = checkoutCompleted("test", "test");
-    useCredential("creem", "sandbox", SECRET);
+    stubCredential("creem", "sandbox", SECRET);
     const gate = { accept: true, databaseRef: "branchref", supabaseUrl: "https://branchref.supabase.co" };
     const res = await new CreemAdapter(gate).parseAndValidateWebhook(headersFor(body), body);
     expect(res).toMatchObject({ isValid: true, event: { providerMode: "sandbox" } });

@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import crypto, { createHash } from "node:crypto";
 import { PaddleAdapter, PADDLE_WEBHOOK_TOLERANCE_SECONDS, loadPaddlePriceMap, paddleServerEnvironment } from "../paddle.adapter.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
-import { useCredential } from "./support/credential.ts";
+import { stubCredential } from "./support/credential.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
 
@@ -61,7 +61,7 @@ const fetchOk = (email: string): unknown => vi.fn(async () => ({ ok: true, statu
 const headersFor = (sig: string): Record<string, string> => ({ "paddle-signature": sig });
 
 async function parse(body: string, sig: string, secret?: string): Promise<Awaited<ReturnType<PaddleAdapter["parseAndValidateWebhook"]>>> {
-  useCredential("paddle", process.env.PADDLE_ENVIRONMENT === "production" ? "live" : "sandbox", secret ?? SECRET);
+  stubCredential("paddle", process.env.PADDLE_ENVIRONMENT === "production" ? "live" : "sandbox", secret ?? SECRET);
   return new PaddleAdapter().parseAndValidateWebhook(headersFor(sig), body);
 }
 
@@ -312,7 +312,7 @@ describe("PaddleAdapter server environment & price map hardening", () => {
     vi.stubEnv("PADDLE_ENVIRONMENT", "sandbox");
     vi.stubEnv("VERCEL_ENV", "production");
     const body = validBody();
-    useCredential("paddle", "sandbox", SECRET);
+    stubCredential("paddle", "sandbox", SECRET);
     const res = await parse(body, freshSig(body));
     expect(res.isValid).toBe(true);
     expect((res as { event: SaleCompletedEvent }).event.providerMode).toBe("sandbox");
@@ -402,7 +402,7 @@ describe("PaddleAdapter buyer-email fallback (customer lookup)", () => {
 
   it("the lookup gets only the budget left: a spent budget makes no Paddle call and answers 503", async () => {
     vi.stubEnv("PADDLE_API_KEY", KEY);
-    useCredential("paddle", "sandbox", SECRET);
+    stubCredential("paddle", "sandbox", SECRET);
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const body = bodyWithCustomer("ctm_test_0001");

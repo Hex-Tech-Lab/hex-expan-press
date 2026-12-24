@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import crypto from "node:crypto";
-import { useCredential } from "../../src/adapters/payments/__tests__/support/credential";
+import { stubCredential } from "../../src/adapters/payments/__tests__/support/credential";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaddleAdapter } from "../../src/adapters/payments/paddle.adapter";
@@ -114,7 +114,7 @@ function creemSig(body: string): string {
 async function parsedConsent(row: ConsentRow): Promise<{ ok: boolean; consent: unknown }> {
   const value = VALUE_OF[row.value];
   if (row.provider === "paddle") {
-    useCredential("paddle", "sandbox", PADDLE_SECRET);
+    stubCredential("paddle", "sandbox", PADDLE_SECRET);
     vi.stubEnv("PADDLE_ENVIRONMENT", "sandbox");
     vi.stubEnv("PADDLE_PRICE_MAP", PRICE_MAP);
     const body = paddleBody(row.field, value);
