@@ -25,7 +25,21 @@ function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split(/\r?\n/).filter((line) => /^\s+at /.test(line)) : [];
-  copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
+  copy.stack = [`${name}: [message withheld]`, ...(err instanceof Error ? stackFrames(err) : [])].join("\n");
   return copy;
+}
+
+/** The frames of an error's stack. A message with several lines is part of the stack and can itself hold lines shaped like frames, so
+ *  the frames are taken only from after the message. When the stack does not open with the class name and the current message (it was
+ *  changed later), the two cannot be told apart, and no frames are kept. */
+function stackFrames(err: Error): string[] {
+  const { message, stack } = err;
+  if (typeof stack !== "string") return [];
+  const start = message === "" ? 0 : stack.indexOf(message);
+  if (start === -1) return [];
+  const end = message === "" ? stack.search(/\r?\n/) : start + message.length;
+  const label = stack.slice(0, message === "" ? end : start);
+  const rest = stack.slice(end);
+  if (!/^[^\r\n:]*(?:: )?$/.test(label) || !/^\r?\n/.test(rest)) return [];
+  return rest.split(/\r?\n/).filter((line) => /^\s+at /.test(line) && /(?::\d+:\d+|<anonymous>|native|index \d+)\)?$/.test(line));
 }

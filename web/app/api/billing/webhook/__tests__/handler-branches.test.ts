@@ -258,6 +258,32 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(withheldMessageFault("plain secret text", 400).message).not.toContain("secret");
   });
 
+  it.each([
+    ["as thrown", undefined, true],
+    ["with its message replaced later", "changed", false],
+    ["with its message emptied later", "", false],
+    ["with its message cut short later", "buyer", false],
+  ])("drops message lines that look like stack frames (%s)", async (_name, later, keepsFrames) => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const raw = new Error("failed for buyer x\n  at jane@example.com\r\n    at token=abc123 (a.ts:1:2)");
+    expect(raw.stack).toContain("jane@example.com"); // Reading it fixes the stack's text; the test runner builds it lazily.
+    if (later !== undefined) raw.message = later;
+    const cause = withheldMessageFault(new Error("outer", { cause: raw }), 500).cause as Error;
+    expect(cause.stack).not.toMatch(/jane@example\.com|abc123/);
+    // Real frames survive only when they can be told apart from the message.
+    expect((cause.stack ?? "").split("\n").length > 1).toBe(keepsFrames);
+  });
+
+  it("keeps frames without a message, with an error code, and of Promise.all", async () => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const frames = (err: Error) => withheldMessageFault(err, 500).stack?.split("\n").slice(1);
+    expect(frames(new Error(""))?.length).toBeGreaterThan(0);
+    const coded = Object.assign(new Error("bad"), { stack: "TypeError [ERR_X]: bad\n    at f (a.ts:1:2)\n    at async Promise.all (index 0)" });
+    expect(frames(coded)).toEqual(["    at f (a.ts:1:2)", "    at async Promise.all (index 0)"]);
+    expect(frames(Object.assign(new Error("bad"), { stack: undefined }))).toEqual([]);
+    expect(frames(Object.assign(new Error("bad"), { stack: "Error: bad" }))).toEqual([]);
+  });
+
   it("keeps the cause chain's classes and frames, with every message withheld and the depth bounded (cubic, PR 175)", async () => {
     const { withheldMessageFault } = await import("../withheld_message_fault");
     const root = new RangeError("row for jane@example.com rejected");

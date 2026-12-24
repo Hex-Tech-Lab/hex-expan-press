@@ -21,6 +21,7 @@ import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
+import { railCredentialProblem } from "../../api/billing/checkout/checkout-helpers";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
 /**
@@ -108,6 +109,19 @@ export default async function CheckoutPage({
       level: "error",
       tags: { path: "rails_refused_on_sandbox_origin", surface: "checkout_page" },
     });
+  }
+  // The route also refuses a rail whose secret or key cannot book this product's sale, so the page offers no form for it.
+  if (live || sandboxBookable) {
+    const bookable = railsForView.filter((r) => railCredentialProblem(p.checkout_mode, r.provider) === null);
+    if (bookable.length < railsForView.length) {
+      const dropped = railsForView.filter((r) => !bookable.includes(r)).map((r) => r.provider).join(", ");
+      reportPaymentFault(new Error(`checkout page: product '${productId}' has rails without credentials for ${p.checkout_mode} sales (${dropped})`), {
+        area: "billing.checkout",
+        level: "error",
+        tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" },
+      });
+    }
+    railsForView = bookable;
   }
   const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;

@@ -456,7 +456,7 @@ async function handleCheckout(
 
   const credentialProblem = railCredentialProblem(resolvedProduct.checkout_mode, selectedRail.provider);
   if (credentialProblem) {
-    const refusal = `checkout refused: provider '${selectedRail.provider}' webhook secret mode is ${credentialProblem.secretMode}, product mode is ${resolvedProduct.checkout_mode}`;
+    const refusal = `checkout refused: provider '${selectedRail.provider}' ${credentialProblem}, product mode is ${resolvedProduct.checkout_mode}`;
     reportPaymentFault(new Error(refusal), { area: CHECKOUT_AREA, level: "error", tags: { path: "rail_credential_mode_mismatch", provider: selectedRail.provider } });
     return noActiveRailResponse();
   }

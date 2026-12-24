@@ -287,7 +287,10 @@ async function refuseSwitchedOffDelivery(
       return unavailable();
     }
     // A refund on a rail that is now switched off still ends the link of the sale it refunds.
-    if (result.refund && !(await endDownloadLinks(rail.providerName, result.refund, deadlineAt))) return unavailable();
+    if (result.refund && !(await endDownloadLinks(rail.providerName, result.refund, deadlineAt))) {
+      await audit503({ ...auditContext(headers, body, rail.providerName), reason: "link_revocation_failed" }, deadlineAt);
+      return unavailable();
+    }
     if (result.httpStatus === 422) refusalStatus = 422;
     else if (result.httpStatus !== 400) {
       // Unverified (bad signature, stale timestamp, unclassified). No adapter reports its 401s (Whop logs them, Paddle, Polar and
@@ -464,7 +467,7 @@ function auditContext(
     // A refund that names no payment gets no sale id, so its own id is never mistaken for one.
     const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);
     const eventName = id(parsed?.type) ?? id(parsed?.event_type) ?? "";
-    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.(?:created|updated|reversed|pending|succeeded|failed|completed|closed|won|lost))?$/i.test(eventName);
+    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.[a-z0-9_.]+)?$/i.test(eventName);
     return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };
