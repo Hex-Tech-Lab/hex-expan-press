@@ -35,8 +35,6 @@ import {
   creatorHandleOf,
   isHouseProduct,
   jsonError,
-  liveRailReadinessProblem,
-  railCredentialProblem,
   noActiveRailResponse,
   parseBuyerQuery,
   parsePostBody,
@@ -50,6 +48,7 @@ import {
   type ProductLookup,
   type ProductRow,
 } from "./checkout-helpers";
+import { railProblem, refuseRail } from "./bookable-rail";
 import { SANDBOX_CHECKOUT_HOST, checkoutRequestHost, sandboxOriginProblem, sandboxOriginRefusal } from "./sandbox-origin";
 
 export const runtime = "nodejs";
@@ -410,10 +409,21 @@ async function handleCheckout(
     return noActiveRailResponse();
   }
 
+  // Only a rail that can book this sale is offered to the router. The checkout page uses the same rule (railProblem), so it shows the
+  // provider that is charged. Each rail left out is reported, also when another one takes the sale.
+  const judged = routes.flatMap((route) =>
+    rails.filter((rail) => rail.provider === route.provider)
+      .map((rail) => ({ rail, problem: railProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, rail) })));
+  const refusals = judged.flatMap(({ rail, problem }) => (problem ? [refuseRail(product, resolvedProduct.checkout_mode, rail.provider, problem)] : []));
+  const bookable = judged.filter(({ problem }) => problem === null).map(({ rail }) => rail);
+  // With none left, the buyer always gets the answer of the first provider in the routing, whichever one the breaker would have picked.
+  if (bookable.length === 0) return refusals.at(0) ?? noActiveRailResponse();
+  const bookableRoutes = routes.filter((route) => bookable.some((rail) => rail.provider === route.provider));
+
   let selectedRail: CheckoutRail | undefined;
   try {
-    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, routes);
-    selectedRail = rails.find((r) => r.provider === providerName);
+    const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, bookableRoutes);
+    selectedRail = bookable.find((r) => r.provider === providerName);
     if (!selectedRail?.checkout_url) {
       // The router named a rail that is not among the usable rails (or it has no checkout URL). Fail closed with a
       // retryable 503 and the registry Retry-After, and never send the buyer to another provider.
@@ -443,22 +453,6 @@ async function handleCheckout(
     console.error(`[billing/checkout] MatrixRouter unexpected failure for '${product}': ${detail} — answering 500, no default provider`);
     Sentry.captureException(err, { tags: { surface: "checkout_route", reason: "router_unexpected_error" } });
     return jsonError(500, "Checkout failed unexpectedly", "router_unexpected_error");
-  }
-
-  const railOrigin = sandboxOriginProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, selectedRail.provider, selectedRail.checkout_url);
-  if (railOrigin) return sandboxOriginRefusal(product, railOrigin, selectedRail.provider);
-  const liveProblem = liveRailReadinessProblem(resolvedProduct.checkout_mode, selectedRail.provider, PAYMENT_ROUTING.kyc_passed);
-  if (liveProblem) {
-    console.error(`[billing/checkout] live checkout refused for '${product}': provider '${selectedRail.provider}' provider_mode=${liveProblem.providerMode} kyc_passed=${liveProblem.kycPassed}`);
-    reportPaymentFault(new Error(`checkout refused: live checkout requires provider '${selectedRail.provider}' in live mode with kyc_passed=true`), { area: CHECKOUT_AREA, level: "error", tags: { path: "live_provider_not_ready", provider: selectedRail.provider } });
-    return noActiveRailResponse();
-  }
-
-  const credentialProblem = railCredentialProblem(resolvedProduct.checkout_mode, selectedRail.provider);
-  if (credentialProblem) {
-    const refusal = `checkout refused: provider '${selectedRail.provider}' ${credentialProblem}, product mode is ${resolvedProduct.checkout_mode}`;
-    reportPaymentFault(new Error(refusal), { area: CHECKOUT_AREA, level: "error", tags: { path: "rail_credential_mode_mismatch", provider: selectedRail.provider } });
-    return noActiveRailResponse();
   }
 
   // The label the buyer saw must be the rail that is charged. A rail set that changed since the page rendered (a rail added,

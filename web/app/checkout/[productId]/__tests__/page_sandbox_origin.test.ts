@@ -6,6 +6,12 @@ import CheckoutPage from "../page";
 // On pay-test the checkout route refuses a rail whose provider is not in sandbox mode or whose URL is not on that provider's own
 // sandbox host. The page must count only the rails that gate passes, or it offers a buy form that always answers 403 (cubic P2, PR 174).
 
+// A live sale also needs the provider's verification to have passed; the real config says not yet.
+vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
+  const { everyProviderRouted } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
+  return everyProviderRouted(await importOriginal<typeof import("../../../../../payments/config/routing")>());
+});
+
 vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
@@ -149,9 +155,9 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
   });
 
   it.each([
-    ["the provider's credentials are sandbox ones", "sandbox", "set"],
-    ["the live webhook secret is empty", "live", ""],
-  ])("shows no form and reports it for a live product when %s", async (_case, mode, secret) => {
+    ["the provider's credentials are sandbox ones", "sandbox", "set", "live_provider_not_ready"],
+    ["the live webhook secret is empty", "live", "", "rail_credential_mode_mismatch"],
+  ])("shows no form and reports it for a live product when %s", async (_case, mode, secret, path) => {
     requestHeaders.host = "pay.expanpress.com";
     providerMode.value = mode;
     vi.stubEnv(`WHOP_${mode.toUpperCase()}_WEBHOOK_SECRET`, secret);
@@ -162,8 +168,18 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     expect(reportPaymentFault).toHaveBeenCalledTimes(1);
     expect(reportPaymentFault).toHaveBeenCalledWith(
       expect.any(Error),
-      expect.objectContaining({ level: "error", tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" } }),
+      expect.objectContaining({ level: "error", tags: { path, surface: "checkout_page" } }),
     );
+  });
+
+  it("shows no form and reports it when the routing uses none of the product's providers", async () => {
+    requestHeaders.host = "preview.expanpress.vercel.app";
+    const fixture = sandboxProduct("https://sandbox.example/plan_1");
+    fixture.usableRails = fixture.usableRails.map((rail) => ({ ...rail, provider: "polar" }));
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(fixture as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: "error", tags: { path: "no_routed_rail", surface: "checkout_page" } }));
   });
 
   it.each(["pay-test.expanpress.com", "preview.expanpress.vercel.app"])("shows no form and reports it for a sandbox product on %s when the sandbox webhook secret is empty", async (host) => {

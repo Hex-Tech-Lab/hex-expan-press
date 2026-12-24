@@ -16,6 +16,18 @@ const verifierOverride = vi.hoisted(() => ({ names: undefined as Set<string> | u
 
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
+// A live sale also needs the provider's verification to have passed; the real config says not yet.
+vi.mock("../../../../../../payments/config/routing", async (importOriginal) => {
+  const { everyProviderVerified } = await import("./support/provider_in_mode");
+  return everyProviderVerified(await importOriginal<typeof import("../../../../../../payments/config/routing")>());
+});
+
+vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("./support/provider_in_mode");
+  return { ...actual, paymentProviderSetting: (name: string) => providerInMode(name, actual.paymentProviderSetting(name), "live") };
+});
+
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
