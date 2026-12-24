@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import * as Sentry from "@sentry/nextjs";
 import { redirect } from "next/navigation";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import { getPortalSession } from "../../../src/lib/supabase-server";
@@ -44,6 +46,7 @@ export default async function ReviewPage() {
   );
 
   const product = productRes.product;
+  if (productRes.error) reportReadFault("products", productRes.error);
   if (productRes.error || !product) {
     return (
       <ReviewNotice
@@ -64,6 +67,7 @@ export default async function ReviewPage() {
     .order("code", { ascending: true })
     .limit(500);
 
+  if (itemsRes.error) reportReadFault("review_items", itemsRes.error);
   const sortedItems = (itemsRes.data ?? []).sort((a, b) => naturalCode(a.code, b.code));
   // Gate: a question with no page anchor used to highlight page 1. Serve only anchored questions.
   const allItems = sortedItems.filter((it) => anchorPageOf(it.anchor) !== null);
@@ -96,18 +100,19 @@ export default async function ReviewPage() {
     // Short-lived signed URL for the private review PDF (server-side, RLS).
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
-      try {
-        const { data } = await supabase.storage.from("review-pdfs").createSignedUrl(product.release_path, 3600);
-        return data?.signedUrl ?? null;
-      } catch (err) {
-        console.error("[review] signed URL creation failed:", err);
-        return null;
-      }
+      const { data, error } = await supabase.storage
+        .from("review-pdfs")
+        .createSignedUrl(product.release_path, 3600)
+        .catch((thrown: unknown) => ({ data: null, error: toError(thrown) }));
+      if (data?.signedUrl) return data.signedUrl;
+      reportReadFault("review_pdf_link", error ?? new Error("storage returned neither a link nor an error"));
+      return null;
     })(),
   ]);
 
   // A failed answers read must not look like "nothing answered yet".
   if (answersRes.error) {
+    reportReadFault("review_answers", answersRes.error);
     return (
       <ReviewNotice
         title="We couldn't load your saved answers."
@@ -139,10 +144,18 @@ export default async function ReviewPage() {
       items={items}
       saved={Object.fromEntries(saved)}
       pdfUrl={pdfUrl}
+      pdfFailed={pdfUrl === null && product.release_path !== null && product.release_path !== ""}
       bookTitle={product.title}
       supportEmail={GLOBAL.email.support}
     />
   );
+}
+
+/** The creator sees a notice, or the questions without the PDF; the fault itself goes to the log and to Sentry. */
+function reportReadFault(query: string, err: unknown): void {
+  const fault = toError(err);
+  console.error(`[review] ${query} failed:`, fault.message);
+  Sentry.captureException(fault, { tags: { surface: "review", query } });
 }
 
 function ReviewNotice({ title, body }: { title: string; body: string }) {

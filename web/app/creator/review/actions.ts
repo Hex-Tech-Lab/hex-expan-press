@@ -1,7 +1,9 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
+import { toError } from "../../../src/lib/error-reporting";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 
 export interface SubmitAnswerResult {
@@ -19,7 +21,7 @@ export async function submitReviewAnswerAction(
   choice: string | null,
   freeText: string | null,
 ): Promise<SubmitAnswerResult> {
-  // Writes are gated on a server-verified session (revocation-safe).
+  // Writes are gated on a server-verified session (revocation-safe). An expired session is a normal event, so it is not reported.
   const session = await getVerifiedPortalSession();
   if (!session) return { ok: false, error: "Your session expired — reload the page to sign in again." };
   const trimmedChoice = choice?.trim() || null;
@@ -35,9 +37,16 @@ export async function submitReviewAnswerAction(
     .maybeSingle();
   if (itemError) {
     console.error("[review] review_items anchor read failed:", itemError.message);
+    Sentry.captureException(toError(itemError), { tags: { surface: "review", query: "review_items" } });
     return { ok: false, error: "Could not save your answer — please try again." };
   }
   if (!item || anchorPageOf(item.anchor) === null) {
+    // The page never shows such a question, so it changed after the page was opened, or its id was guessed.
+    console.warn(`[review] answer refused: the question is ${item ? "not anchored" : "not found"}`);
+    Sentry.captureException(new Error("review answer refused: the question is not available"), {
+      level: "warning",
+      tags: { surface: "review", reason: item ? "not_anchored" : "not_found" },
+    });
     return { ok: false, error: "This question is not available to answer." };
   }
 
@@ -48,6 +57,7 @@ export async function submitReviewAnswerAction(
   });
   if (error) {
     console.error("[review] submit_review_answer failed:", error.message);
+    Sentry.captureException(toError(error), { tags: { surface: "review", query: "submit_review_answer" } });
     return { ok: false, error: "Could not save your answer — please try again." };
   }
   // The dashboard Step 1 status derives from review_answers — refresh it.

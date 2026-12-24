@@ -1,11 +1,14 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { clientIp } from "../../../src/lib/client-ip";
+import { toError } from "../../../src/lib/error-reporting";
+import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
 import { consentTextVersion, GLOBAL } from "../../../../payments/src/settings_registry.ts";
 
 export interface ConsentFormState {
@@ -35,11 +38,9 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: "Unknown consent type." };
   }
 
-  // Legal signature: at least a first and a last name, letters only
-  // (same rule the legacy page enforced).
+  // Legal signature: the same rule decides whether the name can go on the agreement.
   const typedName = String(formData.get("typedName") ?? "").trim();
-  const words = typedName.split(/\s+/).filter(Boolean);
-  if (words.length < 2 || !words.every((w) => /^[\p{L}'’-]{2,}$/u.test(w))) {
+  if (!isFullLegalName(typedName)) {
     return { error: "Please type your full legal name — first and last name, as in your passport." };
   }
 
@@ -47,7 +48,17 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     session.supabase,
     "id, release_sha256",
   );
-  if (productError || !product) return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
+  if (productError) {
+    console.error("[consents] products query failed:", productError.message);
+    Sentry.captureException(toError(productError), { tags: { surface: "consents", query: "products" } });
+    return { error: "Could not record your consent — please try again." };
+  }
+  if (!product) {
+    // The consents page shows no form without a product, so it was unlinked after the page was opened.
+    console.warn("[consents] consent refused: no product is linked to the account");
+    Sentry.captureException(new Error("consent refused: no product is linked to the account"), { level: "warning", tags: { surface: "consents", reason: "no_product" } });
+    return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
+  }
 
   // C2 approves a specific release PDF — it must bind to that file's real hash
   // (the submit_consent RPC enforces the same rule). C1 has no document.
@@ -78,6 +89,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   });
   if (error) {
     console.error("[consents] submit_consent failed:", error.message);
+    Sentry.captureException(toError(error), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
     return { error: "Could not record your consent — please try again." };
   }
 

@@ -91,6 +91,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { SignerNameUnavailableError } from "../../../../../src/domain/esign/signer_name_unavailable";
 import { startPublisherAgreementAction } from "../actions";
 import { getVerifiedPortalSession } from "../../../../src/lib/supabase-server";
 
@@ -365,5 +366,14 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     createEnvelopeMock.mockRejectedValueOnce(new Error("Connection timeout"));
 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+  });
+
+  it.each([["unreadable", "preparing"], ["missing", "name_missing"]] as const)("when the legal name is %s, redirects to ?error=%s and does not report it a second time", async (reason, code) => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    sentryCaptureMock.mockClear();
+    createEnvelopeMock.mockRejectedValueOnce(new SignerNameUnavailableError(reason, "no legal name"));
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow(new RegExp(`^NEXT_REDIRECT:/creator/dashboard\\?error=${code}$`));
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 });

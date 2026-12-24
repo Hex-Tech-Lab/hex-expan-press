@@ -64,8 +64,8 @@ function supabaseWith(overrides: Partial<Record<Tables, QueryResult>> = {}) {
   };
 }
 
-async function renderDashboard(): Promise<string> {
-  return renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
+async function renderDashboard(params: { error?: string } = {}): Promise<string> {
+  return renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve(params) }));
 }
 
 describe("DashboardPage", () => {
@@ -98,6 +98,12 @@ describe("DashboardPage", () => {
     getPortalSessionMock.mockResolvedValueOnce(null);
     await expect(renderDashboard()).rejects.toThrow("REDIRECT:/creator/signin");
     expect(dashboardClientMock).not.toHaveBeenCalled();
+  });
+
+  it.each([["preparing", "preparing"], ["name_missing", "name_missing"], ["made_up", undefined]])("passes ?error=%s on as %s", async (error, actionError) => {
+    await renderDashboard({ error });
+    const [[props]] = dashboardClientMock.mock.calls as unknown as [[{ actionError?: string }]];
+    expect(props.actionError).toBe(actionError);
   });
 
   it("renders the dashboard client and reports nothing to Sentry when every read succeeds", async () => {

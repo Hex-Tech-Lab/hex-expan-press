@@ -4,6 +4,9 @@
 // through the submit_review_answer RPC under the RLS identity.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const sentryCaptureMock = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException: sentryCaptureMock }));
+
 const rpcMock = vi.fn();
 // The action reads the item's anchor before the RPC. Default: an anchored item on page 3.
 const itemMock = vi.fn(
@@ -42,6 +45,7 @@ import { submitReviewAnswerAction } from "../actions";
 describe("submitReviewAnswerAction (Wave 6.1)", () => {
   beforeEach(() => {
     rpcMock.mockReset();
+    sentryCaptureMock.mockReset();
     rpcMock.mockResolvedValue({ error: null });
     itemMock.mockReset();
     itemMock.mockResolvedValue({ data: { anchor: { page: 3 } }, error: null });
@@ -51,6 +55,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: { anchor: null }, error: null });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_anchored" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -58,6 +63,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: { anchor: { touchpoints: [{}] } }, error: null });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_anchored" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -65,6 +71,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: null, error: null });
     const res = await submitReviewAnswerAction("item-missing", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_found" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -74,6 +81,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/session expired/i);
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -87,6 +95,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
   it("persists through the RPC with the exact arguments", async () => {
     const res = await submitReviewAnswerAction("item-1", "A", "about $9,000 a year");
     expect(res).toEqual({ ok: true });
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
     expect(rpcMock).toHaveBeenCalledWith("submit_review_answer", {
       item_id: "item-1",
       choice: "A",
@@ -94,10 +103,23 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     });
   });
 
-  it("maps an RPC failure to a friendly error", async () => {
+  it("reports a failed question read once, and writes nothing", async () => {
+    itemMock.mockResolvedValueOnce({ data: null, error: { message: "read down" } });
+    const res = await submitReviewAnswerAction("item-1", "A", null);
+    expect(res.error).toMatch(/could not save/i);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock.mock.calls).toEqual([
+      [expect.objectContaining({ message: "read down" }), { tags: { surface: "review", query: "review_items" } }],
+    ]);
+  });
+
+  it("maps an RPC failure to a friendly error and reports it once", async () => {
     rpcMock.mockResolvedValueOnce({ error: { message: "append-only violation" } });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/could not save/i);
+    expect(sentryCaptureMock.mock.calls).toEqual([
+      [expect.objectContaining({ message: "append-only violation" }), { tags: { surface: "review", query: "submit_review_answer" } }],
+    ]);
   });
 });
