@@ -66,14 +66,15 @@ describe("review page: a failed read is reported, not only shown", () => {
   });
 
   it.each([
-    ["refused", down("review_pdf_link")],
-    ["broken", new Error("review_pdf_link down")],
-  ])("a %s PDF link is reported once, and the questions still open", async (_case, answer) => {
+    ["refused", down("review_pdf_link"), "review_pdf_link down"],
+    ["broken", new Error("review_pdf_link down"), "review_pdf_link down"],
+    ["missing", { data: null, error: null }, "storage returned neither a link nor an error"],
+  ])("a %s PDF link is reported once, and the questions still open", async (_case, answer, message) => {
     const page = await open({ review_pdf_link: answer });
     expect(page.props.pdfUrl).toBeNull();
     expect(page.props.pdfFailed).toBe(true);
     expect(page.props.items).toHaveLength(1);
     expect(captureException).toHaveBeenCalledTimes(1);
-    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: "review_pdf_link down" }), { tags: { surface: "review", query: "review_pdf_link" } });
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message }), { tags: { surface: "review", query: "review_pdf_link" } });
   });
 });

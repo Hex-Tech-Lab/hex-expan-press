@@ -1,6 +1,7 @@
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
 import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { isFullLegalName } from "../domain/esign/legal_name.ts";
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
 import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
 import { consentTextVersion } from "../../payments/src/settings_registry.ts";
@@ -17,10 +18,11 @@ interface CreateEsignEnvelopeResponse {
 }
 
 /**
- * The name the creator typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
- * sign-in profile name is never put on the agreement (ADR 0108 D3). A failed read is repeated up to `attempts` times.
+ * The name this user typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
+ * sign-in profile name is never put on the agreement (ADR 0108 D3), and neither is the name of another user linked to the same
+ * creator. A failed read is repeated up to `attempts` times.
  */
-async function readSignerName(productId: string, attempts: number): Promise<string> {
+async function readSignerName(productId: string, userId: string, attempts: number): Promise<string> {
   // A wrong setting is a setup fault, not a missing name: the creator must not be asked to try again.
   if (!Number.isInteger(attempts) || attempts < 1) throw new Error(`signerNameReadAttempts must be a positive integer, got ${attempts}`);
   const supabase = await getSupabaseAdmin();
@@ -33,13 +35,14 @@ async function readSignerName(productId: string, attempts: number): Promise<stri
         .from("consents")
         .select("typed_name")
         .eq("product_id", productId)
+        .eq("signed_by", userId)
         .eq("kind", "C1_data_accuracy")
         .eq("decision", "given")
         .order("signed_at", { ascending: false })
         .limit(1);
       if (error) throw new Error(error.message, { cause: error });
       const name = String(data?.[0]?.typed_name ?? "").trim();
-      if (name.split(/\s+/).length < 2) throw new SignerNameUnavailableError("missing", "the signed C1 consent holds no first and last name", { cause: failure });
+      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "no C1 consent signed by this user holds a full legal name", { cause: failure });
       if (failure !== undefined) {
         reportPaymentFault(new Error(`the signer's name was read only at attempt ${attempt} of ${attempts}`, { cause: failure }), { area: "esign.prepare", level: "warning" });
       }
@@ -55,12 +58,12 @@ async function readSignerName(productId: string, attempts: number): Promise<stri
 }
 
 /** Everything needed before the provider is called. A fault here is reported here: the e-sign router reports only its own. */
-async function prepare(productId: string, settingsRegistry: SettingsRegistryPort) {
+async function prepare(productId: string, userId: string, settingsRegistry: SettingsRegistryPort) {
   try {
     const { esign } = await settingsRegistry.getPortalSettings();
-    return { esign, creatorName: await readSignerName(productId, esign.signerNameReadAttempts) };
+    return { esign, creatorName: await readSignerName(productId, userId, esign.signerNameReadAttempts) };
   } catch (caught) {
-    const err = caught instanceof Error ? caught : new Error(String(caught));
+    const err = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
     reportPaymentFault(err, { area: "esign.prepare", level: "error" });
     throw err;
   }
@@ -71,7 +74,7 @@ export async function createEsignEnvelopeUseCase(
   settingsRegistry: SettingsRegistryPort
 ): Promise<CreateEsignEnvelopeResponse> {
   // 1. Settings (no hardcoded templates) and the creator's legal name
-  const { esign, creatorName } = await prepare(req.productId, settingsRegistry);
+  const { esign, creatorName } = await prepare(req.productId, req.userId, settingsRegistry);
 
   // 2. Instantiate the correct provider via cascade/factory
   const esignProvider = createEsignAdapter(esign);

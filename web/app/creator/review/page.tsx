@@ -104,8 +104,9 @@ export default async function ReviewPage() {
         .from("review-pdfs")
         .createSignedUrl(product.release_path, 3600)
         .catch((thrown: unknown) => ({ data: null, error: toError(thrown) }));
-      if (error) reportReadFault("review_pdf_link", error);
-      return data?.signedUrl ?? null;
+      if (data?.signedUrl) return data.signedUrl;
+      reportReadFault("review_pdf_link", error ?? new Error("storage returned neither a link nor an error"));
+      return null;
     })(),
   ]);
 

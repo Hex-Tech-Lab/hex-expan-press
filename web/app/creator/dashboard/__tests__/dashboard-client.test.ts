@@ -108,9 +108,9 @@ describe("DashboardClient actionError banner", () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/^Your agreement is being prepared — please try again in a few minutes\. If it keeps happening, contact \S+@\S+\.$/);
   });
 
-  it("does not ask for another try when the signed consent holds no full name", async () => {
+  it("does not ask for another try when the signer has no consent with a full legal name", async () => {
     const text = (await renderDashboard({ actionError: "name_missing" })).querySelector('[role="alert"]')?.textContent;
-    expect(text).toMatch(/holds no full name, so your agreement was not sent — contact \S+@\S+\.$/);
+    expect(text).toMatch(/signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/);
     expect(text).not.toMatch(/try again/i);
   });
 

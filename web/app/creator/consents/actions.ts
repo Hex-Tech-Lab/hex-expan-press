@@ -8,6 +8,7 @@ import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { clientIp } from "../../../src/lib/client-ip";
 import { toError } from "../../../src/lib/error-reporting";
+import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
 import { consentTextVersion, GLOBAL } from "../../../../payments/src/settings_registry.ts";
 
 export interface ConsentFormState {
@@ -37,11 +38,9 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: "Unknown consent type." };
   }
 
-  // Legal signature: at least a first and a last name, letters only
-  // (same rule the legacy page enforced).
+  // Legal signature: the same rule decides whether the name can go on the agreement.
   const typedName = String(formData.get("typedName") ?? "").trim();
-  const words = typedName.split(/\s+/).filter(Boolean);
-  if (words.length < 2 || !words.every((w) => /^[\p{L}'’-]{2,}$/u.test(w))) {
+  if (!isFullLegalName(typedName)) {
     return { error: "Please type your full legal name — first and last name, as in your passport." };
   }
 

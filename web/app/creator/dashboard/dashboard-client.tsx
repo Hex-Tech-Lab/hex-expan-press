@@ -70,7 +70,7 @@ function actionErrorCopy(
     case "preparing":
       return `Your agreement is being prepared — please try again in a few minutes. If it keeps happening, contact ${supportEmail}.`;
     case "name_missing":
-      return `Your signed Data Accuracy consent holds no full name, so your agreement was not sent — contact ${supportEmail}.`;
+      return `No Data Accuracy consent signed by you with your full legal name was found, so your agreement was not sent — contact ${supportEmail}.`;
     case "load_failed":
       return "We could not load your agreement status. Please reload. If it keeps happening, contact support.";
   }

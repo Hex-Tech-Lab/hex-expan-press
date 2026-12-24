@@ -115,6 +115,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     ["no C1 is found", [{ data: [], error: null }], 1, "missing"],
     ["C1 holds no name", [signed(null)], 1, "missing"],
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
+    ["C1 holds two words that are no name", [signed("Jane 123")], 1, "missing"],
   ] as [string, Read[], number, string][])("sends nothing and reports once when %s", async (_case, reads, readCount, reason) => {
     const { run, limit } = create(reads);
     const failure = await run.catch((err: unknown) => err);
@@ -161,13 +162,14 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }
   });
 
-  it("reads only this product's latest signed C1", async () => {
+  it("reads only the latest C1 this user signed for this product, never another linked user's", async () => {
     const { run, steps } = create([signed("Jane Example")]);
     await run;
     expect(steps).toEqual([
       ["from", "consents"],
       ["select", "typed_name"],
       ["eq", "product_id", "prod_1"],
+      ["eq", "signed_by", "user_1"],
       ["eq", "kind", "C1_data_accuracy"],
       ["eq", "decision", "given"],
       ["order", "signed_at", { ascending: false }],
@@ -187,7 +189,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     await expect(run).rejects.toThrow("settings down");
     expect(limit).not.toHaveBeenCalled();
     expect(reportFault).toHaveBeenCalledTimes(1);
-    expect(reportFault).toHaveBeenCalledWith(expect.objectContaining({ message: "settings down" }), { area: "esign.prepare", level: "error" });
+    const [reported, context] = reportFault.mock.calls[0] as [Error, unknown];
+    expect([reported.message, reported.cause, context]).toEqual(["settings down", thrown instanceof Error ? undefined : thrown, { area: "esign.prepare", level: "error" }]);
   });
 
   it.each([0, -1, 2.5, Number.NaN])("reports a wrong number of attempts (%s) as a setup fault, not as a missing name", async (signerNameReadAttempts) => {
