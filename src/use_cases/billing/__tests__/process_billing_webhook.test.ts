@@ -3,7 +3,7 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // sale and refund paths must run under the distributed idempotency lock —
 // an already-recorded event returns normally (no duplicate ledger writes, no
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
@@ -232,22 +232,24 @@ vi.mock("../../../../payments/src/webhook_core.ts", async (importOriginal) => {
     resolveProductByAlias: (alias: string, provider: string) => {
       resolveCalls.push([alias, provider]);
       // One product per checkout_mode, so the mode gate can be exercised: live, sandbox and gated.
-      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string; isHouse?: boolean }> = {
-        p1: { productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live" },
-        p_sandbox: { productId: "p_sandbox", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox" },
+      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string; isHouse: boolean }> = {
+        p1: { productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live", isHouse: false },
+        p_sandbox: { productId: "p_sandbox", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox", isHouse: false },
         p_live_house: { productId: "p_live_house", creatorHandle: "c1", currency: "USD", checkoutMode: "live", isHouse: true },
         p_sandbox_house: { productId: "p_sandbox_house", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox", isHouse: true },
-        p_gated: { productId: "p_gated", creatorHandle: "c1", currency: "USD", checkoutMode: "gated" },
+        p_gated: { productId: "p_gated", creatorHandle: "c1", currency: "USD", checkoutMode: "gated", isHouse: false },
       };
       return Promise.resolve(products[alias] ?? null);
     },
   };
 });
 
+// The terms value in force. A test that changes it puts 50 back.
+const terms = vi.hoisted(() => ({ pct: 50 }));
 vi.mock("../../../../payments/src/terms.ts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  effectiveCreatorSplitPct: () => 50,
-  effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
+  effectiveCreatorSplitPct: () => terms.pct,
+  effectiveCreatorSplitPctAsync: () => Promise.resolve(terms.pct),
 }));
 
 
@@ -626,13 +628,22 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   });
 
   it.each([
-    ["p_live_house", true],
-    ["p1", false],
-  ])("a live sale of %s is booked and delivered; a terms row that does not match the owner type is reported: %s", async (productId, reported) => {
+    ["p_live_house", 50, true],
+    ["p_live_house", 0, false],
+    ["p1", 50, false],
+    ["p1", 0, true],
+  ])("a live sale of %s with terms value %s is booked and delivered; a mismatch with the owner type is reported: %s", async (productId, pct, reported) => {
+    terms.pct = pct;
+    onTestFinished(() => {
+      terms.pct = 50;
+    });
+    const saleId = `sale_owner_${productId}_${pct}`;
     setnx.mockResolvedValue(1);
     delivery.deliverSaleForWebhook.mockClear();
     sentry.captureException.mockClear();
-    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: `sale_owner_${productId}`, productId })]);
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId, productId })]);
+    const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as { sale_id: string });
+    expect(rows.map((row) => row.sale_id)).toEqual([saleId]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
     const hits = sentry.captureException.mock.calls.filter((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path === "split_owner_mismatch");
     expect(hits).toHaveLength(reported ? 1 : 0);

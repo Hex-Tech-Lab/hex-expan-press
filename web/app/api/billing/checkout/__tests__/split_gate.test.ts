@@ -198,8 +198,8 @@ describe("checkout split gate", () => {
     );
   });
 
-  it("a live split that contradicts the owner is refused before the Whop API is called", async () => {
-    install(ownerTermsWorld(true), product(false));
+  it.each([false, true])("a live split that contradicts the owner is refused before the Whop API is called (house: %s)", async (house) => {
+    install(ownerTermsWorld(!house), product(house));
     const res = await POST(post("application/json", true));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ code: "split_owner_mismatch" });

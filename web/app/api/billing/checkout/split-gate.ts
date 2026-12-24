@@ -21,7 +21,7 @@ async function splitInForce(product: ProductRow): Promise<number | null> {
  * Without one the buyer would pay for a sale that every webhook retry refuses, so checkout refuses first. It asks the webhook's own
  * resolver, which builds its client through getSupabaseAdmin() as this route does, so both read the same database.
  * A live product is also refused when its terms row does not match its owner type (ADR 0100, private register). The database checks
- * that only when the product goes live, so a row that starts later would otherwise pass unchecked.
+ * that when the product goes live and when a live product changes its release or creator, not when a terms row starts later.
  * Returns the refusal, or null when checkout may continue.
  */
 export async function refuseUnresolvedSplit(product: ProductRow, productRef: string): Promise<NextResponse | null> {
