@@ -339,6 +339,10 @@ function isRetryLoopWithTerminalThrow(catchClause: CatchClause): boolean {
   return fn.getDescendantsOfKind(SyntaxKind.ThrowStatement).some((t) => t.getStart() > loop.getEnd() && owningFunction(t) === fn);
 }
 
+// The project's fault reporters: each writes a console line and sends the error to Sentry (payments/src/fault_reporter.ts and
+// web/src/lib/auth-faults.ts), so a catch that calls one is observed. reportUnlessVisitorRejection is left out: it may stay silent.
+const FAULT_REPORTERS = new Set(['reportPaymentFault', 'reportAuthFault']);
+
 export const ErrorObservabilityRule: IRule = {
   name: "error-observability-enforcer",
   check: (source: SourceFile) => {
@@ -365,10 +369,8 @@ export const ErrorObservabilityRule: IRule = {
           // such as "Sentry. unavailable" silence the rule on a catch that swallows the error.
           const hasObservability = block.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
             const callee = call.getExpression().getText();
-            // reportPaymentFault is the project's fault reporter: it writes the console line and sends the error to Sentry
-            // (payments/src/fault_reporter.ts), so a catch that calls it is observed. Only the bare imported name counts: a
-            // suffix test let notReportPaymentFault() or service.reportPaymentFault() silence the rule (cubic, PR 170).
-            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.') || callee === 'reportPaymentFault';
+            // Only the bare imported name of a fault reporter counts: a suffix test let notReportPaymentFault() or service.reportPaymentFault() silence the rule (cubic, PR 170).
+            return callee.includes('console.') || callee.includes('Sentry.') || callee.includes('logger.') || FAULT_REPORTERS.has(callee);
           });
 
           if (

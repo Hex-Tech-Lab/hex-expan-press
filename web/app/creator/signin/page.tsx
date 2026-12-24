@@ -60,5 +60,15 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
       />
     );
   }
+  if (firstValue(params.error) === "auth_unavailable") {
+    return (
+      <SignInClient
+        mode="error"
+        message="Sign-in could not be completed because of a problem on this site. Please wait a few minutes, then request a new link."
+        optinDefault={optinCookie ?? false}
+        supportEmail={supportEmail}
+      />
+    );
+  }
   return <SignInClient mode="form" optinDefault={optinCookie ?? false} supportEmail={supportEmail} />;
 }

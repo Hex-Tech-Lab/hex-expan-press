@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { createSsrClient } from "../../../src/lib/supabase-ssr";
+import { reportAuthFault } from "../../../src/lib/auth-faults";
 import { emailSchema } from "../../../src/lib/zod-rules";
 import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry";
 
@@ -77,16 +78,19 @@ export async function signInWithGoogleAction(): Promise<void> {
       options: { redirectTo: `${origin}/auth/callback` },
     });
     if (error) {
-      console.error("[signin/google] supabase error:", error.status, error.code, error.message);
+      reportAuthFault("google_start", error);
       redirect("/creator/signin?error=oauth");
     }
-    if (!data.url) redirect("/creator/signin?error=oauth");
+    if (!data.url) {
+      reportAuthFault("google_start", { name: "MissingOAuthUrl" });
+      redirect("/creator/signin?error=oauth");
+    }
     redirect(data.url);
   } catch (err) {
     // Env gaps must surface as the OAuth error param, never an action crash
     // (same defect class as the 2026-09-29 middleware/callback P0 fix).
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
-    console.error("[signin/google] failed:", err instanceof Error ? err.message : err);
+    reportAuthFault("google_start", err);
     redirect("/creator/signin?error=oauth");
   }
 }
@@ -112,7 +116,10 @@ export async function signInWithOtpAction(formData: FormData): Promise<void> {
       options: { emailRedirectTo: `${origin}/auth/callback` },
     });
     if (error) {
-      console.error("[signin/otp] supabase error:", error.status, error.code, error.message);
+      if (error.code === "email_address_invalid") redirect("/creator/signin?error=invalid_email");
+      // Everything else is reported, 429 (Too Many Requests) as a warning: a visitor who asks twice and an exhausted email quota
+      // arrive with the same code, and the quota stops every creator from signing in.
+      reportAuthFault("email_send", error);
       if (error.code === "over_email_send_rate_limit" || error.status === 429) {
         redirect("/creator/signin?error=rate_limited");
       }
@@ -126,7 +133,7 @@ export async function signInWithOtpAction(formData: FormData): Promise<void> {
     redirect("/creator/signin?sent=1");
   } catch (err) {
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
-    console.error("[signin/otp] failed:", err instanceof Error ? err.message : err);
+    reportAuthFault("email_send", err);
     redirect("/creator/signin?error=otp");
   }
 }

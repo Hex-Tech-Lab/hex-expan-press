@@ -7,6 +7,7 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}...` : text;
 }
 
+import { describeFirmaError, describeFirmaShape } from "./firma_error";
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 
@@ -577,7 +578,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     if (!res.ok) {
       // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
-      const detail = await res.text().catch(() => "[body unreadable]");
+      const detail = await res.text().then(describeFirmaError, () => "body unreadable");
       const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
       (err as unknown as { status: number }).status = res.status;
       throw err;
@@ -591,7 +592,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     }
     const recipientId = data?.recipients?.[0]?.id;
     if (!data?.id || !recipientId) {
-      throw new Error(`Firma response missing id/recipients: ${truncate(JSON.stringify(data), 300)}`);
+      throw new Error(`Firma response missing id/recipients: ${truncate(describeFirmaShape(data), 300)}`);
     }
 
     return {
