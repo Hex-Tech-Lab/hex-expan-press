@@ -33,6 +33,9 @@ describe("EnvSettingsAdapter (B2B e-sign)", () => {
     expect(settings.esign.terminalRejectAuditTimeoutMs).toBe(ESIGN_CONFIG.terminal_reject_audit_timeout_ms);
     expect(Number.isInteger(settings.esign.terminalRejectAuditTimeoutMs)).toBe(true);
     expect(settings.esign.terminalRejectAuditTimeoutMs).toBeGreaterThan(0);
+    expect(settings.esign.signerNameReadAttempts).toBe(ESIGN_CONFIG.signer_name_read_attempts);
+    expect(Number.isInteger(settings.esign.signerNameReadAttempts)).toBe(true);
+    expect(settings.esign.signerNameReadAttempts).toBeGreaterThan(0);
   });
 
   it("returns no payment (B2C) settings at all", async () => {

@@ -5,6 +5,9 @@
 // the write goes through the submit_consent RPC under the RLS identity.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const sentryCaptureMock = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException: sentryCaptureMock }));
+
 const rpcMock = vi.fn();
 let releaseSha: string | null = "a".repeat(64);
 let productQueryResult: { data: Array<{ id: string; release_sha256: string | null }> | null; error?: { message: string } | null } | null = null;
@@ -57,6 +60,7 @@ describe("signConsentAction (Wave 6.1)", () => {
   beforeEach(() => {
     headerMap.current = new Map(DEFAULT_HEADERS);
     rpcMock.mockReset();
+    sentryCaptureMock.mockReset();
     rpcMock.mockResolvedValue({ error: null });
     releaseSha = "a".repeat(64);
     productQueryResult = null;
@@ -134,10 +138,14 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
-  it("maps an RPC failure to a friendly error, never a crash", async () => {
+  it("maps an RPC failure to a friendly error and reports it once", async () => {
     rpcMock.mockResolvedValueOnce({ error: { message: "append-only violation" } });
     const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
     expect(res.error).toMatch(/could not record/i);
+    expect(sentryCaptureMock).toHaveBeenCalledTimes(1);
+    expect(sentryCaptureMock).toHaveBeenCalledWith(expect.objectContaining({ message: "append-only violation" }), {
+      tags: { surface: "consents", query: "submit_consent", kind: "C1_data_accuracy" },
+    });
   });
 
   it("rejects FormData with missing kind without writing", async () => {
@@ -156,14 +164,18 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
-  it("returns friendly error when product lookup errors or finds no linked product", async () => {
+  it("tells a failed product read apart from no linked product, and reports each at its own level", async () => {
     productQueryResult = { data: null, error: { message: "db error" } };
     const errRes = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
-    expect(errRes.error).toMatch(/no product is linked/i);
+    expect(errRes.error).toMatch(/could not record/i);
+    expect(sentryCaptureMock).toHaveBeenCalledTimes(1);
+    expect(sentryCaptureMock).toHaveBeenCalledWith(expect.objectContaining({ message: "db error" }), { tags: { surface: "consents", query: "products" } });
 
     productQueryResult = { data: [], error: null };
     const emptyRes = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
     expect(emptyRes.error).toMatch(/no product is linked/i);
+    expect(sentryCaptureMock).toHaveBeenCalledTimes(2);
+    expect(sentryCaptureMock).toHaveBeenLastCalledWith(expect.any(Error), { level: "warning", tags: { surface: "consents", reason: "no_product" } });
 
     expect(rpcMock).not.toHaveBeenCalled();
   });

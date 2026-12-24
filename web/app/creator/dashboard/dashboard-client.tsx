@@ -52,7 +52,7 @@ export interface DashboardClientProps {
   hasC3: boolean;
   journeyActive: number;
   /** Dashboard ?error= param from a failed Step 3 Server Action redirect. */
-  actionError?: "credits" | "esign" | "no_product" | "load_failed";
+  actionError?: "credits" | "esign" | "no_product" | "load_failed" | "preparing" | "name_missing";
   c2RequiredBanner?: boolean;
 }
 
@@ -67,6 +67,10 @@ function actionErrorCopy(
       return "Something went wrong starting your agreement — please try again.";
     case "no_product":
       return `No product is linked to your account yet — contact ${supportEmail}.`;
+    case "preparing":
+      return `Your agreement could not be prepared just now — please try again in a few minutes. If it keeps happening, contact ${supportEmail}.`;
+    case "name_missing":
+      return `No Data Accuracy consent signed by you with your full legal name was found, so your agreement was not sent — contact ${supportEmail}.`;
     case "load_failed":
       return "We could not load your agreement status. Please reload. If it keeps happening, contact support.";
   }
