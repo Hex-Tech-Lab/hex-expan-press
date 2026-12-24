@@ -46,6 +46,10 @@ const state = vi.hoisted(() => ({
   saleContactConfirmError: null as { code?: string; message: string } | null,
   createClientError: null as Error | null,
   existingContact: null as Record<string, unknown> | null,
+  /** A contact another worker writes after this one's read and before its write. */
+  racingContact: null as Record<string, unknown> | null,
+  /** The write returns no row and none is stored. */
+  contactVanishes: false,
   orderLookup: null as Record<string, unknown> | null,
   deliveredSales: new Set<string>(),
   emailsSent: 0,
@@ -85,15 +89,13 @@ vi.mock("@supabase/supabase-js", () => ({
                 state.saleContactUpserts.push({ row, opts });
                 if (state.saleContactUpsertThrow) throw state.saleContactUpsertThrow;
                 if (state.saleContactUpsertError) return { error: state.saleContactUpsertError };
-                if (!state.existingContact) {
-                  state.existingContact = { ...row };
-                }
-                return { error: null };
+                if (state.contactVanishes) return { data: [], error: null };
+                state.existingContact ??= state.racingContact;
+                if (state.existingContact) return { data: [], error: null };
+                state.existingContact = { ...row };
+                return { data: [{ sale_id: row.sale_id }], error: null };
               };
-              const p = exec();
-              return Object.assign(p, {
-                abortSignal: () => exec(),
-              });
+              return { select: () => ({ abortSignal: exec, then: (ok: (value: unknown) => unknown, bad: (err: unknown) => unknown) => exec().then(ok, bad) }) };
             },
           };
         }
@@ -284,6 +286,8 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
     state.saleContactConfirmError = null;
     state.createClientError = null;
     state.existingContact = null;
+    state.racingContact = null;
+    state.contactVanishes = false;
     state.orderLookup = null;
     state.deliveredSales = new Set();
     state.emailsSent = 0;
@@ -441,6 +445,23 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
     expect(faultState.calls[0]!.context).toMatchObject({ area: "sale_contacts.conflict", level: "error", tags: { path: "email_changed", provider: "polar" } });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
     expect(serializeAll(faultState.calls)).not.toContain(OTHER_EMAIL);
+  });
+
+  it.each([
+    ["the same contact", { buyer_email: NORMALIZED_EMAIL, email_hash: VALID_HASH }, "unchanged", null],
+    ["another email", { buyer_email: OTHER_EMAIL, email_hash: OTHER_HASH }, "conflict", "email_changed"],
+  ])("two workers race and the other one stored %s first", async (_name, racing, outcome, path) => {
+    state.racingContact = racing;
+    expect(await persistSaleContact({ sale: recordedSale(), buyerEmail: NORMALIZED_EMAIL })).toBe(outcome);
+    expect(state.existingContact).toEqual(racing);
+    expect(faultState.calls.map((call) => (call.context as { tags: { path: string } }).tags.path)).toEqual(path ? [path] : []);
+    expect(serializeAll(faultState.calls)).not.toContain(OTHER_EMAIL);
+  });
+
+  it("a write that leaves no row is reported and retried, never called saved", async () => {
+    state.contactVanishes = true;
+    await expect(persistSaleContact({ sale: recordedSale(), buyerEmail: NORMALIZED_EMAIL })).rejects.toThrow("sale_contacts write failed");
+    expect(faultState.calls).toHaveLength(1);
   });
 
   it("replay with different stored email_hash is NOT overwritten and returns conflict", async () => {

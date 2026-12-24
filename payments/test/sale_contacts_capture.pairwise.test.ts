@@ -64,11 +64,11 @@ vi.mock("@supabase/supabase-js", () => ({
               state.saleContactUpserts += 1;
               if (state.storeMode === "fails") return { error: { code: "08006", message: "db down" } };
               if (state.storeMode === "times_out") throw new DOMException("timed out", "TimeoutError");
-              if (!state.existingContact) state.existingContact = { ...row };
-              return { error: null };
+              if (state.existingContact) return { data: [], error: null };
+              state.existingContact = { ...row };
+              return { data: [{ sale_id: row.sale_id }], error: null };
             };
-            const p = exec();
-            return Object.assign(p, { abortSignal: () => exec() });
+            return { select: () => ({ abortSignal: exec, then: (ok: (value: unknown) => unknown, bad: (err: unknown) => unknown) => exec().then(ok, bad) }) };
           },
         };
       }

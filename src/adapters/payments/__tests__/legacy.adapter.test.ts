@@ -10,7 +10,7 @@ import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
 import { payhipProvider } from "../../../../payments/src/providers/payhip.ts";
 import { fastspringProvider } from "../../../../payments/src/providers/fastspring.ts";
 import type { SaleCompletedEvent } from "../../../domain/payments/payments.port.ts";
-import { useCredential } from "./support/credential.ts";
+import { stubCredential } from "./support/credential.ts";
 
 const SECRET = crypto.randomBytes(16).toString("hex");
 
@@ -160,7 +160,7 @@ describe("F-09: LegacyPaymentAdapterWrapper providerMode forwarding", () => {
     expect(evAbsent.providerMode).toBeUndefined();
     expect("providerMode" in evAbsent).toBe(false);
 
-    useCredential("fastspring", "live", SECRET);
+    stubCredential("fastspring", "live", SECRET);
     const live = makeSigned(undefined);
     const rLive = await new LegacyPaymentAdapterWrapper(fastspringProvider).parseAndValidateWebhook(live.headers, live.body);
     expect(rLive.isValid).toBe(true);

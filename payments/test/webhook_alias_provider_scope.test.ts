@@ -41,6 +41,15 @@ beforeEach(() => {
 
 import { WebhookValidationError } from "../../src/domain/webhook/webhook_errors.ts";
 
+describe("resolveProductByAlias: owner type", () => {
+  it.each([[true, true], [false, false], [null, false], [undefined, false]])("is_house %s resolves to %s", async (is_house, expected) => {
+    const chain = { select: vi.fn(() => chain), or: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { ...row, creators: { handle: "duane", is_house } }, error: null }) };
+    vi.mocked(getSupabaseAdmin).mockResolvedValue({ from: () => chain } as unknown as Awaited<ReturnType<typeof getSupabaseAdmin>>);
+    expect(await resolveProductByAlias(ALIAS, "paddle")).toMatchObject({ isHouse: expected });
+    expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("creators(handle, is_house)"));
+  });
+});
+
 describe("resolveProductByAlias: a row that exists but cannot sell is retryable (503)", () => {
   it.each([
     ["a missing store_product_id", { ...row, store_product_id: null }],

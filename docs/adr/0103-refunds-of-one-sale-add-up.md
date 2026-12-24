@@ -15,7 +15,7 @@ refund can look smaller than the sale.
 
 1. Every settled refund with an id is recorded in `audit_log` (event `SALE_REFUND_PART`), before the sale total is read, also when
    its amount cannot be used. A later notice of the same refund with another amount is kept beside the first; the refund counts once,
-   by its clearest notice (the buyer's currency, then any amount, then none; of two alike, the smaller).
+   by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller).
 2. The refunds of a sale are judged together. Each counts in the buyer's own currency when the provider names it
    (`original_amount` at Whop), else in US dollars, and is compared with the sale total in that same currency. Two currencies are
    never added together, because there is no common rate; one currency must cover its own total.

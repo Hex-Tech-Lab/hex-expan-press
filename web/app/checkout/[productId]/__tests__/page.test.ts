@@ -7,6 +7,13 @@ import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import * as Sentry from "@sentry/nextjs";
 import CheckoutPage from "../page";
 
+// Every provider has live credentials here; the refusal without them is tested in page_sandbox_origin.test.ts.
+vi.mock("../../../../../payments/src/settings_registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../payments/src/settings_registry")>();
+  const { providerInMode } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
+  return { ...actual, paymentProviderSetting: (name: string) => providerInMode(name, actual.paymentProviderSetting(name), "live") };
+});
+
 // "server-only" throws outside the react-server condition; stub it so this file loads under any runner (as the sibling page tests do).
 vi.mock("server-only", () => ({}));
 

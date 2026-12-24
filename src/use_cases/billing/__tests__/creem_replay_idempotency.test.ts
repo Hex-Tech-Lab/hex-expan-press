@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
-import { useCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
+import { stubCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
 
 const ledgerState = vi.hoisted(() => {
   const dir = `/tmp/creem-replay-ledger-${Date.now()}-${globalThis.crypto.randomUUID()}`;
@@ -211,8 +211,8 @@ function makePgliteSupabaseClient(pg: PGlite) {
               return { data: null, error: null };
             }
 
-            // Support embedded creators(handle) and product_rails!inner(...) used by resolveProductByAlias.
-            if (cleanTable === "products" && selectCols.includes("creators(handle)")) {
+            // Support embedded creators(handle, is_house) and product_rails!inner(...) used by resolveProductByAlias.
+            if (cleanTable === "products" && selectCols.includes("creators(handle, is_house)")) {
               const hasRailInner = selectCols.includes("product_rails!inner(");
               const normalizedFilters = filters.map((f): FilterOp => {
                 if (f.op === "eq" && f.col.includes(".")) return f;
@@ -225,7 +225,7 @@ function makePgliteSupabaseClient(pg: PGlite) {
                 : "";
               const fromAlias = hasRailInner ? "products" : "products";
               const res = await pg.query(
-                `select products.store_product_id, products.currency, products.provider, products.checkout_mode, creators.handle as _creator_handle
+                `select products.store_product_id, products.currency, products.provider, products.checkout_mode, creators.handle as _creator_handle, creators.is_house as _creator_is_house
                  from public.products ${fromAlias}
                  left join public.creators on creators.id = products.creator_id
                  ${railJoin}
@@ -233,10 +233,10 @@ function makePgliteSupabaseClient(pg: PGlite) {
                 where.params,
               );
               const rows = (res.rows as Array<Record<string, unknown>>).map((r) => {
-                const { _creator_handle, ...rest } = serializeRow(r);
+                const { _creator_handle, _creator_is_house, ...rest } = serializeRow(r);
                 return {
                   ...rest,
-                  creators: typeof _creator_handle === "string" ? { handle: _creator_handle } : null,
+                  creators: typeof _creator_handle === "string" ? { handle: _creator_handle, is_house: _creator_is_house } : null,
                 };
               });
               return { data: wantMaybeSingle ? (rows[0] ?? null) : rows, error: null };
@@ -363,7 +363,8 @@ const BASE_MIGRATIONS = `
   create table public.creators (
     id uuid primary key,
     handle text not null unique,
-    display_name text not null
+    display_name text not null,
+    is_house boolean not null default false
   );
   create table public.products (
     id uuid primary key,
@@ -501,7 +502,7 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
       [CREATOR_ID, PRODUCT_ID, "2026-01-01T00:00:00Z", 50],
     );
 
-    useCredential("creem", "live", CREEM_SECRET);
+    stubCredential("creem", "live", CREEM_SECRET);
     vi.stubEnv("SUPABASE_URL", "https://pglite.creem-replay.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "pglite-secret");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.creem-replay.test");
