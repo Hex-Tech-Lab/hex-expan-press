@@ -5,12 +5,12 @@
 
 // Per-process throttle on fault reports, used by the download route and proxy.ts: both are public, so an outage hit by many
 // requests must not send one Sentry event per request. Each reason reports at most once per window; the next report counts what
-// it skipped.
+// it skipped. Time is counted on a clock that never jumps, so a corrected system time cannot mute the reports.
 const REPORT_WINDOW_MS = 60_000;
 const lastReported = new Map<string, { at: number; suppressed: number }>();
 
 /** Whether this failure may be reported now, and how many of the same reason were skipped since the last report. */
-export function takeReportSlot(reason: string, now: number = Date.now()): { report: boolean; suppressed: number } {
+export function takeReportSlot(reason: string, now: number = performance.now()): { report: boolean; suppressed: number } {
   const last = lastReported.get(reason);
   if (last && now - last.at < REPORT_WINDOW_MS) {
     last.suppressed += 1;

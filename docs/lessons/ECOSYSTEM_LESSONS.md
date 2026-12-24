@@ -113,3 +113,38 @@ Portable lessons from running CI, cloud deploys, review bots and agent-driven wo
 - **Why.** Stored personal data has no lawful end date unless one is written down. Storage limitation and erasure requests both need a mechanism in code, not a comment.
 - **Rule.** Add the retention rule and the erasure path in the same change that stores the data. Keep analytics on records with the identity removed. Confirm the retention period with counsel before production.
 - **Origin.** hex-expan, `supabase/migrations/20261128120000_sale_contacts.sql`, PR #167 (closed, not merged; **CONFIRMED** from that PR's file list on GitHub).
+
+## E16. Compare units before numbers
+
+- **What happened.** Amounts in two currencies were ordered as plain numbers.
+- **Why.** A comparison of unlike units always gives an answer, and the answer means nothing.
+- **Rule.** Check the unit first, before any early return. Unlike units give "unknown", never a default. Test every order of the inputs.
+- **Origin.** hex-expan, P32 in `PROJECT_LESSONS_HEX_EXPAN.md` (**CONFIRMED** there).
+
+## E17. Ask who retries before you hide a failure
+
+- **What happened.** A failed write was logged, then a final answer told the caller not to come back.
+- **Why.** A log line does not repeat the work. Only a caller told to retry does.
+- **Rule.** A failure nobody will retry must change the answer to a retryable one, or be written down for a person to handle.
+- **Origin.** hex-expan, P33 in `PROJECT_LESSONS_HEX_EXPAN.md` (**CONFIRMED** there).
+
+## E18. Every shortcut must account for the checks it skips
+
+- **What happened.** An early return for "already done" skipped a check that protected someone else's data.
+- **Why.** Checks are added to the main path; shortcuts are read as harmless.
+- **Rule.** Next to each early return, name the checks below it and why they do not apply. Test the shortcut with the input each check exists for.
+- **Origin.** hex-expan, P34 in `PROJECT_LESSONS_HEX_EXPAN.md` (**CONFIRMED** there).
+
+## E19. A missing value and an unreadable value are different
+
+- **What happened.** A mistyped "off" was treated as missing, so the default "on" stayed.
+- **Why.** Somebody tried to change the setting. Going back to the default ignores them silently.
+- **Rule.** Use the default only for a missing value. For an unreadable one take the safe side and report it.
+- **Origin.** hex-expan, P35 in `PROJECT_LESSONS_HEX_EXPAN.md` (**CONFIRMED** there).
+
+## E20. Prove a rule on the code that had the mistake
+
+- **What happened.** A scan rule was written for files the scanner skips.
+- **Why.** A silent rule and a clean codebase look the same.
+- **Rule.** Run each new rule on the version with the mistake. Keep it only when it fires there and stays quiet on the fix.
+- **Origin.** hex-expan, P43 in `PROJECT_LESSONS_HEX_EXPAN.md` (**CONFIRMED** there).

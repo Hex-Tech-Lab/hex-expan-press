@@ -222,3 +222,93 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **What happened.** Two test helpers wrapped `readFileSync` in `try { ... } catch { return [] }`. Any read error, such as a permission error, became an empty ledger. The test then passed for the wrong reason.
 - **Origin.** Qa-intel rule `catch-returns-empty` (PR #129 cubic P2, applied to test helpers on 2026-12-01).
 - **Lesson or rule.** Catch only the expected error code (`ENOENT` for a missing file). Rethrow everything else, normalised to an `Error`. Check the workflow trigger contract with a test, not only with the diff hunk (PR #166: the verified full `on:` block showed `workflow_dispatch` and no `schedule`).
+
+## P32. Money in two currencies has no order (PR #208, #220, #221)
+
+- **What happened.** Refund notices of one sale were ordered by the number alone, so a smaller figure in another currency could win. A sale whose currency was not recorded was judged partial. A notice in a third currency was dropped because a clearer notice was preferred first.
+- **Origin.** Founder's review and cubic P2 on PR #221; EXPAN-TL's audit item 208 A1.
+- **Lesson or rule.** Compare currencies before amounts, and before any early return. When they differ, the answer is unknown: keep the link, report it. Test every row order. Vector V15, rule `lessons-20261224-amount-ordered-without-currency`.
+
+## P33. A failed write was hidden before a final refusal (PR #219)
+
+- **What happened.** The buyer's contact was saved inside the catch of a failed delivery. When that save failed as well, it was only logged and the final 422 was answered. The provider does not retry a 422, so the contact was lost.
+- **Origin.** Cubic on PR #219, after both sessions had passed it.
+- **Lesson or rule.** Ask of every catch: if this step fails, who tries again? A failure nobody retries must turn the answer into a retryable one. Vectors V3 and V12, rule `lessons-20261224-write-failure-hidden-before-rethrow`.
+
+## P34. An early return skipped the check the normal path has (PR #220)
+
+- **What happened.** A refund for a sale already marked as refunded returned early, before the check that two providers can share a sale id. The other provider's buyer could lose the link.
+- **Origin.** Cubic on PR #220. The reviewing session had already given a pass and withdrew it.
+- **Lesson or rule.** For each early return, list the checks below it and say why each one is not needed. Vector V17. No scan rule: it depends on meaning.
+
+## P35. An unreadable privacy switch kept collecting (PR #219, #221)
+
+- **What happened.** The text "false" in the setting that saves buyer emails was not a boolean, so the code used the default, which was on.
+- **Origin.** Founder's review of PR #219.
+- **Lesson or rule.** A default is for a missing value. An unreadable value of a personal-data switch means off, and is reported. Vector V3, rule `lessons-20261224-unreadable-privacy-switch`.
+
+## P36. The age of a remembered entry was read from the system clock (PR #218)
+
+- **What happened.** A shared checkout and the error-report limiter measured age with `Date.now()`. A clock set back would keep the old checkout, or mute the reports.
+- **Origin.** Founder's review of PR #218. The new rule then found the second place, `web/src/lib/download-faults.ts`, which no reviewer had named.
+- **Lesson or rule.** Use `performance.now()` for ages inside one process. Rule `lessons-20261224-wall-clock-cache-age`.
+
+## P37. A public page made provider objects and error reports without a limit (PR #206, #218)
+
+- **What happened.** Each request to the checkout created a new checkout at the provider and could send its own error event. Repeated requests could use up the provider's quota and hide real faults.
+- **Origin.** Ultrareview findings 3 and 4 on PR #206.
+- **Lesson or rule.** On a public route, count what one request creates outside our own process. Share it, limit it, and let the memory that does so shrink. No scan rule: the cost is outside our code.
+
+## P38. A mark shared by all buyers was treated as one buyer's consent (PR #218)
+
+- **What happened.** One checkout is shared by every buyer of a product, and its consent mark comes back on each sale. The mark says the page asked, not that this buyer agreed. A checkout per request has the same limit, because the link can be passed on.
+- **Origin.** Founder's review of PR #218; ADR 0113.
+- **Lesson or rule.** Proof of consent must come from the person it is about. The first mailing asks each buyer to confirm by email. Vector V16. No scan rule.
+
+## P39. The page offered a provider the route would refuse (PR #213)
+
+- **What happened.** The checkout page and the checkout route judged a provider's credentials separately. The page could offer one the route refused. The test always used valid credentials, so it could not see the difference.
+- **Origin.** Audit item F213-01. Not reachable while only one provider is on; it must be fixed before a second one.
+- **Lesson or rule.** Filter once and give both the same list. A test that two parts agree must include the inputs on which they could differ. Vectors V17 and V10.
+
+## P40. A scheduled job needs one fixed id and a proof run (PR #214)
+
+- **What happened.** The command that registers the daily deletion had a fixed schedule id, so a second run could not add a second schedule. But after a stop halfway, a rerun found the schedule and skipped the test delivery.
+- **Origin.** Review of PR #214.
+- **Lesson or rule.** Give the schedule a fixed id from the registry, and make every rerun prove one delivery. Vector V14.
+
+## P41. A setting that no code can honour (PR #214)
+
+- **What happened.** The path of a route was a setting, although a route file's path is fixed when the site is built. Changing the setting would only have broken the job.
+- **Origin.** Review of PR #214.
+- **Lesson or rule.** "No hard-coding" is for values that can change without a build. Before adding a setting, change it in a test and see the behaviour change. Vector V7.
+
+## P42. A test passed because of leaked state or a kind fake (PR #216 to #221)
+
+- **What happened.** Shared counters and switches stayed set from the test before. A fake `upsert` ignored its options, so a wrong conflict key would still pass. The retry after "email sent, contact not saved" was tested with mocks only.
+- **Origin.** Audit items 208 A4 and 204 F5, and the founder's review of PR #219.
+- **Lesson or rule.** Reset every shared fake before each test. A fake must refuse what the real service refuses. Test money and personal-data retries on a real database (PGlite). Vector V18.
+
+## P43. A rule that can never fire looks like protection (this change)
+
+- **What happened.** A rule was drafted for PR #205's finding that the list of accepted exceptions is written in place. The scanner skips its own files, and only those write that list, so the rule could not fire. The six other drafts were then run on the old versions: two never matched a mistake we had made, and two missed the real shape of theirs. The first two were dropped and the other two rewritten.
+- **Origin.** Full scan of `main` with the draft rules, then a run on the old versions of PRs #214 to #220, 2026-12-24.
+- **Lesson or rule.** Before keeping a rule, run it on the code that had the mistake. If it stays silent, fix the rule or drop it. Vector V10. The write itself is fixed by its own change, with tests.
+
+## P44. Documentation promised more than the code does (PR #202, #211, #217)
+
+- **What happened.** ADR 0078 said a manual check was enforced. A comment claimed a stack trace could never hold withheld text. An amendment said finished work was not on `main`.
+- **Origin.** Audit items 202 F-05, 211 F1 and 217 F8.
+- **Lesson or rule.** Write "the code refuses" only with a test to point to; otherwise name the person who checks. Vector V1. See P18.
+
+## P45. A pass by reading missed what a second kind of reviewer saw (PR #219, #220)
+
+- **What happened.** Both sessions passed two payment changes from the diff. A bot then found a real fault in each.
+- **Origin.** Cubic on PRs #219 and #220.
+- **Lesson or rule.** For code on the paid path, wait for the bot review to finish before merging, also when it is not a required check. Read the functions around the change, not only the diff.
+
+## P46. A decision was postponed after the founder had made it (PR #219)
+
+- **What happened.** The founder had said to save buyer emails. The switch was left off until after the provider's approval, on the agent's own view.
+- **Origin.** Founder, 2026-12-24.
+- **Lesson or rule.** A founder's decision is carried out. A concern is raised at once, with a reason, and does not turn into a silent delay.

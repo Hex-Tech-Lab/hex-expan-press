@@ -56,11 +56,11 @@ describe("proxy auth fault reports", () => {
 
   it("reports an outage once per window, then again with the count it skipped", async () => {
     vi.stubGlobal("fetch", vi.fn(unavailable));
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
     for (let i = 0; i < 4; i++) await visit(forgedCookie(3600));
     expect(captureMessage).toHaveBeenCalledTimes(1);
 
-    vi.setSystemTime(Date.now() + 60_000);
+    vi.advanceTimersByTime(60_000);
     await visit(forgedCookie(3600));
     expect(captureMessage).toHaveBeenCalledTimes(2);
     expect(captureMessage.mock.calls[1][1]).toMatchObject({ extra: { suppressed_since_last_report: 3 } });

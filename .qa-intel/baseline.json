@@ -1134,5 +1134,23 @@
     "fix": "Keep the helper. A new catch that returns [] in this file needs its own review and entry.",
     "reason": "Test code only, no production path. The catch is broader than a missing file: any read error would also look like no sales.",
     "match": "d2943378be13cffe"
+  },
+  {
+    "file": "payments/src/refund_mark.ts",
+    "severity": "high",
+    "title": "Money ordered without comparing its currency first: amount",
+    "why": "Reviewed 2026-12-24: compareNotices(), the money each notice names.",
+    "fix": "Keep clearer() as the only caller. A new caller must compare the currencies itself.",
+    "reason": "clearer() compares the named currencies and marks the refund as proving nothing when they differ, so this order only picks which row to keep (ADR 0103, PR #221). Every row order is tested in payments/test/refund_judgement.pairwise.test.ts.",
+    "match": "537f25b4b52c5316"
+  },
+  {
+    "file": "payments/src/refund_mark.ts",
+    "severity": "high",
+    "title": "Money ordered without comparing its currency first: amount",
+    "why": "Reviewed 2026-12-24: compareNotices(), the settled money.",
+    "fix": "Keep clearer() as the only caller. A new caller must compare the currencies itself.",
+    "reason": "clearer() compares the named currencies and marks the refund as proving nothing when they differ, so this order only picks which row to keep (ADR 0103, PR #221). Every row order is tested in payments/test/refund_judgement.pairwise.test.ts.",
+    "match": "42233766b54a836c"
   }
 ]
