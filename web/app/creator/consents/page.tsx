@@ -37,15 +37,23 @@ export default async function ConsentsPage() {
     "id, title, creator_id, release_sha256",
   );
   const product = productRes.product;
-  if (productRes.error || !product) {
-    if (productRes.error) {
-      console.error("[consents] products query failed:", productRes.error.message);
-      Sentry.captureException(toError(productRes.error), { tags: { surface: "consents", query: "products" } });
-    }
+  if (productRes.error) {
+    console.error("[consents] products query failed:", productRes.error.message);
+    Sentry.captureException(toError(productRes.error), { tags: { surface: "consents", query: "products" } });
     return (
       <ConsentNotice
         title="We couldn't load your consents."
         body={`This looks like a temporary problem on our side — please reload in a moment, or contact ${GLOBAL.email.support}.`}
+      />
+    );
+  }
+
+  // A creator without a book yet is a normal state, not a fault.
+  if (!product) {
+    return (
+      <ConsentNotice
+        title="No consents to sign yet."
+        body="Once your book is ready for your approval, the consents will appear here."
       />
     );
   }
