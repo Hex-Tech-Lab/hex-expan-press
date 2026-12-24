@@ -7,7 +7,8 @@ function parse(body: string): Record<string, unknown> {
     const value: unknown = JSON.parse(body);
     return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   } catch {
-    // Not JSON (for example a gateway page): the caller then says that there is no error code.
+    // For example a gateway page. Its text is not logged: it can hold anything.
+    console.warn("[firma-adapter] the error answer is not JSON");
     return {};
   }
 }
