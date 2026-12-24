@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   }
   const destination = retentionPurgeUrl();
   const cron = GLOBAL.retention.purge_cron;
-  const client = new Client({ token });
+  const client = new Client({ token, devMode: false });
 
   const existing = (await client.schedules.list()).find((s) => s.scheduleId === SCHEDULE_ID);
   if (existing) {

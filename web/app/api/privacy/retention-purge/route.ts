@@ -20,6 +20,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const receiver = new Receiver({
     currentSigningKey: process.env.QSTASH_CURRENT_SIGNING_KEY,
     nextSigningKey: process.env.QSTASH_NEXT_SIGNING_KEY,
+    // Without this, QSTASH_DEV in the environment makes the SDK accept its public development key.
+    devMode: false,
   });
   try {
     await receiver.verify({ signature, body, url: retentionPurgeUrl() });

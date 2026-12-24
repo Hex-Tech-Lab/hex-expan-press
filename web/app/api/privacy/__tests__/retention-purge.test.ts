@@ -6,6 +6,7 @@ const h = vi.hoisted(() => {
   return {
     FakeSignatureError,
     verify: vi.fn(),
+    receiverConfig: vi.fn(),
     purge: vi.fn(),
     captureException: vi.fn(),
   };
@@ -14,6 +15,9 @@ const h = vi.hoisted(() => {
 vi.mock("@upstash/qstash", () => ({
   Receiver: class {
     verify = h.verify;
+    constructor(config: unknown) {
+      h.receiverConfig(config);
+    }
   },
   SignatureError: h.FakeSignatureError,
 }));
@@ -65,6 +69,7 @@ describe("POST /api/privacy/retention-purge", () => {
     h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
     const res = await POST(purgeReq({ "upstash-signature": "sig" }));
     expect(h.verify).toHaveBeenCalledWith({ signature: "sig", body: "{}", url: PURGE_URL });
+    expect(h.receiverConfig).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ devMode: false }));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2 });
   });
