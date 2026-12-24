@@ -3,7 +3,7 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // sale and refund paths must run under the distributed idempotency lock —
 // an already-recorded event returns normally (no duplicate ledger writes, no
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
@@ -52,10 +52,14 @@ vi.mock("../../../../payments/src/sale_snapshot.ts", async (importOriginal) => {
 // Local ledger mirror fault: when set, mirrorToLocalLedger throws before writing (ENOSPC-style local-file failure).
 // Other exports stay real; with the fault clear the mirror behaves exactly as before.
 const mirrorFault = vi.hoisted(() => ({ fail: false, calls: 0 }));
+// Database write fault: when set, persistSale fails before anything is recorded.
+const persistFault = vi.hoisted(() => ({ fail: false }));
 vi.mock("../../../../payments/src/ledger.ts", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../../../../payments/src/ledger.ts")>();
   return {
     ...orig,
+    persistSale: (...args: Parameters<typeof orig.persistSale>) =>
+      persistFault.fail ? Promise.reject(new Error("orders write failed")) : orig.persistSale(...args),
     mirrorToLocalLedger: async (record: SaleRecord, salesFile?: string) => {
       mirrorFault.calls += 1;
       if (mirrorFault.fail) throw new Error("ENOSPC: local ledger write failed");
@@ -232,19 +236,24 @@ vi.mock("../../../../payments/src/webhook_core.ts", async (importOriginal) => {
     resolveProductByAlias: (alias: string, provider: string) => {
       resolveCalls.push([alias, provider]);
       // One product per checkout_mode, so the mode gate can be exercised: live, sandbox and gated.
-      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string }> = {
-        p1: { productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live" },
-        p_sandbox: { productId: "p_sandbox", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox" },
-        p_gated: { productId: "p_gated", creatorHandle: "c1", currency: "USD", checkoutMode: "gated" },
+      const products: Record<string, { productId: string; creatorHandle: string; currency: string; checkoutMode: string; isHouse: boolean }> = {
+        p1: { productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live", isHouse: false },
+        p_sandbox: { productId: "p_sandbox", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox", isHouse: false },
+        p_live_house: { productId: "p_live_house", creatorHandle: "c1", currency: "USD", checkoutMode: "live", isHouse: true },
+        p_sandbox_house: { productId: "p_sandbox_house", creatorHandle: "c1", currency: "USD", checkoutMode: "sandbox", isHouse: true },
+        p_gated: { productId: "p_gated", creatorHandle: "c1", currency: "USD", checkoutMode: "gated", isHouse: false },
       };
       return Promise.resolve(products[alias] ?? null);
     },
   };
 });
 
-vi.mock("../../../../payments/src/terms.ts", () => ({
-  effectiveCreatorSplitPct: () => 50,
-  effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
+// The terms value in force. A test that changes it puts 50 back.
+const terms = vi.hoisted(() => ({ pct: 50 }));
+vi.mock("../../../../payments/src/terms.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  effectiveCreatorSplitPct: () => terms.pct,
+  effectiveCreatorSplitPctAsync: () => Promise.resolve(terms.pct),
 }));
 
 
@@ -620,6 +629,41 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, providerName: "fungies", saleId: "sale_fungies_new" })]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledWith(expect.objectContaining({ provider: "fungies", saleId: "sale_fungies_new" }));
+  });
+
+  it.each([
+    ["p_live_house", 50, true],
+    ["p_live_house", 0, false],
+    ["p1", 50, false],
+    ["p1", 0, true],
+  ])("a live sale of %s with terms value %s is booked and delivered; a mismatch with the owner type is reported: %s", async (productId, pct, reported) => {
+    terms.pct = pct;
+    onTestFinished(() => {
+      terms.pct = 50;
+    });
+    const saleId = `sale_owner_${productId}_${pct}`;
+    setnx.mockResolvedValue(1);
+    delivery.deliverSaleForWebhook.mockClear();
+    sentry.captureException.mockClear();
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId, productId })]);
+    const rows = readFileSync(salesFilePath, "utf8").split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as { sale_id: string });
+    expect(rows.map((row) => row.sale_id)).toEqual([saleId]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    const hits = sentry.captureException.mock.calls.filter((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path === "split_owner_mismatch");
+    expect(hits).toHaveLength(reported ? 1 : 0);
+    if (reported) expect(hits[0]).toEqual([expect.any(Error), expect.objectContaining({ level: "error", tags: expect.objectContaining({ area: "billing.booking", provider: "polar" }) })]);
+  });
+
+  it("reports the owner type mismatch before the sale is written, so a crash during the write cannot lose it", async () => {
+    setnx.mockResolvedValue(1);
+    sentry.captureException.mockClear();
+    persistFault.fail = true;
+    onTestFinished(() => {
+      persistFault.fail = false;
+    });
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: "sale_owner_crash", productId: "p_live_house" })])).rejects.toThrow("orders write failed");
+    const paths = sentry.captureException.mock.calls.map((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path);
+    expect(paths).toContain("split_owner_mismatch");
   });
 
   it("a delivery failure on retry propagates as a non-validation error, so the webhook answers 500 and the provider retries", async () => {
@@ -2046,6 +2090,13 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     await run({ ...SALE, saleId: "sale_mode_ok", providerMode: "live" });
     expect(booked()).toEqual(["sale_mode_ok"]);
     expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sandbox sale is not checked against the owner type: test products may carry any terms row", async () => {
+    sentry.captureException.mockClear();
+    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox" });
+    expect(booked()).toEqual(["sale_sbx_house"]);
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it("a sandbox sale on a sandbox product is booked (the mode matches)", async () => {

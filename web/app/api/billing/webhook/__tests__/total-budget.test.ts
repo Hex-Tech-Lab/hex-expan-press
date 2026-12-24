@@ -45,7 +45,8 @@ vi.mock("../../../../../../payments/src/webhook_core.ts", async (importOriginal)
   resolveProductByAlias: (alias: string) =>
     alias === "p1" ? Promise.resolve({ productId: "p1", creatorHandle: "c1", currency: "USD", checkoutMode: "live" }) : Promise.resolve(null),
 }));
-vi.mock("../../../../../../payments/src/terms.ts", () => ({
+vi.mock("../../../../../../payments/src/terms.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   effectiveCreatorSplitPct: () => 50,
   effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
 }));
