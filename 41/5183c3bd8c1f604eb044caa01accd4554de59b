@@ -1,0 +1,23 @@
+docs/adr/0103-refunds-of-one-sale-add-up.md
+  s_39358bebae2990::t_391c760628f259 18-19,21-22
+payments/src/link_revocation.ts
+  s_39358bebae2990::t_33293897ced56f 88-98
+payments/test/link_revocation.test.ts
+  s_39358bebae2990::t_35d2c6147e712c 222,227-228,233-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "415183c3bd8c1f604eb044caa01accd4554de59b",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
