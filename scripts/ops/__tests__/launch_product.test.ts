@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), admin: vi.fn() }));
 vi.mock("../../../payments/src/launch_gate.ts", () => ({ assertLaunchConsents: m.gate }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
 vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({ getR2StorageAdapter: () => (m.r2Configured() ? { createSignedDownloadUrl: m.sign } : null) }));
 
-import { databaseRef, launchProduct, parseLaunchArgs } from "../launch_product.ts";
+import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
 const REF = "abcdefghij";
@@ -24,7 +24,9 @@ function client() {
       update: (set: Row) => {
         const where: Row = {};
         const chain = {
-          eq: (column: string, value: unknown) => ((where[column] = value), chain),
+          // As PostgREST does it: eq never matches null, is does.
+          eq: (column: string, value: unknown) => ((where[column] = value ?? "eq.null matches nothing"), chain),
+          is: (column: string, value: null) => ((where[column] = value), chain),
           select: async () => {
             updates.push({ set, where });
             if (updateError) return { data: null, error: updateError };
@@ -110,6 +112,28 @@ describe("launchProduct", () => {
     expect(updates).toEqual([]);
   });
 
+  it.each<[string, () => void, string]>([
+    ["the consent gate refuses", () => m.gate.mockRejectedValue(new Error("launch blocked: creator terms missing")), "creator terms missing"],
+    ["R2 is not configured", () => m.r2Configured.mockReturnValue(false), "the R2 settings are missing"],
+    ["R2 has no current copy", () => m.sign.mockResolvedValue(null), "R2 gave no current copy"],
+  ])("a dry run and a live book are refused too when %s", async (_case, arrange, reason) => {
+    arrange();
+    await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(reason);
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+  });
+
+  it("asks R2 for the product's own release file", async () => {
+    await launchProduct({ productId: ID, apply: false });
+    expect(m.sign).toHaveBeenCalledExactlyOnceWith("release/x.pdf", expect.any(Number));
+  });
+
+  it("launches a product that has no checkout mode yet", async () => {
+    row!.checkout_mode = null;
+    await expect(launchProduct(APPLY)).resolves.toContain("is live");
+    expect(row?.checkout_mode).toBe("live");
+  });
+
   it.each(["release_sha256", "release_path", "checkout_mode"])("launches nothing when %s changes during the checks", async (column) => {
     duringChecks = () => (row![column] = "changed");
     await expect(launchProduct(APPLY)).rejects.toThrow("changed during the checks");
@@ -119,5 +143,24 @@ describe("launchProduct", () => {
   it("reports the database trigger's refusal", async () => {
     updateError = { message: "launch blocked for product" };
     await expect(launchProduct(APPLY)).rejects.toThrow("the database refused the launch: launch blocked for product");
+  });
+});
+
+describe("launch_product exit codes", () => {
+  it.each<[string, string[], () => void, number, string]>([
+    ["launched", [ID, "--apply", "--database", REF], () => {}, 0, "is live"],
+    ["a dry run that passed", [ID], () => {}, 0, "nothing was changed"],
+    ["refused", [ID], () => m.sign.mockResolvedValue(null), 1, "launch refused: R2 gave no current copy"],
+    ["another database", [ID, "--apply", "--database", "zzzzzzzzzz"], () => {}, 1, "is not the configured database"],
+    ["wrong arguments", [ID, "--apply"], () => {}, 2, "usage:"],
+  ])("%s", async (_case, argv, arrange, code, line) => {
+    const print = vi.spyOn(console, "log").mockImplementation(() => {});
+    const fail = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => vi.restoreAllMocks());
+    arrange();
+    expect(await runCli(argv)).toBe(code);
+    const [said, silent] = code === 0 ? [print, fail] : [fail, print];
+    expect(said).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(line));
+    expect(silent).not.toHaveBeenCalled();
   });
 });

@@ -5,12 +5,13 @@
 //      the consents, the release and the terms again in the database.
 //
 // Dry run by default. --apply also needs --database <project ref>, so a launch cannot reach another database than the one meant.
-// Uses SUPABASE_URL, SUPABASE_SECRET_KEY and the R2_* names from the environment. Values are never printed.
+// Uses SUPABASE_URL, SUPABASE_SECRET_KEY, the R2_* names and EXPAN_SETTINGS_GLOBAL from the environment. Values are never printed.
+// The settings registry reads the environment when it is imported, so Node loads the file (--env-file), never this script.
+// A value already set in the shell wins over the file.
 //
 // Exit codes: 0 = launched, already live, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
-// Usage: node --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
+// Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
 
-import dotenv from "dotenv";
 import { getR2StorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
@@ -46,7 +47,7 @@ type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 interface Product {
   release_path: string | null;
   release_sha256: string | null;
-  checkout_mode: string;
+  checkout_mode: string | null;
 }
 
 async function readProduct(sb: Admin, id: string): Promise<Product> {
@@ -81,29 +82,33 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; every check passes.`;
   if (!args.apply) return `${args.productId} can go live on ${ref}. Dry run: nothing was changed.`;
 
-  const { data, error } = await sb
+  const update = sb
     .from("products")
     .update({ checkout_mode: "live" })
     .eq("id", args.productId)
     .eq("release_sha256", product.release_sha256 as string)
-    .eq("release_path", product.release_path as string)
-    .eq("checkout_mode", product.checkout_mode)
-    .select("id");
+    .eq("release_path", product.release_path as string);
+  const mode = product.checkout_mode;
+  const { data, error } = await (mode === null ? update.is("checkout_mode", null) : update.eq("checkout_mode", mode)).select("id");
   if (error) throw new Error(`the database refused the launch: ${error.message}`);
   if (data?.length !== 1) throw new Error("the product changed during the checks; nothing was launched, run it again");
   return `${args.productId} is live on ${ref}.`;
 }
 
-if (isDirectRun(process.argv[1], import.meta.url)) {
-  dotenv.config({ quiet: true });
-  const args = parseLaunchArgs(process.argv.slice(2));
+/** Prints one line and returns the exit code. */
+export async function runCli(argv: readonly string[]): Promise<0 | 1 | 2> {
+  const args = parseLaunchArgs(argv);
   if (!args) {
     console.error(USAGE);
-    process.exitCode = 2;
-  } else {
-    launchProduct(args).then(console.log, (err: unknown) => {
-      console.error(`launch refused: ${err instanceof Error ? err.message : String(err)}`);
-      process.exitCode = 1;
-    });
+    return 2;
+  }
+  try {
+    console.log(await launchProduct(args));
+    return 0;
+  } catch (err) {
+    console.error(`launch refused: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
   }
 }
+
+if (isDirectRun(process.argv[1], import.meta.url)) process.exitCode = await runCli(process.argv.slice(2));
