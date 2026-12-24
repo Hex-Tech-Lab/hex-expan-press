@@ -155,3 +155,6 @@ end;
 $$;
 
 revoke all on function public.launch_block_reason(uuid, uuid, text) from public, anon, authenticated;
+
+-- So the API sees the change at once, as in the other migrations.
+notify pgrst, 'reload schema';
