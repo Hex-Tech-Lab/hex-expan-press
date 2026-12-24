@@ -23,8 +23,8 @@ async function main(): Promise<void> {
 
   const existing = (await client.schedules.list()).find((s) => s.scheduleId === SCHEDULE_ID);
   if (existing) {
-    const matches = existing.destination === destination && existing.cron === cron;
-    console.log(`register-retention-schedule: ${SCHEDULE_ID} already exists (${matches ? "matches the registry" : "DIFFERS from the registry; left unchanged"}).`);
+    const matches = existing.destination === destination && existing.cron === cron && existing.method.toUpperCase() === "POST" && !existing.isPaused;
+    console.log(`register-retention-schedule: ${SCHEDULE_ID} already exists (${matches ? "matches the registry" : "DIFFERS from the registry, or is paused; left unchanged"}).`);
     if (!matches) process.exitCode = 2;
     return;
   }

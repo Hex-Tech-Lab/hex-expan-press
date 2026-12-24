@@ -153,6 +153,7 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     ["SALE_REFUND_PART", "whop", "s1", 0, true],
     ["MANUAL_REVIEW_REQUIRED_REFUND", "whop", "s1", 0, true],
     ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true],
     ["SALE_REFUNDED", "whop", "s1", 1, false],
     ["SALE_REFUNDED", "paddle", "s1", 0, false],
     ["SALE_REFUNDED", "whop", "s2", 0, false],
