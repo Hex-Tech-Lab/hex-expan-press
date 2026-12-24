@@ -1,16 +1,18 @@
 // End-to-end Paddle webhook -> orders.buyer_email_consent persistence test (PR #138 P1-b verification).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { bookingSwitchesOn } from "../../../../../../src/use_cases/billing/__tests__/support/booking_switches";
+import { type SaleContactRow, saleContactsTable } from "../../../../../../src/use_cases/billing/__tests__/support/sale_contacts_table";
 import crypto from "node:crypto";
 import { rmSync } from "node:fs";
 import type { NextRequest } from "next/server";
 
-const db = vi.hoisted(() => ({ upserts: [] as Array<Record<string, unknown>> }));
+const db = vi.hoisted(() => ({ upserts: [] as Array<Record<string, unknown>>, contacts: [] as SaleContactRow[] }));
 const ledgerDir = vi.hoisted(() => `/tmp/paddle-consent-wh-${Date.now()}-${globalThis.crypto.randomUUID()}`);
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: (table: string) => {
+      if (table === "sale_contacts") return saleContactsTable(db.contacts);
       const makeUpdate = () => ({
         eq: () => makeUpdate(),
         lte: () => makeUpdate(),

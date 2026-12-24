@@ -5,8 +5,10 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
+import { type SaleContactRow, saleContactsTable } from "./support/sale_contacts_table";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
+import { hashEmail } from "../../../../payments/src/provider.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../../../adapters/payments/legacy.adapter.ts";
@@ -139,6 +141,7 @@ const supa = vi.hoisted(() => ({
   adjLookupResult: null as { data: unknown; error: unknown } | null,
   auditInserts: [] as Record<string, unknown>[],
   orderInserts: [] as Record<string, unknown>[],
+  contacts: [] as SaleContactRow[],
   trackOrdersByKey: false,
   collisionKeys: new Set<string>(),
   auditError: null as unknown,
@@ -172,6 +175,7 @@ vi.mock("@supabase/supabase-js", () => ({
       return { data: supa.conflicts.get(key)!.id, error: null };
     },
     from: (table: string) => {
+      if (table === "sale_contacts") return saleContactsTable(supa.contacts);
       if (table === "audit_log") {
         return {
           insert: async (row: Record<string, unknown>) => insertAudit(row),
@@ -314,6 +318,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     supa.adjLookupResult = null;
     supa.auditInserts = [];
     supa.orderInserts = [];
+    supa.contacts = [];
     supa.trackOrdersByKey = false;
     supa.collisionKeys.clear();
     supa.conflicts.clear();
@@ -2094,7 +2099,7 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
 
   it("a sandbox sale is not checked against the owner type: test products may carry any terms row", async () => {
     sentry.captureException.mockClear();
-    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox" });
+    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox", buyerEmailHash: hashEmail("buyer@example.com") });
     expect(booked()).toEqual(["sale_sbx_house"]);
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
@@ -2138,6 +2143,9 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     await appendSale({ ...RECORD, sale_id: "sale_contended_ok" }, salesFilePath);
     setnx.mockResolvedValue(0); // another delivery holds the lock
     delivery.saleDeliveryConfirmed.mockResolvedValue(true);
+    // Not acknowledged while the buyer's contact is missing: the provider's retry must still save it.
+    await expect(run({ ...SALE, saleId: "sale_contended_ok", providerMode: "live" })).rejects.toMatchObject({ name: "WebhookInFlightError" });
+    supa.contacts.push({ provider: SALE.providerName, sale_id: "sale_contended_ok", buyer_email: "buyer@example.com", email_hash: hashEmail("buyer@example.com") });
     await expect(run({ ...SALE, saleId: "sale_contended_ok", providerMode: "live" })).resolves.toBeUndefined();
     expect(booked()).toEqual(["sale_contended_ok"]);
     expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();

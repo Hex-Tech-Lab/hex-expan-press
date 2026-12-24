@@ -770,7 +770,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
           (!saleEvent.saleSnapshot ||
             (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))) &&
-          // Short-circuit when capture is off so production makes zero calls to sale_contacts before the table exists.
+          // With capture off, no call reaches sale_contacts.
           (!saleContactsCaptureOn() ||
             !saleEvent.buyerEmail ||
             (await saleContactRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
