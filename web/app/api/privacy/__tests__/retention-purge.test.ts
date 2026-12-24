@@ -67,7 +67,12 @@ describe("POST /api/privacy/retention-purge", () => {
   it("200 with contacts_deleted after verifying against the registry origin and path", async () => {
     h.verify.mockResolvedValueOnce(true);
     h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
+    const before = Date.now();
     const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    // The purge counts back from now. A later time would delete contacts too early.
+    const at = (h.purge.mock.calls[0]?.[0] as Date).getTime();
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
     expect(h.verify).toHaveBeenCalledWith({ signature: "sig", body: "{}", url: PURGE_URL });
     expect(h.receiverConfig).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ devMode: false }));
     expect(res.status).toBe(200);
@@ -77,7 +82,7 @@ describe("POST /api/privacy/retention-purge", () => {
   it("500 retryable on store failure, reports to Sentry, and emits no email address", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     h.verify.mockResolvedValueOnce(true);
-    h.purge.mockRejectedValueOnce(new RetentionStoreError("retention: purge_expired_sale_contacts failed (PGRST202)", { code: "PGRST202" }));
+    h.purge.mockRejectedValueOnce(new RetentionStoreError("retention: purge_expired_sale_contacts failed for a@example.test (PGRST202)", { code: "PGRST202" }));
 
     const res = await POST(purgeReq({ "upstash-signature": "sig" }));
     expect(res.status).toBe(500);
