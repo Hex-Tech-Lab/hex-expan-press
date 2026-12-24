@@ -55,6 +55,56 @@ describe("billing webhook: a verified refund ends the download link", () => {
     expect(audit.rows).toBe(0);
   });
 
+  // Ultrareview finding 7 (PR 206): a refund the switched-off rail's adapter maps as a valid event also ends the link. Before the
+  // fix only a refused refund (the cases above) did, so a valid refund was recorded for review and the buyer kept a working link.
+  const validRefund = (over: Record<string, unknown> = {}) => ({
+    isValid: true,
+    event: { eventType: "refund_issued", providerName: "whop", saleId: "pay_7", refundId: "rf_7", totalCents: 900, currency: "USD", settled: true, occurredAt: "2026-12-24T00:00:00Z", rawPayload: {}, ...over },
+  });
+
+  it("on a switched-off rail, a valid settled refund ends the link in major units, then records the notice", async () => {
+    const res = await post([], [rail(validRefund())]);
+    expect(res.status).toBe(200);
+    expect(revokeDownloadLinks).toHaveBeenCalledWith({ providerName: "whop", saleId: "pay_7", refundId: "rf_7", refunded: { amount: 9, currency: "USD" } }, expect.any(AbortSignal));
+    expect(audit.rows).toBe(1);
+  });
+
+  it("on a switched-off rail, a valid refund with three-decimal currency is converted by its own minor unit", async () => {
+    await post([], [rail(validRefund({ totalCents: 12345, currency: "kwd" }))]);
+    expect(revokeDownloadLinks).toHaveBeenCalledWith(expect.objectContaining({ refunded: { amount: 12.345, currency: "KWD" } }), expect.any(AbortSignal));
+  });
+
+  it("on a switched-off rail, a valid refund with no amount is a full reversal (adapters refuse partials before emitting)", async () => {
+    await post([], [rail(validRefund({ totalCents: undefined, currency: undefined }))]);
+    expect(revokeDownloadLinks).toHaveBeenCalledWith(expect.objectContaining({ saleId: "pay_7", refunded: "full" }), expect.any(AbortSignal));
+  });
+
+  it("on a switched-off rail, a valid refund in an unknown currency is passed with no amount, so revocation judges it unverified", async () => {
+    await post([], [rail(validRefund({ currency: "ZZZ" }))]);
+    const notice = revokeDownloadLinks.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(notice).toMatchObject({ saleId: "pay_7", refundId: "rf_7" });
+    expect(Object.hasOwn(notice, "refunded")).toBe(false);
+  });
+
+  it("on a switched-off rail, a valid refund answers 503 and records nothing when the link cannot be ended", async () => {
+    revokeDownloadLinks.mockRejectedValue(new Error("down"));
+    const res = await post([], [rail(validRefund())]);
+    expect(res.status).toBe(503);
+    expect(audit.rows).toBe(0);
+  });
+
+  it("on a switched-off rail, an unsettled or unverifiable refund and a sale leave links alone, as on the main path", async () => {
+    await post([], [rail(validRefund({ settled: false }))]);
+    await post([], [rail(validRefund({ amountUnverifiable: true }))]);
+    await post([], [rail({ isValid: true, event: { eventType: "sale_completed", providerName: "whop", saleId: "pay_8" } })]);
+    expect(revokeDownloadLinks).not.toHaveBeenCalled();
+  });
+
+  it("on a switched-off rail, ends the link of every refund in a batched delivery", async () => {
+    await post([], [rail({ ...validRefund(), followingEvents: [{ ...validRefund().event, saleId: "pay_9", refundId: "rf_9" }] })]);
+    expect(revokeDownloadLinks.mock.calls.map((c) => (c[0] as { saleId: string }).saleId)).toEqual(["pay_7", "pay_9"]);
+  });
+
   it("leaves links alone for an unsettled refund and for an unverified sender", async () => {
     expect((await post([rail(refusal({ refund: undefined }))])).status).toBe(200);
     expect((await post([rail(refusal({ httpStatus: 401 }))])).status).toBe(401);

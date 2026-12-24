@@ -4,7 +4,9 @@ import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billi
 import { WebhookValidationError } from "../../../../../src/domain/webhook/webhook_errors";
 import { OrderSchemaError } from "../../../../../payments/src/ledger";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
-import { revokeDownloadLinks } from "../../../../../payments/src/link_revocation";
+import { revokeDownloadLinks, type RefundedAmount, type RefundNotice } from "../../../../../payments/src/link_revocation";
+import { currencyMinorUnits } from "../../../../../payments/src/sale_snapshot";
+import type { BillingEvent, RefundIssuedEvent } from "../../../../../src/domain/payments/payments.port";
 import { budgetLeftMs, requestSignal, webhookDeadlineAt } from "../../../../../payments/src/webhook_budget";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { claimUnknownRouteReport } from "./unknown_route_dedupe";
@@ -236,7 +238,7 @@ async function handleWebhook(
 
 /** Ends the buyer's download link after a verified refund, before the notice is acknowledged. False means it could not be ended, so
  *  the caller answers 503 and the provider sends the notice again: a 200 here would leave a refunded buyer with a working link. */
-async function endDownloadLinks(provider: string, refund: NonNullable<WebhookValidationError["refund"]>, deadlineAt: number): Promise<boolean> {
+async function endDownloadLinks(provider: string, refund: Omit<RefundNotice, "providerName">, deadlineAt: number): Promise<boolean> {
   try {
     const result = await revokeDownloadLinks({ providerName: provider, ...refund }, requestSignal(deadlineAt));
     console.log(`[webhook.refund] download link of sale ${refund.saleId}: ${result}`);
@@ -245,6 +247,29 @@ async function endDownloadLinks(provider: string, refund: NonNullable<WebhookVal
     reportPaymentFault(err, { area: "webhook.refund", level: "error", tags: { path: "link_revocation_failed", provider } });
     return false;
   }
+}
+
+/** The refunds in a verified delivery that end a download link on a switched-off rail: settled ones whose amount the adapter
+ *  could check. An unsettled refund, or one the adapter marks amountUnverifiable, is left for manual review, as on the main path. */
+function settledRefundNotices(events: readonly BillingEvent[]): Array<Omit<RefundNotice, "providerName">> {
+  const notices: Array<Omit<RefundNotice, "providerName">> = [];
+  for (const event of events) {
+    if (event.eventType !== "refund_issued") continue;
+    const refund = event as RefundIssuedEvent;
+    if (refund.settled === false || refund.amountUnverifiable === true) continue;
+    const refunded = refundedAmount(refund);
+    notices.push({ saleId: refund.saleId, ...(refund.refundId ? { refundId: refund.refundId } : {}), ...(refunded !== undefined ? { refunded } : {}) });
+  }
+  return notices;
+}
+
+/** The refunded amount in major units. With no amount, the adapter has already refused a partial refund (payments.port.ts,
+ *  RefundIssuedEvent), so the refund is a full reversal. An amount in a currency with no known minor unit is judged unverified. */
+function refundedAmount(refund: RefundIssuedEvent): RefundedAmount | undefined {
+  if (refund.totalCents === undefined) return "full";
+  const minor = refund.currency ? currencyMinorUnits(refund.currency.toUpperCase()) : undefined;
+  if (minor === undefined) return undefined;
+  return { amount: refund.totalCents / 10 ** minor, currency: refund.currency!.toUpperCase() };
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is
@@ -307,6 +332,16 @@ async function refuseSwitchedOffDelivery(
         console.warn(`[${WEBHOOK_SWITCHED_OFF_AREA}] unverified delivery on ${rail.providerName} (${status}, Sentry deduped/capped in this process)`);
       }
       return NextResponse.json({ ok: false, error: "Bad Request" }, { status: 400 });
+    }
+  }
+  // A verified, settled refund on a switched-off rail also ends the link of the sale it refunds (ultrareview finding 7, PR 206).
+  // Before this, only a refund the adapter refused (the branch above) did; a valid one was recorded for review and left the link working.
+  if (result.isValid) {
+    for (const notice of settledRefundNotices([result.event, ...(result.followingEvents ?? [])])) {
+      if (!(await endDownloadLinks(rail.providerName, notice, deadlineAt))) {
+        await audit503({ ...auditContext(headers, body, rail.providerName), reason: "link_revocation_failed" }, deadlineAt);
+        return unavailable();
+      }
     }
   }
   const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
