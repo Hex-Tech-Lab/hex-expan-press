@@ -364,8 +364,8 @@ console.log(`Runtime scan sources: ${fileList.length} files scanned (${codeFiles
       process.exit(1);
     }
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
-    // A refresh keeps the reviewed entry, reason included, of each finding whose code did not change. Changed code is written without
-    // a reason, and an entry whose finding is gone is dropped. A baseline that cannot be parsed stops it before anything is written.
+    // A refresh keeps the reviewed entry, reason included, of each finding that still matches it (compare.ts). Any other finding is
+    // written without a reason, and an entry whose finding is gone is dropped. A baseline that cannot be parsed is left as it was.
     const previous: BaselineEntry[] = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, "utf8")) : [];
     writeAtomic(baselinePath, JSON.stringify(refreshedBaseline(findings, previous), null, 2));
     console.log(`✅ Baseline written to ${baselinePath}`);

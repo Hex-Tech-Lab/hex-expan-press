@@ -25,8 +25,8 @@ export function matchOf(node: Node): string {
 
 /**
  * True when a line holds an open quote, a here-document or any backslash, so that white space at a line's start or end can matter.
- * A backslash counts anywhere: one before a quote upsets the count of quotes, and one before a space at the end of the line is not
- * the same as one that ends it. True too often only reports a new indentation as changed code. True too seldom could hide a change.
+ * A backslash counts anywhere: one before a quote upsets the count of quotes, and trimming would turn one before a space at the end
+ * of a line into one that continues it. True too often only reports a new indentation as changed code. True too seldom could hide a change.
  */
 function mayContinueText(line: string): boolean {
   return line.includes("<<") || line.includes("\\") || line.split("'").length % 2 === 0 || line.split('"').length % 2 === 0;

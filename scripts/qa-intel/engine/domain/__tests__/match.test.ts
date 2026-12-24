@@ -69,7 +69,7 @@ describe("matchOfLines", () => {
     expect(matchOfLines("echo x\n  exit 0\necho a\\")).not.toBe(matchOfLines("echo x\nexit 0\necho a\\"));
   });
 
-  test("an escaped space at the end of a line is not a continued line", () => {
+  test("tells an escaped space at the end of a line from a backslash that continues it", () => {
     expect(matchOfLines("echo a\\ \nexit 0")).not.toBe(matchOfLines("echo a\\\nexit 0"));
   });
 
