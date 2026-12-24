@@ -1,0 +1,20 @@
+# PICT pairwise model: is a recorded refund full, partial, or open (payments/src/link_revocation.ts isFullRefund, refund_mark.ts)?
+# The sale is 10.26 US dollars, 9.50 euros when the buyer paid in euros.
+# Run: /usr/local/bin/pict docs/testing/pairwise/refund_judgement.model.txt /o:3 > docs/testing/pairwise/refund_judgement.rows.tsv
+
+# What the sale record says the buyer paid in. "eur_no_total": the currency is known, its total is not.
+buyer_currency: usd, eur, eur_no_total, not_recorded
+# What the refund names besides its settled dollars.
+original: none, usd, eur
+# Each amount against the sale total in its own currency.
+dollars: below, equal
+euros: below, equal
+# A second, equally clear notice of the same refund.
+second_notice: none, same, larger
+# What that second notice settled: the same as the first, fewer dollars, or the same number in pounds.
+second_settled: same, less, pounds
+
+# Euros exist only when the refund names them.
+IF [original] <> "eur" THEN [euros] = "below";
+# Without a second notice there is no second settled amount.
+IF [second_notice] = "none" THEN [second_settled] = "same";
