@@ -70,12 +70,16 @@ function compareNotices(left: RefundPart, right: RefundPart): number {
  * The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the first
  * in compareNotices, marked as disputed when they name different money or were settled in different currencies, so that it can prove
  * a full refund but never a partial one. When they name different currencies, there is no smaller one, and the refund proves
- * nothing. The same money settled at another rate is not a dispute.
+ * nothing. The same money settled at another rate is not a dispute. A notice that names only settled money agrees with a clearer one
+ * when its currency is one of the two the clearer one names; any other currency contradicts it, and the refund proves nothing.
+ * Notices naming what the processor moved must be passed first (readRefundParts), so the row order cannot change the answer.
  */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   if (!known || !next) return known ?? next;
-  if (known.original && !next.original) return known;
-  if (next.original && !known.original) return next;
+  if (known.original && !next.original) {
+    const agrees = [currencyKey(known), currencyKey(known.original)].includes(currencyKey(next));
+    return agrees ? known : { ...known, disputed: true, incomparable: true };
+  }
   const first = compareNotices(next, known) < 0 ? next : known;
   const differ = money(named(known)) !== money(named(next)) || currencyKey(known) !== currencyKey(next) || known.disputed || next.disputed;
   const incomparable = currencyKey(named(known)) !== currencyKey(named(next)) || known.incomparable || next.incomparable;
@@ -109,8 +113,9 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
     .abortSignal(signal);
   if (error) throw new Error(`refund part: lookup failed: ${error.message}`);
   const byRefund = new Map<string, RecordedPart>();
-  for (const row of data ?? []) {
-    const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };
+  const notices = (data ?? []).map((row) => row.details as { refund_id: string; refunded: RecordedPart });
+  const namesOriginal = ({ refunded }: { refunded: RecordedPart }): boolean => refunded?.original !== undefined;
+  for (const { refund_id: id, refunded } of [...notices.filter(namesOriginal), ...notices.filter((n) => !namesOriginal(n))]) {
     const known = byRefund.get(id);
     byRefund.set(id, known === undefined ? refunded : clearer(known, refunded));
   }

@@ -58,3 +58,21 @@ describe("full, partial or open, for every three-way combination", () => {
     }
   });
 });
+
+describe("a notice that names only settled money, beside one that names what the processor moved", () => {
+  const moved = { amount: 10.26, currency: "usd", original: { amount: 9.5, currency: "eur" } };
+  const pounds = { amount: 8.1, currency: "gbp" };
+  const judge = async (notices: unknown[]) => isFullRefund(await recorded(notices), { total_usd: "10.26", ...SALE.eur });
+  const everyOrder = (notices: unknown[]): unknown[][] =>
+    notices.length < 2 ? [notices] : notices.flatMap((first, i) => everyOrder(notices.filter((_, k) => k !== i)).map((rest) => [first, ...rest]));
+
+  it.each([
+    ["the settled currency agrees", [moved, { amount: 10.26, currency: "usd" }], true],
+    ["the moved currency agrees", [moved, { amount: 9.5, currency: "eur" }], true],
+    ["a third currency proves nothing", [moved, pounds], null],
+    ["a third currency proves nothing beside an agreeing notice", [moved, { amount: 10.26, currency: "usd" }, pounds], null],
+    ["a notice with no amount changes nothing", [moved, null], true],
+  ])("%s, in every row order", async (_name, notices, answer) => {
+    for (const order of everyOrder(notices)) expect(await judge(order)).toBe(answer);
+  });
+});
