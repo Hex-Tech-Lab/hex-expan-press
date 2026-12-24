@@ -1096,7 +1096,7 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
   const lost: Answer = () => Promise.reject(new TypeError("fetch failed"));
   const unreadable: Answer = () => new Response("<html>", { status: 200 });
 
-  function create(send: Answer, check: Answer = answer(200, { status: { sent: false } })) {
+  function create(send: Answer, check: Answer = answer(200, { status: { sent: false } }), title = command.title) {
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input).split("/signing-request-api")[1];
       const step = `${init?.method} ${path}`;
@@ -1108,15 +1108,23 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
     }));
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
     vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
-    return adapter.createEnvelope(command);
+    return adapter.createEnvelope({ ...command, title });
   }
 
+  const pauses: number[] = [];
   beforeEach(() => {
     steps.length = 0;
     recordBeforeSend.mockClear();
     vi.stubEnv("FIRMA_API_KEY", "firma_test_key");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
+    pauses.length = 0;
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+      if (ms !== ESIGN_CONFIG.send_check_pause_ms) return realSetTimeout(run, ms);
+      pauses.push(ms);
+      return realSetTimeout(run, 0);
+    }) as typeof setTimeout);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1126,6 +1134,7 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
 
   const CREATED = ["POST /signing-requests", "record", "POST /signing-requests/env_1/send"];
   const CHECKED = [...CREATED, "GET /signing-requests/env_1"];
+  const CHECKED_TWICE = [...CHECKED, "GET /signing-requests/env_1"];
 
   it("records the draft before it is sent, and returns the signer's link", async () => {
     await expect(create(answer(200, { success: true }))).resolves.toEqual({ envelopeId: "env_1", signUrl: "https://app.firma.dev/signing/rec_1" });
@@ -1185,6 +1194,17 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
     const err = await create(send, check).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as { status?: number }).status).toBe(status);
-    expect(steps).toEqual(CHECKED);
+    expect(steps).toEqual(CHECKED_TWICE);
+    expect(pauses).toEqual([ESIGN_CONFIG.send_check_pause_ms]);
+  });
+  it.each([["not sent yet", answer(200, { status: { sent: false } })], ["a lost check", lost]])("after %s, the second check still finds it sent: success", async (_name, first) => {
+    const checks = [first, answer(200, { status: { sent: true } })];
+    await expect(create(lost, () => checks.shift()!())).resolves.toMatchObject({ envelopeId: "env_1" });
+    expect(steps).toEqual(CHECKED_TWICE);
+  });
+  it.each([[255, "x".repeat(255)], [256, `${"x".repeat(252)}...`]])("a title of %i characters reaches Firma within its limit", async (length, sent) => {
+    await create(answer(200), undefined, "x".repeat(length));
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)) as { name: string };
+    expect(body.name).toBe(sent);
   });
 });

@@ -555,6 +555,21 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     }
   }
 
+  /** Whether Firma's own record says the envelope was sent. A "not yet" or a failed read is asked again after a pause. */
+  private async wasSent(envelopeId: string, request: string): Promise<boolean> {
+    for (let attempt = 1; attempt <= ESIGN_CONFIG.send_check_attempts; attempt++) {
+      if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, ESIGN_CONFIG.send_check_pause_ms));
+      try {
+        const found = await this.callFirma("send check", request, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms);
+        if ((found as { status?: { sent?: unknown } } | null)?.status?.sent === true) return true;
+      } catch (checkErr) {
+        // The caller throws the send error; this line says why the check could not clear it.
+        console.error(`[firma-adapter] could not check whether envelope ${envelopeId} was sent (attempt ${attempt}):`, checkErr instanceof Error ? checkErr.message : "unknown");
+      }
+    }
+    return false;
+  }
+
   /**
    * Sends the draft. Firma may have sent it although the answer was lost, or answer that it is already sent or being sent. Its own
    * record then decides (docs.firma.dev: check the request with GET before treating a 409 Conflict as a failure). Sending twice is
@@ -571,12 +586,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       // A plain refusal sent nothing. Every other failure leaves the outcome open, an unreadable answer to a successful call included.
       const refused = typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 409;
       if (refused) throw sendErr;
-      const found = await this.callFirma("send check", request, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms).catch((checkErr: unknown) => {
-        // The send error is thrown below; this one says why the check could not clear it.
-        console.error(`[firma-adapter] could not check whether envelope ${envelopeId} was sent:`, checkErr instanceof Error ? checkErr.message : "unknown");
-        return null;
-      });
-      if ((found as { status?: { sent?: unknown } } | null)?.status?.sent !== true) throw sendErr;
+      if (!(await this.wasSent(envelopeId, request))) throw sendErr;
       console.warn(`[firma-adapter] envelope ${envelopeId} was sent although the send call failed (${status ?? "unreadable answer"})`);
     }
   }
@@ -605,8 +615,9 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       { anchor_string: "{{CREATOR_SIGN}}", type: "signature", recipient_id: "temp_1" }
     ];
 
+    const nameMax = ESIGN_CONFIG.envelope_name_max_chars;
     const body: Record<string, unknown> = {
-      name: command.title,
+      name: command.title.length > nameMax ? truncate(command.title, nameMax - 3) : command.title, // truncate adds three dots
       document: Buffer.from(pdf).toString("base64"),
       expiration_hours: 168,
       recipients,

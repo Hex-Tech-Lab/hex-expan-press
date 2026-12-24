@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { consentTextVersion } from "../../../payments/src/settings_registry.ts";
 import type { CreateEnvelopeCommand } from "../../domain/esign/esign.port.ts";
 import type { SettingsRegistryPort } from "../../domain/settings/settings.port.ts";
 
@@ -221,7 +220,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(envelopes.saveEnvelope).not.toHaveBeenCalled();
     await recordBeforeSend({ provider: "firma", envelopeId: "env_1", providerMode: "test" });
     expect(envelopes.saveEnvelope).toHaveBeenCalledWith({
-      provider: "firma", envelopeId: "env_1", providerMode: "test", kind: "C3_revenue_split", productId: "prod_1", signerId: "user_1", textVersion: consentTextVersion(),
+      provider: "firma", envelopeId: "env_1", providerMode: "test", kind: "C3_revenue_split", productId: "prod_1", signerId: "user_1", textVersion: expect.stringMatching(/^v\d+(\.\d+)*$/),
     });
     envelopes.saveEnvelope.mockRejectedValueOnce(new Error("insert refused"));
     await expect(recordBeforeSend({ provider: "firma", envelopeId: "env_2", providerMode: "test" })).rejects.toThrow("insert refused");

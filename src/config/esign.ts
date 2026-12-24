@@ -17,6 +17,12 @@ export const ESIGN_CONFIG = {
   create_envelope_timeout_ms: 30_000,
   send_envelope_timeout_ms: 30_000,
   api_read_timeout_ms: 30_000,
+  // How often Firma's own record is read when the outcome of a send is open, and the pause (ms) before each further read. One read
+  // can come before Firma has marked the envelope as sent.
+  send_check_attempts: 2,
+  send_check_pause_ms: 2_000,
+  // The longest envelope name Firma accepts, in characters. The title carries the signer's typed name, which has no limit of its own.
+  envelope_name_max_chars: 255,
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
   // Oldest (or most future) Firma webhook signature timestamp accepted, in seconds. Firma documents 5 minutes and signs every
