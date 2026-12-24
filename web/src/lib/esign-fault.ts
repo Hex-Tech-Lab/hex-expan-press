@@ -86,18 +86,8 @@ export interface EsignFault {
 
 /** What a failed e-sign delivery or job means. */
 export function classifyEsignFault(err: unknown): EsignFault {
-  const message = err instanceof Error ? err.message : String(err);
-  // Typed classification first (sprint-10 F5): error prose is no longer
-  // load-bearing. The substring check below is a deprecated fallback kept
-  // one release for any legacy error path that still classifies by prose.
-  let status: number;
-  if (err instanceof WebhookValidationError) {
-    status = err.httpStatus;
-  } else if (message.includes("validation failed")) {
-    status = 400;
-  } else {
-    status = 500;
-  }
+  // Only the typed refusal is final. The text of any other error may come from a dependency and say anything, so it is worth another try.
+  const status = err instanceof WebhookValidationError ? err.httpStatus : 500;
   // A terminal reject is a 4xx other than 401: it is quarantined below and not retried, so it is an error. The
   // classification reads the status only. It relies on the e-sign adapter contract: an unverified sender is rejected with httpStatus
   // 401 (firma.adapter.ts), and a 400 is returned only after the signature verified. The factory's no-adapter fallback also answers

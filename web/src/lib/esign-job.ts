@@ -19,9 +19,13 @@ export async function readSignedJob(request: NextRequest, job: Parameters<typeof
     await receiver.verify({ signature, body, url: esignJobUrl(job) });
     return { body };
   } catch (err) {
-    const invalid = err instanceof SignatureError;
+    if (err instanceof SignatureError) {
+      // Anybody can send a wrong signature to a public address, so it is logged and not sent to Sentry, where it could use up the quota.
+      console.error(`[esign.job] ${job}: invalid QStash signature`);
+      return refuse(401, "Unauthorized");
+    }
     // Missing signing keys or an unknown site address is a deployment fault, not a caller fault.
-    reportPaymentFault(err, { area: "esign.job", level: invalid ? "warning" : "error", tags: { path: invalid ? "invalid_signature" : "verify_failed", job } });
-    return invalid ? refuse(401, "Unauthorized") : refuse(500, "Internal Server Error");
+    reportPaymentFault(err, { area: "esign.job", level: "error", tags: { path: "verify_failed", job } });
+    return refuse(500, "Internal Server Error");
   }
 }

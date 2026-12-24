@@ -38,6 +38,8 @@ export const ESIGN_CONFIG = {
   evidence_job_retries: 4,
   // Daily check for finished envelopes whose message never arrived: how far back (days), how many per run, and its time budget (ms). An
   // agreement can be signed for 7 days, so the window leaves 7 more days for the check itself to succeed.
+  // The oldest come first, declined and expired ones included: with more than the limit in the window, newer ones wait and the run is
+  // reported as incomplete. Raise the limit then.
   reconcile_window_days: 14,
   reconcile_max_envelopes: 100,
   reconcile_budget_ms: 120_000,

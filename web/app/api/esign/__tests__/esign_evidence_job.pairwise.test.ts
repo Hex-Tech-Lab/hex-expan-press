@@ -76,6 +76,7 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     h.audit.mockResolvedValue({ error: r.Quarantine === "written" ? null : { message: "down" } });
     const signature = { valid: qstashSignature(body, URL_COMPLETE, KEY), missing: undefined, forged: qstashSignature(body, URL_COMPLETE, "wrong-key"), other_route: qstashSignature(body, URL_RECONCILE, KEY) }[r.Signature];
 
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await call(complete, URL_COMPLETE, body, signature);
 
     const status = expected(r);
@@ -87,8 +88,33 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
       expect(h.db.submitConsent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ externalRef: "env_1", userId: SIGNER, ...sender }));
       expect(h.upload.mock.invocationCallOrder[0]).toBeLessThan(h.db.submitConsent.mock.invocationCallOrder[0]);
     } else if (status !== 500) expect(h.db.submitConsent).not.toHaveBeenCalled();
-    // Every answer but success is reported, and only a call without a signature stays quiet.
-    expect(h.report.mock.calls.length > 0).toBe(status !== 200 && r.Signature !== "missing");
+    // Every fault of a signed job is reported. An unsigned or forged call is not: anybody can make one.
+    expect(h.report.mock.calls.length > 0).toBe(status !== 200 && status !== 401);
+    expect(logged.mock.calls.length > 0).toBe(status === 401 && r.Signature !== "missing");
+  });
+
+  const record = { kind: "C3_revenue_split", productId: "p1", signerId: SIGNER, textVersion: "v1.0", providerMode: "test" };
+  const signedCall = (body: string) => call(complete, URL_COMPLETE, body, qstashSignature(body, URL_COMPLETE, KEY));
+
+  it("the webhook's job and the daily check's job for the same envelope, at the same time: one consent, both answered 200", async () => {
+    h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record }));
+    h.db.hasConsentFor.mockResolvedValue(false);
+    h.fetchPdf.mockResolvedValue(new Uint8Array([1]));
+    const stored: string[] = [];
+    h.db.submitConsent.mockImplementation(async ({ externalRef }: { externalRef: string }) => {
+      if (stored.includes(externalRef)) throw Object.assign(new Error("duplicate"), { code: "23505", constraint: "consents_kind_external_ref_uidx" });
+      stored.push(externalRef);
+    });
+    const answers = await Promise.all([signedCall(BODIES.from_webhook), signedCall(BODIES.from_daily_check)]);
+    expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    expect(h.db.submitConsent).toHaveBeenCalledTimes(2);
+    expect(stored).toEqual(["env_1"]);
+  });
+
+  it("a passing fault whose text says 'validation failed' is tried again, never ended", async () => {
+    h.db.findEnvelope.mockRejectedValue(new Error("certificate validation failed"));
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(500);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });
 
