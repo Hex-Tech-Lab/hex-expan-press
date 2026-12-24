@@ -1,0 +1,36 @@
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1144-1145
+payments/README.md
+  h_e6b68dcbbd0983 16-18
+payments/src/provider.ts
+  h_e6b68dcbbd0983 20
+payments/src/settings_registry.ts
+  h_e6b68dcbbd0983 298-299,714
+payments/test/settings_registry_runtime.test.ts
+  h_e6b68dcbbd0983 361,363-364,367
+src/domain/payments/payments.port.ts
+  h_e6b68dcbbd0983 59
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  h_e6b68dcbbd0983 464,483
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  h_e6b68dcbbd0983 8,11-12,145-146,180-183,326,2022-2024,2110,2115-2142,2182-2184
+src/use_cases/billing/__tests__/support/sale_contacts_table.ts
+  h_e6b68dcbbd0983 1-27
+src/use_cases/billing/process_billing_webhook.ts
+  h_e6b68dcbbd0983 11,18,67-86,793,845,852,960,967
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  h_e6b68dcbbd0983 4,9,15
+web/app/api/billing/webhook/__tests__/whop_route_e2e.test.ts
+  h_e6b68dcbbd0983 27,30,111,165,187,195,203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4396db68bd8b86de16123b8afa50fa2d77cc9eb3",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
