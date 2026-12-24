@@ -267,9 +267,10 @@ function settledRefundNotices(events: readonly BillingEvent[]): Array<Omit<Refun
  *  RefundIssuedEvent), so the refund is a full reversal. An amount in a currency with no known minor unit is judged unverified. */
 function refundedAmount(refund: RefundIssuedEvent): RefundedAmount | undefined {
   if (refund.totalCents === undefined) return "full";
-  const minor = refund.currency ? currencyMinorUnits(refund.currency.toUpperCase()) : undefined;
-  if (minor === undefined) return undefined;
-  return { amount: refund.totalCents / 10 ** minor, currency: refund.currency!.toUpperCase() };
+  const currency = refund.currency?.toUpperCase();
+  const minor = currency ? currencyMinorUnits(currency) : undefined;
+  if (currency === undefined || minor === undefined) return undefined;
+  return { amount: refund.totalCents / 10 ** minor, currency };
 }
 
 /** A signed delivery for a switched-off rail. The rail's own verifier must verify it first. A verified delivery is

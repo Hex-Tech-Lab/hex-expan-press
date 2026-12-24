@@ -138,8 +138,8 @@ export function unusablePresentment(saleSnapshot: SaleSnapshotInput): "presentme
   const minor = code === null ? undefined : currencyMinorUnits(code);
   if (code !== null && minor === undefined) return "presentment_currency_not_iso";
   const allowed = Math.min(minor ?? PRESENTMENT_COLUMN_SCALE, PRESENTMENT_COLUMN_SCALE);
-  for (const field of PRESENTMENT_AMOUNT_FIELDS) {
-    const value = saleSnapshot[field];
+  const { presentment_subtotal, presentment_tax, presentment_total } = saleSnapshot;
+  for (const value of [presentment_subtotal, presentment_tax, presentment_total]) {
     if (typeof value === "number" && decimalPlaces(value) > allowed) return "presentment_amount_precision";
   }
   return null;
@@ -151,10 +151,8 @@ export function unusablePresentment(saleSnapshot: SaleSnapshotInput): "presentme
  * The USD figures are left exactly as they came, so a USD fault still refuses the sale.
  */
 export function withoutPresentment(saleSnapshot: SaleSnapshotInput, reason: string): SaleSnapshotInput {
-  const out: Record<string, string | number | boolean | null> = { ...saleSnapshot };
-  for (const field of PRESENTMENT_RECORD_FIELDS) if (field in out) out[field] = null;
-  out.fx_rate_source = `not recorded: ${reason}`;
-  return out;
+  const cleared = Object.fromEntries(PRESENTMENT_RECORD_FIELDS.filter((field) => Object.hasOwn(saleSnapshot, field)).map((field) => [field, null]));
+  return { ...saleSnapshot, ...cleared, fx_rate_source: `not recorded: ${reason}` };
 }
 
 /**
