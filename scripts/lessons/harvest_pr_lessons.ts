@@ -19,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { writeAtomic } from "../lib/write_atomic.ts";
 import { REPO, fetchPrPayload, type Exec, type RawPayload } from "./gh_payload.ts";
 import { classifyVector, type Vector } from "./vectors.ts";
 
@@ -287,13 +288,6 @@ export function appendEntries(
     text: `${text.slice(0, bodyStart)}${section}\n${lines.join("\n")}${tail}`,
     added: fresh.length,
   };
-}
-
-/** Atomic write: tmp file in the same directory, then rename over the target. */
-export function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text, "utf8");
-  fs.renameSync(tmp, file);
 }
 
 /* ------------------------------------------------- qa-intel rule coverage */
