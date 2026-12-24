@@ -86,9 +86,9 @@ function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(resul
 async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
   const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
   if (await saleIsRefunded(sb, notice.saleId, signal, notice.providerName)) {
-    // A mark is final. A later notice that no longer covers the sale is reported, because a person may have to send the file.
+    // A mark is final. A later notice that does not show a full refund is reported, because a person may have to send the file.
     if (!full) {
-      reportPaymentFault(new Error(`download link stays ended, but a later notice names less than a full refund (sale ${notice.saleId})`), {
+      reportPaymentFault(new Error(`download link stays ended, but a later notice does not show a full refund (sale ${notice.saleId})`), {
         area: "delivery.link_revocation",
         level: "warning",
         tags: { path: "refund_mark_contradicted", provider: notice.providerName },
