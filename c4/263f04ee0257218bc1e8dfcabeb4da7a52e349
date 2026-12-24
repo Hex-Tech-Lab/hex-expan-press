@@ -1,0 +1,25 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_98c99e392b0dcc 1114
+payments/src/ledger.ts
+  s_39358bebae2990::t_5125eac20a221c 870-881,883-899,901-903
+payments/test/sale_contacts.test.ts
+  s_39358bebae2990::t_c6e6701c47868c 49-52,92-96,98,289-290,450-466
+payments/test/sale_contacts_capture.pairwise.test.ts
+  s_39358bebae2990::t_065d2e77686b52 67-69,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4263f04ee0257218bc1e8dfcabeb4da7a52e349",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
