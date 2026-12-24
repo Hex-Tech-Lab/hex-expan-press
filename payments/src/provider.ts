@@ -17,7 +17,7 @@ export interface SaleEvent {
   // providers outside the legacy wrapper; the wrapper refuses a sale without it.
   currency?: string;
   ts: string; // ISO-8601, provider event time when available
-  email_hash: string; // sha256 hex of lowercased/trimmed buyer email — never store raw email
+  email_hash: string; // sha256 hex of lowercased/trimmed buyer email; the raw email goes only to sale_contacts
   // Transient, for the receipt and download-link email only. Never persisted; the ledger keeps email_hash.
   buyer_email?: string;
   // Our own canonical cross-provider attribution ID (added 2026-09-18) — generated client-side

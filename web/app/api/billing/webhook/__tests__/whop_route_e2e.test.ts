@@ -24,10 +24,10 @@ function emptyQuery(result: { data: unknown; error: null } = { data: null, error
   return q;
 }
 
-const supa = vi.hoisted(() => ({ writes: [] as Array<{ table: string; row: unknown }> }));
+const supa = vi.hoisted(() => ({ writes: [] as Array<{ table: string; row: unknown }>, contacts: [] as SaleContactRow[] }));
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    from: (table: string) => ({
+    from: (table: string) => table === "sale_contacts" ? saleContactsTable(supa.contacts) : ({
       insert: (row: unknown) => {
         supa.writes.push({ table, row });
         const res = Promise.resolve({ error: null });
@@ -108,6 +108,7 @@ vi.mock("../../../../../../payments/src/settings_registry.ts", async (importOrig
 });
 
 import { POST as routePost } from "../[route]/route";
+import { type SaleContactRow, saleContactsTable } from "../../../../../../src/use_cases/billing/__tests__/support/sale_contacts_table";
 
 type RouteRequest = Parameters<typeof routePost>[0];
 const postWhop = (req: RouteRequest) => routePost(req, { params: Promise.resolve({ route: "whop" }) });
@@ -161,6 +162,7 @@ function signed(payload: unknown, secret: string) {
 describe("C4: a validly signed Whop sale through the real route is recorded", () => {
   beforeEach(() => {
     supa.writes = [];
+    supa.contacts = [];
     delivery.calls = 0;
     lockValues.clear();
     setnx.mockReset();
@@ -182,7 +184,7 @@ describe("C4: a validly signed Whop sale through the real route is recorded", ()
     vi.unstubAllEnvs();
   });
 
-  it("answers 200, writes one whop order, and runs delivery once", async () => {
+  it("answers 200, writes one whop order, runs delivery once, and saves the buyer's email", async () => {
     const { raw, headers } = signed(SALE, SECRET);
     const res = await postWhop(asNextRequest(new Request("https://pay.expanpress.com/api/billing/webhook/whop", { method: "POST", headers, body: raw })));
     expect(res.status).toBe(200);
@@ -190,6 +192,7 @@ describe("C4: a validly signed Whop sale through the real route is recorded", ()
     const saleRow = supa.writes.find((w) => w.table === "orders" && (w.row as { sale_id?: string }).sale_id === "pay_route_e2e_001");
     expect(saleRow?.row).toMatchObject({ provider: "whop", sale_id: "pay_route_e2e_001" });
     expect(delivery.calls).toBe(1);
+    expect(supa.contacts).toEqual([{ provider: "whop", sale_id: "pay_route_e2e_001", buyer_email: "buyer@example.com", email_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
   });
 
   it("refuses the same sale signed with another secret, with no order write and no delivery", async () => {
@@ -197,6 +200,7 @@ describe("C4: a validly signed Whop sale through the real route is recorded", ()
     const res = await postWhop(asNextRequest(new Request("https://pay.expanpress.com/api/billing/webhook/whop", { method: "POST", headers, body: raw })));
     expect(res.status).toBe(401);
     expect(supa.writes.filter((w) => w.table === "orders")).toHaveLength(0);
+    expect(supa.contacts).toHaveLength(0);
     expect(delivery.calls).toBe(0);
   });
 });
