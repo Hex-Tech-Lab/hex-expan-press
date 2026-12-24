@@ -78,6 +78,18 @@ describe("resolvePrimaryProduct", () => {
     });
   });
 
+  it("treats an answer with neither rows nor an error as a fault, not as a missing product", async () => {
+    const chain = { select: vi.fn(), order: vi.fn(), limit: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    chain.select.mockReturnValue(chain);
+    chain.order.mockReturnValue(chain);
+    const supabase = { from: vi.fn().mockReturnValue(chain) } as unknown as SupabaseClient;
+
+    const result = await resolvePrimaryProduct(supabase, "id");
+    expect(result.product).toBeNull();
+    expect(result.error).toBeInstanceOf(Error);
+    expect(result.error?.message).toBe("products read returned neither rows nor an error");
+  });
+
   it("returns null product when data array is empty", async () => {
     const limitMock = vi.fn().mockResolvedValue({
       data: [],

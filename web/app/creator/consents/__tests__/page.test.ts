@@ -61,6 +61,16 @@ describe("ConsentsPage query failures", () => {
     expect(context).toEqual({ tags: { surface: "consents", query: "products" } });
   });
 
+  it("tells a creator without a book that there is nothing to sign yet, and reports no fault", async () => {
+    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: null });
+    const html = renderToStaticMarkup(await ConsentsPage());
+    expect(html).toContain("No consents to sign yet.");
+    expect(html).not.toContain("temporary problem");
+    expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
   it("reports a consents read failure to Sentry as an Error carrying the message", async () => {
     resolvePrimaryProductMock.mockResolvedValueOnce({
       product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) },

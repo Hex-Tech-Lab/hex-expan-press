@@ -2,7 +2,6 @@
 // security rule: the HMAC gate here is authorization-relevant and needs a
 // sibling regression test).
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
-import crypto from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import tls from "node:tls";
@@ -14,14 +13,14 @@ import type { AddressInfo } from "node:net";
 import { Agent as UndiciAgent } from "undici";
 import { FirmaAdapter, assertDialIsSafe, pinnedDispatcherFactory, pinnedDownloadFetch, pinnedLookupFor, type PinnedDispatcherFactory, type Pin } from "../firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
+import { firmaSignature } from "../../../../tests/helpers/firma-signature";
 import { ESIGN_CONFIG } from "../../../config/esign";
 
 const SECRET = "test-webhook-secret";
 
 function signedBody(payload: unknown, secret = SECRET): { body: string; headers: Record<string, string> } {
   const body = JSON.stringify(payload);
-  const signature = crypto.createHmac("sha256", secret).update(body).digest("hex");
-  return { body, headers: { "x-firma-signature": signature, "content-type": "application/json" } };
+  return { body, headers: { "x-firma-signature": firmaSignature(body, secret), "content-type": "application/json" } };
 }
 
 function completedPayload(metadata: Record<string, string>): unknown {
@@ -80,6 +79,22 @@ describe("FirmaAdapter.parseAndValidateWebhook (fail-closed HMAC gate)", () => {
     expect(result.isValid).toBe(true);
     expect(result.event?.eventType).toBe("envelope.completed");
     expect(result.event?.metadata).toEqual({ productId: "p1", userId: "u1" });
+  });
+
+  it("accepts a delivery whose old-secret header matches the configured secret (7 days after a rotation)", async () => {
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    const { body, headers } = signedBody(completedPayload({ productId: "p1", userId: "u1" }), "rotated-secret");
+    const result = await adapter.parseAndValidateWebhook(body, { ...headers, "x-firma-signature-old": firmaSignature(body, SECRET) });
+    expect(result.isValid).toBe(true);
+  });
+
+  it("names a stale timestamp as such, with 401", async () => {
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    const { body } = signedBody(completedPayload({ productId: "p1", userId: "u1" }));
+    const limit = ESIGN_CONFIG.webhook_signature_tolerance_seconds;
+    const old = firmaSignature(body, SECRET, Math.floor(Date.now() / 1000) - limit - 5);
+    const result = await adapter.parseAndValidateWebhook(body, { "x-firma-signature": old });
+    expect(result).toMatchObject({ isValid: false, httpStatus: 401, error: `Webhook timestamp outside the ${limit}-second tolerance` });
   });
 
   // Sharp-edges audit 2026-10-01: signature comparison is now constant-time
@@ -805,6 +820,18 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
     delete process.env.FIRMA_API_KEY;
   });
 
+  it("sends the return address under the name Firma documents, completion_redirect_url", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(201, { id: "env_1", recipients: [{ id: "rec_1" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    await adapter.createEnvelope(command);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    expect(sent.completion_redirect_url).toBe("https://example.com/done");
+    expect(sent).not.toHaveProperty("redirect_url");
+  });
+
   it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
     process.env.FIRMA_API_KEY = "test_key";
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
@@ -906,6 +933,37 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
     expect(err.message).toContain(`Firma create-and-send failed (${status})`);
     expect(err.status).toBe(status);
+  });
+
+  it("keeps the signer's name and email out of a refused call's error, and names the code and the missing fields", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    const body = {
+      error: "Ann Lee <ann@example.com> is missing required information",
+      code: "VALIDATION_ERROR",
+      phase: "send_validation",
+      validation_errors: [{ recipient_index: 1, recipient_email: "ann@example.com", missing_fields: ["phone_number", "company"] }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 400 })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toBe("Firma create-and-send failed (400): VALIDATION_ERROR; phase send_validation; missing phone_number, company");
+  });
+
+  it.each([
+    ["a refused call", 400, { validation_errors: [{ missing_fields: Array.from({ length: 5000 }, (_, i) => `field_${i}`) }] }],
+    ["an answer without an id", 200, Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`field_${i}`, 1]))],
+  ])("keeps the error of %s short, however large the answer is", async (_case, status, body) => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toContain("field_1");
+    expect(err.message.length).toBeLessThan(600);
+  });
+
+  it("names only the shape of an answer without an id or a recipient", async () => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name: "Ann Lee", recipients: [{ email: "ann@example.com" }] }))));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toBe("Firma response missing id/recipients: it has name, recipients");
   });
 
   it("keeps status 503 when reading the error body fails (the body is detail only)", async () => {

@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import { lookup } from "node:dns/promises";
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici";
 
@@ -7,8 +6,10 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}...` : text;
 }
 
+import { describeFirmaError, describeFirmaShape } from "./firma_error";
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { verifyFirmaSignature } from "./firma_signature.ts";
 
 /** Host-resolution seam (sprint-12 closure, Cubic P2): injectable so hermetic
  *  tests never touch the platform resolver; production defaults to DNS. */
@@ -538,7 +539,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
         allow_download: true
       }
     };
-    if (command.redirectUrl) body.redirect_url = command.redirectUrl;
+    if (command.redirectUrl) body.completion_redirect_url = command.redirectUrl;
     if (command.webhookUrl) body.webhook_url = command.webhookUrl;
     if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
@@ -577,7 +578,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     if (!res.ok) {
       // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
-      const detail = await res.text().catch(() => "[body unreadable]");
+      const detail = await res.text().then(describeFirmaError, () => "body unreadable");
       const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
       (err as unknown as { status: number }).status = res.status;
       throw err;
@@ -591,7 +592,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     }
     const recipientId = data?.recipients?.[0]?.id;
     if (!data?.id || !recipientId) {
-      throw new Error(`Firma response missing id/recipients: ${truncate(JSON.stringify(data), 300)}`);
+      throw new Error(`Firma response missing id/recipients: ${truncate(describeFirmaShape(data), 300)}`);
     }
 
     return {
@@ -601,7 +602,6 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   }
 
   parseAndValidateWebhook(body: string, headers: Record<string, string | string[] | undefined>): WebhookValidationResult {
-    const sig = headers["x-firma-signature"] as string;
     const secret = process.env.FIRMA_WEBHOOK_SECRET;
 
     // Fail-closed (Wave 5.1): an unconfigured secret must NEVER downgrade to
@@ -612,18 +612,18 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     if (!secret) {
       return { isValid: false, error: "FIRMA_WEBHOOK_SECRET not configured — HMAC verification cannot run", httpStatus: 500 };
     }
-    const hash = crypto.createHmac("sha256", secret).update(body).digest("hex");
-    // Constant-time compare (sharp-edges audit 2026-10-01): `===` on hex
-    // strings leaks match-prefix timing. Require exactly 64 hex chars FIRST:
-    // Buffer.from(…, "hex") silently drops a trailing odd digit or junk, so a
-    // valid signature plus a suffix would otherwise decode to the right bytes.
-    if (!sig || !/^[0-9a-f]{64}$/i.test(sig)) {
-      return { isValid: false, error: "Invalid signature", httpStatus: 401 };
-    }
-    const expected = Buffer.from(hash, "hex");
-    const provided = Buffer.from(sig, "hex");
-    if (provided.length !== expected.length || !crypto.timingSafeEqual(expected, provided)) {
-      return { isValid: false, error: "Invalid signature", httpStatus: 401 };
+    const toleranceSeconds = ESIGN_CONFIG.webhook_signature_tolerance_seconds;
+    const verdict = verifyFirmaSignature({
+      body,
+      current: headers["x-firma-signature"],
+      previous: headers["x-firma-signature-old"],
+      secret,
+      nowSeconds: Math.floor(Date.now() / 1000),
+      toleranceSeconds,
+    });
+    if (verdict !== "valid") {
+      const error = verdict === "stale" ? `Webhook timestamp outside the ${toleranceSeconds}-second tolerance` : "Invalid signature";
+      return { isValid: false, error, httpStatus: 401 };
     }
 
     try {

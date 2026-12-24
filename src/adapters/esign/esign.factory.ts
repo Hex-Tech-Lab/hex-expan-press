@@ -123,6 +123,8 @@ export class CompositeEsignAdapter implements EsignAdapter {
     });
     // No e-sign route succeeded (every provider failed, or the router itself errored): the creator cannot sign, so this is reported before it is thrown.
     // A router error is tagged apart from provider exhaustion, so a breaker outage is not read as every provider failing.
+    // With one provider, its own failure is already reported as provider_failed and says the same, so there is no second event.
+    if (routerError === undefined && failed.size === 1) return error;
     reportPaymentFault(error, { area: "esign.router", level: "error", tags: { path: routerError === undefined ? "all_providers_failed" : "router_failed" } });
     return error;
   }
