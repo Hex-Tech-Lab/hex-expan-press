@@ -117,7 +117,9 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
   ] as [string, Read[], number, string][])("sends nothing and reports once when %s", async (_case, reads, readCount, reason) => {
     const { run, limit } = create(reads);
-    await expect(run).rejects.toMatchObject({ name: "SignerNameUnavailableError", reason });
+    const failure = await run.catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(SignerNameUnavailableError);
+    expect(failure).toMatchObject({ reason });
     expect(limit).toHaveBeenCalledTimes(readCount);
     expect(mockCreateEnvelope).not.toHaveBeenCalled();
     expect(reportFault).toHaveBeenCalledTimes(1);
@@ -153,6 +155,9 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
       expect(mockCreateEnvelope, order.join()).toHaveBeenCalledTimes(sent ? 1 : 0);
       const levels = reportFault.mock.calls.map(([, context]) => (context as { level: string }).level);
       expect(levels, order.join()).toEqual(!sent ? ["error"] : answeredAt > 0 ? ["warning"] : []);
+      const failedReads = answeredAt === -1 ? order : order.slice(0, answeredAt);
+      const cause = (reportFault.mock.calls[0]?.[0] as Error | undefined)?.cause as Error | undefined;
+      expect(cause?.message, order.join()).toBe({ refused: "read down", broken: "socket closed" }[failedReads.at(-1) as string]);
     }
   });
 

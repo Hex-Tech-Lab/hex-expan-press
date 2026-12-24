@@ -373,7 +373,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     sentryCaptureMock.mockClear();
     createEnvelopeMock.mockRejectedValueOnce(new SignerNameUnavailableError(reason, "no legal name"));
 
-    await expect(startPublisherAgreementAction()).rejects.toThrow(new RegExp(`error=${code}$`));
+    await expect(startPublisherAgreementAction()).rejects.toThrow(new RegExp(`^NEXT_REDIRECT:/creator/dashboard\\?error=${code}$`));
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 });

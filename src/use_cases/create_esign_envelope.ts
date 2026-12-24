@@ -39,7 +39,7 @@ async function readSignerName(productId: string, attempts: number): Promise<stri
         .limit(1);
       if (error) throw new Error(error.message, { cause: error });
       const name = String(data?.[0]?.typed_name ?? "").trim();
-      if (name.split(/\s+/).length < 2) throw new SignerNameUnavailableError("missing", "the signed C1 consent holds no first and last name");
+      if (name.split(/\s+/).length < 2) throw new SignerNameUnavailableError("missing", "the signed C1 consent holds no first and last name", { cause: failure });
       if (failure !== undefined) {
         reportPaymentFault(new Error(`the signer's name was read only at attempt ${attempt} of ${attempts}`, { cause: failure }), { area: "esign.prepare", level: "warning" });
       }
@@ -47,7 +47,7 @@ async function readSignerName(productId: string, attempts: number): Promise<stri
     } catch (err) {
       if (err instanceof SignerNameUnavailableError) throw err;
       failure = err;
-      // Sentry gets one report at the end: a warning when a later read works, an error when none does.
+      // Sentry gets one report at the end, with the last failed read as its cause: a warning when a name was found, an error when not.
       console.warn(`[esign] reading the signer's name failed, attempt ${attempt} of ${attempts}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
