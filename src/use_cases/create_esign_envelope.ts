@@ -59,7 +59,8 @@ async function prepare(productId: string, settingsRegistry: SettingsRegistryPort
   try {
     const { esign } = await settingsRegistry.getPortalSettings();
     return { esign, creatorName: await readSignerName(productId, esign.signerNameReadAttempts) };
-  } catch (err) {
+  } catch (caught) {
+    const err = caught instanceof Error ? caught : new Error(String(caught));
     reportPaymentFault(err, { area: "esign.prepare", level: "error" });
     throw err;
   }

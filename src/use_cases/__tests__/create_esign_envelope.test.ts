@@ -181,12 +181,13 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(mockCreateEnvelope).not.toHaveBeenCalled();
   });
 
-  it("reports a failed settings read once and reads no name", async () => {
-    vi.mocked(settingsRegistry.getPortalSettings).mockRejectedValueOnce(new Error("settings down"));
+  it.each([["an Error", new Error("settings down")], ["a plain text", "settings down"]])("reports a settings read that throws %s once, as an Error, and reads no name", async (_case, thrown) => {
+    vi.mocked(settingsRegistry.getPortalSettings).mockRejectedValueOnce(thrown);
     const { run, limit } = create([signed("Jane Example")]);
     await expect(run).rejects.toThrow("settings down");
     expect(limit).not.toHaveBeenCalled();
     expect(reportFault).toHaveBeenCalledTimes(1);
+    expect(reportFault).toHaveBeenCalledWith(expect.objectContaining({ message: "settings down" }), { area: "esign.prepare", level: "error" });
   });
 
   it.each([0, -1, 2.5, Number.NaN])("reports a wrong number of attempts (%s) as a setup fault, not as a missing name", async (signerNameReadAttempts) => {

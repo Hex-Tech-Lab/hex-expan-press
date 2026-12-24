@@ -100,14 +100,12 @@ export default async function ReviewPage() {
     // Short-lived signed URL for the private review PDF (server-side, RLS).
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
-      try {
-        const { data, error } = await supabase.storage.from("review-pdfs").createSignedUrl(product.release_path, 3600);
-        if (error) throw error;
-        return data.signedUrl;
-      } catch (err) {
-        reportReadFault("review_pdf_link", err);
-        return null;
-      }
+      const { data, error } = await supabase.storage
+        .from("review-pdfs")
+        .createSignedUrl(product.release_path, 3600)
+        .catch((thrown: unknown) => ({ data: null, error: toError(thrown) }));
+      if (error) reportReadFault("review_pdf_link", error);
+      return data?.signedUrl ?? null;
     })(),
   ]);
 
