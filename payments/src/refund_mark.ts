@@ -43,23 +43,43 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
 const PART_EVENT = "SALE_REFUND_PART";
 
 /** What is known of one refund. Null when the provider sent no usable amount: the refund happened, so it must not be forgotten. */
-export type RecordedPart = RefundPart | null;
+export type RecordedPart = (RefundPart & { /** Two equally clear notices of this refund disagree on the money. */ disputed?: true }) | null;
 
 const money = (sum: { amount: number; currency: string } | undefined): string => (sum ? `${sum.amount}${sum.currency.toUpperCase()}` : "none");
 
-/** The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the smaller. */
+/** The money a notice names: what the processor moved when it says so, else what was settled. */
+const named = (part: RefundPart): { amount: number; currency: string } => part.original ?? part;
+/** US dollars sort last, because only dollars are compared with the dollar total. */
+const currencyKey = (sum: { currency: string }): string => (sum.currency.toUpperCase() === "USD" ? "~" : sum.currency.toUpperCase());
+
+/** Orders two equally clear notices: smaller amounts first, then by currency. Never by which row was read first. */
+function compareNotices(left: RefundPart, right: RefundPart): number {
+  const [leftKey, rightKey] = [left, right].map((part) => `${currencyKey(named(part))} ${currencyKey(part)}`);
+  if (named(left).amount !== named(right).amount) return named(left).amount - named(right).amount;
+  if (left.amount !== right.amount) return left.amount - right.amount;
+  if (leftKey === rightKey) return 0;
+  return leftKey < rightKey ? -1 : 1;
+}
+
+/**
+ * The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the first
+ * in compareNotices, marked as disputed when they name different money or were settled in different currencies, so that it can prove
+ * a full refund but never a partial one. The same money settled at another rate is not a dispute.
+ */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
-  const rank = (part: RecordedPart): number => (part ? (part.original ? 2 : 1) : 0);
-  if (rank(known) !== rank(next)) return rank(known) > rank(next) ? known : next;
-  const size = (part: RecordedPart): number => part?.original?.amount ?? part?.amount ?? 0;
-  return size(next) < size(known) ? next : known;
+  if (!known || !next) return known ?? next;
+  if (known.original && !next.original) return known;
+  if (next.original && !known.original) return next;
+  const first = compareNotices(next, known) < 0 ? next : known;
+  const differ = money(named(known)) !== money(named(next)) || currencyKey(known) !== currencyKey(next) || known.disputed || next.disputed;
+  return differ ? { ...first, disputed: true } : first;
 }
 
 /**
  * Records one settled refund. A repeated notice writes nothing; a later notice of the same refund with another amount is kept beside
  * the first, because a later notice can name the money the processor moved when the first did not. Throws on a database fault.
  */
-export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RecordedPart, signal: AbortSignal): Promise<void> {
+export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RefundPart | null, signal: AbortSignal): Promise<void> {
   const { error } = await sb
     .from("audit_log")
     .upsert(

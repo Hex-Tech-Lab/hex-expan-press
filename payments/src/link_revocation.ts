@@ -1,6 +1,6 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
-import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart } from "./refund_mark.ts";
+import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart, saleIsRefunded } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
 /** What a verified refund returned: "full" when the ledger already checked it, or the provider's own amount. Absent when it sent none. */
@@ -26,7 +26,8 @@ const thousandths = (value: number | string): number => Math.round(Number.parseF
  * Compares the refunds of one sale, together, with what the buyer paid, tax included. Each part counts in the buyer's own currency
  * when it names it, else in US dollars, and is compared with the total in that same currency. Two currencies are never added
  * together: dollars are converted on the refund day, so there is no common rate. For the same reason a dollar amount below the total
- * cannot prove the refund was partial on a sale in another currency.
+ * cannot prove the refund was partial on a sale in another currency. A refund that names another currency shows such a sale, also
+ * when the sale's own currency was not recorded. A refund whose notices disagree on the amount cannot prove a partial refund either.
  * Null when that, a part in some other currency, or a part with no usable amount leaves it open.
  */
 export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | null): boolean | null {
@@ -44,7 +45,8 @@ export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | nu
       certain = false;
       continue;
     }
-    if (used.currency === "USD" && foreign) certain = false;
+    const refundedElsewhere = part?.original !== undefined && part.original.currency.toUpperCase() !== "USD";
+    if (part?.disputed || (used.currency === "USD" && (foreign || refundedElsewhere))) certain = false;
     back.set(used.currency, (back.get(used.currency) ?? 0) + thousandths(used.value));
   }
   // One currency covering its own total is enough. Any other part only adds to that, so it cannot undo it.
@@ -80,13 +82,24 @@ function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(resul
   return result;
 }
 
-/** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written. */
+/** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written, now or earlier. */
 async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
   const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
-  if (full === null) return reportUndecided("amount_unverified", notice);
-  if (!full) return "partial_refund";
+  const alreadyMarked = await saleIsRefunded(sb, notice.saleId, signal, notice.providerName);
+  if (!alreadyMarked && full === null) return reportUndecided("amount_unverified", notice);
+  if (!alreadyMarked && !full) return "partial_refund";
+  // Asked for a marked sale too: "marked" ends every link of this sale id, and another provider may have sold under it since.
   if (await soldByAnotherProvider(sb, notice, signal)) return reportUndecided("ambiguous_sale", notice);
-  await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  if (!alreadyMarked) {
+    await markSaleRefunded(sb, notice.providerName, notice.saleId, signal);
+  } else if (!full) {
+    // A mark is final. A later notice that does not show a full refund is reported, because a person may have to send the file.
+    reportPaymentFault(new Error(`download link stays ended, but a later notice does not show a full refund (sale ${notice.saleId})`), {
+      area: "delivery.link_revocation",
+      level: "warning",
+      tags: { path: "refund_mark_contradicted", provider: notice.providerName },
+    });
+  }
   return "marked";
 }
 

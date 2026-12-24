@@ -15,14 +15,20 @@ refund can look smaller than the sale.
 
 1. Every settled refund with an id is recorded in `audit_log` (event `SALE_REFUND_PART`), before the sale total is read, also when
    its amount cannot be used. A later notice of the same refund with another amount is kept beside the first; the refund counts once,
-   by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller).
+   by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller, with equal
+   originals the one with the smaller settled amount, and with equal numbers the one not in dollars, so the order in which rows
+   are read never matters). Two equally clear notices that name different money, or were settled in different currencies, can prove a full refund with the smaller amount, but never a partial one: the result stays open (rule 4).
+   A sale once marked as refunded in full stays marked, also when a later notice names less or no usable
+   amount. That is reported, and the founder sends the file by hand if the refund was not full after all.
+   A sale id that two providers share ends no link, also when the sale is already marked: it is reported and a person decides.
 2. The refunds of a sale are judged together. Each counts in the buyer's own currency when the provider names it
    (`original_amount` at Whop), else in US dollars, and is compared with the sale total in that same currency. Two currencies are
    never added together, because there is no common rate; one currency must cover its own total.
 3. After a sale and its total are stored, and before delivery, refunds already recorded for it are applied. A sale refunded in full
    by then gets the refund mark and no link.
 4. A result that stays open is reported, and the link is kept until a person decides. This includes a dollars-only amount below the
-   total on a sale in another currency, also when the sale's total in that currency is not known.
+   total on a sale in another currency, also when the sale's total in that currency is not known, or when only the refund names
+   the other currency because the sale's own was not recorded.
 5. A refund that cannot be compared leaves the result open, unless the refunds that can be compared already cover the sale.
 6. A refund amount that is negative, not a plain decimal, or finer than thousandths (the precision of the stored total) is treated as
    not given. It then falls under rule 4 or 5; it is never rounded into a full or partial result.

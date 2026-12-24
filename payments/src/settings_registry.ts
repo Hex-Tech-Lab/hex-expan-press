@@ -295,7 +295,8 @@ export interface GlobalSettings {
     /** Switch for the buyer-country gate. Off (false) lets buyers from any country reach checkout. The list above is kept so the
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
-    /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). Off (false) makes zero calls to sale_contacts. */
+    /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). On since 2026-12-24 (founder): the privacy notice
+     *  states the 365 days and the table exists in test and production. Off (false) makes zero calls to sale_contacts. */
     sale_contacts_capture_enabled: boolean;
     /** Minutes a creator_terms row must already have been in force before the TS launch gate allows launch (ADR 0100 (private register)). */
     creator_terms_lead_minutes: number;
@@ -710,7 +711,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     sandbox_database_ref: "",
     allowed_buyer_countries: ["US", "PR", "VI", "GU", "AS", "MP"],
     buyer_country_gate_enabled: false,
-    sale_contacts_capture_enabled: false,
+    sale_contacts_capture_enabled: true,
     creator_terms_lead_minutes: 60,
     paddle: {
       api_base: { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" },

@@ -358,13 +358,13 @@ describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_
 });
 
 describe("settings registry: sale_contacts_capture_enabled (payments.sale_contacts_capture_enabled)", () => {
-  it("defaults off, reads a boolean, and reports/falls back to off on a non-boolean", () => {
+  it("is on by default, reads a boolean, and reports a non-boolean and keeps the default", () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(GLOBAL.payments.sale_contacts_capture_enabled).toBe(false);
-    expect(loadPaymentsSection(undefined).sale_contacts_capture_enabled).toBe(false);
+    expect(GLOBAL.payments.sale_contacts_capture_enabled).toBe(true);
+    expect(loadPaymentsSection(undefined).sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: true }).sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: false }).sale_contacts_capture_enabled).toBe(false);
-    expect(loadPaymentsSection({ sale_contacts_capture_enabled: "yes" as unknown as boolean }).sale_contacts_capture_enabled).toBe(false);
+    expect(loadPaymentsSection({ sale_contacts_capture_enabled: "yes" as unknown as boolean }).sale_contacts_capture_enabled).toBe(true);
     expect(errSpy).toHaveBeenCalled();
   });
 

@@ -8,14 +8,14 @@
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
-import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
+import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment, type UnusablePresentment } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
-import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
+import { DeliveryBlockedError, DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { applyRecordedRefunds, revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
 import {
@@ -62,6 +62,26 @@ export function deliverWithinBudget(input: DeliveryInput): Promise<void> {
   return settleByDeadline(work, input.deadlineAt, () =>
     new DeliveryPendingError(input.saleId, new Error("webhook budget exhausted (payments.webhook_total_budget_ms)"), settled),
   );
+}
+
+/**
+ * Delivers, then saves the buyer's contact, so a contact-store fault never stops delivery; the provider's retry saves it without a
+ * second email. When the mail service refuses the address for good (422), no retry comes, so the contact is saved before that refusal
+ * is passed on: this is a buyer support has to reach. If that save fails, its retryable fault is the answer instead, so the provider
+ * sends the sale again.
+ */
+async function deliverThenSaveContact(input: DeliveryInput, sale: SaleRecord, signal: AbortSignal | undefined): Promise<void> {
+  const { buyerEmail } = input;
+  const saveContact = async (): Promise<void> => {
+    if (saleContactsCaptureOn() && buyerEmail) await persistSaleContact({ sale, buyerEmail, signal });
+  };
+  try {
+    await deliverWithinBudget(input);
+  } catch (err) {
+    if (err instanceof DeliveryBlockedError && err.httpStatus === 422) await saveContact();
+    throw err;
+  }
+  await saveContact();
 }
 
 type LockedResult = { status: number; payload: Record<string, unknown> };
@@ -770,7 +790,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
           (!saleEvent.saleSnapshot ||
             (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))) &&
-          // Short-circuit when capture is off so production makes zero calls to sale_contacts before the table exists.
+          // With capture off, no call reaches sale_contacts.
           (!saleContactsCaptureOn() ||
             !saleEvent.buyerEmail ||
             (await saleContactRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
@@ -822,18 +842,14 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             await applyRecordedRefunds(saleEvent.providerName, saleEvent.saleId, readSignal);
           }
           // Then deliver. Delivery is idempotent per sale.
-          await deliverWithinBudget({
+          await deliverThenSaveContact({
             provider: saleEvent.providerName,
             saleId: saleEvent.saleId,
             productAlias: existing.product_id,
             buyerEmail: saleEvent.buyerEmail,
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,
-          });
-          // Save buyer contact after delivery so a contact-store fault never stops delivery; retry heals it without a second email.
-          if (saleContactsCaptureOn() && saleEvent.buyerEmail) {
-            await persistSaleContact({ sale: existing, buyerEmail: saleEvent.buyerEmail, signal: readSignal });
-          }
+          }, existing, readSignal);
           // Then heal a lost local append: the sale may be durable in Supabase only, and reports read the local file.
           // A failure here rethrows (500); the provider retries, delivery returns duplicate (no second email), and the mirror is retried.
           await mirrorToLocalLedger(existing);
@@ -941,18 +957,14 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         // Receipt and download link, after the durable write. A delivery failure rethrows: the handler answers the error's own
         // status (503 for DeliveryPendingError, 422 or 503 for DeliveryBlockedError, 500 otherwise). The provider retries the
         // 503 and 500 answers, which re-attempt delivery on the duplicate path above.
-        await deliverWithinBudget({
+        await deliverThenSaveContact({
           provider: saleEvent.providerName,
           saleId: saleEvent.saleId,
           productAlias: cfg.productId,
           buyerEmail: saleEvent.buyerEmail,
           ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
           deadlineAt,
-        });
-        // Save buyer contact after delivery so a contact-store fault never stops delivery; retry heals it without a second email.
-        if (saleContactsCaptureOn() && saleEvent.buyerEmail) {
-          await persistSaleContact({ sale: saleRecord, buyerEmail: saleEvent.buyerEmail, signal: readSignal });
-        }
+        }, saleRecord, readSignal);
         // Then the local mirror, the same order as the duplicate path above. A failure here rethrows (500); the provider retries,
         // delivery returns duplicate (no second email), and the mirror is retried.
         await mirrorToLocalLedger(saleRecord);
