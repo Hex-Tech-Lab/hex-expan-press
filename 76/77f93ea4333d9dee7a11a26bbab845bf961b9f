@@ -1,0 +1,49 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_0c3b03324e76ad 1128-1133,1137
+payments/src/sale_snapshot.ts
+  s_39358bebae2990::t_3aa69743160766 121-183
+payments/test/sale_snapshot.test.ts
+  s_39358bebae2990::t_8360fc3dcb38ab 51,566-607
+scripts/ops/__tests__/launch_product.test.ts
+  s_39358bebae2990::t_a2b355b9f13472 1-177
+scripts/ops/launch_product.ts
+  s_39358bebae2990::t_6497f4735082fa 1-120
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_97b297b0e2a28c 650-667,679-680
+src/use_cases/billing/__tests__/sale_snapshot.test.ts
+  s_39358bebae2990::t_45a150112781a4 266-308
+src/use_cases/billing/process_billing_webhook.ts
+  s_39358bebae2990::t_ef1eec74839c08 12,244-266,750,918-919
+web/app/api/billing/webhook/__tests__/refund_ends_link.test.ts
+  s_39358bebae2990::t_03c51d0b717061 58-107
+web/app/api/billing/webhook/__tests__/switched_off_refunds.test.ts
+  s_39358bebae2990::t_ddf2c70f007076 1-42
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_21d994bc3786a6 7-8,240,313-322
+web/app/api/billing/webhook/switched_off_refunds.ts
+  s_39358bebae2990::t_eb1e8d0224fbff 1-31
+web/app/checkout/[productId]/__tests__/checkout_page_rails.pairwise.test.ts
+  s_39358bebae2990::t_25cbc2d3d704c9 141-142
+web/app/checkout/[productId]/__tests__/page.test.ts
+  s_39358bebae2990::t_91ae6eea559ded 108-109,157-201
+web/app/checkout/[productId]/__tests__/page_sandbox_origin.test.ts
+  s_39358bebae2990::t_43925555addae6 66-67
+web/app/checkout/[productId]/page.tsx
+  s_39358bebae2990::t_a56a03a6539e3d 82-88,107-108,114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7677f93ea4333d9dee7a11a26bbab845bf961b9f",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
