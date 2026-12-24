@@ -15,6 +15,12 @@ vi.mock("../../../../../payments/src/settings_registry", async (importOriginal) 
 });
 
 // "server-only" throws outside the react-server condition; stub it so this file loads under any runner (as the sibling page tests do).
+// A live sale also needs the provider's verification to have passed; the real config says not yet.
+vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
+  const { everyProviderVerified } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
+  return everyProviderVerified(await importOriginal<typeof import("../../../../../payments/config/routing")>());
+});
+
 vi.mock("server-only", () => ({}));
 
 // The page reads the request host for every product (the pay-test origin gate, PR 174). These cases run on the live origin.

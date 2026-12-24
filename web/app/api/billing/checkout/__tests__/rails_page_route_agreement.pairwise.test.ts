@@ -9,15 +9,30 @@ import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { fetchCheckoutProduct } from "../../../../../src/components/storefront/storefront";
 import { checkoutRailView } from "../../../../../src/lib/checkout-rails";
+import { railProblem } from "../bookable-rail";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 vi.mock("server-only", () => ({}));
+
+// The routing's primary and fallback, and which providers have live credentials.
+const world = vi.hoisted(() => ({ single: { primary: "whop", fallback: null as string | null }, credentials: ["whop"] }));
 
 // Creem is off by default (Paddle-only launch). The two-rail case needs two usable rails, so this test switches Creem on for
 // both the route and the storefront read. Everything else in the registry is the real one.
 vi.mock("../../../../../../payments/config/routing.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../../payments/config/routing.ts")>();
-  return { ...actual, PAYMENT_ROUTING: { ...actual.PAYMENT_ROUTING, kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true } } };
+  return {
+    ...actual,
+    PHASE1_PROVIDERS: ["whop", "creem"],
+    PAYMENT_PROVIDER_SWITCHES: { ...actual.PAYMENT_PROVIDER_SWITCHES, creem: { enabled: true } },
+    PAYMENT_ROUTING: {
+      ...actual.PAYMENT_ROUTING,
+      kyc_passed: { ...actual.PAYMENT_ROUTING.kyc_passed, whop: true, creem: true, paddle: true },
+      get single() {
+        return world.single;
+      },
+    },
+  };
 });
 
 vi.mock("../../../../../../payments/src/settings_registry", async (importOriginal) => {
@@ -28,7 +43,7 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
     isEnabledPaymentProvider: (name: string) => name === "whop" || name === "creem",
     paymentProviderSetting: (name: string) => {
       const real = actual.paymentProviderSetting(name);
-      return name === "whop" ? providerInMode(name, real, "live") : real;
+      return world.credentials.includes(name) ? providerInMode(name, real, "live") : real && { ...real, provider_mode: "live", secret_env: "UNNAMED_WEBHOOK_SECRET" };
     },
   };
 });
@@ -104,6 +119,7 @@ function clientFor(count: RailCount) {
 beforeEach(() => {
   vi.mocked(MatrixRouter.getNextProvider).mockReset();
   vi.mocked(MatrixRouter.getNextProvider).mockResolvedValue("whop");
+  Object.assign(world, { single: { primary: "whop", fallback: null }, credentials: ["whop"] });
 });
 
 launchedLiveSwitch();
@@ -139,5 +155,32 @@ describe("checkout page and route agree on rails (PICT rails axis: zero, one, tw
       // MatrixRouter is mocked to pick whop, so the redirect must be exactly the whop rail (not creem).
       expect(res.headers.get("location")).toBe(PADDLE_URL);
     }
+  });
+});
+
+// Audit F213-01: the page dropped a provider without credentials, but the route still offered it to the router, which picked it and
+// refused every buyer. Every combination of which provider comes first and which providers have credentials.
+describe("checkout page and route agree when a provider has no credentials for this sale", () => {
+  const providers = ["whop", "creem"];
+  const cases = providers.flatMap((primary) => [["whop", "creem"], ["whop"], ["creem"], []].map((credentials) => ({ primary, credentials })));
+
+  it.each(cases)("$primary first, credentials for $credentials", async ({ primary, credentials }) => {
+    const fallback = providers.find((name) => name !== primary)!;
+    Object.assign(world, { single: { primary, fallback }, credentials });
+    // The real router's rule while nothing is marked down: the highest weight wins, and the fallback has weight 0.
+    vi.mocked(MatrixRouter.getNextProvider).mockImplementation(async (_namespace, _id, routes) => [...routes].sort((a, b) => b.weight - a.weight)[0]!.provider);
+    adminModule.mockAdminClient = clientFor("two");
+
+    const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}`));
+    const found = await fetchCheckoutProduct(PID);
+    const page = checkoutRailView(found!.product, found!.usableRails.filter((rail) => railProblem("localhost", "live", rail) === null));
+
+    expect(page.purchasable).toBe(credentials.length > 0);
+    expect(res.status).toBe(credentials.length > 0 ? 302 : 503);
+    if (credentials.length === 0) return;
+    const charged = credentials.includes(primary) ? primary : fallback;
+    expect(res.headers.get("location")).toContain(charged === "whop" ? PADDLE_URL : CREEM_URL);
+    // The page names a provider only when one is left, and then it is the one that is charged.
+    expect(page.merchantOfRecordProvider).toBe(credentials.length === 1 ? charged : null);
   });
 });

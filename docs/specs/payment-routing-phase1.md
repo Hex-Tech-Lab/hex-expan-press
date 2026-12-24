@@ -8,6 +8,7 @@ Revision 2 replaces revision 1. Revision 1 proposed a second router and three mo
 - At most two providers in phase 1: `whop` (primary) and `paddle` (second).
 - Paddle takes no live sales until its KYC passes. Whop takes live sales only after its KYC passes.
 - A fallback (`paddle` behind `whop`) is enabled only after both KYCs pass. Until then the fallback route is absent.
+- Checkout offers the router only the rails that can book the sale here (`railProblem` in `web/app/api/billing/checkout/bookable-rail.ts`: origin, provider verified for live sales, credentials). A rail left out is reported, and another routed provider, the fallback included, takes the sale. The checkout page uses the same rule, so it shows the provider that is charged.
 - A launch with one provider live is valid. That provider is the only route.
 - No other provider appears in routing config, code defaults or tests. Other providers stay as explicit `enabled: false` entries in the catalogue, and nothing routes to them.
 
