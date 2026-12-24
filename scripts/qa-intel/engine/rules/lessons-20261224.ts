@@ -10,12 +10,12 @@
  */
 import { Node, SyntaxKind } from "ts-morph";
 import type { SourceFile } from "ts-morph";
-import type { Finding, Severity } from "../domain/Finding";
+import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
 import { matchOf } from "../domain/match";
 import { normalizePosixPath } from "../infra/PosixPath";
 
-type Text = { severity: Severity; title: string; why: string; fix: string };
+type Text = Pick<Finding, "severity" | "title" | "why" | "fix">;
 
 const isTestFile = (path: string): boolean => /(^|\/)(__tests__|tests?|e2e)\/|\.(test|spec)\.tsx?$/.test(path);
 
