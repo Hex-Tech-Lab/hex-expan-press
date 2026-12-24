@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { writeAtomic } from "../lib/write_atomic";
 import { CONTRACT_AUDITOR_CONFIG } from "./config";
 import type { Finding } from "./rules";
 
@@ -70,5 +71,5 @@ export function newCriticals(findings: Finding[], acceptedFingerprints: string[]
 }
 
 export function writeBaseline(path: string, entries: BaselineEntry[]): void {
-  writeFileSync(path, JSON.stringify(entries, null, 2) + "\n");
+  writeAtomic(path, JSON.stringify(entries, null, 2) + "\n");
 }

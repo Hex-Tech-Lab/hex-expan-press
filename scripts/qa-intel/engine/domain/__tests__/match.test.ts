@@ -60,6 +60,7 @@ describe("matchOfLines", () => {
     ["single-quoted value", "printf '%s' 'a\n  b'\nexit 0", "printf '%s' 'a\n b'\nexit 0"],
     ["double-quoted value", 'echo "a\n  b"\nexit 0', 'echo "a\n b"\nexit 0'],
     ["here-document", "cat <<E\n  b\nE", "cat <<E\n b\nE"],
+    ["command continued with a backslash", "echo a\\\n  b\nexit 0", "echo a\\\nb\nexit 0"],
   ])("keeps leading spaces in a %s that spans lines", (_kind, reviewed, changed) => {
     expect(matchOfLines(changed)).not.toBe(matchOfLines(reviewed));
   });
