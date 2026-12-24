@@ -290,6 +290,15 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
     expect((row.snapshot as Record<string, unknown>).fx_rate_low).toBeNull();
   });
 
+  it("reports dropped presentment figures once, on the first booking, not again on a provider retry", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: { ...WHOP_SNAPSHOT, presentment_currency: "ZZZ" } };
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("presentment figures not recorded"))).toHaveLength(1);
+  });
+
   it("still refuses before any write when a USD figure is wrong, since the sale books on USD", async () => {
     const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: { ...WHOP_SNAPSHOT, total_usd: 10.261 } };
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)])).rejects.toMatchObject({ httpStatus: 422 });

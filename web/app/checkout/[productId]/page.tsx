@@ -79,12 +79,13 @@ export default async function CheckoutPage({
   // On pay-test the route also refuses any rail whose provider is not in sandbox mode or whose URL is not on that provider's own
   // sandbox host (sandboxOriginProblem). The form counts only the rails that gate would pass, so it never offers a checkout that
   // always answers 403 (cubic P2, PR 174). On any other host the gate passes every rail, as it does in the route.
-  const bookingSwitches = resolveBookingSwitches(GLOBAL.payments);
-  const sandboxBookable = p.checkout_mode === "sandbox" && bookingAllowed("sandbox", bookingSwitches);
+  // Read only for a product that can book, so a malformed switch value is not reported from a gated product's page (cubic P2, PR 216).
+  const bookingSwitches = live || p.checkout_mode === "sandbox" ? resolveBookingSwitches(GLOBAL.payments) : null;
+  const sandboxBookable = p.checkout_mode === "sandbox" && bookingSwitches !== null && bookingAllowed("sandbox", bookingSwitches);
   // A live product gets the form only while live booking is on (S3). With it off, the route refuses every live checkout before any
   // rail is read, so a form here would always fail for the buyer (ultrareview finding 1, PR 206). Off is a designed state while
   // provider KYC is pending, so it is not reported; the page shows the same no-form state as a product with no usable rail.
-  const liveBookingOff = live && !bookingAllowed("live", bookingSwitches);
+  const liveBookingOff = live && bookingSwitches !== null && !bookingAllowed("live", bookingSwitches);
   // Product-level refusal on pay-test (a live product there): the route answers 403 before any rail is read, so the page
   // offers no form at all. This holds for every mode, not only bookable sandbox products (review F-01, PR 174).
   const h = await headers();

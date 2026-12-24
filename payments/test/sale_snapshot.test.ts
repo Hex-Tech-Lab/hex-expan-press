@@ -578,6 +578,13 @@ describe("unusablePresentment and withoutPresentment", () => {
     ["CLF past the column scale", { presentment_currency: "CLF", presentment_total: 0.2501 }, currencyMinorUnits("CLF") === undefined ? "presentment_currency_not_iso" : "presentment_amount_precision"],
     ["no currency, amount past the column scale", { presentment_currency: null, presentment_total: 1.2345 }, "presentment_amount_precision"],
     ["no presentment at all", { presentment_currency: null, presentment_subtotal: null, presentment_tax: null, presentment_total: null }, null],
+    // cubic P1 and P2, PR 216: every presentment rule of the row check, not only the currency and the decimals.
+    ["a currency that is not a string", { presentment_currency: 818 }, "presentment_currency_not_iso"],
+    ["a finite amount past the column", { presentment_total: 1e307 }, "presentment_amount_out_of_range"],
+    ["a negative amount", { presentment_tax: -1 }, "presentment_amount_out_of_range"],
+    ["an amount that is not a number", { presentment_subtotal: "495.81" }, "presentment_amount_out_of_range"],
+    ["a rate below the column floor", { fx_rate_presentment_per_usd: 0.00001 }, "presentment_fx_rate_out_of_range"],
+    ["a rate past the column", { fx_rate_presentment_per_usd: 1e11 }, "presentment_fx_rate_out_of_range"],
   ];
 
   it.each(cases)("%s: agrees with the row check", (_name, over, expected) => {
@@ -593,6 +600,7 @@ describe("unusablePresentment and withoutPresentment", () => {
     const stripped = withoutPresentment(snap, "presentment currency not iso");
     const row = buildSaleSnapshotRow("whop", "pay_x", stripped);
     expect(row).toMatchObject({ presentment_currency: null, presentment_total: null, fx_rate_presentment_per_usd: null, fx_rate_source: "not recorded: presentment currency not iso" });
+    expect(row.quote_id).toBeNull();
     expect(row.total_usd).toBe(FULL_WHOP_SNAPSHOT.total_usd);
     expect(row.subtotal_usd).toBe(FULL_WHOP_SNAPSHOT.subtotal_usd);
   });

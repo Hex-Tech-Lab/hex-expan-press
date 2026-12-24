@@ -118,7 +118,8 @@ const SaleSnapshotRowSchema = z.strictObject({
 
 const orNull = <T>(val: T | undefined): T | null => (val === undefined ? null : val);
 
-/** The presentment fields that describe what the buyer saw in their own currency. They are a record only: the sale books in USD. */
+/** The presentment fields that describe what the buyer saw in their own currency. They are a record only: the sale books in USD.
+ *  quote_id names the FX quote behind the rate, so it goes with the rate (cubic P2, PR 216). */
 const PRESENTMENT_RECORD_FIELDS = [
   "presentment_currency",
   ...PRESENTMENT_AMOUNT_FIELDS,
@@ -126,21 +127,40 @@ const PRESENTMENT_RECORD_FIELDS = [
   "fx_rate_low",
   "fx_rate_high",
   "fx_rate_exact",
+  "quote_id",
 ] as const;
 
+export type UnusablePresentment =
+  | "presentment_currency_not_iso"
+  | "presentment_amount_out_of_range"
+  | "presentment_amount_precision"
+  | "presentment_fx_rate_out_of_range";
+
+/** True when the value fits a presentment amount column: null, or a finite number in [0, numeric(15,3) max]. */
+function amountInRange(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= NUMERIC_15_3_MAX);
+}
+
 /**
- * Why the presentment figures of a snapshot cannot be stored, or null when they can: a currency that is not an ISO 4217 code, or an
- * amount with more decimals than that currency (or, with no currency, the column) allows. The same rules as the row check below.
+ * Why the presentment figures of a snapshot cannot be stored, or null when they can. These are every rule the row check below applies
+ * to the presentment fields: a currency that is not an ISO 4217 code (a value that is not a string included), an amount that is not
+ * a finite number in the column's range, an amount with more decimals than that currency (or, with no currency, the column) allows,
+ * and a stored rate outside numeric(14,4). A test pins that the two agree.
  */
-export function unusablePresentment(saleSnapshot: SaleSnapshotInput): "presentment_currency_not_iso" | "presentment_amount_precision" | null {
+export function unusablePresentment(saleSnapshot: SaleSnapshotInput): UnusablePresentment | null {
   const currency = saleSnapshot.presentment_currency;
-  const code = typeof currency === "string" ? currency : null;
-  const minor = code === null ? undefined : currencyMinorUnits(code);
-  if (code !== null && minor === undefined) return "presentment_currency_not_iso";
+  if (currency !== null && currency !== undefined && typeof currency !== "string") return "presentment_currency_not_iso";
+  const minor = typeof currency === "string" ? currencyMinorUnits(currency) : undefined;
+  if (typeof currency === "string" && minor === undefined) return "presentment_currency_not_iso";
+  const { presentment_subtotal, presentment_tax, presentment_total, fx_rate_presentment_per_usd: rate } = saleSnapshot;
+  const amounts = [presentment_subtotal, presentment_tax, presentment_total];
+  if (!amounts.every(amountInRange)) return "presentment_amount_out_of_range";
   const allowed = Math.min(minor ?? PRESENTMENT_COLUMN_SCALE, PRESENTMENT_COLUMN_SCALE);
-  const { presentment_subtotal, presentment_tax, presentment_total } = saleSnapshot;
-  for (const value of [presentment_subtotal, presentment_tax, presentment_total]) {
+  for (const value of amounts) {
     if (typeof value === "number" && decimalPlaces(value) > allowed) return "presentment_amount_precision";
+  }
+  if (rate !== null && rate !== undefined && !(typeof rate === "number" && Number.isFinite(rate) && rate >= 0.0001 && rate <= NUMERIC_14_4_MAX)) {
+    return "presentment_fx_rate_out_of_range";
   }
   return null;
 }

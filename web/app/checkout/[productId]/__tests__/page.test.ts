@@ -180,6 +180,18 @@ describe("checkout page: live booking switched off", () => {
     expect(stepsOf(await render("p1"))).toHaveLength(1);
   });
 
+  it("a gated product's page does not read the switches, so a malformed value is not reported from it", async () => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "yes");
+    vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "yes");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(Sentry.captureException).mockClear();
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ checkout_mode: "gated" }) as never);
+    expect(stepsOf(await render("p1"))).toHaveLength(0);
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("booking_env_invalid");
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("PAYMENTS_LIVE_BOOKING_ENABLED");
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   it("the switch does not touch the page's live rule for a sandbox product off pay-test (still no form)", async () => {
     vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ checkout_mode: "sandbox" }) as never);
