@@ -9,6 +9,7 @@ import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { toError } from "../../../src/lib/error-reporting";
+import { SignerNameUnavailableError } from "../../../../src/domain/esign/signer_name_unavailable";
 import { createEsignEnvelopeUseCase } from "../../../../src/use_cases/create_esign_envelope";
 
 /**
@@ -92,7 +93,9 @@ export async function startPublisherAgreementAction(): Promise<void> {
     // or a SUCCESSFUL envelope creation would be eaten by this catch and
     // misreported as an esign failure (caught in Wave 6 review 2026-09-29).
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
+    // Sentry already has it: the use case reports faults before the provider call, the e-sign router reports the rest.
     console.error("[dashboard] envelope creation failed:", err);
+    if (err instanceof SignerNameUnavailableError) redirect(`/creator/dashboard?error=${err.reason === "missing" ? "name_missing" : "preparing"}`);
     const causeStr = err instanceof Error && err.cause
       ? (typeof AggregateError !== "undefined" && err.cause instanceof AggregateError
           ? err.cause.errors.map((e) => (e instanceof Error ? e.message : String(e))).join(" ")
