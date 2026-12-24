@@ -8,6 +8,7 @@ import { bookingSwitchesOn } from "./support/booking_switches";
 import { type SaleContactRow, saleContactsTable } from "./support/sale_contacts_table";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
+import { DeliveryBlockedError } from "../../../../payments/src/delivery_errors.ts";
 import { hashEmail } from "../../../../payments/src/provider.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
 import { createHmac, randomBytes } from "node:crypto";
@@ -2102,6 +2103,19 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox", buyerEmailHash: hashEmail("buyer@example.com") });
     expect(booked()).toEqual(["sale_sbx_house"]);
     expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no_email", 1],
+    ["no_release_file", 0],
+  ] as const)("a sale whose delivery is blocked (%s) keeps that answer and saves %i contact", async (reason, saved) => {
+    const saleId = `sale_blocked_${reason}`;
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError(reason, saleId));
+    const sale = { ...SALE, saleId, buyerEmailHash: hashEmail("buyer@example.com"), providerMode: "live" as const };
+    await expect(run(sale)).rejects.toMatchObject({ name: "DeliveryBlockedError", reason });
+    expect(supa.orderInserts.filter((row) => row.sale_id === saleId)).toHaveLength(1);
+    // A missing release file is retried (503), and the retry saves the contact. A refused address is not.
+    expect(supa.contacts.filter((row) => row.sale_id === saleId)).toHaveLength(saved);
   });
 
   it("a sandbox sale on a sandbox product is booked (the mode matches)", async () => {
