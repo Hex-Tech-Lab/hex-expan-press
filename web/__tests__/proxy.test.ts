@@ -1,5 +1,6 @@
 // Proxy contract tests (qa-intel security rule: the getUser session
 // boundary needs a sibling regression test).
+import { resetDownloadReportThrottle } from "../src/lib/download-faults";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { decodeAndVerifyJwt } from "../src/lib/jwt-verify";
 import { ASYMMETRIC_ALG_FIXTURES, MOCK_HMAC_KEY, makeTestJwt } from "../src/lib/__tests__/jwt-fixtures";
@@ -305,6 +306,19 @@ describe("proxy getUser outcome is pass-through", () => {
     expect(getUserMock).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(200);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, []],
+    [401, ["auth proxy_refresh failed: AuthApiError, status 401"]],
+    [503, ["auth proxy_refresh failed: AuthApiError, status 503"]],
+  ])("getUser answers %i: the page is served, and only a fault on this side is reported", async (status, expected) => {
+    resetDownloadReportThrottle();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    getUserMock.mockResolvedValue({ data: { user: null }, error: { name: "AuthApiError", message: "no", status } });
+    const { proxy } = await import("../proxy");
+    expect((await proxy(fakeRequest(["sb-portal-auth"]) as never)).status).toBe(200);
+    expect(logged.mock.calls.flat()).toEqual(expected);
   });
 
   it("getUser resolves with an error: passes the response through without throwing", async () => {
