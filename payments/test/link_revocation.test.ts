@@ -37,6 +37,7 @@ function fakeDb(tables: Tables, failing?: keyof Tables) {
           filters.push((r) => (key ? (r[column] as Row)?.[key] : r[column]) === v);
           return q;
         },
+        in: (k: string, vs: readonly unknown[]) => (filters.push((r) => vs.includes(r[k])), q),
         neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
         gt: (k: string, v: string) => (filters.push((r) => String(r[k]) > v), q),
         maybeSingle: async () => {
@@ -192,6 +193,42 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(await revokeDownloadLinks(part("rf_2", 11.99))).toBe("amount_unverified");
     expect(reportPaymentFault).toHaveBeenCalledTimes(2);
     expect(await revokeDownloadLinks(part("rf_3", 0.01))).toBe("revoked");
+  });
+
+  const euros = (amount: number, dollars: number) => ({ ...part("rf_1", 0), refunded: { ...usd(dollars), original: { amount, currency: "eur" } } });
+  const row = (n: { refunded: unknown }, i: number): Row => ({ event: "SALE_REFUND_PART", idempotency_key: `k${i}`, details: { provider: "whop", sale_id: "pay_1", refund_id: "rf_1", refunded: n.refunded } });
+  const UNRECORDED = { ...PAID, presentment_currency: null, presentment_total: null };
+
+  it.each([
+    ["two notices that name different euros stay open", PAID, [euros(4.7, 5.1), euros(4.75, 5.1)], "amount_unverified"],
+    ["a third notice that agrees with the smaller one does not settle it", PAID, [euros(4.7, 5.1), euros(4.75, 5.1), euros(4.7, 5.2)], "amount_unverified"],
+    ["a clearer notice settles two that differ", PAID, [part("rf_1", 3), part("rf_1", 2), euros(4.75, 5)], "partial_refund"],
+    ["equal euros with other dollars on a sale with no recorded currency", UNRECORDED, [euros(9.4, 10.26), euros(9.4, 10.2)], "amount_unverified"],
+  ] as const)("%s, whatever order the rows come in", async (_name, sale, notices, result) => {
+    for (const order of [[...notices], [...notices].reverse()]) {
+      const db = tables([link()], { payment_sale_snapshots: [sale], audit_log: order.map(row) });
+      fakeDb(db);
+      await applyRecordedRefunds("whop", "pay_1");
+      expect(marks(db)).toHaveLength(0);
+      expect(reportPaymentFault).toHaveBeenCalledTimes(result === "amount_unverified" ? 1 : 0);
+      vi.clearAllMocks();
+    }
+  });
+
+  it.each(["gbp", "egp"])("a refund in %s on a sale with no recorded currency stays open too", (currency) => {
+    expect(isFullRefund([{ ...usd(10.2), original: { amount: 8, currency } }], UNRECORDED)).toBeNull();
+  });
+
+  it("a sale already marked as refunded in full stays marked when a later notice names less, and nothing false is reported", async () => {
+    const links = [link()];
+    const db = tables(links, { payment_sale_snapshots: [DOLLARS] });
+    fakeDb(db);
+    expect(await revokeDownloadLinks(part("rf_1", 20))).toBe("revoked");
+    expect(await revokeDownloadLinks(part("rf_1", 19.9))).toBe("no_active_link");
+    expect(await revokeDownloadLinks({ ...part("rf_1", 0), refunded: { ...usd(9), original: usd(9) } })).toBe("no_active_link");
+    expect(marks(db)).toHaveLength(1);
+    expect(active(links[0])).toBe(false);
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 
   it("the same money at another dollar rate is not a disagreement", async () => {

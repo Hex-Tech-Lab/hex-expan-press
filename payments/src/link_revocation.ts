@@ -1,6 +1,6 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
-import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart } from "./refund_mark.ts";
+import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart, saleIsRefunded } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
 /** What a verified refund returned: "full" when the ledger already checked it, or the provider's own amount. Absent when it sent none. */
@@ -84,6 +84,8 @@ function reportUndecided<R extends "amount_unverified" | "ambiguous_sale">(resul
 
 /** Judges the refunds and marks the sale when it is fully refunded. "marked" means the mark is written. */
 async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | readonly RecordedPart[], signal: AbortSignal): Promise<"marked" | "partial_refund" | "amount_unverified" | "ambiguous_sale"> {
+  // A mark is final, so a later notice that names less is not judged again or reported as a link that was kept.
+  if (await saleIsRefunded(sb, notice.saleId, signal, notice.providerName)) return "marked";
   const full = parts === "full" || isFullRefund(parts, await paidTotals(sb, notice, signal));
   if (full === null) return reportUndecided("amount_unverified", notice);
   if (!full) return "partial_refund";

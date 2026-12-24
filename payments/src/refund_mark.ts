@@ -55,7 +55,9 @@ function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   const rank = (part: RecordedPart): number => (part ? (part.original ? 2 : 1) : 0);
   if (rank(known) !== rank(next)) return rank(known) > rank(next) ? known : next;
   const sum = (part: RecordedPart): { amount: number; currency: string } | undefined => part?.original ?? part ?? undefined;
-  const smaller = (sum(next)?.amount ?? 0) < (sum(known)?.amount ?? 0) ? next : known;
+  // Equal originals can carry other dollars. The smaller of those wins too, so the answer never depends on the order of the rows.
+  const gap = (sum(next)?.amount ?? 0) - (sum(known)?.amount ?? 0) || (next?.amount ?? 0) - (known?.amount ?? 0);
+  const smaller = gap < 0 ? next : known;
   const differ = money(sum(known)) !== money(sum(next)) || known?.disputed || next?.disputed;
   return smaller && differ ? { ...smaller, disputed: true } : smaller;
 }
