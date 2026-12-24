@@ -45,6 +45,11 @@ const variablesIn = (node: Node): string[] =>
       return !(Node.isCallExpression(parent) && parent.getExpression() === d) && !(Node.isPropertyAccessExpression(parent) && parent.getNameNode() === d);
     })
     .map((d) => d.getText());
+/** The value inside a plain conversion: `Number(a.amount)` is about a.amount. */
+const unconverted = (node: Node): Node =>
+  Node.isCallExpression(node) && /^(Number|parseFloat|Number\.parseFloat|BigInt)$/.test(node.getExpression().getText()) && node.getArguments().length > 0
+    ? node.getArguments()[0]
+    : node;
 const EQUALITY = new Set<SyntaxKind>([SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken]);
 
 /**
@@ -62,7 +67,7 @@ export const AmountOrderedWithoutCurrencyRule: Rule = {
     const findings: Finding[] = [];
     for (const node of (ctx.ast as SourceFile).getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
       if (!ORDERS.has(node.getOperatorToken().getKind())) continue;
-      const [left, right] = [node.getLeft(), node.getRight()];
+      const [left, right] = [unconverted(node.getLeft()), unconverted(node.getRight())];
       if (!Node.isPropertyAccessExpression(left) || !Node.isPropertyAccessExpression(right)) continue;
       const field = left.getName();
       if (field !== right.getName() || !/(^|_)amount(_|$)|Amount/.test(field) || /usd|eur/i.test(field)) continue;
@@ -88,15 +93,16 @@ export const AmountOrderedWithoutCurrencyRule: Rule = {
 };
 
 /** What a write is called here. */
-const WRITE = /\b(save|persist|insert|upsert|store|record)\w*\s*\(/i;
+const WRITE = /\b(save|persist|insert|upsert|update|store|record|mark)\w*\s*\(/i;
 
 /**
  * PR #219: the buyer's contact was saved inside a catch. When that save failed too, the failure was only logged and the final
  * refusal was rethrown, so the provider never retried and the contact was lost.
  * Flags a catch that ends with a throw and, before it, awaits a write whose own failure neither throws nor returns: as
  * `await save().catch(log)` or as a nested try.
- * Gap: only the names in WRITE count, and a helper that hides the failure itself is not followed. A handler from another file is
- * flagged, because it cannot be read here.
+ * Gaps: only the names in WRITE count, and a helper that hides the failure itself is not followed. A client that returns its error
+ * (`{ error }`) instead of throwing it is not read, nor is a catch that returns a final answer instead of rethrowing. A handler from
+ * another file is flagged, because it cannot be read here.
  */
 export const WriteFailureHiddenBeforeRethrowRule: Rule = {
   name: "lessons-20261224-write-failure-hidden-before-rethrow",
@@ -123,7 +129,10 @@ export const WriteFailureHiddenBeforeRethrowRule: Rule = {
       if (!Node.isCallExpression(node) || !Node.isAwaitExpression(node.getParent())) return false;
       const target = node.getExpression();
       if (!Node.isPropertyAccessExpression(target) || target.getName() !== "catch" || !WRITE.test(target.getExpression().getText())) return false;
-      const body = handlerBody(node.getArguments()[0]);
+      const handler = node.getArguments()[0];
+      // Without a handler the failure passes through unchanged.
+      if (handler === undefined || /^(undefined|null)$/.test(handler.getText())) return false;
+      const body = handlerBody(handler);
       return body === undefined || !passesOn(body, false);
     };
     const hiddenByTry = (node: Node): boolean => {
@@ -152,23 +161,39 @@ export const WriteFailureHiddenBeforeRethrowRule: Rule = {
 
 /**
  * PR #218: the age of a remembered entry was read from the system clock, so a corrected clock could keep an old entry alive.
- * Flags the `Date.now()` that a stored time is subtracted from (`now - entry.at`), in a file that keeps a module-level Map.
- * Gap: only the field names at, ts, storedAt, cachedAt, fetchedAt and createdAt count, and only a Map declared in the same file.
+ * Flags the `Date.now()` that is compared with, or reduced by, a time of an entry read from a module-level Map: `now - entry.at` or
+ * `entry.expiresAt > now`. A database row's time is not flagged.
+ * Gap: only the field names in STORED_TIME count, and only an entry read from a Map in the same file, by get() or a for...of loop.
  */
+const STORED_TIME = /^(at|ts|storedAt|cachedAt|fetchedAt|createdAt|expiresAt|expires|until)$/;
 export const WallClockCacheAgeRule: Rule = {
   name: "lessons-20261224-wall-clock-cache-age",
   scope: "file",
   check: (ctx) => {
     if (isTestFile(ctx.filePath)) return [];
     const source = ctx.ast as SourceFile;
-    if (!source.getVariableDeclarations().some((d) => /^new Map\b/.test(d.getInitializer()?.getText() ?? ""))) return [];
+    const maps = source.getVariableDeclarations().filter((d) => /^new Map\b/.test(d.getInitializer()?.getText() ?? "")).map((d) => d.getName());
+    if (maps.length === 0) return [];
+    const declarationOf = (node: Node): Node | undefined => (Node.isIdentifier(node) ? node.getSymbol()?.getDeclarations()[0] : undefined);
+    /** Whether this is a time field of an entry of one of the Maps. */
+    const isStoredTime = (node: Node): boolean => {
+      if (!Node.isPropertyAccessExpression(node) || !STORED_TIME.test(node.getName())) return false;
+      const entry = node.getExpression();
+      const declared = declarationOf(entry);
+      const loop = declared?.getFirstAncestorByKind(SyntaxKind.ForOfStatement);
+      const from = loop && declared && loop.getInitializer().containsRange(declared.getPos(), declared.getEnd())
+        ? loop.getExpression().getText()
+        : (Node.isVariableDeclaration(declared) ? declared.getInitializer() ?? entry : entry).getText();
+      return maps.some((map) => from === map || from.startsWith(`${map}.`));
+    };
     const isClock = (node: Node | undefined): node is Node => Node.isCallExpression(node) && node.getExpression().getText() === "Date.now";
     const clocks = new Set<Node>();
     for (const b of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
-      if (b.getOperatorToken().getKind() !== SyntaxKind.MinusToken || !/\.(at|ts|storedAt|cachedAt|fetchedAt|createdAt)$/.test(b.getRight().getText())) continue;
-      const left = b.getLeft();
-      const declared = Node.isIdentifier(left) ? left.getSymbol()?.getDeclarations()[0] : undefined;
-      const clock = Node.isParameterDeclaration(declared) || Node.isVariableDeclaration(declared) ? declared.getInitializer() : left;
+      if (!ORDERS.has(b.getOperatorToken().getKind())) continue;
+      const [left, right] = [b.getLeft(), b.getRight()];
+      const other = isStoredTime(right) ? left : isStoredTime(left) ? right : undefined;
+      const declared = other && declarationOf(other);
+      const clock = Node.isParameterDeclaration(declared) || Node.isVariableDeclaration(declared) ? declared.getInitializer() : other;
       if (isClock(clock)) clocks.add(clock);
     }
     return [...clocks].map((call) => finding(ctx, call, {
@@ -180,18 +205,19 @@ export const WallClockCacheAgeRule: Rule = {
   },
 };
 
-/**
- * PR #219: the text "false" in a setting was unreadable, so the code fell back to the default, which was on, and kept saving
- * buyer emails. Flags `fallbacks.push("..._enabled")` for a setting about personal data when that branch does not set `= false`.
- * Gap: it knows the settings registry's own `fallbacks.push` form and the words in PERSONAL only.
- */
 /** The assignments a branch always runs: its own statements, not those in a nested condition or callback. */
 const assignmentsIn = (branch: Node | undefined) =>
   (Node.isBlock(branch) ? branch.getStatements() : branch === undefined ? [] : [branch])
     .map((statement) => (Node.isExpressionStatement(statement) ? statement.getExpression() : undefined))
     .filter((e) => Node.isBinaryExpression(e))
     .filter((e) => e.getOperatorToken().getKind() === SyntaxKind.EqualsToken);
+/** Words that make a switch one about personal data. */
 const PERSONAL = /(contact|email|tracking|analytics|marketing|consent)\w*_enabled$/;
+/**
+ * PR #219: the text "false" in a setting was unreadable, so the code fell back to the default, which was on, and kept saving
+ * buyer emails. Flags `fallbacks.push("..._enabled")` for a setting about personal data when that branch does not set `= false`.
+ * Gap: it knows the settings registry's own `fallbacks.push` form and the words in PERSONAL only.
+ */
 export const UnreadablePrivacySwitchStaysOnRule: Rule = {
   name: "lessons-20261224-unreadable-privacy-switch",
   scope: "file",
