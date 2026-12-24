@@ -8,6 +8,9 @@ export const runtime = "nodejs";
 // Passwordless app: recovery/invite/email_change links are not issued by us and fail closed.
 const OTP_TYPES = ["magiclink", "email", "signup"] as const;
 
+// The OAuth error words (RFC 6749, 4.1.2.1) that name an outage or a fault in our setup, not the visitor's own outcome.
+const SITE_FAULT_ERRORS = ["server_error", "temporarily_unavailable", "unauthorized_client", "invalid_scope", "unsupported_response_type"];
+
 /**
  * Auth callback, two flows:
  * 1. OAuth/PKCE code exchange (?code=…): exchanges the one-time code for a
@@ -28,10 +31,11 @@ export async function GET(request: NextRequest): Promise<Response> {
 
   let unavailable = false;
 
-  // Supabase sends the visitor back with error=server_error when Google or its own server failed (redirectErrors in
-  // supabase/auth). Other values, such as access_denied, are the visitor's own outcome.
-  if (!code && !tokenHash && searchParams.get("error") === "server_error") {
-    reportAuthFault("provider_callback", { name: "ProviderCallbackError", code: searchParams.get("error_code") });
+  // Supabase sends the visitor back with its own error word, or with the provider's passed on unchanged (redirectErrors in
+  // supabase/auth). Words not listed, such as access_denied and invalid_request, count as the visitor's own outcome.
+  const errorWord = searchParams.get("error") ?? "";
+  if (!code && !tokenHash && SITE_FAULT_ERRORS.includes(errorWord)) {
+    reportAuthFault("provider_callback", { name: "ProviderCallbackError", code: searchParams.get("error_code") ?? errorWord });
     unavailable = true;
   }
 

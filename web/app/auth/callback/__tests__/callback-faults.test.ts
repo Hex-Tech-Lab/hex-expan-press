@@ -50,6 +50,14 @@ describe("an error sent back by the provider", () => {
     expect(reports()).toEqual(["auth provider_callback failed: ProviderCallbackError, unexpected_failure"]);
   });
 
+  it.each(["server_error", "temporarily_unavailable", "unauthorized_client", "invalid_scope", "unsupported_response_type"])(
+    "%s without a code is reported by its own name",
+    async (word) => {
+      expect(await visit(`error=${word}`)).toBe(`${SIGNIN}auth_unavailable`);
+      expect(reports()).toEqual([`auth provider_callback failed: ProviderCallbackError, ${word}`]);
+    },
+  );
+
   it.each(["error=access_denied&error_code=otp_expired", "error=invalid_request", ""])("'%s' is the visitor's own outcome", async (query) => {
     expect(await visit(query)).toBe(`${SIGNIN}auth`);
     expect(reports()).toEqual([]);
