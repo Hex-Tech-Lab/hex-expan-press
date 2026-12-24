@@ -247,7 +247,7 @@ describe("R2 delivery freshness gate", () => {
     expect(url).toBe("https://supabase.example/signed/book.pdf");
     expect(createSignedUrlMock).toHaveBeenCalledWith("book.pdf", 300);
     const logged = warn.mock.calls.map((call) => String(call[0])).join("\n");
-    expect(logged).toContain("book.pdf");
+    expect(logged).toContain("R2 copy is stale");
     // Log only that the markers differ; never the ETag values.
     expect(logged).not.toContain("old-1");
     expect(logged).not.toContain("src-2");
@@ -281,8 +281,7 @@ describe("R2 delivery freshness gate", () => {
     expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain("source ETag unknown");
   });
 
-  it("resolveSupabaseSourceEtag returns null, without throwing, when the listing throws or errors", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("resolveSupabaseSourceEtag throws the reason when the listing throws or errors", async () => {
     const throwingSb = {
       storage: { from: () => ({ createSignedUrl: vi.fn(), list: vi.fn().mockRejectedValue(new Error("network down")) }) },
     };
@@ -295,9 +294,8 @@ describe("R2 delivery freshness gate", () => {
       },
     };
 
-    await expect(resolveSupabaseSourceEtag(throwingSb as never, "b", "book.pdf")).resolves.toBeNull();
-    await expect(resolveSupabaseSourceEtag(erroringSb as never, "b", "book.pdf")).resolves.toBeNull();
-    expect(error).toHaveBeenCalled();
+    await expect(resolveSupabaseSourceEtag(throwingSb as never, "b", "book.pdf")).rejects.toThrow("network down");
+    await expect(resolveSupabaseSourceEtag(erroringSb as never, "b", "book.pdf")).rejects.toThrow("source listing failed: boom");
   });
 
   it("resolveSupabaseSourceEtag matches the exact file name, not a prefix match", async () => {
@@ -326,15 +324,16 @@ describe("resolveSupabaseSourceEtag timeout", () => {
     vi.useRealTimers();
   });
 
-  it("returns null once the listing exceeds the bound, so the download falls back", async () => {
+  it("throws once the listing exceeds the bound, so the download falls back", async () => {
     vi.useFakeTimers();
     const hungListing = vi.fn(() => new Promise<never>(() => {}));
     const sbAdmin = { storage: { from: () => ({ createSignedUrl: vi.fn(), list: hungListing }) } };
 
     const pending = resolveSupabaseSourceEtag(sbAdmin as never, "release-files", "books/hung.pdf");
+    const outcome = expect(pending).rejects.toThrow(`source listing exceeded ${SOURCE_LISTING_TIMEOUT_MS} ms`);
     await vi.advanceTimersByTimeAsync(SOURCE_LISTING_TIMEOUT_MS);
 
-    await expect(pending).resolves.toBeNull();
+    await outcome;
     expect(hungListing).toHaveBeenCalledTimes(1);
   });
 
@@ -352,9 +351,10 @@ describe("resolveSupabaseSourceEtag timeout", () => {
 
     const pending = resolveSupabaseSourceEtag(sbAdmin as never, "release-files", "books/slow.pdf");
     expect(observedSignal?.aborted).toBe(false);
+    const outcome = expect(pending).rejects.toThrow(`source listing exceeded ${SOURCE_LISTING_TIMEOUT_MS} ms`);
     await vi.advanceTimersByTimeAsync(SOURCE_LISTING_TIMEOUT_MS);
 
-    await expect(pending).resolves.toBeNull();
+    await outcome;
     expect(observedSignal?.aborted).toBe(true);
   });
 });
