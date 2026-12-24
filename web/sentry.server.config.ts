@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { paymentsRole } from "./src/lib/payments-role";
+import { limitCheckoutReports } from "./src/lib/checkout-report-throttle";
 import { redactDownloadTokens } from "./src/lib/download-faults";
 import { MINIMAL_DATA_COLLECTION } from "./src/lib/sentry-data-collection";
 
@@ -12,7 +13,8 @@ Sentry.init({
   initialScope: { tags: { payments_role: paymentsRole() } },
   tracesSampleRate: 0.1,
   // The buyer's download token is in the request path. Error events and trace spans are sent separately, so both are masked.
-  beforeSend: redactDownloadTokens,
+  // The checkout is public, so its repeated faults are held back first; nothing else is.
+  beforeSend: (event) => redactDownloadTokens(limitCheckoutReports(event)),
   beforeSendSpan: redactDownloadTokens,
   // Sentry 11 replaced sendDefaultPii with dataCollection; collect nothing about the buyer.
   dataCollection: { ...MINIMAL_DATA_COLLECTION, httpBodies: [...MINIMAL_DATA_COLLECTION.httpBodies] },

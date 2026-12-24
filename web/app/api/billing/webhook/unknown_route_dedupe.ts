@@ -4,20 +4,24 @@
 // The console line still gets every request; Sentry gets at most maxTags distinct tags per process. Once the Set reaches
 // maxTags, new tags are refused (console-only) rather than evicted, so cycling distinct tags cannot exceed the cap.
 
-const reportedTags = new Set<string>();
+// Unknown routes and unauthenticated rejects are counted apart (ultrareview finding 5, PR 206): anyone can invent route names, so junk
+// routes that fill their own cap must not silence a real provider's failing signatures. Those tags name a registered provider and a
+// status, so they cannot fill theirs.
+export type ReportGroup = "route" | "unauth";
+const reportedTags: Record<ReportGroup, Set<string>> = { route: new Set(), unauth: new Set() };
 
 /**
- * True when this tag has not been sent to Sentry in this process and the per-process cap (maxTags) has not been reached.
+ * True when this tag has not been sent to Sentry in this process and its group's cap (maxTags) has not been reached.
  * Records the tag when true; returns false once seen or at cap so the caller writes its console line only.
  */
-export function claimUnknownRouteReport(tag: string, maxTags: number): boolean {
-  if (reportedTags.has(tag)) return false;
-  if (reportedTags.size >= maxTags) return false;
-  reportedTags.add(tag);
+export function claimUnknownRouteReport(tag: string, maxTags: number, group: ReportGroup = "route"): boolean {
+  const reported = reportedTags[group];
+  if (reported.has(tag) || reported.size >= maxTags) return false;
+  reported.add(tag);
   return true;
 }
 
 /** Test-only: forgets every recorded tag, so each test starts from an empty record. */
 export function resetUnknownRouteReportsForTest(): void {
-  reportedTags.clear();
+  for (const group of Object.values(reportedTags)) group.clear();
 }

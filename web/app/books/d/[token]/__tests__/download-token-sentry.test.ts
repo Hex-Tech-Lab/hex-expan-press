@@ -67,7 +67,6 @@ describe("download token in what Sentry receives", () => {
   });
 
   it("is masked by both hooks in the server, edge and browser configs", async () => {
-    const { redactDownloadTokens } = await import("../../../../../src/lib/download-faults");
     initOptions.length = 0;
     vi.resetModules();
     await import("../../../../../sentry.server.config");
@@ -76,7 +75,8 @@ describe("download token in what Sentry receives", () => {
     expect(initOptions).toHaveLength(3);
     for (const options of initOptions) {
       for (const hook of [options.beforeSend, options.beforeSendSpan]) {
-        expect(String(hook)).toBe(String(redactDownloadTokens));
+        const sent = (hook as (payload: unknown) => unknown)({ request: { url: `https://expanpress.com/books/d/${"t".repeat(43)}?x=1` } });
+        expect(sent).toEqual({ request: { url: "https://expanpress.com/books/d/[token]?x=1" } });
       }
     }
   });

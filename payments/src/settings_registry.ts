@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import { reportPaymentFault } from "./fault_reporter";
+import { PAY_HOST, PAY_TEST_HOST } from "../../web/src/lib/pay-hosts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CANDIDATE_DIRS = [
@@ -232,6 +233,9 @@ export interface GlobalSettings {
      *  and the create of the new configuration (it carries the buyer's consent as metadata), which share this one deadline.
      *  No SDK retries. Past it the checkout answers 503 with Retry-After rather than drop the consent. */
     whop_checkout_timeout_ms: number;
+    /** How long, in ms, one Whop consent checkout is shared by the buyers of the same product and rail. It carries nothing about the
+     *  buyer. 0 makes a new one for every request, which lets repeated requests use up the Whop quota. */
+    whop_consent_checkout_reuse_ms: number;
     /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
      *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
      *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
@@ -689,6 +693,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_timeout_ms: 1000,
     whop_quote_budget_reserve_ms: 1000,
     whop_checkout_timeout_ms: 3000,
+    whop_consent_checkout_reuse_ms: 600_000,
     buyer_db_read_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
@@ -1092,6 +1097,8 @@ export const PAYMENTS_LIMITS = {
   whop_quote_budget_reserve_ms: { min: 0, max: 4500 },
   // A buyer waits on this call before the redirect, so it stays short; a failure refuses with Retry-After.
   whop_checkout_timeout_ms: { min: 500, max: 8000 },
+  // At most an hour, so a change to the rail's plan or its redirect at Whop reaches consenting buyers the same hour.
+  whop_consent_checkout_reuse_ms: { min: 0, max: 3_600_000 },
   // A buyer waits on each of these reads, so it stays short; a timeout answers the route's existing 503 or 500.
   buyer_db_read_timeout_ms: { min: 500, max: 10000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
@@ -1215,6 +1222,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteTimeoutMs = num("whop_quote_timeout_ms");
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
   const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
+  const whopConsentCheckoutReuseMs = num("whop_consent_checkout_reuse_ms");
   const buyerDbReadTimeoutMs = num("buyer_db_read_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
@@ -1315,6 +1323,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_timeout_ms: whopQuoteTimeoutMs,
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
     whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
+    whop_consent_checkout_reuse_ms: whopConsentCheckoutReuseMs,
     buyer_db_read_timeout_ms: buyerDbReadTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
@@ -3296,6 +3305,10 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
     if (host !== null) origin = `https://${host}`;
     else registryFault("DELIVERY_DOWNLOAD_ORIGIN is not an https origin with a valid host only — ignored", "error", "delivery_origin_env_invalid");
   }
+  if (isPayHost(httpsOriginHost(origin))) {
+    registryFault(`the buyer link origin ${origin} is a checkout host, which serves no download page; using ${liveDefault}`, "error", "delivery_origin_is_pay_host");
+    origin = liveDefault;
+  }
   // The same sandbox ref resolveBookingSwitches reads: the env var first, then payments.sandbox_database_ref.
   const envRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim();
   const sandboxRef = envRef !== "" ? envRef : sandboxRegistryRef.trim();
@@ -3320,13 +3333,18 @@ function deliveryOriginFor(fromSettings: string, liveDefault: string, sandboxReg
 export function buyerLinkOrigin(): string | null {
   if (!onSandboxDatabase()) return GLOBAL.delivery.download_origin;
   const host = httpsOriginHost((process.env.DELIVERY_DOWNLOAD_ORIGIN ?? "").trim());
-  return host === null || isLiveBuyerHost(host) ? null : `https://${host}`;
+  return host === null || isLiveBuyerHost(host) || isPayHost(host) ? null : `https://${host}`;
 }
 
 /** True when this deployment runs on its registered sandbox database (env ref first, then the settings ref). */
 export function onSandboxDatabase(): boolean {
   const sandboxRef = (process.env.PAYMENTS_SANDBOX_DATABASE_REF ?? "").trim() || GLOBAL.payments.sandbox_database_ref;
   return sandboxDatabaseMatches(sandboxRef.toLowerCase());
+}
+
+/** A checkout host (ADR 0061). It answers 404 to every download and thank-you page, so it can never be a buyer link origin. */
+function isPayHost(host: string | null): boolean {
+  return host === PAY_HOST || host === PAY_TEST_HOST;
 }
 
 /** The live buyer host, with or without www (both serve the live site). */

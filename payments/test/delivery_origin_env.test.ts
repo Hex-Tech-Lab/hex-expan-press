@@ -25,6 +25,17 @@ describe("delivery.download_origin per deployment", () => {
     expect(errors.mock.calls.flat().join(" ")).toContain("DELIVERY_DOWNLOAD_ORIGIN is not an https origin");
   });
 
+  it.each(["https://pay.expanpress.com", "https://PAY-TEST.expanpress.com"])("refuses the checkout host %s, which serves no download page", async (origin) => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await originWith({ DELIVERY_DOWNLOAD_ORIGIN: origin })).toBe("https://expanpress.com");
+    expect(errors.mock.calls.flat().join(" ")).toContain("is a checkout host, which serves no download page");
+    // On the sandbox database no link goes out at all, rather than one that leads nowhere or to the live site.
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "wmagphohfsbjolssqctf");
+    vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
+    const { buyerLinkOrigin } = await import("../src/settings_registry");
+    expect(buyerLinkOrigin()).toBeNull();
+  });
+
   it("reports a sandbox deployment that still sends the live origin", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await originWith({ PAYMENTS_SANDBOX_DATABASE_REF: "wmagphohfsbjolssqctf" })).toBe("https://expanpress.com");

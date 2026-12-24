@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, HEAD, POST } from "../route";
 import { buildCheckoutRedirectUrl } from "../checkout-helpers";
+import { resetSharedConsentCheckoutsForTest } from "../consent-checkout-reuse";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { portRails } from "../../../../../../scripts/lib/heritage-rails";
 import { MatrixRouterUnavailableError } from "../../../../../../src/infrastructure/matrix_router/matrix_router_errors";
@@ -252,6 +253,7 @@ function request(): NextRequest {
 // mockAdminClient assignment leaks between tests — a test that needs the gate
 // to pass sets its own mock (the rail describes do so in their beforeEach).
 beforeEach(() => {
+  resetSharedConsentCheckoutsForTest();
   // The buyer-country gate is a switch, default off. Gate tests assert it on; the switch-off test sets it off itself.
   registryOverride.buyerCountryGateEnabled = true;
   adminModule.mockAdminClient = null;
