@@ -6,14 +6,14 @@ import { LEGAL_SETTING_TARGETS, legalSettingValues, syncLegalPages, syncLegalSet
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10" };
+const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10", "retention.buyer_contact_days": "200" };
 
 describe("legal pages follow the settings", () => {
   it("the committed pages match the default settings", () => {
     expect(syncLegalPages(ROOT, true, legalSettingValues(DEFAULT_GLOBAL))).toEqual([]);
   });
 
-  it("a changed seller, refund window and link lifetime reach every page, and check mode writes nothing", () => {
+  it("a changed seller, refund window, link lifetime and email retention reach every page, and check mode writes nothing", () => {
     const tmp = mkdtempSync(path.join(tmpdir(), "legal-"));
     for (const t of LEGAL_SETTING_TARGETS) cpSync(path.join(ROOT, t.path), path.join(tmp, t.path));
     expect(syncLegalPages(tmp, true, VALUES)).toHaveLength(LEGAL_SETTING_TARGETS.length);
@@ -25,9 +25,18 @@ describe("legal pages follow the settings", () => {
     expect(terms).toContain("valid for 10 days");
     expect(terms).toContain("Expan &amp; Press LLC is the seller unless");
     expect(text("web/public/books/legal/refund-policy.html")).toMatch(/30-day refund/);
+    expect(text("web/public/books/legal/privacy.html")).toContain("up to 200 days after your last purchase");
     // The legal withdrawal right stays 14 days whatever refund window we choose.
     expect(text("web/public/books/legal/refund-policy.html")).toContain("legal right to withdraw from a purchase within 14 days");
     expect(syncLegalPages(tmp, true, VALUES)).toEqual([]);
+  });
+
+  it("states the same record period on both privacy pages, and no longer seven years", () => {
+    for (const rel of ["web/public/books/legal/privacy.html", "web/public/privacy.html"]) {
+      const html = readFileSync(path.join(ROOT, rel), "utf8");
+      expect(html).toMatch(/Order, tax, accounting, and download records(?::<\/b>| are kept) until three years after we file the tax return for the year they belong to\./);
+      expect(html).not.toMatch(/seven years/i);
+    }
   });
 
   it("refuses an unknown key and a page that lost a tagged value", () => {
