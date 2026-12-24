@@ -1,0 +1,38 @@
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1159-1161
+docs/specs/payment-routing-phase1.md
+  h_e6b68dcbbd0983 11
+payments/src/checkout_routes.ts
+  h_e6b68dcbbd0983 78-97,132
+web/app/api/billing/checkout/__tests__/rails_page_route_agreement.pairwise.test.ts
+  h_e6b68dcbbd0983 12-13,18-20,25-36,47,123,161-190
+web/app/api/billing/checkout/__tests__/route.unavailable.test.ts
+  h_e6b68dcbbd0983 21,24,39-44
+web/app/api/billing/checkout/__tests__/sentry_tags_transient_reads.test.ts
+  h_e6b68dcbbd0983 19-30
+web/app/api/billing/checkout/__tests__/support/provider_in_mode.ts
+  h_e6b68dcbbd0983 17-29
+web/app/api/billing/checkout/bookable-rail.ts
+  h_e6b68dcbbd0983 1-39
+web/app/api/billing/checkout/route.ts
+  h_e6b68dcbbd0983 51,412-422,425-426
+web/app/checkout/[productId]/__tests__/checkout_page_rails.pairwise.test.ts
+  h_e6b68dcbbd0983 20-25
+web/app/checkout/[productId]/__tests__/page.test.ts
+  h_e6b68dcbbd0983 17-22
+web/app/checkout/[productId]/__tests__/page_sandbox_origin.test.ts
+  h_e6b68dcbbd0983 9-14,158-160,171,175-184
+web/app/checkout/[productId]/page.tsx
+  h_e6b68dcbbd0983 24-25,110-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0437d9fbe65b8590c05811b1726e17c2474c2158",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
