@@ -267,7 +267,7 @@ async function refuseSwitchedOffDelivery(
   const outcome = await rail.parseAndValidateWebhook(headers, body).then(
     (r) => ({ ok: true as const, r }),
     (err: unknown) => {
-      reportPaymentFault(err, { area: WEBHOOK_SWITCHED_OFF_AREA, level: "error", tags: { path: "verifier_threw", provider: rail.providerName } });
+      reportPaymentFault(withheldMessageFault(err, 503), { area: WEBHOOK_SWITCHED_OFF_AREA, level: "error", tags: { path: "verifier_threw", provider: rail.providerName } });
       return { ok: false as const };
     },
   );

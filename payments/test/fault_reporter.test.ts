@@ -71,6 +71,31 @@ describe("reportPaymentFault", () => {
     expect(errorSpy).toHaveBeenCalledWith("[fault_reporter] Sentry also failed to capture the reporter failure", "RangeError");
   });
 
+  it.each(["error", "warning"] as const)("does not throw at level %s when the console and Sentry both throw", (level) => {
+    const consoleDown = () => {
+      throw new Error("console down");
+    };
+    vi.spyOn(console, "error").mockImplementation(consoleDown);
+    vi.spyOn(console, "warn").mockImplementation(consoleDown);
+    captureException.mockImplementation(() => {
+      throw new RangeError("sentry down");
+    });
+    expect(() => reportPaymentFault(new Error("x"), { area: "a", level })).not.toThrow();
+  });
+
+  it("still sends the fault, and its own failure, to Sentry when only the console throws", () => {
+    const consoleDown = new Error("console down");
+    vi.spyOn(console, "error").mockImplementation(() => {
+      throw consoleDown;
+    });
+    const fault = new Error("x");
+    expect(() => reportPaymentFault(fault, { area: "a" })).not.toThrow();
+    expect(captureException.mock.calls).toEqual([
+      [consoleDown, { level: "error", tags: { area: "fault_reporter", original_area: "a" } }],
+      [fault, { level: "error", tags: { area: "a" }, extra: undefined }],
+    ]);
+  });
+
   it("sends the reporter's own failure to Sentry when only the first capture fails", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
