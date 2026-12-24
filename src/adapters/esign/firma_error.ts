@@ -1,7 +1,7 @@
 // The shapes Firma documents. A value of another shape is dropped, never logged: a phone number, an email, a name as usually written.
 const CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const FIELD = /^[a-z][a-z0-9_]{1,63}$/;
-const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ID = /^[0-9a-f-]{36}$/i;
 const shaped = (shape: RegExp) => (value: unknown): string[] => (typeof value === "string" && shape.test(value) ? [value] : []);
 const [code, field, id] = [CODE, FIELD, ID].map(shaped);
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
