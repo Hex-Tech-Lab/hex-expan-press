@@ -2,6 +2,8 @@
  * Test support: answers the reads the split resolver makes (payments/src/terms.ts) on top of a test's own admin client, so a
  * checkout fixture has a creator_terms row as a sellable product must. Every other table and query goes to the test's client.
  */
+import { splitMatchesOwner } from "../../../../../../../payments/src/terms";
+
 type Row = Record<string, unknown> | null;
 type Result = { data: Row; error: { message: string } | null };
 type Client = { from: (table: string) => unknown };
@@ -27,6 +29,12 @@ export function termsWorld(overrides: Partial<Pick<TermsWorld, "terms" | "creato
     filters: [],
     signals: [],
   };
+}
+
+/** A terms row that passes the owner-type rule for this kind of owner. */
+export function ownerTermsWorld(isHouse: boolean): TermsWorld {
+  const value = ["50.00", "0.00"].find((candidate) => splitMatchesOwner(Number(candidate), isHouse));
+  return termsWorld({ terms: { data: { creator_split_pct: value }, error: null } });
 }
 
 function resolverQuery(world: TermsWorld, table: string, result: Result) {

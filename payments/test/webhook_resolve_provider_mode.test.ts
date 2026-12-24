@@ -71,6 +71,7 @@ describe("resolveProductByAlias: the product must belong to the sending provider
     serve(PADDLE_ROW);
     expect(await resolveProductByAlias("prod_1", "paddle")).toEqual({
       productId: "prod_1",
+      isHouse: false,
       creatorHandle: "duane",
       currency: "USD",
       checkoutMode: "live",
@@ -92,6 +93,7 @@ describe("resolveProductByAlias: the product must belong to the sending provider
     ]);
     expect(await resolveProductByAlias("prod_1", "paddle")).toEqual({
       productId: "prod_1",
+      isHouse: false,
       creatorHandle: "duane",
       currency: "USD",
       checkoutMode: "live",
