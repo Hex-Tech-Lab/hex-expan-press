@@ -12,19 +12,20 @@ import { GLOBAL } from "../payments/src/settings_registry.ts";
 export const LEGAL_SETTING_TARGETS: ReadonlyArray<{ path: string; expected: Partial<Record<LegalSettingKey, number>> }> = [
   { path: "web/public/books/legal/terms.html", expected: { "storefront.seller_name": 11, "delivery.refund_window_days": 1, "delivery.link_ttl_days": 1 } },
   { path: "web/public/books/legal/refund-policy.html", expected: { "storefront.seller_name": 3, "delivery.refund_window_days": 6 } },
-  { path: "web/public/books/legal/privacy.html", expected: { "storefront.seller_name": 5 } },
+  { path: "web/public/books/legal/privacy.html", expected: { "storefront.seller_name": 5, "retention.buyer_contact_days": 2 } },
   { path: "web/public/books/legal/providers.html", expected: { "storefront.seller_name": 3 } },
   { path: "web/public/refund-policy.html", expected: { "storefront.seller_name": 2, "delivery.refund_window_days": 2 } },
 ];
 
-export type LegalSettingKey = "storefront.seller_name" | "delivery.refund_window_days" | "delivery.link_ttl_days";
+export type LegalSettingKey = "storefront.seller_name" | "delivery.refund_window_days" | "delivery.link_ttl_days" | "retention.buyer_contact_days";
 export type LegalSettingValues = Record<LegalSettingKey, string>;
 
-export function legalSettingValues(settings: Pick<typeof GLOBAL, "storefront" | "delivery"> = GLOBAL): LegalSettingValues {
+export function legalSettingValues(settings: Pick<typeof GLOBAL, "storefront" | "delivery" | "retention"> = GLOBAL): LegalSettingValues {
   return {
     "storefront.seller_name": settings.storefront.seller_name,
     "delivery.refund_window_days": String(settings.delivery.refund_window_days),
     "delivery.link_ttl_days": String(settings.delivery.link_ttl_days),
+    "retention.buyer_contact_days": String(settings.retention.buyer_contact_days),
   };
 }
 
