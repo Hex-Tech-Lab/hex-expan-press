@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
@@ -32,6 +33,12 @@ vi.mock("@supabase/supabase-js", () => ({
       }),
     }),
   }),
+}));
+
+const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: nodeSentry.captureException,
 }));
 
 import { createWebhookHandler } from "../handler";
@@ -211,6 +218,31 @@ describe("billing webhook handler: edge branches", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe(String(GLOBAL.payments.retry_after_seconds));
     expect(state.inserts).toHaveLength(0);
+  });
+
+  // PR 206 review: a verifier's error can quote the payload it refused, so only its class and frames may leave the process.
+  it("reports a switched-off rail verifier that throws without its message, on the console and in Sentry", async () => {
+    nodeSentry.captureException.mockClear();
+    const line = vi.spyOn(console, "error").mockImplementation(() => {});
+    const BUYER = "buyer-sentinel@example.test";
+    const handler = createWebhookHandler(
+      () => [],
+      () => [
+        makeAdapter({
+          providerName: "polar",
+          parseAndValidateWebhook: async () => {
+            throw new TypeError(`cannot read ${BUYER}`, { cause: new Error(`row of ${BUYER}`) });
+          },
+        }) as never,
+      ],
+    );
+    const res = await handler(asNextRequest(new Request(URL_, { method: "POST", headers: { "webhook-signature": "v1,x" }, body: "{}" })));
+    expect(res.status).toBe(503);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [fault, context] = nodeSentry.captureException.mock.calls[0] as [Error, unknown];
+    expect(fault.name).toBe("TypeError");
+    expect(context).toMatchObject({ tags: { path: "verifier_threw", provider: "polar" } });
+    expect(inspect([fault, context, line.mock.calls], { depth: null })).not.toContain(BUYER);
   });
 
   it("returns 503 Retry-After when the switched-off audit write throws an exception", async () => {

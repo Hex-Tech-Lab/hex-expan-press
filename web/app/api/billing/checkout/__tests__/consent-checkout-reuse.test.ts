@@ -24,6 +24,20 @@ describe("one Whop consent checkout is shared by the buyers of a product", () =>
     expect(await sharedWhopConsentCheckout(INPUT, REUSE)).toMatchObject({ url: "https://whop.com/checkout/ch_2" });
   });
 
+  it("keeps its age on a clock that a corrected system time cannot move", async () => {
+    const wall = vi.spyOn(Date, "now").mockReturnValue(10 * REUSE);
+    const steady = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      expect(await sharedWhopConsentCheckout(INPUT)).toMatchObject({ url: "https://whop.com/checkout/ch_1" });
+      wall.mockReturnValue(0); // the system time is set back, while the checkout really gets old
+      steady.mockReturnValue(REUSE);
+      expect(await sharedWhopConsentCheckout(INPUT)).toMatchObject({ url: "https://whop.com/checkout/ch_2" });
+    } finally {
+      wall.mockRestore();
+      steady.mockRestore();
+    }
+  });
+
   it("never gives one product or rail the checkout of another", async () => {
     await sharedWhopConsentCheckout(INPUT, 0);
     await sharedWhopConsentCheckout({ ...INPUT, productId: "p2" }, 0);
