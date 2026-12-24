@@ -867,38 +867,40 @@ export async function persistSaleContact(input: {
     });
     return "skipped";
   }
-  let existing: { buyer_email: string; email_hash: string } | null;
-  try {
-    const query = supabase
-      .from("sale_contacts")
-      .select("buyer_email, email_hash")
-      .eq("provider", provider)
-      .eq("sale_id", saleId);
-    const { data, error } = await bounded(query, input.signal).maybeSingle();
-    if (error) throw error;
-    existing = data as { buyer_email: string; email_hash: string } | null;
-  } catch (err) {
-    throw reportAndBuildRetryableContactError("read", provider, saleId, err, input.signal);
-  }
-  if (existing) {
-    if (existing.buyer_email !== contact.buyer_email || existing.email_hash !== contact.email_hash) {
-      const reason = existing.buyer_email !== contact.buyer_email ? "email_changed" : "hash_changed";
-      reportSaleContactConflict(provider, saleId, reason);
-      return "conflict";
+  const stored = async (): Promise<{ buyer_email: string; email_hash: string } | null> => {
+    try {
+      const query = supabase
+        .from("sale_contacts")
+        .select("buyer_email, email_hash")
+        .eq("provider", provider)
+        .eq("sale_id", saleId);
+      const { data, error } = await bounded(query, input.signal).maybeSingle();
+      if (error) throw error;
+      return data as { buyer_email: string; email_hash: string } | null;
+    } catch (err) {
+      throw reportAndBuildRetryableContactError("read", provider, saleId, err, input.signal);
     }
-    return "unchanged";
+  };
+  let existing = await stored();
+  if (!existing) {
+    try {
+      // ignoreDuplicates keeps the first write if two workers race past the read; the loser then gets no row back.
+      const { data, error } = await bounded(
+        supabase.from("sale_contacts").upsert(contact, { onConflict: "provider,sale_id", ignoreDuplicates: true }).select("sale_id"),
+        input.signal,
+      );
+      if (error) throw error;
+      if ((data ?? []).length > 0) return "inserted";
+    } catch (err) {
+      throw reportAndBuildRetryableContactError("write", provider, saleId, err, input.signal);
+    }
+    existing = await stored();
+    // Neither written nor there: the row was deleted in between. The provider's retry writes it.
+    if (!existing) throw reportAndBuildRetryableContactError("write", provider, saleId, new Error("no row after the write"), input.signal);
   }
-  try {
-    // ignoreDuplicates keeps the first write if two workers race past the read.
-    const { error } = await bounded(
-      supabase.from("sale_contacts").upsert(contact, { onConflict: "provider,sale_id", ignoreDuplicates: true }),
-      input.signal,
-    );
-    if (error) throw error;
-  } catch (err) {
-    throw reportAndBuildRetryableContactError("write", provider, saleId, err, input.signal);
-  }
-  return "inserted";
+  if (existing.buyer_email === contact.buyer_email && existing.email_hash === contact.email_hash) return "unchanged";
+  reportSaleContactConflict(provider, saleId, existing.buyer_email !== contact.buyer_email ? "email_changed" : "hash_changed");
+  return "conflict";
 }
 
 /** Durable Supabase write of a sale, and nothing else. The first-sale webhook path calls this, delivers the receipt, and only
