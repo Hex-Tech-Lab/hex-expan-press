@@ -1,7 +1,7 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { writeAtomic } from "../write_atomic";
 
 let dir: string;
@@ -26,6 +26,21 @@ describe("writeAtomic", () => {
     writeAtomic(file, "[]\n");
     expect(statSync(file).ino).not.toBe(before);
     expect(readFileSync(file, "utf8")).toBe("[]\n");
+  });
+
+  test("forces the text to disk before the rename", () => {
+    const calls: string[] = [];
+    const sync = fs.fsyncSync;
+    const spy = vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => {
+      calls.push(`${fs.fstatSync(fd).size} bytes, ${readdirSync(dir).includes("a.json") ? "after" : "before"} the rename`);
+      sync(fd);
+    });
+    try {
+      writeAtomic(join(dir, "a.json"), "[]\n");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toEqual(["3 bytes, before the rename"]);
   });
 
   test("replaces a symbolic link and leaves the file it pointed to alone", () => {
