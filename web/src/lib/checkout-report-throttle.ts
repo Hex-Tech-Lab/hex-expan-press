@@ -14,7 +14,7 @@ interface TaggedEvent {
  * provider, never the message, because a caller can vary the product reference in it. The console keeps a line for each fault that the
  * fault reporter handles. Returns null for an event that must not be sent. Every other event passes unchanged.
  */
-export function limitCheckoutReports<T extends TaggedEvent>(event: T, now: number = Date.now()): T | null {
+export function limitCheckoutReports<T extends TaggedEvent>(event: T, now: number = performance.now()): T | null {
   const tags = event.tags ?? {};
   if (tags.surface !== "checkout_route" && !CHECKOUT_AREAS.has(tags.area)) return event;
   const kind = [tags.area ?? tags.surface, tags.path ?? tags.reason ?? "unknown", tags.provider ?? ""].join(":");

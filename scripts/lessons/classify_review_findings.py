@@ -32,6 +32,10 @@ VECTORS = {
     "V12": "partial or mis-ordered multi-step write (orphan rows, no atomicity)",
     "V13": "duplicate or conflicting error reports (alert noise)",
     "V14": "change control: CI trigger, rollout order, or migration sequencing",
+    "V15": "money compared or added across currencies, or a full and a partial refund confused",
+    "V16": "consent or identity proof that does not belong to the one person it is used for",
+    "V17": "a path (early return, duplicate, switched-off rail) that skips a check the normal path has",
+    "V18": "test that leans on leaked state or on a fake that hides the real behaviour",
     "none": "none of the above",
 }
 FAMILIES = {
