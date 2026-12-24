@@ -237,6 +237,16 @@ describe("CompositeEsignAdapter", () => {
     }
   });
 
+  it("reports the outage of the only provider once", async () => {
+    const outage = Object.assign(new Error("Firma create-and-send failed (503): no error code"), { status: 503 });
+    const only = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(outage) });
+    vi.spyOn(MatrixRouter, "markProviderDown").mockResolvedValueOnce({ degraded: false });
+    vi.mocked(reportPaymentFault).mockClear();
+    const composite = new CompositeEsignAdapter({ distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, new Map([["firma", only]]));
+    await expect(composite.createEnvelope(dummyCommand)).rejects.toThrow("All configured esign providers failed (firma: Firma create-and-send failed (503): no error code)");
+    expect(vi.mocked(reportPaymentFault).mock.calls).toEqual([[outage, { area: "esign.router", level: "error", tags: { path: "provider_failed", provider: "firma" } }]]);
+  });
+
   it("reports a breaker write that comes back degraded (markProviderDown does not throw on a failed Redis save)", async () => {
     const primaryErr = Object.assign(new Error("Firma create-and-send failed (500)"), { status: 500 });
     const primary = createMockAdapter("firma", { createEnvelope: vi.fn().mockRejectedValue(primaryErr) });
