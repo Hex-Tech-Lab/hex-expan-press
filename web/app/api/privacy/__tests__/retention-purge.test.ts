@@ -30,10 +30,10 @@ vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
 });
 
 import { POST } from "../retention-purge/route";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
 import { RetentionStoreError } from "../../../../../payments/src/retention";
 
-const PURGE_URL = `${GLOBAL.delivery.download_origin}${GLOBAL.retention.purge_path}`;
+const PURGE_URL = retentionPurgeUrl();
 const purgeReq = (headers: Record<string, string> = {}) =>
   new NextRequest(PURGE_URL, { method: "POST", headers, body: "{}" });
 

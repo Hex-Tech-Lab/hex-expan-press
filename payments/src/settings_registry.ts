@@ -428,10 +428,10 @@ product_slug: { min_length: number; max_length: number; separator: string };
     buyer_contact_days: number;
     /** Upstash QStash cron for the retention purge (evaluated in UTC). */
     purge_cron: string;
-    /** Path of the retention purge route, shared by the route, signature check, and schedule script. */
-    purge_path: string;
     /** Upstash QStash schedule id for the retention purge. */
     purge_schedule_id: string;
+    /** Hosted QStash address the schedule is registered at, so QSTASH_URL in a shell cannot send it to a development server. */
+    qstash_url: string;
   };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
@@ -1017,8 +1017,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   retention: {
     buyer_contact_days: 365,
     purge_cron: "0 1 * * *",
-    purge_path: "/api/privacy/retention-purge",
     purge_schedule_id: "retention-purge-buyer-data",
+    qstash_url: "https://qstash.upstash.io",
   },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
@@ -1998,15 +1998,21 @@ export function jwtSkewRetryDelayMs(): number {
   return clampJwtSkewDelay(GLOBAL.portal?.jwt_clock_skew_retry_delay_ms);
 }
 
+/** Where the purge route file sits (web/app/api/privacy/retention-purge/route.ts). Not a setting: no other path has a handler. */
+const RETENTION_PURGE_PATH = "/api/privacy/retention-purge";
+
 /** The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. */
 export function retentionPurgeUrl(): string {
-  return `${GLOBAL.delivery.download_origin}${GLOBAL.retention.purge_path}`;
+  return `${GLOBAL.delivery.download_origin}${RETENTION_PURGE_PATH}`;
 }
 
 /** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
 export const RETENTION_MAX_DAYS = 36_500;
 /** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */
 const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/;
+
+/** A hosted QStash origin (the default one or a regional one). The token is sent here. */
+const QSTASH_HOSTED = /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io$/;
 
 /** retention: bounded integer window, cron-shaped schedule and non-empty trimmed purge settings; invalid values report and fall back. */
 export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
@@ -2022,25 +2028,18 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     if (intInRange(v, 1, RETENTION_MAX_DAYS)) buyerContactDays = v;
     else fallbacks.push("buyer_contact_days");
   }
-  const matchingText = (key: "purge_cron" | "purge_schedule_id", shape: RegExp): string => {
+  const matchingText = (key: "purge_cron" | "purge_schedule_id" | "qstash_url", shape: RegExp): string => {
     if (record[key] === undefined) return defaults[key];
     const v = record[key];
     if (typeof v === "string" && shape.test(v.trim())) return v.trim();
     fallbacks.push(key);
     return defaults[key];
   };
-  let purgePath = defaults.purge_path;
-  if (record.purge_path !== undefined) {
-    const v = record.purge_path;
-    const trimmed = typeof v === "string" ? v.trim() : "";
-    if (trimmed.startsWith("/") && !/\s/.test(trimmed)) purgePath = trimmed;
-    else fallbacks.push("purge_path");
-  }
   const out = {
     buyer_contact_days: buyerContactDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
-    purge_path: purgePath,
     purge_schedule_id: matchingText("purge_schedule_id", /\S/),
+    qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);
   return out;

@@ -382,14 +382,14 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
           [`${saleId}_p`, STORED_HASH, ageIso(row.latest_purchase)],
         );
       }
-      if (row.adjustment_hold !== "none" && row.adjustment_record !== "orders") {
+      if (row.adjustment_record === "refund_mark" || row.adjustment_record === "webhook_reject") {
         // A Whop refund never reaches orders: it leaves the refund mark, or the refused webhook's row.
         await pg.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
           ageIso(row.adjustment_hold),
           row.adjustment_record === "refund_mark" ? "SALE_REFUNDED" : "WEBHOOK_TERMINAL_REJECT",
           JSON.stringify({ provider: "polar", sale_id: saleId }),
         ]);
-      } else if (row.adjustment_hold !== "none") {
+      } else if (row.adjustment_record === "orders") {
         await pg.query(
           `insert into public.orders
              (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, email_hash, occurred_at)
