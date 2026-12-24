@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { settledRefundNotices } from "../switched_off_refunds";
+
+// No currency the Node runtime lists has more than three minor digits, so UYW is given four here to reach that guard.
+vi.mock("../../../../../../payments/src/sale_snapshot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../payments/src/sale_snapshot")>();
+  return { ...actual, currencyMinorUnits: (code: string) => (code === "UYW" ? 4 : actual.currencyMinorUnits(code)) };
+});
 
 // The notices a switched-off rail turns into link revocations (ultrareview finding 7, PR 206). The route-level cases are in
 // refund_ends_link.test.ts; these pin the selection and the amount conversion directly.
@@ -19,6 +25,12 @@ describe("settledRefundNotices", () => {
     expect(Object.hasOwn(unknown, "refunded")).toBe(false);
     const noCurrency = settledRefundNotices([refund({ currency: undefined })])[0] as Record<string, unknown>;
     expect(Object.hasOwn(noCurrency, "refunded")).toBe(false);
+  });
+
+  it("passes no amount for a four-digit currency whose amount does not fit thousandths, which revocation would round", () => {
+    const rounded = settledRefundNotices([refund({ totalCents: 12345, currency: "UYW" })])[0] as Record<string, unknown>;
+    expect(Object.hasOwn(rounded, "refunded")).toBe(false);
+    expect(settledRefundNotices([refund({ totalCents: 12340, currency: "UYW" })])[0]).toMatchObject({ refunded: { amount: 1.234, currency: "UYW" } });
   });
 
   it("skips unsettled, unverifiable and non-refund events, and keeps the order of the rest", () => {
