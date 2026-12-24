@@ -2019,6 +2019,9 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     delivery.deliverSaleForWebhook.mockClear();
     delivery.saleDeliveryConfirmed.mockReset().mockResolvedValue(false);
     mkdirSync(salesFileDir, { recursive: true });
+    // Without a client the ledger and contact stores are skipped, so a test run on its own would check nothing.
+    // bookingSwitchesOn() sets the matching SUPABASE_URL.
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
   });

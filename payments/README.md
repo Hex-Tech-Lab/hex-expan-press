@@ -14,7 +14,8 @@ Adapter interface (src/provider.ts):
   CheckoutProvider { name; parseWebhook(headers, rawBody, secret) -> {ok:true,sale} | {ok:false,status,error} }
   SaleEvent { sale_id, provider, product_id, amount_usd, ts, email_hash }
   email_hash = sha256(lowercased+trimmed email); the ledger never holds the raw email.
-  The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 365 days after the last purchase.
+  The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 365 days after the last purchase,
+  or after a later refund or dispute of that sale.
 
 Per-product settings (config.example.json -> copy to config.json): product_id, title, price_usd,
 creator_id, creator_split_pct, provider, checkout_url, pdf_file, currency. The checkout_url must
