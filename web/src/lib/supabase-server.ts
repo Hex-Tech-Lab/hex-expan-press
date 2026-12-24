@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import "server-only";
 import { jwtSkewRetryDelayMs } from "../../../payments/src/settings_registry";
+import { reportAuthFault, reportUnlessVisitorRejection, type AuthStep } from "./auth-faults";
 import { SESSION_COOKIE, safeSessionCookies } from "./session-cookies";
 import { createSkewRetryFetch } from "./skew-retry-fetch";
 
@@ -28,7 +29,7 @@ export interface PortalSession {
   supabase: SupabaseClient; // queries run with the user's JWT — RLS enforced
 }
 
-/** Validate a JWT against the auth server. Returns the user or null. */
+/** Validate a JWT against the auth server. Returns the user or null; an auth service fault is reported, a refused token is not. */
 async function validateJwt(jwt: string): Promise<User | null> {
   const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
@@ -37,6 +38,7 @@ async function validateJwt(jwt: string): Promise<User | null> {
     },
   });
   const { data, error } = await supabase.auth.getUser(jwt);
+  if (error) reportUnlessVisitorRejection("session_verify", error);
   if (error || !data.user) return null;
   return data.user;
 }
@@ -95,6 +97,7 @@ async function readPortalSession(): Promise<ReadPortalSession | null> {
   const hasSsrCookie = cookieStore.getAll().some((c) => c.name.startsWith(SESSION_COOKIE));
   if (!hasSsrCookie) return null;
 
+  let step: AuthStep = "session_client";
   try {
     const ssr = createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       cookieOptions: { name: SESSION_COOKIE },
@@ -107,7 +110,10 @@ async function readPortalSession(): Promise<ReadPortalSession | null> {
         },
       },
     });
-    const { data } = await ssr.auth.getSession();
+    step = "session_read";
+    const { data, error } = await ssr.auth.getSession();
+    if (error) reportUnlessVisitorRejection("session_read", error);
+    step = "session_verify";
     const session = data.session;
     if (session?.access_token) {
       // Egress optimization: when access token is locally valid and
@@ -119,8 +125,11 @@ async function readPortalSession(): Promise<ReadPortalSession | null> {
       if (user) return { user, supabase: clientWithJwt(session.access_token), accessToken: session.access_token };
     }
   } catch (err) {
-    // Malformed/chunked ssr cookies — fail closed (null). Log error name only (never tokens/cookies/message).
-    console.error(`[supabase-server] ssr session read failed: ${safeErrorName(err)}`);
+    // Fail closed (null). auth-js returns service faults as errors; what the session read throws comes from a malformed session
+    // cookie, which any visitor can send, so it is logged by name only (never tokens, cookies or the message). A throw at any
+    // other step is a fault on this side.
+    if (step === "session_read") console.error(`[supabase-server] ssr session read failed: ${safeErrorName(err)}`);
+    else reportAuthFault(step, err);
   }
 
   return null;
