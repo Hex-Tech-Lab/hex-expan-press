@@ -156,7 +156,9 @@ describe("launch_product exit codes", () => {
   ])("%s", async (_case, argv, arrange, code, line) => {
     const print = vi.spyOn(console, "log").mockImplementation(() => {});
     const fail = vi.spyOn(console, "error").mockImplementation(() => {});
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     arrange();
     expect(await runCli(argv)).toBe(code);
     const [said, silent] = code === 0 ? [print, fail] : [fail, print];
