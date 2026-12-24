@@ -164,6 +164,18 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
     );
   });
 
+  it.each(["pay-test.expanpress.com", "preview.expanpress.vercel.app"])("shows no form and reports it for a sandbox product on %s when the sandbox webhook secret is empty", async (host) => {
+    requestHeaders.host = host;
+    providerMode.value = "sandbox";
+    vi.stubEnv("WHOP_SANDBOX_WEBHOOK_SECRET", "");
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(sandboxProduct("https://sandbox.whop.com/checkout/plan_1") as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" } }),
+    );
+  });
+
   // PR 178 review (forwarded-host parity): a pay-test x-forwarded-host wins over a live Host, on the page as on the route. A live
   // product there gets no form and is reported, so the page never offers a checkout the route would refuse.
   it("treats a pay-test x-forwarded-host as pay-test when Host names the live origin, as the route does", async () => {

@@ -303,6 +303,23 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(withheldMessageFault(err, 500).stack).not.toContain("jane@example.com");
   });
 
+  // No email address in these, so the frame shape and the line break rule must each refuse them alone.
+  it.each(["at buyer_secret_token", "at buyer (/orders/buyer_secret_token:1:2)", "at buyer_secret_token (native)"])("keeps no line without a code file: '%s'", async (line) => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const err = new Error(`failed\n    ${line}`);
+    void err.stack;
+    err.message = "failed";
+    expect(withheldMessageFault(err, 500).stack).not.toContain("buyer_secret_token");
+  });
+
+  it("keeps no line when the message was cut in the middle of a line", async () => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const err = new Error("failed\n    at buyer (/srv/app.js:1:2)");
+    void err.stack;
+    err.message = "fail";
+    expect(withheldMessageFault(err, 500).stack).toBe("Error: [message withheld]");
+  });
+
   it.each([undefined, null, { toString: () => "x", length: 1 }])("survives a message that is not text (%s) and keeps no line", async (message) => {
     const { withheldMessageFault } = await import("../withheld_message_fault");
     const err = new Error(`${String(message)}\n    at buyer (/srv/app.js:1:2)`);

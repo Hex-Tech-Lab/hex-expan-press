@@ -159,6 +159,24 @@ describe("checkout refuses a rail whose webhook secret cannot book the sale", ()
     await expectRefused(await GET(get()), "whop");
   });
 
+  it.each([
+    ["the API key is a live one", "unit-test-api-key", { api_key_env: "WHOP_LIVE_API_KEY" }, "API key mode is live"],
+    ["the API key is empty", "", {}, "WHOP_SANDBOX_API_KEY is not set"],
+  ])("a sandbox Whop product is refused when %s", async (_case, value, patch, reason) => {
+    install("whop", "sandbox", "WHOP_SANDBOX_WEBHOOK_SECRET");
+    state.patch = patch;
+    vi.stubEnv("WHOP_LIVE_API_KEY", "unit-test-api-key");
+    vi.stubEnv("WHOP_SANDBOX_API_KEY", value);
+    await expectRefused(await GET(get()), "whop");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).toContain(reason);
+  });
+
+  it("a sandbox Paddle product is refused when provider_mode is stated and is live", async () => {
+    install("paddle", "sandbox", "PADDLE_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: "live" };
+    await expectRefused(await GET(get()), "paddle");
+  });
+
   it("control: Paddle needs no provider_mode, PADDLE_ENVIRONMENT says it", async () => {
     install("paddle", "sandbox", "PADDLE_SANDBOX_WEBHOOK_SECRET");
     state.patch = { provider_mode: undefined };
