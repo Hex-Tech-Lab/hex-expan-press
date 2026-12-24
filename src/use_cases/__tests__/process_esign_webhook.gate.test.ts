@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
-import { processEsignWebhookUseCase } from "../process_esign_webhook.ts";
+import { webhookThenJob } from "../../../tests/helpers/esign-direct-queue.ts";
 
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 
@@ -21,6 +21,7 @@ vi.mock("../../../payments/src/settings_registry.ts", async (importOriginal) => 
 
 vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
+    forProvider() { return this; },
     parseAndValidateWebhook: () => firma.parseResult,
     fetchCompletedDocument: (id: string) => firma.fetchCompletedDocument(id),
     uploadConsentEvidence: (path: string, bytes: Uint8Array) => firma.uploadConsentEvidence(path, bytes),
@@ -64,7 +65,7 @@ describe("e-sign completed-envelope path gate", () => {
   ])("refuses %s even when the registry override is permissive, before any fetch or upload", async (_label, envelopeId) => {
     firma.parseResult = parsed(completed(envelopeId));
     const db = database();
-    await expect(processEsignWebhookUseCase(request, settings, db as never)).rejects.toBeInstanceOf(WebhookValidationError);
+    await expect(webhookThenJob(request, settings, db as never)).rejects.toBeInstanceOf(WebhookValidationError);
     expect(firma.fetchCompletedDocument).not.toHaveBeenCalled();
     expect(firma.uploadConsentEvidence).not.toHaveBeenCalled();
     expect(db.submitConsent).not.toHaveBeenCalled();
@@ -73,7 +74,7 @@ describe("e-sign completed-envelope path gate", () => {
   it("refuses the adapter's placeholder id 'unknown' with a terminal 400 before any fetch or upload", async () => {
     firma.parseResult = parsed(completed("unknown"));
     const db = database();
-    const err = await processEsignWebhookUseCase(request, settings, db as never).catch((e: unknown) => e);
+    const err = await webhookThenJob(request, settings, db as never).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WebhookValidationError);
     expect((err as WebhookValidationError).httpStatus).toBe(400);
     expect(firma.fetchCompletedDocument).not.toHaveBeenCalled();
@@ -83,7 +84,7 @@ describe("e-sign completed-envelope path gate", () => {
   it("a real envelope id still reaches the evidence step", async () => {
     firma.parseResult = parsed(completed("env_real_1"));
     const db = database();
-    await processEsignWebhookUseCase(request, settings, db as never);
+    await webhookThenJob(request, settings, db as never);
     expect(firma.fetchCompletedDocument).toHaveBeenCalledWith("env_real_1");
     expect(db.submitConsent).toHaveBeenCalledTimes(1);
   });

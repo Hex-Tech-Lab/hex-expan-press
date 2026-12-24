@@ -1208,3 +1208,33 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
     expect(body.name).toBe(sent);
   });
 });
+
+describe("FirmaAdapter.envelopeState", () => {
+  const state = (answer: () => Promise<Response>) => {
+    vi.stubEnv("FIRMA_API_KEY", "firma_test_key");
+    vi.stubGlobal("fetch", vi.fn(answer));
+    return new FirmaAdapter().envelopeState("env_1");
+  };
+  const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    [{ finished: true }, "finished"],
+    [{ finished: false, sent: true }, "open"],
+    [{ finished: true, cancelled: true }, "closed"],
+    [{ declined: true }, "closed"],
+    [{ expired: true }, "closed"],
+    [{}, "open"],
+  ])("status %j is %s", async (status, want) => {
+    await expect(state(json({ status }))).resolves.toBe(want);
+  });
+  it("a partly signed document is still open", async () => {
+    await expect(state(json({ status: { finished: true }, is_partial: true }))).resolves.toBe("open");
+  });
+  it.each([["a refusal", json({}, 500)], ["no status", json({})], ["an empty answer", json(null)]])("throws on %s, never guessing a state", async (_name, answer) => {
+    await expect(state(answer)).rejects.toThrow(/Firma state/);
+  });
+});

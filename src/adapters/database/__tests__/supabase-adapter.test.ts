@@ -129,3 +129,55 @@ describe("SupabaseAdapter e-sign envelope record", () => {
     await expect(adapterAnswering({ data: null, error: { message: "down" } }).findEnvelope("firma", "env_1")).rejects.toThrow("down");
   });
 });
+
+describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
+  type Answer = { data: unknown; error: { message: string } | null };
+  const env = (id: string) => ({ provider: "firma", envelope_id: id, kind: "C3_revenue_split" });
+  const signed = (id: string, kind = "C3_revenue_split") => ({ kind, external_ref: id });
+  const ranges: number[][] = [];
+
+  function adapterAnswering(answers: Answer[]) {
+    ranges.length = 0;
+    const chain: Record<string, unknown> = {};
+    for (const step of ["from", "select", "gte", "order"]) chain[step] = () => chain;
+    chain.range = async (...args: number[]) => (ranges.push(args), answers.shift());
+    chain.in = async () => answers.shift();
+    createClientMock.mockReturnValue(chain);
+    return new SupabaseAdapter();
+  }
+  const rows = (data: unknown): Answer => ({ data, error: null });
+  const list = (answers: Answer[], limit = 2) => adapterAnswering(answers).listEnvelopesWithoutConsent(new Date(0), limit);
+
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "secret");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    createClientMock.mockReset();
+  });
+
+  it("leaves out signed envelopes and reads on until the limit, so signed ones cannot hide a waiting one", async () => {
+    const found = await list([rows([env("a"), env("b")]), rows([signed("a"), signed("b")]), rows([env("c")]), rows([])]);
+    expect(found).toEqual([{ provider: "firma", envelopeId: "c" }]);
+    expect(ranges).toEqual([[0, 1], [2, 3]]);
+  });
+
+  it("a consent of another kind with the same reference does not count", async () => {
+    await expect(list([rows([env("a")]), rows([signed("a", "C1_data_accuracy")])])).resolves.toHaveLength(1);
+  });
+
+  it("stops at the limit, and ends on an empty page", async () => {
+    await expect(list([rows([env("a"), env("b")]), rows([])])).resolves.toHaveLength(2);
+    await expect(list([rows([])])).resolves.toEqual([]);
+  });
+
+  it.each([
+    ["the envelopes cannot be read", [{ data: null, error: { message: "down" } }]],
+    ["the envelopes come back empty-handed", [rows(null)]],
+    ["the consents cannot be read", [rows([env("a")]), { data: null, error: { message: "down" } }]],
+    ["the consents come back empty-handed", [rows([env("a")]), rows(null)]],
+  ])("throws when %s", async (_name, answers) => {
+    await expect(list(answers as Answer[])).rejects.toThrow(/Failed to list/);
+  });
+});

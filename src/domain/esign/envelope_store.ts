@@ -15,9 +15,13 @@ export interface EsignEnvelopeRecord {
   providerMode: EsignProviderMode;
 }
 
+export type EnvelopeRef = Pick<EsignEnvelopeRecord, "provider" | "envelopeId">;
+
 export interface EsignEnvelopeStore {
   /** Throws unless the record is stored. */
   saveEnvelope(record: EsignEnvelopeRecord): Promise<void>;
   /** The stored record, or null when this envelope was never recorded. Throws when the read fails. */
   findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null>;
+  /** Up to `limit` envelopes made since `since` that have no consent yet, oldest first. Throws when a read fails. */
+  listEnvelopesWithoutConsent(since: Date, limit: number): Promise<EnvelopeRef[]>;
 }

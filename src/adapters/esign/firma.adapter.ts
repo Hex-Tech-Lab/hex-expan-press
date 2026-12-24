@@ -8,7 +8,7 @@ function truncate(text: string, max: number): string {
 
 import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_error";
 import { ESIGN_CONFIG } from "../../config/esign";
-import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
 
@@ -411,6 +411,16 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
    * The use-case contract (bytes or throw) is unchanged: every failure path
    * throws, and NO consent row is written on any failure.
    */
+  async envelopeState(envelopeId: string): Promise<EnvelopeState> {
+    const path = `/signing-requests/${encodeURIComponent(envelopeId)}`;
+    const found = (await this.callFirma("state", path, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms)) as { status?: Record<string, unknown>; is_partial?: unknown } | null;
+    const status = found?.status;
+    if (!status || typeof status !== "object") throw new Error(`Firma state answer has no status: ${truncate(describeFirmaShape(found), 300)}`);
+    // Same reading as assertDocumentFinality, which still guards the PDF itself.
+    if (status.cancelled === true || status.declined === true || status.expired === true) return "closed";
+    return status.finished === true && found?.is_partial !== true ? "finished" : "open";
+  }
+
   async fetchCompletedDocument(envelopeId: string): Promise<Uint8Array> {
     const resourceRes = await this.fetchWithRelease(`${this.base()}/signing-requests/${encodeURIComponent(envelopeId)}`, {
       headers: this.authHeaders(),

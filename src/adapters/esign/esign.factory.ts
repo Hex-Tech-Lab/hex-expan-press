@@ -41,11 +41,7 @@ export function normalizedRoutes(strategy: ProviderStrategy): ProviderRoute[] {
   return [...routes.values()];
 }
 
-export class CompositeEsignAdapter implements EsignAdapter {
-  /** Adapter whose webhook validation last succeeded — evidence operations
-   * for the current delivery dispatch to that same provider. */
-  private validated: EsignAdapter | null = null;
-
+export class CompositeEsignAdapter implements EsignProviderPort, EsignWebhookPort {
   constructor(
     private strategy: ProviderStrategy,
     private adapterMap: Map<string, EsignAdapter>,
@@ -53,17 +49,11 @@ export class CompositeEsignAdapter implements EsignAdapter {
     private breakerDownMs: number = ESIGN_CONFIG.breaker_down_ms,
   ) {}
 
-  private resolveAdapter(name: string): EsignAdapter {
+  /** The named provider's own adapter. Throws when it is not registered. */
+  forProvider(name: string): EsignAdapter {
     const adapter = this.adapterMap.get(name.toLowerCase());
     if (!adapter) throw new Error(`Provider ${name} is not registered in the factory.`);
     return adapter;
-  }
-
-  private requireValidated(): EsignAdapter {
-    if (!this.validated) {
-      throw new Error("No e-sign provider validated this webhook — evidence operations are unavailable");
-    }
-    return this.validated;
   }
 
   async createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
@@ -85,7 +75,7 @@ export class CompositeEsignAdapter implements EsignAdapter {
         throw this.allProvidersFailed(failed, routerError);
       }
       try {
-        return await this.resolveAdapter(providerName).createEnvelope(command);
+        return await this.forProvider(providerName).createEnvelope(command);
       } catch (caught) {
         // Every failed send is reported (CLAUDE rule 11). Only a provider-wide outage marks the route down for every creator and
         // moves to the next live route. A request-level failure (for example a 400 for this envelope) would fail on any route,
@@ -136,27 +126,16 @@ export class CompositeEsignAdapter implements EsignAdapter {
     let failure: WebhookValidationResult | undefined;
     for (const adapter of this.adapterMap.values()) {
       const result = adapter.parseAndValidateWebhook(body, headers);
-      if (result.isValid) {
-        this.validated = adapter;
-        return result;
-      }
+      if (result.isValid) return result;
       failure ??= result;
     }
     // No adapter is registered, so no sender was verified: 401 (unauthenticated). A 400 here would be read as a post-authentication
     // reject and quarantined, which writes an audit row for an unverified sender (external review PR #78).
     return failure ?? { isValid: false, error: "No provider could validate this webhook signature.", httpStatus: 401 };
   }
-
-  fetchCompletedDocument(envelopeId: string): Promise<Uint8Array> {
-    return this.requireValidated().fetchCompletedDocument(envelopeId);
-  }
-
-  uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<void> {
-    return this.requireValidated().uploadConsentEvidence(objectPath, bytes);
-  }
 }
 
-export function createEsignAdapter(settings: EsignSettings): EsignAdapter {
+export function createEsignAdapter(settings: EsignSettings): CompositeEsignAdapter {
   const availableAdapters = new Map<string, EsignAdapter>();
   availableAdapters.set("firma", new FirmaAdapter());
   // availableAdapters.set("docusign", new DocusignAdapter());

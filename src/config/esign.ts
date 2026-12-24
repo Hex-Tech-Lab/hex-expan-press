@@ -7,9 +7,8 @@ export const ESIGN_CONFIG = {
   fallbacks: [] as string[],
   revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
   // Budget (ms) for the terminal-reject audit insert on the e-sign webhook. The value is explicit here and reaches the route only
-  // through the settings port (EnvSettingsAdapter -> EsignSettings.terminalRejectAuditTimeoutMs). Was payments.http_timeout_ms;
-  // same value, now B2B-owned.
-  terminal_reject_audit_timeout_ms: 5000,
+  // through the settings port (EnvSettingsAdapter -> EsignSettings.terminalRejectAuditTimeoutMs). Under the 5 seconds Firma waits.
+  terminal_reject_audit_timeout_ms: 3_500,
   // How often the signer's legal name is read before the agreement is held back (ADR 0108 D3). A positive integer.
   signer_name_read_attempts: 3,
   // Firma HTTP deadlines (ms). An expired deadline is a transport outage (503), and the router then tries the next route. Creating
@@ -31,4 +30,24 @@ export const ESIGN_CONFIG = {
   // How long (ms) an e-sign provider that had a provider-wide outage stays out of rotation for every creator. The e-sign router
   // passes it to MatrixRouter.markProviderDown; payment routing has its own window (PAYMENT_ROUTING.breaker_down_ms).
   breaker_down_ms: 15 * 60 * 1000,
+  // Evidence jobs (ADR 0115 step 5). Firma waits 5 seconds for an answer, so the webhook only queues the work, within this deadline (ms).
+  queue_publish_timeout_ms: 3_500,
+  // Hosted QStash address, stated here so that QSTASH_URL in an environment cannot send jobs to a development server.
+  qstash_url: "https://qstash.upstash.io",
+  // Repeats after a failed evidence job. QStash waits about 12 seconds, 2.5 minutes, 30 minutes and 6 hours between them.
+  evidence_job_retries: 4,
+  // Daily check for finished envelopes whose message never arrived: how far back (days), how many per run, and its time budget (ms). An
+  // agreement can be signed for 7 days, so the window leaves 7 more days for the check itself to succeed.
+  reconcile_window_days: 14,
+  reconcile_max_envelopes: 100,
+  reconcile_budget_ms: 120_000,
 } as const;
+
+const JOB_PATHS = { complete: "/api/esign/complete", reconcile: "/api/esign/reconcile" } as const;
+
+/** The full address of a job route. QStash signs it, so publishing and the signature check must use the same string. */
+export function esignJobUrl(job: keyof typeof JOB_PATHS): string {
+  const origin = process.env.NEXT_PUBLIC_SITE_ORIGIN;
+  if (!origin) throw new Error("NEXT_PUBLIC_SITE_ORIGIN is not set: the e-sign job address is unknown");
+  return new URL(JOB_PATHS[job], origin).toString();
+}

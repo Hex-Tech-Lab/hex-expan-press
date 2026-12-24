@@ -145,7 +145,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("rejects a payload signed with the wrong secret (HTTP 400 contract)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -163,7 +163,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const { body, headers } = signedBody(completedPayload(), "attacker-secret");
     const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toSatisfy((e: unknown) => {
+    await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toSatisfy((e: unknown) => {
       expect(e).toBeInstanceOf(WebhookValidationError);
       expect((e as WebhookValidationError).message).toMatch(/validation failed/);
       // Signature failures are UNAUTHENTICATED (401) — the route must not
@@ -176,7 +176,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("rejects a missing x-firma-signature header when a secret is configured", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -190,13 +190,13 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const body = JSON.stringify(completedPayload());
     const request = { body, headers: { "content-type": "application/json" }, ip: "10.0.0.1", userAgent: "" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toThrow("validation failed");
+    await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toThrow("validation failed");
     expect(submitConsent).not.toHaveBeenCalled();
   });
 
   it("refuses an envelope that was never recorded with a final 400, and writes no consent", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: { strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "legal-docs/agreement.pdf" },
@@ -204,7 +204,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
     const { body, headers } = signedBody(completedPayload("env_foreign"));
     const database = { ...storeWithoutConsent(), submitConsent, findEnvelope: vi.fn(async () => null) };
-    const rejection = processEsignWebhookUseCase({ body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" }, settings, database);
+    const rejection = webhookThenJob({ body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" }, settings, database);
     await expect(rejection).rejects.toBeInstanceOf(WebhookValidationError);
     await expect(rejection).rejects.toMatchObject({ httpStatus: 400, message: expect.stringContaining("env_foreign was never recorded here") });
     expect(submitConsent).not.toHaveBeenCalled();
@@ -214,7 +214,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     const fetchMock = evidenceFetchMock();
     vi.stubGlobal("fetch", fetchMock);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -228,7 +228,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const { body, headers } = signedBody(completedPayload());
     const request = { body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" };
 
-    await processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent });
+    await webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent });
 
     expect(submitConsent).toHaveBeenCalledTimes(1);
     expect(submitConsent).toHaveBeenCalledWith({
@@ -272,7 +272,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
   it("emits a command that satisfies the submit_consent RPC contract (real Firma-shaped ids)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("fetch", evidenceFetchMock());
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -287,7 +287,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const ENVELOPE = "3cf4ac71-92a7-47a4-b254-151eebde31d0";
 
     const { body, headers } = signedBody(completedPayload(ENVELOPE));
-    await processEsignWebhookUseCase({ body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" }, settings, { ...storeWithoutConsent(), submitConsent, findEnvelope: findEnvelope(USER) });
+    await webhookThenJob({ body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" }, settings, { ...storeWithoutConsent(), submitConsent, findEnvelope: findEnvelope(USER) });
 
     expect(submitConsent).toHaveBeenCalledTimes(1);
     const cmd = submitConsent.mock.calls[0][0];
@@ -302,7 +302,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("ignores non-completed event types (no consent written)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
+    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -316,7 +316,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const { body, headers } = signedBody({ type: "signing_request.viewed", data: { signing_request: { id: "env_9" } } });
     const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).resolves.toBeUndefined();
+    await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).resolves.toBeUndefined();
     expect(submitConsent).not.toHaveBeenCalled();
   });
 });

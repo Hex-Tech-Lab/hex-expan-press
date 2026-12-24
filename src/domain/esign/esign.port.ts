@@ -82,4 +82,11 @@ export interface EsignEvidencePort {
    * round-trips; upsert semantics keep re-uploads idempotent for replays.
    */
   uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * What the provider's own record says: "finished" (everybody signed), "closed" (declined, cancelled or expired), or "open". Throws when
+   * the provider cannot be asked.
+   */
+  envelopeState(envelopeId: string): Promise<EnvelopeState>;
 }
+
+export type EnvelopeState = "finished" | "closed" | "open";

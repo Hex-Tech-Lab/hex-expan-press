@@ -1,0 +1,9 @@
+# The evidence job of one finished envelope: POST /api/esign/complete (ADR 0115 step 5).
+# Regenerate: pict docs/testing/pairwise/esign_evidence_job.model.txt > docs/testing/pairwise/esign_evidence_job.rows.tsv
+Signature:  valid, missing, forged, other_route
+Body:       from_webhook, from_daily_check, not_json, no_envelope_id
+Record:     stored, absent, read_fails
+Consent:    absent, present
+Pdf:        ready, not_ready
+Insert:     stored, duplicate, fails
+Quarantine: written, fails
