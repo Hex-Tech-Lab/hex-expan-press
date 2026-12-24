@@ -38,3 +38,6 @@ grant select, insert on table public.esign_envelopes to service_role;
 -- Restrictive, as on the other server-only tables (20261118090100): a permissive policy added later still opens nothing.
 drop policy if exists deny_client_esign_envelopes on public.esign_envelopes;
 create policy deny_client_esign_envelopes on public.esign_envelopes as restrictive for all to anon, authenticated using (false) with check (false);
+
+-- So the API sees the change at once, as in the other migrations.
+notify pgrst, 'reload schema';
