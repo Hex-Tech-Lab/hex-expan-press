@@ -296,7 +296,8 @@ export interface GlobalSettings {
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
     /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). On since 2026-12-24 (founder): the privacy notice
-     *  states the 365 days and the table exists in test and production. Off (false) makes zero calls to sale_contacts. */
+     *  states the 365 days and the table exists in test and production. Off (false) makes zero calls to sale_contacts.
+     *  A value that is not true or false is reported and means off. */
     sale_contacts_capture_enabled: boolean;
     /** Minutes a creator_terms row must already have been in force before the TS launch gate allows launch (ADR 0100 (private register)). */
     creator_terms_lead_minutes: number;
@@ -1296,7 +1297,11 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   let saleContactsCaptureEnabled = defaults.sale_contacts_capture_enabled;
   if (p.sale_contacts_capture_enabled !== undefined) {
     if (typeof p.sale_contacts_capture_enabled === "boolean") saleContactsCaptureEnabled = p.sale_contacts_capture_enabled;
-    else fallbacks.push("sale_contacts_capture_enabled");
+    else {
+      // Someone tried to set it. Personal data is not saved on a guess, so an unreadable value means off, not the default.
+      saleContactsCaptureEnabled = false;
+      fallbacks.push("sale_contacts_capture_enabled");
+    }
   }
   let allowedBuyerCountries = defaults.allowed_buyer_countries;
   if (p.allowed_buyer_countries !== undefined) {

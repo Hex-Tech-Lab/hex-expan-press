@@ -128,12 +128,14 @@ describe("checkout refuses a rail whose webhook secret cannot book the sale", ()
     ["the webhook secret is empty", {}, "", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
     ["the webhook secret is only spaces", {}, "  ", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
     ["the API key is a sandbox one", { api_key_env: "WHOP_SANDBOX_API_KEY" }, "set", "API key mode is sandbox"],
+    ["the API key's name says an unknown mode", { api_key_env: "WHOP_STAGING_API_KEY" }, "set", "API key mode is unnamed"],
     ["the API key's name says no mode", { api_key_env: "WHOP_API_KEY" }, "set", "API key mode is unnamed"],
   ])("a live Whop product with a live secret name is refused when %s", async (_case, patch, secret, reason) => {
     install("whop", "live", "WHOP_LIVE_WEBHOOK_SECRET");
     state.patch = patch;
     vi.stubEnv("WHOP_LIVE_WEBHOOK_SECRET", secret);
-    // Both keys have a value, so only the name can be the reason.
+    // Every key has a value, so only the name can be the reason.
+    vi.stubEnv("WHOP_STAGING_API_KEY", "unit-test-api-key");
     vi.stubEnv("WHOP_SANDBOX_API_KEY", "unit-test-api-key");
     vi.stubEnv("WHOP_API_KEY", "unit-test-api-key");
     await expectRefused(await GET(get()), "whop");

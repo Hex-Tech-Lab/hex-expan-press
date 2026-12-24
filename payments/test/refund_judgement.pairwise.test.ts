@@ -27,6 +27,8 @@ function notice(row: Row, second: boolean) {
 
 /** Full when one currency covers its own total. Partial only when nothing is open: ADR 0103 rules 1 and 4. */
 function expected(row: Row): boolean | null {
+  // With no original, the settled money is the named money. Dollars against pounds have no smaller one, so nothing is proved.
+  if (row.original === "none" && row.second_settled === "pounds") return null;
   // With no original, the settled money is also the named money, so fewer dollars is a dispute and the smaller notice counts.
   const lessNamed = row.original === "none" && row.second_settled === "less";
   const disputed = row.second_notice === "larger" || row.second_settled === "pounds" || lessNamed;

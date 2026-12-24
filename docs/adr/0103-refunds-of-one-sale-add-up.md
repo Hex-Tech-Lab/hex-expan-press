@@ -17,7 +17,8 @@ refund can look smaller than the sale.
    its amount cannot be used. A later notice of the same refund with another amount is kept beside the first; the refund counts once,
    by its clearest notice (the money the processor moved, then any amount, then none; of two alike, the smaller, with equal
    originals the one with the smaller settled amount, and with equal numbers the one not in dollars, so the order in which rows
-   are read never matters). Two equally clear notices that name different money, or were settled in different currencies, can prove a full refund with the smaller amount, but never a partial one: the result stays open (rule 4).
+   are read never matters). Two equally clear notices that name different money, or were settled in different currencies, can prove a full refund with the smaller amount, but never a partial one: the result stays open (rule 4). Two notices
+   that name different currencies have no smaller amount, so that refund proves nothing and the result stays open.
    A sale once marked as refunded in full stays marked, also when a later notice names less or no usable
    amount. That is reported, and the founder sends the file by hand if the refund was not full after all.
    A sale id that two providers share ends no link, also when the sale is already marked: it is reported and a person decides.

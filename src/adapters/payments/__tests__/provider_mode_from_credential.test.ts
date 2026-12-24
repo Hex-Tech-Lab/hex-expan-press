@@ -88,6 +88,9 @@ describe("credentialMode", () => {
     ["PADDLE_WEBHOOK_SECRET", undefined],
     ["PADDLE_LIVELY_SECRET", undefined],
     ["LIVE_WEBHOOK_SECRET", undefined],
+    ["WHOP_STAGING_API_KEY", undefined],
+    ["WHOP_STAGING_LIVE_API_KEY", undefined],
+    ["whop_live_api_key", undefined],
     ["", undefined],
     [undefined, undefined],
   ])("%s → %s", (env, expected) => {

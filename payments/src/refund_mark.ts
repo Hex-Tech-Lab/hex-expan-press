@@ -43,7 +43,12 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
 const PART_EVENT = "SALE_REFUND_PART";
 
 /** What is known of one refund. Null when the provider sent no usable amount: the refund happened, so it must not be forgotten. */
-export type RecordedPart = (RefundPart & { /** Two equally clear notices of this refund disagree on the money. */ disputed?: true }) | null;
+export type RecordedPart = (RefundPart & {
+  /** Two equally clear notices of this refund disagree on the money. */
+  disputed?: true;
+  /** They name different currencies, so neither amount is the smaller one and the refund proves nothing. */
+  incomparable?: true;
+}) | null;
 
 const money = (sum: { amount: number; currency: string } | undefined): string => (sum ? `${sum.amount}${sum.currency.toUpperCase()}` : "none");
 
@@ -64,7 +69,8 @@ function compareNotices(left: RefundPart, right: RefundPart): number {
 /**
  * The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the first
  * in compareNotices, marked as disputed when they name different money or were settled in different currencies, so that it can prove
- * a full refund but never a partial one. The same money settled at another rate is not a dispute.
+ * a full refund but never a partial one. When they name different currencies, there is no smaller one, and the refund proves
+ * nothing. The same money settled at another rate is not a dispute.
  */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   if (!known || !next) return known ?? next;
@@ -72,6 +78,8 @@ function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   if (next.original && !known.original) return next;
   const first = compareNotices(next, known) < 0 ? next : known;
   const differ = money(named(known)) !== money(named(next)) || currencyKey(known) !== currencyKey(next) || known.disputed || next.disputed;
+  const incomparable = currencyKey(named(known)) !== currencyKey(named(next)) || known.incomparable || next.incomparable;
+  if (incomparable) return { ...first, disputed: true, incomparable: true };
   return differ ? { ...first, disputed: true } : first;
 }
 
