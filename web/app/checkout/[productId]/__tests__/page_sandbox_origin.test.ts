@@ -8,8 +8,8 @@ import CheckoutPage from "../page";
 
 // A live sale also needs the provider's verification to have passed; the real config says not yet.
 vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
-  const { everyProviderVerified } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
-  return everyProviderVerified(await importOriginal<typeof import("../../../../../payments/config/routing")>());
+  const { everyProviderRouted } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
+  return everyProviderRouted(await importOriginal<typeof import("../../../../../payments/config/routing")>());
 });
 
 vi.mock("server-only", () => ({}));
@@ -170,6 +170,16 @@ describe("checkout page on pay-test: the buy form follows the route's origin gat
       expect.any(Error),
       expect.objectContaining({ level: "error", tags: { path, surface: "checkout_page" } }),
     );
+  });
+
+  it("shows no form and reports it when the routing uses none of the product's providers", async () => {
+    requestHeaders.host = "preview.expanpress.vercel.app";
+    const fixture = sandboxProduct("https://sandbox.example/plan_1");
+    fixture.usableRails = fixture.usableRails.map((rail) => ({ ...rail, provider: "polar" }));
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(fixture as never);
+    expect(formCount((await render()) as unknown as Node)).toBe(0);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    expect(reportPaymentFault).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: "error", tags: { path: "no_routed_rail", surface: "checkout_page" } }));
   });
 
   it.each(["pay-test.expanpress.com", "preview.expanpress.vercel.app"])("shows no form and reports it for a sandbox product on %s when the sandbox webhook secret is empty", async (host) => {

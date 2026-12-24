@@ -21,6 +21,7 @@ import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
+import { routedRails } from "../../../../payments/src/checkout_routes";
 import { railProblem, type RailProblem } from "../../api/billing/checkout/bookable-rail";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
@@ -107,12 +108,20 @@ export default async function CheckoutPage({
   } else if (liveBookingOff) {
     railsForView = [];
   } else if (live || sandboxBookable) {
-    // The route offers its router only the rails this rule passes, so the form counts only those.
-    const judged = usableRails.map((rail) => ({ rail, problem: railProblem(host, p.checkout_mode, rail) }));
+    // The route offers its router only the rails that the routing uses and this rule passes, so the form counts only those.
+    const routed = routedRails(usableRails);
+    if (usableRails.length > 0 && routed.length === 0) {
+      reportPaymentFault(new Error(`checkout page: product '${productId}' has no rail for the providers in the routing`), {
+        area: "billing.checkout",
+        level: "error",
+        tags: { path: "no_routed_rail", surface: "checkout_page" },
+      });
+    }
+    const judged = routed.map((rail) => ({ rail, problem: railProblem(host, p.checkout_mode, rail) }));
     railsForView = judged.filter(({ problem }) => problem === null).map(({ rail }) => rail);
     // The buyer sees only an empty form, or a form without that provider, so the page reports what it left out (cubic P2, PR 178).
     const names = (gate: RailProblem["gate"]) => judged.filter(({ problem }) => problem?.gate === gate).map(({ rail }) => rail.provider);
-    if (usableRails.length > 0 && names("origin").length === usableRails.length) {
+    if (routed.length > 0 && names("origin").length === routed.length) {
       reportPaymentFault(new Error(`checkout page: every usable rail refused by the sandbox origin gate for product '${productId}'`), {
         area: "billing.checkout",
         level: "error",

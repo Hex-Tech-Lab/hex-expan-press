@@ -411,19 +411,19 @@ async function handleCheckout(
 
   // Only a rail that can book this sale is offered to the router. The checkout page uses the same rule (railProblem), so it shows the
   // provider that is charged. Each rail left out is reported, also when another one takes the sale.
-  const refusals: NextResponse[] = [];
-  const bookableRoutes = routes.filter(({ provider }) => {
-    const rail = rails.find((r) => r.provider === provider);
-    const problem = rail ? railProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, rail) : null;
-    if (problem) refusals.push(refuseRail(product, resolvedProduct.checkout_mode, provider, problem));
-    return problem === null;
-  });
-  if (bookableRoutes.length === 0) return refusals.at(0) ?? noActiveRailResponse();
+  const judged = routes.flatMap((route) =>
+    rails.filter((rail) => rail.provider === route.provider)
+      .map((rail) => ({ rail, problem: railProblem(checkoutRequestHost(request), resolvedProduct.checkout_mode, rail) })));
+  const refusals = judged.flatMap(({ rail, problem }) => (problem ? [refuseRail(product, resolvedProduct.checkout_mode, rail.provider, problem)] : []));
+  const bookable = judged.filter(({ problem }) => problem === null).map(({ rail }) => rail);
+  // With none left, the buyer always gets the answer of the first provider in the routing, whichever one the breaker would have picked.
+  if (bookable.length === 0) return refusals.at(0) ?? noActiveRailResponse();
+  const bookableRoutes = routes.filter((route) => bookable.some((rail) => rail.provider === route.provider));
 
   let selectedRail: CheckoutRail | undefined;
   try {
     const providerName = await MatrixRouter.getNextProvider("payments", resolvedProduct.id, bookableRoutes);
-    selectedRail = rails.find((r) => r.provider === providerName);
+    selectedRail = bookable.find((r) => r.provider === providerName);
     if (!selectedRail?.checkout_url) {
       // The router named a rail that is not among the usable rails (or it has no checkout URL). Fail closed with a
       // retryable 503 and the registry Retry-After, and never send the buyer to another provider.
