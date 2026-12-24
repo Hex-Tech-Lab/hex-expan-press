@@ -20,29 +20,12 @@ export function withheldMessageFault(err: unknown, status: number): Error {
 
 const WITHHELD_CAUSE_DEPTH = 5;
 
-/** A real frame points at a code file or a node: module, with line and column: `at name (place)` or `at place`. Any other line could
- *  be message text. Frames without a file, such as (native), say nothing for triage and are dropped. */
-const PLACE = String.raw`(?:node:[\w/]+|(?:file://)?/[^\s:]+\.[cm]?[jt]sx?):\d+:\d+`;
-const FRAME = new RegExp(String.raw`^\s+at (?:[\w$#.<>[\] ]+ \(${PLACE}\)|(?:async )?${PLACE})$`);
-/** An email address inside a path. A package version (name@2.117.1) does not match. */
-const EMAIL = /@[\w-]+\.[A-Za-z]{2,}/;
-
-/** The frame lines only. The message is cut out first, because one of its own lines can look like a frame. It must stand exactly
- *  between the stack's header and a line break: a message changed after the stack was made leaves the old text in there. If the
- *  change cut the old text at a line break the two look alike, so each kept line must also be a real frame. */
-function stackFrames(stack: string, message: string): string[] {
-  const header = (message === "" ? /^[^\n:]*(?:: ?)?(?=\r?\n)/ : /^[^\n:]*: /).exec(stack)?.[0];
-  if (header === undefined || !stack.startsWith(message, header.length)) return [];
-  const rest = stack.slice(header.length + message.length);
-  return /^\r?\n/.test(rest) ? rest.split(/\r?\n/).filter((line) => FRAME.test(line) && !EMAIL.test(line)) : [];
-}
-
 /** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
 function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" && typeof err.message === "string" ? stackFrames(err.stack, err.message) : [];
+  const frames = err instanceof Error && typeof err.stack === "string" ? err.stack.split(/\r?\n/).filter((line) => /^\s+at /.test(line)) : [];
   copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
   return copy;
 }
