@@ -47,7 +47,7 @@ export type RecordedPart = RefundPart | null;
 
 const money = (sum: { amount: number; currency: string } | undefined): string => (sum ? `${sum.amount}${sum.currency.toUpperCase()}` : "none");
 
-/** The clearer record of one refund: the one naming the buyer's money, then any amount, then none. Of two alike, the smaller. */
+/** The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the smaller. */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   const rank = (part: RecordedPart): number => (part ? (part.original ? 2 : 1) : 0);
   if (rank(known) !== rank(next)) return rank(known) > rank(next) ? known : next;
@@ -57,7 +57,7 @@ function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
 
 /**
  * Records one settled refund. A repeated notice writes nothing; a later notice of the same refund with another amount is kept beside
- * the first, because Whop can name the buyer's currency only later. Throws on a database fault.
+ * the first, because a later notice can name the money the processor moved when the first did not. Throws on a database fault.
  */
 export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RecordedPart, signal: AbortSignal): Promise<void> {
   const { error } = await sb
