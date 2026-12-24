@@ -74,6 +74,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
     ["an empty type falling back to event_type", { type: "", event_type: "adjustment.created", data: { id: "adj_2", transaction_id: null } }, { sale_id: undefined, refund_id: "adj_2" }],
     ["a refund with array payment shape", { type: "refund.created", data: { id: "rf_arr", payment: [] } }, { sale_id: undefined, refund_id: "rf_arr" }],
     ["a refund event name we have not seen", { type: "refund.canceled", data: { id: "rf_c", payment: null } }, { sale_id: undefined, refund_id: "rf_c" }],
+    ["a refund event name with two suffixes", { type: "refund.created.v2", data: { id: "rf_v2" } }, { sale_id: undefined, refund_id: "rf_v2" }],
     ["a dispute being opened", { type: "dispute.opened", data: { id: "dp_1" } }, { sale_id: undefined, refund_id: "dp_1" }],
     ["a non-refund mentioning refundable", { type: "payment.non_refundable", data: { id: "pay_nr" } }, { sale_id: "pay_nr" }],
     ["a non-refund policy event", { type: "refund_policy.updated", data: { id: "pol_1" } }, { sale_id: "pol_1" }],

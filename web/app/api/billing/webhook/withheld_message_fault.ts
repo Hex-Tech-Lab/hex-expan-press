@@ -29,11 +29,17 @@ function withheldError(err: unknown, message: string): Error {
   return copy;
 }
 
-/** The frames of an error's stack. A message with several lines is part of the stack and can itself hold lines that start with "at",
- *  so the message is cut off first, and a line then counts only when it ends like a frame does: a position, or no source at all. */
+/** The frames of an error's stack. A message with several lines is part of the stack and can itself hold lines shaped like frames, so
+ *  the frames are taken only from after the message. When the stack does not open with the class name and the current message (it was
+ *  changed later), the two cannot be told apart, and no frames are kept. */
 function stackFrames(err: Error): string[] {
-  if (typeof err.stack !== "string") return [];
-  const start = err.stack.indexOf(err.message);
-  const rest = start === -1 ? err.stack : err.stack.slice(start + err.message.length);
-  return rest.split(/\r?\n/).filter((line) => /^\s+at /.test(line) && /(?::\d+:\d+|<anonymous>|native)\)?$/.test(line));
+  const { message, stack } = err;
+  if (typeof stack !== "string") return [];
+  const start = message === "" ? 0 : stack.indexOf(message);
+  if (start === -1) return [];
+  const end = message === "" ? stack.search(/\r?\n/) : start + message.length;
+  const label = stack.slice(0, message === "" ? end : start);
+  const rest = stack.slice(end);
+  if (!/^[^\r\n:]*(?:: )?$/.test(label) || !/^\r?\n/.test(rest)) return [];
+  return rest.split(/\r?\n/).filter((line) => /^\s+at /.test(line) && /(?::\d+:\d+|<anonymous>|native|index \d+)\)?$/.test(line));
 }

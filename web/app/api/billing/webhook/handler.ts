@@ -467,7 +467,7 @@ function auditContext(
     // A refund that names no payment gets no sale id, so its own id is never mistaken for one.
     const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);
     const eventName = id(parsed?.type) ?? id(parsed?.event_type) ?? "";
-    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.[a-z0-9_]+)?$/i.test(eventName);
+    const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute|return)(?:\.[a-z0-9_.]+)?$/i.test(eventName);
     return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };
