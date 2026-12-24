@@ -56,7 +56,7 @@ export type IsoTimestamp = string;
 
 /**
  * The buyer's email address, SHA-256 hashed (hex, lowercase).
- * We NEVER store raw buyer emails. Adapters receive the plain email from the
+ * The orders ledger never holds a raw buyer email; only sale_contacts does. Adapters receive the plain email from the
  * provider, hash it, and discard the plain version before returning.
  *
  * Why hash? GDPR erasure compliance. Hashed email is still useful for:
