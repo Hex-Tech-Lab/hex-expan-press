@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import * as Sentry from "@sentry/nextjs";
 import { createServerClient } from "@supabase/ssr";
 import { GLOBAL, buyerCountryGateOn } from "../payments/src/settings_registry";
 import { acceptsHtml, renderBrandedB2cHtml } from "./src/lib/branded-html";
-import { takeReportSlot } from "./src/lib/download-faults";
+import { reportAuthFault, reportUnlessVisitorRejection } from "./src/lib/auth-faults";
 import { PAY_HOST, PAY_TEST_HOST } from "./src/lib/pay-hosts";
 import { SESSION_COOKIE, safeSessionCookies } from "./src/lib/session-cookies";
 
@@ -225,6 +224,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     // Audit H4 (2026-12-19): every page request waits on the session check and any refresh, so both share one deadline from the
     // registry's buyer read bound. Past it the page renders (pages enforce their own redirects) and the stall is reported.
     const timeoutMs = GLOBAL.payments.buyer_db_read_timeout_ms;
+    const timedOut = { name: "AuthTimeout", code: `limit_${timeoutMs}_ms` };
     const deadline = new Promise<"timeout">((resolve) => {
       authTimer = setTimeout(() => resolve("timeout"), timeoutMs);
     });
@@ -245,7 +245,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
         const got = await bounded(supabase.auth.getSession());
         if (got === "timeout") {
           needsRefresh = false;
-          reportProxyAuthFault(`session check exceeded ${timeoutMs} ms`);
+          reportAuthFault("proxy_session_read", timedOut);
         }
         const session = got === "timeout" ? undefined : got.data?.session;
         if (session?.access_token) {
@@ -265,14 +265,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (needsRefresh) {
       const outcome = await bounded(supabase.auth.getUser());
       if (outcome === "timeout") {
-        reportProxyAuthFault(`auth refresh exceeded ${timeoutMs} ms`);
-      } else if (outcome.error && !isCookieRejection(outcome.error.status)) {
-        reportProxyAuthFault(`auth refresh failed: ${outcome.error.name}`);
+        reportAuthFault("proxy_refresh", timedOut);
+      } else if (outcome.error) {
+        reportUnlessVisitorRejection("proxy_refresh", outcome.error);
       }
     }
   } catch (err) {
     // auth-js returns service faults as errors. What it throws comes from a malformed session cookie, which any visitor can send.
-    if (!clientReady) reportProxyAuthFault(`auth client not created: ${err instanceof Error ? err.name : "unknown error"}`);
+    if (!clientReady) reportAuthFault("proxy_client", err);
     // Missing env or network/auth-service failure must not take pages down —
     // pages enforce their own fail-closed redirects; the response carries on.
     if (process.env.NODE_ENV !== "production") {
@@ -282,23 +282,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (authTimer !== undefined) clearTimeout(authTimer);
   return response;
-}
-
-// A 4xx is the auth server's answer about the visitor's cookie (none, expired, forged), except 401 (our key is refused) and 429
-// (we are rate limited), which are ours to fix. Network errors have status 0.
-const isCookieRejection = (status: number | undefined): boolean =>
-  status !== undefined && status >= 400 && status < 500 && status !== 401 && status !== 429;
-
-// Throttled: the proxy runs on every page request, so an auth outage must not send one event per visitor.
-function reportProxyAuthFault(message: string): void {
-  const slot = takeReportSlot("proxy_auth_refresh");
-  if (!slot.report) return;
-  console.warn(`[proxy] ${message}`);
-  Sentry.captureMessage(`proxy: ${message}`, {
-    level: "warning",
-    tags: { surface: "proxy", reason: "auth_refresh" },
-    extra: slot.suppressed ? { suppressed_since_last_report: slot.suppressed } : {},
-  });
 }
 
 export const config = {

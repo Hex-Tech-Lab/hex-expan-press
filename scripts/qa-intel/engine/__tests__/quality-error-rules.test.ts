@@ -185,13 +185,16 @@ describe('ErrorObservabilityRule', () => {
     expect(unlogged).toHaveLength(1);
   });
 
-  test('counts only the shared reportPaymentFault helper, not a call whose name merely ends with it (cubic, PR 170)', () => {
+  test('counts only the shared fault reporters, not a call whose name merely ends with one or a report that can stay silent', () => {
     const body = (call: string) => [
       'export async function sync(run: () => Promise<void>) {',
       `  try { await run(); } catch { ${call}(new Error("sync failed"), { area: "x" }); }`,
       '}',
     ];
     expect(unlogged(body('reportPaymentFault'))).toHaveLength(0);
+    expect(unlogged(body('reportAuthFault'))).toHaveLength(0);
+    expect(unlogged(body('reportUnlessVisitorRejection'))).toHaveLength(1);
+    expect(unlogged(body('faults.reportAuthFault'))).toHaveLength(1);
     expect(unlogged(body('notReportPaymentFault'))).toHaveLength(1);
     expect(unlogged(body('service.reportPaymentFault'))).toHaveLength(1);
   });

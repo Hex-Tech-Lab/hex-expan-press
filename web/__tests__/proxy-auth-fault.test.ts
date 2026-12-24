@@ -5,8 +5,8 @@ import { makeTestJwt } from "../src/lib/__tests__/jwt-fixtures";
 import { resetDownloadReportThrottle } from "../src/lib/download-faults";
 
 // PR 185 review: which auth outcomes the proxy reports. The real @supabase/ssr client runs; only its fetch is replaced.
-const captureMessage = vi.hoisted(() => vi.fn());
-vi.mock("@sentry/nextjs", () => ({ captureMessage }));
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 const { proxy } = await import("../proxy");
 
@@ -25,11 +25,12 @@ const visit = (cookie: string) =>
 
 describe("proxy auth fault reports", () => {
   beforeEach(() => {
-    captureMessage.mockReset();
+    captureException.mockReset();
     resetDownloadReportThrottle();
     vi.stubEnv("SUPABASE_URL", "https://auth.test");
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "test-key");
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -46,24 +47,27 @@ describe("proxy auth fault reports", () => {
   ])("does not report %s, and a later outage still is", async (_name, cookie, answer) => {
     vi.stubGlobal("fetch", vi.fn(answer));
     expect((await visit(cookie())).status).toBe(200);
-    expect(captureMessage).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
 
     vi.stubGlobal("fetch", vi.fn(unavailable));
     expect((await visit(forgedCookie(3600))).status).toBe(200);
-    expect(captureMessage).toHaveBeenCalledTimes(1);
-    expect(captureMessage.mock.calls[0][0]).toBe("proxy: auth refresh failed: AuthRetryableFetchError");
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0]).toEqual([
+      expect.objectContaining({ message: "auth proxy_refresh failed: AuthRetryableFetchError, status 503" }),
+      { level: "error", tags: { surface: "auth", step: "proxy_refresh" }, extra: {} },
+    ]);
   });
 
   it("reports an outage once per window, then again with the count it skipped", async () => {
     vi.stubGlobal("fetch", vi.fn(unavailable));
     vi.useFakeTimers({ toFake: ["Date", "performance"] });
     for (let i = 0; i < 4; i++) await visit(forgedCookie(3600));
-    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(60_000);
     await visit(forgedCookie(3600));
-    expect(captureMessage).toHaveBeenCalledTimes(2);
-    expect(captureMessage.mock.calls[1][1]).toMatchObject({ extra: { suppressed_since_last_report: 3 } });
+    expect(captureException).toHaveBeenCalledTimes(2);
+    expect(captureException.mock.calls[1][1]).toMatchObject({ extra: { suppressed_since_last_report: 3 } });
   });
 
   it("reports an auth server that does not answer within the deadline", async () => {
@@ -72,8 +76,8 @@ describe("proxy auth fault reports", () => {
     const pending = visit(forgedCookie(3600));
     await vi.advanceTimersByTimeAsync(GLOBAL.payments.buyer_db_read_timeout_ms + 1);
     expect((await pending).status).toBe(200);
-    expect(captureMessage.mock.calls.map(([message]) => message)).toEqual([
-      `proxy: auth refresh exceeded ${GLOBAL.payments.buyer_db_read_timeout_ms} ms`,
+    expect(captureException.mock.calls.map(([error]) => (error as Error).message)).toEqual([
+      `auth proxy_refresh failed: AuthTimeout, limit_${GLOBAL.payments.buyer_db_read_timeout_ms}_ms`,
     ]);
   });
 
@@ -83,12 +87,12 @@ describe("proxy auth fault reports", () => {
   ])("reports it when %s", async (_name, status) => {
     vi.stubGlobal("fetch", vi.fn(reply(status, { message: "no" })));
     expect((await visit(forgedCookie(3600))).status).toBe(200);
-    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 
   it("reports missing auth settings", async () => {
     vi.stubEnv("SUPABASE_URL", "");
     expect((await visit(forgedCookie(3600))).status).toBe(200);
-    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 });
