@@ -211,8 +211,8 @@ function makePgliteSupabaseClient(pg: PGlite) {
               return { data: null, error: null };
             }
 
-            // Support embedded creators(handle) and product_rails!inner(...) used by resolveProductByAlias.
-            if (cleanTable === "products" && selectCols.includes("creators(handle)")) {
+            // Support embedded creators(handle, is_house) and product_rails!inner(...) used by resolveProductByAlias.
+            if (cleanTable === "products" && selectCols.includes("creators(handle, is_house)")) {
               const hasRailInner = selectCols.includes("product_rails!inner(");
               const normalizedFilters = filters.map((f): FilterOp => {
                 if (f.op === "eq" && f.col.includes(".")) return f;
@@ -225,7 +225,7 @@ function makePgliteSupabaseClient(pg: PGlite) {
                 : "";
               const fromAlias = hasRailInner ? "products" : "products";
               const res = await pg.query(
-                `select products.store_product_id, products.currency, products.provider, products.checkout_mode, creators.handle as _creator_handle
+                `select products.store_product_id, products.currency, products.provider, products.checkout_mode, creators.handle as _creator_handle, creators.is_house as _creator_is_house
                  from public.products ${fromAlias}
                  left join public.creators on creators.id = products.creator_id
                  ${railJoin}
@@ -233,10 +233,10 @@ function makePgliteSupabaseClient(pg: PGlite) {
                 where.params,
               );
               const rows = (res.rows as Array<Record<string, unknown>>).map((r) => {
-                const { _creator_handle, ...rest } = serializeRow(r);
+                const { _creator_handle, _creator_is_house, ...rest } = serializeRow(r);
                 return {
                   ...rest,
-                  creators: typeof _creator_handle === "string" ? { handle: _creator_handle } : null,
+                  creators: typeof _creator_handle === "string" ? { handle: _creator_handle, is_house: _creator_is_house } : null,
                 };
               });
               return { data: wantMaybeSingle ? (rows[0] ?? null) : rows, error: null };
@@ -363,7 +363,8 @@ const BASE_MIGRATIONS = `
   create table public.creators (
     id uuid primary key,
     handle text not null unique,
-    display_name text not null
+    display_name text not null,
+    is_house boolean not null default false
   );
   create table public.products (
     id uuid primary key,

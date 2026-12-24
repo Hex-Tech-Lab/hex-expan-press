@@ -17,6 +17,8 @@
 
 import { normalizeSha256, strictActiveConsentKinds, strictChainHead, type ConsentChainRow } from "../../web/src/lib/consent-chain.ts";
 import { GLOBAL, saleContactsCaptureOn } from "./settings_registry.ts";
+import { splitMatchesOwner } from "./terms.ts";
+import { isHouse } from "../../web/src/lib/house.ts";
 
 export type ConsentKind = "C1_data_accuracy" | "C2_release_approval" | "C3_revenue_split";
 const CONSENT_KINDS: ConsentKind[] = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
@@ -141,11 +143,7 @@ export const assertLaunchConsents = async (
     if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
       blocked("creator terms invalid");
     }
-    if (isHouse) {
-      if (pct !== 0) blocked("creator terms do not match the owner type");
-    } else if (pct <= 0) {
-      blocked("creator terms do not match the owner type");
-    }
+    if (!splitMatchesOwner(pct, isHouse)) blocked("creator terms do not match the owner type");
     const rawEffectiveFrom = currentTerms.effective_from;
     const effectiveFromMs =
       typeof rawEffectiveFrom === "string" && rawEffectiveFrom.trim() !== ""
@@ -165,7 +163,7 @@ export const assertLaunchConsents = async (
     `${base}/rest/v1/creators?id=eq.${encodeURIComponent(ownerId!)}&select=is_house`,
     "creator",
   );
-  if (creatorRows?.[0]?.is_house === true) {
+  if (isHouse(creatorRows?.[0]?.is_house)) {
     const pinRows = await getJson<Array<{ sha256?: string | null }>>(
       `${base}/rest/v1/house_release_pins?product_id=eq.${encodeURIComponent(dbProductId)}&select=sha256`,
       "house pin",

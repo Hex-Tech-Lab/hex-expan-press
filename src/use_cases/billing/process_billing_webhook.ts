@@ -12,7 +12,7 @@ import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, app
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
-import { effectiveCreatorSplitPctAsync } from "../../../payments/src/terms.ts";
+import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
@@ -882,6 +882,16 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         const amountUsd = saleEvent.totalCents / 100; // Ledger still stores USD float — convert from canonical cents
         const split = computeSplit(amountUsd, creatorPct);
 
+        // Checkout refuses this before payment. A sale that still arrives (a provider link paid directly) is money already taken, so
+        // it is booked as the terms say and a person is told (ADR 0100, private register).
+        // Told before the write: after it, a crash would send the retry down the recorded-sale path and lose the report.
+        if (liveSplitContradictsOwner(saleEvent.providerMode, creatorPct, cfg.isHouse)) {
+          reportPaymentFault(new Error(`live sale ${saleEvent.saleId} is being booked on a creator_terms row that does not match its owner type`), {
+            area: "billing.booking",
+            level: "error",
+            tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
+          });
+        }
         // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,
