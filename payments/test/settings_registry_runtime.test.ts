@@ -365,9 +365,10 @@ describe("settings registry: sale_contacts_capture_enabled (payments.sale_contac
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: true }).sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: false }).sale_contacts_capture_enabled).toBe(false);
     for (const unreadable of ["false", "true", "", 0, 1, null, {}]) {
+      errSpy.mockClear();
       expect(loadPaymentsSection({ sale_contacts_capture_enabled: unreadable as unknown as boolean }).sale_contacts_capture_enabled).toBe(false);
+      expect(errSpy).toHaveBeenCalled();
     }
-    expect(errSpy).toHaveBeenCalled();
   });
 
   it("saleContactsCaptureOn reads the switch only", () => {

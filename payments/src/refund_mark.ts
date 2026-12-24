@@ -67,24 +67,33 @@ function compareNotices(left: RefundPart, right: RefundPart): number {
 }
 
 /**
- * The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the first
- * in compareNotices, marked as disputed when they name different money or were settled in different currencies, so that it can prove
+ * One record of two notices that both name what the processor moved, or both do not. An amount beats none. Otherwise the first in
+ * compareNotices, marked as disputed when they name different money or were settled in different currencies, so that it can prove
  * a full refund but never a partial one. When they name different currencies, there is no smaller one, and the refund proves
- * nothing. The same money settled at another rate is not a dispute. A notice that names only settled money agrees with a clearer one
- * when its currency is one of the two the clearer one names; any other currency contradicts it, and the refund proves nothing.
- * Notices naming what the processor moved must be passed first (readRefundParts), so the row order cannot change the answer.
+ * nothing. The same money settled at another rate is not a dispute. Called for notices of the same kind (combine).
  */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   if (!known || !next) return known ?? next;
-  if (known.original && !next.original) {
-    const agrees = [currencyKey(known), currencyKey(known.original)].includes(currencyKey(next));
-    return agrees ? known : { ...known, disputed: true, incomparable: true };
-  }
   const first = compareNotices(next, known) < 0 ? next : known;
   const differ = money(named(known)) !== money(named(next)) || currencyKey(known) !== currencyKey(next) || known.disputed || next.disputed;
   const incomparable = currencyKey(named(known)) !== currencyKey(named(next)) || known.incomparable || next.incomparable;
   if (incomparable) return { ...first, disputed: true, incomparable: true };
   return differ ? { ...first, disputed: true } : first;
+}
+
+/**
+ * One record of all notices of a refund, whatever their order. Those naming what the processor moved are the clearest, and decide.
+ * A notice that names only settled money agrees with them when any of them names its currency; a currency none of them names is a
+ * contradiction, and the refund proves nothing.
+ */
+function combine(notices: RecordedPart[]): RecordedPart {
+  const clearest = notices.filter((notice) => notice?.original);
+  const others = notices.filter((notice) => !notice?.original);
+  if (clearest.length === 0) return others.reduce(clearer);
+  const record = clearest.reduce(clearer);
+  const currencies = new Set(clearest.flatMap((notice) => (notice ? [currencyKey(notice), currencyKey(named(notice))] : [])));
+  const contradicted = others.some((notice) => notice && !currencies.has(currencyKey(notice)));
+  return record && contradicted ? { ...record, disputed: true, incomparable: true } : record;
 }
 
 /**
@@ -112,12 +121,10 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
     .eq("details->>sale_id", saleId)
     .abortSignal(signal);
   if (error) throw new Error(`refund part: lookup failed: ${error.message}`);
-  const byRefund = new Map<string, RecordedPart>();
-  const notices = (data ?? []).map((row) => row.details as { refund_id: string; refunded: RecordedPart });
-  const namesOriginal = ({ refunded }: { refunded: RecordedPart }): boolean => refunded?.original !== undefined;
-  for (const { refund_id: id, refunded } of [...notices.filter(namesOriginal), ...notices.filter((n) => !namesOriginal(n))]) {
-    const known = byRefund.get(id);
-    byRefund.set(id, known === undefined ? refunded : clearer(known, refunded));
+  const byRefund = new Map<string, RecordedPart[]>();
+  for (const row of data ?? []) {
+    const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };
+    byRefund.set(id, [...(byRefund.get(id) ?? []), refunded]);
   }
-  return [...byRefund.values()];
+  return [...byRefund.values()].map(combine);
 }

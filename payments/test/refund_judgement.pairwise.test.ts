@@ -71,6 +71,7 @@ describe("a notice that names only settled money, beside one that names what the
     ["the moved currency agrees", [moved, { amount: 9.5, currency: "eur" }], true],
     ["a third currency proves nothing", [moved, pounds], null],
     ["a third currency proves nothing beside an agreeing notice", [moved, { amount: 10.26, currency: "usd" }, pounds], null],
+    ["the settled currency agrees with either of two clear notices", [moved, { amount: 9.5, currency: "eur", original: { amount: 9.5, currency: "eur" } }, { amount: 10.26, currency: "usd" }], true],
     ["a notice with no amount changes nothing", [moved, null], true],
   ])("%s, in every row order", async (_name, notices, answer) => {
     for (const order of everyOrder(notices)) expect(await judge(order)).toBe(answer);

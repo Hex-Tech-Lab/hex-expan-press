@@ -16,7 +16,8 @@ Adapter interface (src/provider.ts):
   email_hash = sha256(lowercased+trimmed email); the ledger never holds the raw email.
   The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 365 days after the last purchase,
   or after a later refund, refund reversal or dispute of that sale. A webhook of that sale that needs a person (refused, sent to manual
-  review, or for a switched-off provider) counts the same way. The exact rule is `purge_expired_sale_contacts` in
+  review, or for a switched-off provider) counts the same way when its record names the sale; a switched-off Creem delivery does not yet
+  (Creem is not in use, ADR 0099). The exact rule is `purge_expired_sale_contacts` in
   `supabase/migrations/20261223210000_sale_contacts.sql`.
 
 Per-product settings (config.example.json -> copy to config.json): product_id, title, price_usd,
