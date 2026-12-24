@@ -63,6 +63,8 @@ beforeEach(() => {
   vi.mocked(fetchCheckoutProduct).mockReset();
   vi.mocked(reportPaymentFault).mockClear();
   vi.stubEnv("PAYMENTS_SANDBOX_CHECKOUT_ENABLED", "true");
+  // Live booking (S3) on, so the live-product cases test the origin and credential gates, not the switch (pinned in page.test.ts).
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
   vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", SANDBOX_REF);
   vi.stubEnv("SUPABASE_URL", `https://${SANDBOX_REF}.supabase.co`);
   vi.stubEnv("VERCEL_ENV", "preview");

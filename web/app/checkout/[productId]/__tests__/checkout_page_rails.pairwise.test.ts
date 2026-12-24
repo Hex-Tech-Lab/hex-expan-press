@@ -138,6 +138,8 @@ describe("checkout page: active rail count, provider and overlay (PICT pairwise)
   beforeEach(() => {
     errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Live booking (S3) on: these rows test rail count and overlay, not the switch (pinned in page.test.ts).
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
   });
 
   afterEach(() => {
