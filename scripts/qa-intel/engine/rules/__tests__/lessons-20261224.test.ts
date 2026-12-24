@@ -60,6 +60,9 @@ describe("WriteFailureHiddenBeforeRethrowRule (PR #219)", () => {
   it.each([["(e) => { return undefined; }"], ["log"], ["report.fault"]])("flags the handler %s, which settles the promise", (handler) => {
     expect(run(rule, handled(handler))).toHaveLength(1);
   });
+  it.each(["", "undefined", "null"])("does not flag .catch(%s), which handles nothing", (handler) => {
+    expect(run(rule, handled(handler))).toHaveLength(0);
+  });
   it("reads a handler named in the same file", () => {
     expect(run(rule, handled("log", "function log(e: unknown) { console.error(e); }"))).toHaveLength(1);
     expect(run(rule, handled("retry", "function retry(e: unknown): never { throw new RetryableError(e); }"))).toHaveLength(0);

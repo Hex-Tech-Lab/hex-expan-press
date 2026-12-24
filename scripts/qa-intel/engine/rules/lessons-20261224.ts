@@ -129,7 +129,10 @@ export const WriteFailureHiddenBeforeRethrowRule: Rule = {
       if (!Node.isCallExpression(node) || !Node.isAwaitExpression(node.getParent())) return false;
       const target = node.getExpression();
       if (!Node.isPropertyAccessExpression(target) || target.getName() !== "catch" || !WRITE.test(target.getExpression().getText())) return false;
-      const body = handlerBody(node.getArguments()[0]);
+      const handler = node.getArguments()[0];
+      // Without a handler the failure passes through unchanged.
+      if (handler === undefined || /^(undefined|null)$/.test(handler.getText())) return false;
+      const body = handlerBody(handler);
       return body === undefined || !passesOn(body, false);
     };
     const hiddenByTry = (node: Node): boolean => {
