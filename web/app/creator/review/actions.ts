@@ -1,7 +1,9 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
+import { toError } from "../../../src/lib/error-reporting";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 
 export interface SubmitAnswerResult {
@@ -35,6 +37,7 @@ export async function submitReviewAnswerAction(
     .maybeSingle();
   if (itemError) {
     console.error("[review] review_items anchor read failed:", itemError.message);
+    Sentry.captureException(toError(itemError), { tags: { surface: "review", query: "review_items" } });
     return { ok: false, error: "Could not save your answer — please try again." };
   }
   if (!item || anchorPageOf(item.anchor) === null) {
@@ -48,6 +51,7 @@ export async function submitReviewAnswerAction(
   });
   if (error) {
     console.error("[review] submit_review_answer failed:", error.message);
+    Sentry.captureException(toError(error), { tags: { surface: "review", query: "submit_review_answer" } });
     return { ok: false, error: "Could not save your answer — please try again." };
   }
   // The dashboard Step 1 status derives from review_answers — refresh it.

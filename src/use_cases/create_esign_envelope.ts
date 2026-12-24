@@ -1,6 +1,8 @@
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
 import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
+import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
 import { consentTextVersion } from "../../payments/src/settings_registry.ts";
 
 interface CreateEsignEnvelopeRequest {
@@ -15,59 +17,62 @@ interface CreateEsignEnvelopeResponse {
 }
 
 /**
- * Resolve the signer's real legal name. Priority:
- * 1. The typed name from the signed C1 Data Accuracy consent (validated first+last there).
- * 2. Auth user metadata name.
- * 3. Email (last resort — ugly, but never blocks the flow).
+ * The name the creator typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
+ * sign-in profile name is never put on the agreement (ADR 0108 D3). A failed read is repeated up to `attempts` times.
  */
-function resolveCreatorName(typedName: string | null | undefined, metaName: string | null | undefined, email: string): string {
-  const clean = (s?: string | null) => (s || "").trim();
-  const candidate = clean(typedName) || clean(metaName);
-  if (candidate && candidate.split(/\s+/).length >= 2) return candidate;
-  return email;
+async function readSignerName(productId: string, attempts: number): Promise<string> {
+  const supabase = await getSupabaseAdmin();
+  if (!supabase) throw new Error("service-role Supabase client unconfigured");
+
+  let failure: unknown = new Error(`signerNameReadAttempts must be a positive integer, got ${attempts}`);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const { data, error } = await supabase
+        .from("consents")
+        .select("typed_name")
+        .eq("product_id", productId)
+        .eq("kind", "C1_data_accuracy")
+        .eq("decision", "given")
+        .order("signed_at", { ascending: false })
+        .limit(1);
+      if (error) throw new Error(error.message, { cause: error });
+      const name = String(data?.[0]?.typed_name ?? "").trim();
+      if (name.split(/\s+/).length < 2) throw new SignerNameUnavailableError("the signed C1 consent holds no first and last name");
+      return name;
+    } catch (err) {
+      if (err instanceof SignerNameUnavailableError) throw err;
+      failure = err;
+      // One Sentry report follows only when every attempt failed; a read that recovers still leaves this line.
+      console.warn(`[esign] reading the signer's name failed, attempt ${attempt} of ${attempts}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  throw new SignerNameUnavailableError(`the signed C1 consent could not be read in ${attempts} attempts`, { cause: failure });
+}
+
+/** Everything needed before the provider is called. A fault here is reported here: the e-sign router reports only its own. */
+async function prepare(productId: string, settingsRegistry: SettingsRegistryPort) {
+  try {
+    const { esign } = await settingsRegistry.getPortalSettings();
+    return { esign, creatorName: await readSignerName(productId, esign.signerNameReadAttempts) };
+  } catch (err) {
+    reportPaymentFault(err, { area: "esign.prepare", level: "error" });
+    throw err;
+  }
 }
 
 export async function createEsignEnvelopeUseCase(
   req: CreateEsignEnvelopeRequest,
   settingsRegistry: SettingsRegistryPort
 ): Promise<CreateEsignEnvelopeResponse> {
-  // 1. Load configuration from settings registry (no hardcoded templates)
-  const settings = await settingsRegistry.getPortalSettings();
+  // 1. Settings (no hardcoded templates) and the creator's legal name
+  const { esign, creatorName } = await prepare(req.productId, settingsRegistry);
 
-  // 2. Resolve the creator's legal name (server-side, service role)
-  const supabase = await getSupabaseAdmin();
-  // Null means SUPABASE_URL/SUPABASE_SECRET_KEY are unset; fail closed so we never send a
-  // legal revenue-split envelope with the creator's raw email as the legal name.
-  if (!supabase) throw new Error("service-role Supabase client unconfigured");
+  // 2. Instantiate the correct provider via cascade/factory
+  const esignProvider = createEsignAdapter(esign);
 
-  let typedName: string | null = null;
-  let metaName: string | null = null;
-  try {
-    const { data: consents, error: consentErr } = await supabase
-      .from("consents")
-      .select("typed_name")
-      .eq("product_id", req.productId)
-      .eq("kind", "C1_data_accuracy")
-      .eq("decision", "given")
-      .order("signed_at", { ascending: false })
-      .limit(1);
-    if (consentErr) console.warn("[esign] C1 typed-name lookup failed; falling back:", consentErr.message);
-    typedName = consents?.[0]?.typed_name ?? null;
-    const { data: userData, error: userErr } = await supabase.auth.admin.getUserById(req.userId);
-    if (userErr) console.warn("[esign] user metadata lookup failed; falling back:", userErr.message);
-    metaName = (userData?.user?.user_metadata as Record<string, string> | undefined)?.name ?? null;
-  } catch (err) {
-    // name resolution is best-effort; the adapter falls back to the email
-    console.warn("[esign] creator name lookup failed; falling back to email:", err instanceof Error ? err.message : err);
-  }
-  const creatorName = resolveCreatorName(typedName, metaName, req.userEmail);
-
-  // 3. Instantiate the correct provider via cascade/factory
-  const esignProvider = createEsignAdapter(settings.esign);
-
-  // 4. Build the provider-agnostic domain command
+  // 3. Build the provider-agnostic domain command
   const command = {
-    agreementPath: settings.esign.revenueSplitDocumentPath,
+    agreementPath: esign.revenueSplitDocumentPath,
     signers: [{ email: req.userEmail, name: creatorName }],
     // textVersion is snapshotted now: the webhook records the version the creator was shown,
     // even if the registry version changes during the signing window.
@@ -76,7 +81,7 @@ export async function createEsignEnvelopeUseCase(
     webhookUrl: `${req.hostUrl}/api/esign/webhook` // Completely abstracts the vendor
   };
 
-  // 5. Execute through the port interface
+  // 4. Execute through the port interface
   const result = await esignProvider.createEnvelope(command);
 
   return {

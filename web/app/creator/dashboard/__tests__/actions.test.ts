@@ -91,6 +91,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { SignerNameUnavailableError } from "../../../../../src/domain/esign/signer_name_unavailable";
 import { startPublisherAgreementAction } from "../actions";
 import { getVerifiedPortalSession } from "../../../../src/lib/supabase-server";
 
@@ -365,5 +366,14 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     createEnvelopeMock.mockRejectedValueOnce(new Error("Connection timeout"));
 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+  });
+
+  it("redirects to ?error=preparing when the legal name cannot be read, and does not report it a second time", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    sentryCaptureMock.mockClear();
+    createEnvelopeMock.mockRejectedValueOnce(new SignerNameUnavailableError("the signed C1 consent could not be read in 3 attempts"));
+
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=preparing");
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 });
