@@ -8,10 +8,14 @@ import { isHouseProduct, type ProductRow } from "../checkout-helpers";
 
 const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
+  house: false,
 }));
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
+  getSupabaseAdmin: vi.fn(async () => {
+    const { ownerTermsWorld, withTermsRow } = await import("./support/terms_row");
+    return withTermsRow(adminModule.mockAdminClient, ownerTermsWorld(adminModule.house));
+  }),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -70,6 +74,7 @@ function givenCreatorConsents(): NonNullable<Scenario["consents"]> {
 }
 
 function buildClient(s: Scenario) {
+  adminModule.house = s.isHouse;
   return {
     from: (table: string) => {
       touched.push(table);

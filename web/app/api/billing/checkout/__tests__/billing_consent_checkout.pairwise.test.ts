@@ -31,6 +31,7 @@ import {
 
 const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
+  house: false,
 }));
 
 const registryOverride = vi.hoisted(() => ({
@@ -93,7 +94,10 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
 });
 
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
-  getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
+  getSupabaseAdmin: vi.fn(async () => {
+    const { ownerTermsWorld, withTermsRow } = await import("./support/terms_row");
+    return withTermsRow(adminModule.mockAdminClient, ownerTermsWorld(adminModule.house));
+  }),
 }));
 
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
@@ -186,6 +190,7 @@ function buildConsentRows(row: PairwiseRow): PortalConsentRow[] {
 }
 
 function buildAdminMock(row: PairwiseRow) {
+  adminModule.house = row.creator_kind === "house";
   const consents = buildConsentRows(row);
   const rails =
     row.product_state === "no_rails"
