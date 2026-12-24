@@ -9,6 +9,7 @@ import { GET } from "../route";
 import { MatrixRouter } from "../../../../../../src/infrastructure/matrix_router/matrix_router";
 import { fetchCheckoutProduct } from "../../../../../src/components/storefront/storefront";
 import { checkoutRailView } from "../../../../../src/lib/checkout-rails";
+import { routedRails } from "../../../../../../payments/src/checkout_routes";
 import { railProblem } from "../bookable-rail";
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
@@ -159,28 +160,31 @@ describe("checkout page and route agree on rails (PICT rails axis: zero, one, tw
 });
 
 // Audit F213-01: the page dropped a provider without credentials, but the route still offered it to the router, which picked it and
-// refused every buyer. Every combination of which provider comes first and which providers have credentials.
+// refused every buyer. Every combination of which provider comes first, whether the routing has a fallback, and which providers have
+// credentials. Without a fallback the other provider is never charged, so the page must not offer or count it.
 describe("checkout page and route agree when a provider has no credentials for this sale", () => {
   const providers = ["whop", "creem"];
-  const cases = providers.flatMap((primary) => [["whop", "creem"], ["whop"], ["creem"], []].map((credentials) => ({ primary, credentials })));
+  const cases = providers.flatMap((primary) => [["whop", "creem"], ["whop"], ["creem"], []].flatMap((credentials) =>
+      [true, false].map((withFallback) => ({ primary, withFallback, credentials }))));
 
-  it.each(cases)("$primary first, credentials for $credentials", async ({ primary, credentials }) => {
+  it.each(cases)("$primary first, fallback $withFallback, credentials for $credentials", async ({ primary, withFallback, credentials }) => {
     const fallback = providers.find((name) => name !== primary)!;
-    Object.assign(world, { single: { primary, fallback }, credentials });
+    Object.assign(world, { single: { primary, fallback: withFallback ? fallback : null }, credentials });
+    const canCharge = [primary, ...(withFallback ? [fallback] : [])].filter((name) => credentials.includes(name));
     // The real router's rule while nothing is marked down: the highest weight wins, and the fallback has weight 0.
     vi.mocked(MatrixRouter.getNextProvider).mockImplementation(async (_namespace, _id, routes) => [...routes].sort((a, b) => b.weight - a.weight)[0]!.provider);
     adminModule.mockAdminClient = clientFor("two");
 
     const res = await GET(new NextRequest(`http://localhost:3000/api/billing/checkout?product=${PID}`));
     const found = await fetchCheckoutProduct(PID);
-    const page = checkoutRailView(found!.product, found!.usableRails.filter((rail) => railProblem("localhost", "live", rail) === null));
+    const page = checkoutRailView(found!.product, routedRails(found!.usableRails).filter((rail) => railProblem("localhost", "live", rail) === null));
 
-    expect(page.purchasable).toBe(credentials.length > 0);
-    expect(res.status).toBe(credentials.length > 0 ? 302 : 503);
-    if (credentials.length === 0) return;
-    const charged = credentials.includes(primary) ? primary : fallback;
+    expect(page.purchasable).toBe(canCharge.length > 0);
+    expect(res.status).toBe(canCharge.length > 0 ? 302 : 503);
+    const [charged] = canCharge;
+    if (charged === undefined) return;
     expect(res.headers.get("location")).toContain(charged === "whop" ? PADDLE_URL : CREEM_URL);
     // The page names a provider only when one is left, and then it is the one that is charged.
-    expect(page.merchantOfRecordProvider).toBe(credentials.length === 1 ? charged : null);
+    expect(page.merchantOfRecordProvider).toBe(canCharge.length === 1 ? charged : null);
   });
 });
