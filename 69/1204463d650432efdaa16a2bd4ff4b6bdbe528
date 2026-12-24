@@ -1,0 +1,33 @@
+docs/adr/0103-refunds-of-one-sale-add-up.md
+  s_39358bebae2990::t_bcae0b76231097 18-20,23
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_8c49d0bc60dea0 1143
+docs/testing/pairwise/refund_judgement.model.txt
+  s_39358bebae2990::t_53b2f7a0b8777c 14-15,19-20
+docs/testing/pairwise/refund_judgement.rows.tsv
+  s_39358bebae2990::t_50f5eb947ada9d 1-46
+payments/src/link_revocation.ts
+  s_39358bebae2990::t_3f48c12f11f4ab 85,88-95,97-101
+payments/src/refund_mark.ts
+  s_39358bebae2990::t_289a5526788294 46,50-60,62-64,67-72
+payments/test/link_revocation.test.ts
+  s_39358bebae2990::t_31043570ac88be 207-208,246-257
+payments/test/refund_judgement.pairwise.test.ts
+  s_39358bebae2990::t_2f9c166ac41a3d 8,19-20,22-23,25,30-34,48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "691204463d650432efdaa16a2bd4ff4b6bdbe528",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
