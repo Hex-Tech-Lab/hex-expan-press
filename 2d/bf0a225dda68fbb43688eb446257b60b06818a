@@ -1,0 +1,23 @@
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_39358bebae2990::t_4eb34c641dc315 6,235-237,240,247-248,251-252,631-640,644-646
+web/app/api/billing/checkout/__tests__/split_gate.test.ts
+  s_39358bebae2990::t_045b260ae4ae3a 201-202
+web/app/api/billing/checkout/split-gate.ts
+  s_39358bebae2990::t_760dcb63c81907 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2dbf0a225dda68fbb43688eb446257b60b06818a",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
