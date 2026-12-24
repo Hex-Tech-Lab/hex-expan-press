@@ -147,13 +147,15 @@ export function railCredentialProblem(checkoutMode: string | null | undefined, p
   if (!secretEnv || secretMode === undefined || secretMode !== checkoutMode) return `webhook secret mode is ${secretMode ?? "unnamed"}`;
   if (!process.env[secretEnv]?.trim()) return `${secretEnv} is not set`;
   // provider_mode picks the provider's API address, and the API key's name must say the same mode: sandbox and live never mix.
-  if (setting.provider_mode !== undefined && setting.provider_mode !== checkoutMode) return `provider_mode is ${setting.provider_mode}`;
-  // Paddle has no provider_mode in the registry: its webhook takes the mode from PADDLE_ENVIRONMENT.
+  // Paddle alone has no provider_mode in the registry: its webhook takes the mode from PADDLE_ENVIRONMENT.
+  const noModeExpected = provider === "paddle" && setting.provider_mode === undefined;
+  if (!noModeExpected && setting.provider_mode !== checkoutMode) return `provider_mode is ${setting.provider_mode ?? "unset"}`;
   if (provider === "paddle" && paddleServerEnvironment() !== (checkoutMode === "live" ? "production" : "sandbox")) {
     return `PADDLE_ENVIRONMENT is ${paddleServerEnvironment() ?? "missing or unknown"}`;
   }
   const keyEnv = setting.api_key_env;
   if (keyEnv !== undefined && credentialMode(keyEnv) !== checkoutMode) return `API key mode is ${credentialMode(keyEnv) ?? "unnamed"}`;
+  if (keyEnv !== undefined && !process.env[keyEnv]?.trim()) return `${keyEnv} is not set`;
   return null;
 }
 

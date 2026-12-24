@@ -113,8 +113,9 @@ export default async function CheckoutPage({
   // The route also refuses a rail whose secret or key cannot book this product's sale, so the page offers no form for it.
   if (live || sandboxBookable) {
     const bookable = railsForView.filter((r) => railCredentialProblem(p.checkout_mode, r.provider) === null);
-    if (railsForView.length > 0 && bookable.length === 0) {
-      reportPaymentFault(new Error(`checkout page: no rail of product '${productId}' has credentials for ${p.checkout_mode} sales`), {
+    if (bookable.length < railsForView.length) {
+      const dropped = railsForView.filter((r) => !bookable.includes(r)).map((r) => r.provider).join(", ");
+      reportPaymentFault(new Error(`checkout page: product '${productId}' has rails without credentials for ${p.checkout_mode} sales (${dropped})`), {
         area: "billing.checkout",
         level: "error",
         tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" },

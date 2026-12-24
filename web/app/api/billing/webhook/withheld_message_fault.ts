@@ -20,11 +20,12 @@ export function withheldMessageFault(err: unknown, status: number): Error {
 
 const WITHHELD_CAUSE_DEPTH = 5;
 
-/** The frame lines only. The message is cut out first, because one of its own lines can start with "at". What is left must also end
- *  like a frame (a position, "native" or "<anonymous>"), in case the message was changed after the stack was made. */
+/** The frame lines only. The message is cut out first, because one of its own lines can look like a frame. It must stand exactly
+ *  where the stack's header puts it: a message changed after the stack was made leaves the old text in there, so no line is kept. */
 function stackFrames(stack: string, message: string): string[] {
-  const start = message === "" ? -1 : stack.indexOf(message);
-  const rest = start === -1 ? stack : stack.slice(start + message.length);
+  const header = (message === "" ? /^[^\n:]*(?:: ?)?(?=\n)/ : /^[^\n:]*: /).exec(stack)?.[0];
+  if (header === undefined || !stack.startsWith(message, header.length)) return [];
+  const rest = stack.slice(header.length + message.length);
   return rest.split(/\r?\n/).filter((line) => /^\s+at .*(?::\d+:\d+|native|<anonymous>)\)?$/.test(line));
 }
 
