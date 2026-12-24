@@ -20,10 +20,11 @@ export function withheldMessageFault(err: unknown, status: number): Error {
 
 const WITHHELD_CAUSE_DEPTH = 5;
 
-/** A real frame: a code name, then a file path or node: module with line and column. A name holds code characters only. Frames
- *  without a file, such as (native), say nothing for triage and are dropped. */
-const FRAME = /^\s+at (?:[\w$#.<>[\] ]+ \()?(?:async )?(?:file:\/\/|node:|\/)[^\s:]+:\d+:\d+\)?$/;
-/** An email address, which could stand in a path. A package version (name@2.117.1) does not match. */
+/** A real frame points at a code file or a node: module, with line and column: `at name (place)` or `at place`. Any other line could
+ *  be message text. Frames without a file, such as (native), say nothing for triage and are dropped. */
+const PLACE = String.raw`(?:node:[\w/]+|(?:file://)?/[^\s:]+\.[cm]?[jt]sx?):\d+:\d+`;
+const FRAME = new RegExp(String.raw`^\s+at (?:[\w$#.<>[\] ]+ \(${PLACE}\)|(?:async )?${PLACE})$`);
+/** An email address inside a path. A package version (name@2.117.1) does not match. */
 const EMAIL = /@[\w-]+\.[A-Za-z]{2,}/;
 
 /** The frame lines only. The message is cut out first, because one of its own lines can look like a frame. It must stand exactly
@@ -41,7 +42,7 @@ function withheldError(err: unknown, message: string): Error {
   const name = err instanceof Error ? err.name : "non-Error";
   const copy = new Error(message);
   copy.name = name;
-  const frames = err instanceof Error && typeof err.stack === "string" ? stackFrames(err.stack, err.message) : [];
+  const frames = err instanceof Error && typeof err.stack === "string" && typeof err.message === "string" ? stackFrames(err.stack, err.message) : [];
   copy.stack = [`${name}: [message withheld]`, ...frames].join("\n");
   return copy;
 }

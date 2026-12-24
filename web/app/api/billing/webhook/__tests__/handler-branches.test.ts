@@ -286,6 +286,12 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     ["failed\n    at jane@example.com (/srv/app.js:1:2)", "failed"],
     ["failed\n    at jane@example.com (native)", "failed"],
     ["failed\n    at buyer (/x/jane@example.com:1:2)", "failed"],
+    ["failed\n    at buyer (/x/jane@example.com.js:1:2)", "failed"],
+    ["failed\n    at buyer (/x/jane@example.com.js:1:2", "failed"],
+    ["failed\n    at /x/jane@example.com.js:1:2)", "failed"],
+    ["failed\n    at buyer (async /x/jane@example.com.js:1:2)", "failed"],
+    ["failed\n    at buyer (/x/jane@example.com%40[1.2.3.4]:1:2)", "failed"],
+    ["failed\n    at buyer (/orders/jane@example.com/token:1:2)", "failed"],
     ["failed\n    at buyer (jane@example.com:1:2)", "fail"],
     ["failed     at buyer (jane@example.com:1:2)", "failed"],
     ["\n    at buyer (jane@example.com:1:2)", ""],
@@ -295,6 +301,14 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     void err.stack;
     err.message = after;
     expect(withheldMessageFault(err, 500).stack).not.toContain("jane@example.com");
+  });
+
+  it.each([undefined, null, { toString: () => "x", length: 1 }])("survives a message that is not text (%s) and keeps no line", async (message) => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const err = new Error(`${String(message)}\n    at buyer (/srv/app.js:1:2)`);
+    void err.stack;
+    Object.assign(err, { message });
+    expect(withheldMessageFault(err, 500).stack).toBe("Error: [message withheld]");
   });
 
   it("keeps the frame shapes of a deployed function", async () => {
