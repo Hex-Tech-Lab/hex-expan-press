@@ -5,8 +5,11 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
+import { type SaleContactRow, saleContactsTable } from "./support/sale_contacts_table";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
+import { DeliveryBlockedError } from "../../../../payments/src/delivery_errors.ts";
+import { hashEmail } from "../../../../payments/src/provider.ts";
 import { processBillingWebhookUseCase } from "../process_billing_webhook.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { LegacyPaymentAdapterWrapper } from "../../../adapters/payments/legacy.adapter.ts";
@@ -139,6 +142,8 @@ const supa = vi.hoisted(() => ({
   adjLookupResult: null as { data: unknown; error: unknown } | null,
   auditInserts: [] as Record<string, unknown>[],
   orderInserts: [] as Record<string, unknown>[],
+  contacts: [] as SaleContactRow[],
+  contactsDown: false,
   trackOrdersByKey: false,
   collisionKeys: new Set<string>(),
   auditError: null as unknown,
@@ -172,6 +177,10 @@ vi.mock("@supabase/supabase-js", () => ({
       return { data: supa.conflicts.get(key)!.id, error: null };
     },
     from: (table: string) => {
+      if (table === "sale_contacts") {
+        if (supa.contactsDown) throw new Error("sale_contacts unavailable");
+        return saleContactsTable(supa.contacts);
+      }
       if (table === "audit_log") {
         return {
           insert: async (row: Record<string, unknown>) => insertAudit(row),
@@ -314,6 +323,7 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     supa.adjLookupResult = null;
     supa.auditInserts = [];
     supa.orderInserts = [];
+    supa.contacts = [];
     supa.trackOrdersByKey = false;
     supa.collisionKeys.clear();
     supa.conflicts.clear();
@@ -2009,6 +2019,9 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     delivery.deliverSaleForWebhook.mockClear();
     delivery.saleDeliveryConfirmed.mockReset().mockResolvedValue(false);
     mkdirSync(salesFileDir, { recursive: true });
+    // Without a client the ledger and contact stores are skipped, so a test run on its own would check nothing.
+    // bookingSwitchesOn() sets the matching SUPABASE_URL.
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
   });
@@ -2094,9 +2107,37 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
 
   it("a sandbox sale is not checked against the owner type: test products may carry any terms row", async () => {
     sentry.captureException.mockClear();
-    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox" });
+    await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox", buyerEmailHash: hashEmail("buyer@example.com") });
     expect(booked()).toEqual(["sale_sbx_house"]);
     expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no_email", 1],
+    ["no_release_file", 0],
+  ] as const)("a sale whose delivery is blocked (%s) keeps that answer and saves %i contact", async (reason, saved) => {
+    const saleId = `sale_blocked_${reason}`;
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(new DeliveryBlockedError(reason, saleId));
+    const sale = { ...SALE, saleId, buyerEmailHash: hashEmail("buyer@example.com"), providerMode: "live" as const };
+    await expect(run(sale)).rejects.toMatchObject({ name: "DeliveryBlockedError", reason });
+    expect(supa.orderInserts.filter((row) => row.sale_id === saleId)).toHaveLength(1);
+    // A missing release file is retried (503), and the retry saves the contact. A refused address is not.
+    expect(supa.contacts.filter((row) => row.sale_id === saleId)).toHaveLength(saved);
+  });
+
+  it("a refused address with the contact table down asks for a retry, and the retry saves the contact and answers the refusal", async () => {
+    const saleId = "sale_blocked_store_down";
+    const refused = () => new DeliveryBlockedError("no_email", saleId);
+    const sale = { ...SALE, saleId, buyerEmailHash: hashEmail("buyer@example.com"), providerMode: "live" as const };
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused());
+    supa.contactsDown = true;
+    const fault = (await run(sale).catch((e: unknown) => e)) as Error & { httpStatus?: number };
+    supa.contactsDown = false;
+    // No status of its own: the route answers 500, and the provider sends the sale again.
+    expect(fault.message).toBe("ledger: sale_contacts read failed");
+    expect(fault.httpStatus).toBeUndefined();
+    await expect(run(sale)).rejects.toMatchObject({ name: "DeliveryBlockedError", httpStatus: 422 });
+    expect(supa.contacts.filter((row) => row.sale_id === saleId)).toHaveLength(1);
   });
 
   it("a sandbox sale on a sandbox product is booked (the mode matches)", async () => {
@@ -2138,6 +2179,9 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     await appendSale({ ...RECORD, sale_id: "sale_contended_ok" }, salesFilePath);
     setnx.mockResolvedValue(0); // another delivery holds the lock
     delivery.saleDeliveryConfirmed.mockResolvedValue(true);
+    // Not acknowledged while the buyer's contact is missing: the provider's retry must still save it.
+    await expect(run({ ...SALE, saleId: "sale_contended_ok", providerMode: "live" })).rejects.toMatchObject({ name: "WebhookInFlightError" });
+    supa.contacts.push({ provider: SALE.providerName, sale_id: "sale_contended_ok", buyer_email: "buyer@example.com", email_hash: hashEmail("buyer@example.com") });
     await expect(run({ ...SALE, saleId: "sale_contended_ok", providerMode: "live" })).resolves.toBeUndefined();
     expect(booked()).toEqual(["sale_contended_ok"]);
     expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
