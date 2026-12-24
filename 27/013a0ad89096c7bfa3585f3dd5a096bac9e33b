@@ -1,0 +1,69 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_9b124b9905632e 1114-1122
+payments/src/launch_gate.ts
+  s_39358bebae2990::t_b28fbb05213363 20-21,146,166
+payments/src/ledger.ts
+  s_39358bebae2990::t_d20191515f1501 870-881,883-899,901-903
+payments/src/terms.ts
+  s_39358bebae2990::t_e9f5635127e637 110-119
+payments/src/webhook_core.ts
+  s_39358bebae2990::t_34788f5f18f6f6 12,72-73,108,122,139,152
+payments/test/sale_contacts.test.ts
+  s_39358bebae2990::t_ebcc9e57ffcff7 49-52,92-96,98,289-290,450-466
+payments/test/sale_contacts_capture.pairwise.test.ts
+  s_39358bebae2990::t_71db4aea0b287e 67-69,71
+payments/test/webhook_alias_provider_scope.test.ts
+  s_39358bebae2990::t_c7310a686d69bd 44-52
+payments/test/webhook_resolve_provider_mode.test.ts
+  s_39358bebae2990::t_60c6d475e58fed 74,96
+src/adapters/storage/__tests__/composite_fallback.test.ts
+  s_39358bebae2990::t_51bb052c705467 3-10,17,21,31,34,36,44-78,81-120
+src/adapters/storage/__tests__/r2.freshness.test.ts
+  s_39358bebae2990::t_612cfb9e8fb834 250,284,297-298,327,333,336,354,357
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_6b980facb0703c 3-4,437-442,482,494,496,503,506,508,510,523,526-528,558-559,574-575,582,627,630,634,636-640,682-685
+src/domain/storage/storage.port.ts
+  s_39358bebae2990::t_df153db36f5685 9,12
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_39358bebae2990::t_f5391f3b411f9a 214-215,228,236,239,366-367
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_39358bebae2990::t_6b54edc92fe43a 6,55-56,61-62,239-244,251-256,634-668,2095-2101
+src/use_cases/billing/__tests__/sale_snapshot.test.ts
+  s_39358bebae2990::t_2892ffaea50fff 107-108
+src/use_cases/billing/process_billing_webhook.ts
+  s_39358bebae2990::t_c2fb75e744a302 15,885-894
+web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts
+  s_39358bebae2990::t_59af0c374b027b 34,97-100,193
+web/app/api/billing/checkout/__tests__/house-title.test.ts
+  s_39358bebae2990::t_3af0503687807f 11,15-18,77
+web/app/api/billing/checkout/__tests__/split_gate.test.ts
+  s_39358bebae2990::t_f7397c0c46c236 6,9,161,180-208
+web/app/api/billing/checkout/__tests__/support/terms_row.ts
+  s_39358bebae2990::t_f68ea063e43d5e 5-6,34-39
+web/app/api/billing/checkout/split-gate.ts
+  s_39358bebae2990::t_ed9c278e12b217 5,7,23-24,37-42,44-45,48
+web/app/api/billing/webhook/__tests__/lock_contention_503.test.ts
+  s_39358bebae2990::t_2492444bb1e1f7 33-34
+web/app/api/billing/webhook/__tests__/paddle_consent_webhook.test.ts
+  s_39358bebae2990::t_39da9600b5fabd 60-61
+web/app/api/billing/webhook/__tests__/total-budget.test.ts
+  s_39358bebae2990::t_ea52431a93ebc1 48-49
+web/app/api/billing/webhook/__tests__/valid_signature_malformed_ledger.test.ts
+  s_39358bebae2990::t_0dc5c49771534a 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "27013a0ad89096c7bfa3585f3dd5a096bac9e33b",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
