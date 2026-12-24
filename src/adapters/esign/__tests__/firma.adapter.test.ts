@@ -921,6 +921,17 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(err.message).toBe("Firma create-and-send failed (400): VALIDATION_ERROR; phase send_validation; missing phone_number, company");
   });
 
+  it.each([
+    ["a refused call", 400, { validation_errors: [{ missing_fields: Array.from({ length: 5000 }, (_, i) => `field_${i}`) }] }],
+    ["an answer without an id", 200, Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`field_${i}`, 1]))],
+  ])("keeps the error of %s short, however large the answer is", async (_case, status, body) => {
+    process.env.FIRMA_API_KEY = "test_key";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+    const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
+    expect(err.message).toContain("field_1");
+    expect(err.message.length).toBeLessThan(600);
+  });
+
   it("names only the shape of an answer without an id or a recipient", async () => {
     process.env.FIRMA_API_KEY = "test_key";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name: "Ann Lee", recipients: [{ email: "ann@example.com" }] }))));

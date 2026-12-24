@@ -7,6 +7,7 @@ it.each([
   ["one field missing twice", { validation_errors: [{ missing_fields: ["company"] }, { missing_fields: ["company"] }] }, "missing company"],
   ["free text only", { error: "ann@example.com is suppressed" }, "no error code"],
   ["values where names belong", { code: "ann@example.com", phase: "Ann Lee", validation_errors: [null, { missing_fields: ["Ann Lee", 7] }, { missing_fields: "x" }], signing_request_id: 5 }, "no error code"],
+  ["one-word values where names belong", { code: "Ann", phase: "Lee", validation_errors: [{ missing_fields: ["Ann", "+201001234567", "201001234567"] }], signing_request_id: "Ann" }, "no error code"],
   ["wrong types", { code: 7, validation_errors: "ann@example.com" }, "no error code"],
 ])("names %s", (_case, body, text) => {
   expect(describeFirmaError(JSON.stringify(body))).toBe(text);
