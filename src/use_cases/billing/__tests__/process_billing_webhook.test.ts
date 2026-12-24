@@ -52,10 +52,14 @@ vi.mock("../../../../payments/src/sale_snapshot.ts", async (importOriginal) => {
 // Local ledger mirror fault: when set, mirrorToLocalLedger throws before writing (ENOSPC-style local-file failure).
 // Other exports stay real; with the fault clear the mirror behaves exactly as before.
 const mirrorFault = vi.hoisted(() => ({ fail: false, calls: 0 }));
+// Database write fault: when set, persistSale fails before anything is recorded.
+const persistFault = vi.hoisted(() => ({ fail: false }));
 vi.mock("../../../../payments/src/ledger.ts", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../../../../payments/src/ledger.ts")>();
   return {
     ...orig,
+    persistSale: (...args: Parameters<typeof orig.persistSale>) =>
+      persistFault.fail ? Promise.reject(new Error("orders write failed")) : orig.persistSale(...args),
     mirrorToLocalLedger: async (record: SaleRecord, salesFile?: string) => {
       mirrorFault.calls += 1;
       if (mirrorFault.fail) throw new Error("ENOSPC: local ledger write failed");
@@ -648,6 +652,18 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     const hits = sentry.captureException.mock.calls.filter((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path === "split_owner_mismatch");
     expect(hits).toHaveLength(reported ? 1 : 0);
     if (reported) expect(hits[0]).toEqual([expect.any(Error), expect.objectContaining({ level: "error", tags: expect.objectContaining({ area: "billing.booking", provider: "polar" }) })]);
+  });
+
+  it("reports the owner type mismatch before the sale is written, so a crash during the write cannot lose it", async () => {
+    setnx.mockResolvedValue(1);
+    sentry.captureException.mockClear();
+    persistFault.fail = true;
+    onTestFinished(() => {
+      persistFault.fail = false;
+    });
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: "sale_owner_crash", productId: "p_live_house" })])).rejects.toThrow("orders write failed");
+    const paths = sentry.captureException.mock.calls.map((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path);
+    expect(paths).toContain("split_owner_mismatch");
   });
 
   it("a delivery failure on retry propagates as a non-validation error, so the webhook answers 500 and the provider retries", async () => {

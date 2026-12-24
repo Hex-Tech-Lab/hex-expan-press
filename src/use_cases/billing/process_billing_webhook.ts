@@ -882,6 +882,16 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
         const amountUsd = saleEvent.totalCents / 100; // Ledger still stores USD float — convert from canonical cents
         const split = computeSplit(amountUsd, creatorPct);
 
+        // Checkout refuses this before payment. A sale that still arrives (a provider link paid directly) is money already taken, so
+        // it is booked as the terms say and a person is told (ADR 0100, private register).
+        // Told before the write: after it, a crash would send the retry down the recorded-sale path and lose the report.
+        if (liveSplitContradictsOwner(saleEvent.providerMode, creatorPct, cfg.isHouse)) {
+          reportPaymentFault(new Error(`live sale ${saleEvent.saleId} is being booked on a creator_terms row that does not match its owner type`), {
+            area: "billing.booking",
+            level: "error",
+            tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
+          });
+        }
         // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.
         const saleRecord = await persistSale({
           sale_id: saleEvent.saleId,
@@ -898,15 +908,6 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           ...(saleEvent.attributionId ? { attribution_id: saleEvent.attributionId } : {}),
           ...(saleEvent.buyerEmailConsent !== undefined ? { buyer_email_consent: saleEvent.buyerEmailConsent } : {}),
         }, fenceToken);
-        // Checkout refuses this before payment. A sale that still arrives (a provider link paid directly) is money already taken, so
-        // it is booked as the terms say and a person is told (ADR 0100, private register).
-        if (liveSplitContradictsOwner(saleEvent.providerMode, creatorPct, cfg.isHouse)) {
-          reportPaymentFault(new Error(`live sale ${saleEvent.saleId} is booked on a creator_terms row that does not match its owner type`), {
-            area: "billing.booking",
-            level: "error",
-            tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
-          });
-        }
         if (saleEvent.saleSnapshot) {
           await recordSaleSnapshot(saleEvent.providerName, saleEvent.saleId, saleEvent.saleSnapshot);
           // A refund can reach us before its sale. Applied before delivery, so a sale already refunded in full gets no link.
