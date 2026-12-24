@@ -24,6 +24,7 @@ describe("AmountOrderedWithoutCurrencyRule (PR #220)", () => {
     ["an order", "const least = (a: P, b: P) => (a.amount < b.amount ? a : b);"],
     ["a difference", "const order = (a: P, b: P) => a.amount - b.amount;"],
     ["an order with the currency only as a tie-break", "function order(a: P, b: P) { if (a.amount !== b.amount) return a.amount - b.amount; return a.currency === b.currency ? 0 : 1; }"],
+    ["an order of converted amounts", "const order = (a: P, b: P) => Number(a.amount) - Number(b.amount);"],
     ["an order after a currency check of other records", "function f(a: P, b: P, c: P, d: P) { if (c.currency !== d.currency) return 0; return a.amount - b.amount; }"],
     ["an order after a currency check on another path", "function f(a: P, b: P, x: boolean) { if (x) { if (a.currency !== b.currency) return 0; } return a.amount - b.amount; }"],
   ])("flags %s", (_name, code) => {
@@ -50,6 +51,9 @@ describe("WriteFailureHiddenBeforeRethrowRule (PR #219)", () => {
   it("flags the shape PR #219 had: a logged .catch() inside a condition", () => {
     expect(run(rule, "async function run() { try { await deliver(); } catch (err) { if (blocked(err)) { await saveContact().catch((e: unknown) => { console.error(e); }); } throw err; } }")).toHaveLength(1);
     expect(run(rule, "async function run() { try { await deliver(); } catch (err) { await saveContact().catch(() => undefined); throw err; } }")).toHaveLength(1);
+  });
+  it.each(["updateContact()", "markSaleRefunded(sb)"])("counts %s as a write", (write) => {
+    expect(run(rule, `async function run() { try { await deliver(); } catch (err) { await ${write}.catch(log); throw err; } }`)).toHaveLength(1);
   });
   const handled = (handler: string, before = "") =>
     `${before} async function run() { try { await deliver(); } catch (err) { await saveContact().catch(${handler}); throw err; } }`;
@@ -89,7 +93,20 @@ describe("WallClockCacheAgeRule (PR #218)", () => {
   it("flags only the clock the age is read from", () => {
     expect(run(rule, `${sample("Date.now()")}\nexport const stamp = () => ({ savedAt: Date.now() });`)).toHaveLength(1);
     expect(run(rule, `${sample("performance.now()")}\nexport const stamp = () => ({ savedAt: Date.now() });`)).toHaveLength(0);
-    expect(run(rule, "const kept = new Map();\nexport const age = (e: { at: number }) => Date.now() - e.at;")).toHaveLength(1);
+  });
+  const kept = "const kept = new Map<string, { at: number; expiresAt: number }>();\n";
+  it.each([
+    ["an age read directly", "export const age = (k: string) => Date.now() - kept.get(k)!.at;"],
+    ["an expiry", "export function live(k: string) { const e = kept.get(k); return e && e.expiresAt > Date.now(); }"],
+    ["an entry of a loop", "export function sweep() { for (const [k, e] of kept) { if (Date.now() - e.at > 9) kept.delete(k); } }"],
+  ])("flags %s", (_name, code) => {
+    expect(run(rule, kept + code)).toHaveLength(1);
+  });
+  it.each([
+    ["a database row", "export const age = (row: { createdAt: number }) => Date.now() - row.createdAt;"],
+    ["a row of another list in a loop", "export function old(rows: R[]) { for (const row of rows) { if (Date.now() - row.createdAt > 9) log(row); } }"],
+  ])("does not flag %s in a file that also keeps a Map", (_name, code) => {
+    expect(run(rule, kept + code)).toHaveLength(0);
   });
   it("does not flag a time that is only stored", () => {
     expect(run(rule, "const kept = new Map();\nexport const add = (k: string) => kept.set(k, { at: Date.now() });")).toHaveLength(0);
