@@ -1,8 +1,9 @@
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 
 /**
- * Replaces a text file in one step: the text goes to a new file beside it, which is then renamed over it. If the write stops
- * part way, the old file is still whole. A failed attempt removes its own temporary file and throws.
+ * Replaces a text file: the text goes to a new file beside it, which is then renamed over it. If the program stops part way, the
+ * old file is still whole, but the temporary file can stay behind. A power cut is not covered, because nothing is forced to disk.
+ * A failed attempt throws, after trying to remove its temporary file. A symbolic link is replaced by a plain file.
  */
 export function writeAtomic(file: string, text: string): void {
   const tmp = `${file}.tmp-${process.pid}`;

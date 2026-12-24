@@ -23,14 +23,18 @@ export function matchOf(node: Node): string {
   return hash(JSON.stringify(shapeOf(node)));
 }
 
-/** True when a quote, a here-document or a backslash may run on to the next line, where leading white space is then part of a value. */
+/**
+ * True when a quote, a here-document or a line-ending backslash may run on to the next line, where leading white space can then
+ * matter. Any backslash counts, because an escaped quote would upset the count of quotes. Too often true only means that a new
+ * indentation is reported as changed code. Too seldom true could hide a real change.
+ */
 function mayContinueText(line: string): boolean {
   return line.includes("<<") || line.includes("\\") || line.split("'").length % 2 === 0 || line.split('"').length % 2 === 0;
 }
 
 /**
- * A short identity for shell lines a finding is about. Each line is trimmed, so indentation does not count, unless a quoted
- * value or a backslash may carry on to the next line: then the text is kept as written. Spaces inside a line
+ * A short identity for shell lines a finding is about. Each line is trimmed, so indentation does not count, unless a line
+ * may carry on to the next one (mayContinueText): then the text is kept as written. Spaces inside a line
  * are kept, because they can sit in a quoted argument; line order and line breaks are kept so separate commands cannot hash alike.
  */
 export function matchOfLines(code: string): string {
