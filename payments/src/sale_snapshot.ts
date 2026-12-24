@@ -136,9 +136,14 @@ export type UnusablePresentment =
   | "presentment_amount_precision"
   | "presentment_fx_rate_out_of_range";
 
+/** True for a value that is set. A snapshot key can be absent at run time, though its type says it is always there. */
+function isSet(value: unknown): boolean {
+  return value !== null && value !== undefined;
+}
+
 /** True when the value fits a presentment amount column: null, or a finite number in [0, numeric(15,3) max]. */
 function amountInRange(value: unknown): boolean {
-  return value === null || value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= NUMERIC_15_3_MAX);
+  return !isSet(value) || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= NUMERIC_15_3_MAX);
 }
 
 /**
@@ -149,7 +154,7 @@ function amountInRange(value: unknown): boolean {
  */
 export function unusablePresentment(saleSnapshot: SaleSnapshotInput): UnusablePresentment | null {
   const currency = saleSnapshot.presentment_currency;
-  if (currency !== null && currency !== undefined && typeof currency !== "string") return "presentment_currency_not_iso";
+  if (isSet(currency) && typeof currency !== "string") return "presentment_currency_not_iso";
   const minor = typeof currency === "string" ? currencyMinorUnits(currency) : undefined;
   if (typeof currency === "string" && minor === undefined) return "presentment_currency_not_iso";
   const { presentment_subtotal, presentment_tax, presentment_total, fx_rate_presentment_per_usd: rate } = saleSnapshot;
@@ -159,7 +164,8 @@ export function unusablePresentment(saleSnapshot: SaleSnapshotInput): UnusablePr
   for (const value of amounts) {
     if (typeof value === "number" && decimalPlaces(value) > allowed) return "presentment_amount_precision";
   }
-  if (rate !== null && rate !== undefined && !(typeof rate === "number" && Number.isFinite(rate) && rate >= 0.0001 && rate <= NUMERIC_14_4_MAX)) {
+  const rateStorable = typeof rate === "number" && Number.isFinite(rate) && rate >= 0.0001 && rate <= NUMERIC_14_4_MAX;
+  if (isSet(rate) && !rateStorable) {
     return "presentment_fx_rate_out_of_range";
   }
   return null;
