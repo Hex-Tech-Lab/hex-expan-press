@@ -26,7 +26,8 @@ const thousandths = (value: number | string): number => Math.round(Number.parseF
  * Compares the refunds of one sale, together, with what the buyer paid, tax included. Each part counts in the buyer's own currency
  * when it names it, else in US dollars, and is compared with the total in that same currency. Two currencies are never added
  * together: dollars are converted on the refund day, so there is no common rate. For the same reason a dollar amount below the total
- * cannot prove the refund was partial on a sale in another currency.
+ * cannot prove the refund was partial on a sale in another currency. A refund that names another currency shows such a sale, also
+ * when the sale's own currency was not recorded. A refund whose notices disagree on the amount cannot prove a partial refund either.
  * Null when that, a part in some other currency, or a part with no usable amount leaves it open.
  */
 export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | null): boolean | null {
@@ -44,7 +45,8 @@ export function isFullRefund(parts: readonly RecordedPart[], totals: Totals | nu
       certain = false;
       continue;
     }
-    if (used.currency === "USD" && foreign) certain = false;
+    const refundedElsewhere = part?.original !== undefined && part.original.currency.toUpperCase() !== "USD";
+    if (part?.disputed || (used.currency === "USD" && (foreign || refundedElsewhere))) certain = false;
     back.set(used.currency, (back.get(used.currency) ?? 0) + thousandths(used.value));
   }
   // One currency covering its own total is enough. Any other part only adds to that, so it cannot undo it.

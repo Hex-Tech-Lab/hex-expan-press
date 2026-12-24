@@ -184,12 +184,30 @@ describe("a refund that comes in parts, or before its sale", () => {
     expect(active(links[0])).toBe(false);
   });
 
-  it("of two different amounts for one refund, counts the smaller once", async () => {
+  it.each([[12, 8], [8, 12]])("of two different amounts for one refund (%s, then %s), counts the smaller once and reports the open result", async (first, second) => {
     fakeDb(tables([link()], { payment_sale_snapshots: [DOLLARS] }));
-    await revokeDownloadLinks(part("rf_1", 12));
-    await revokeDownloadLinks(part("rf_1", 8));
-    expect(await revokeDownloadLinks(part("rf_2", 11.99))).toBe("partial_refund");
+    expect(await revokeDownloadLinks(part("rf_1", first))).toBe("partial_refund");
+    expect(reportPaymentFault).not.toHaveBeenCalled();
+    expect(await revokeDownloadLinks(part("rf_1", second))).toBe("amount_unverified");
+    expect(await revokeDownloadLinks(part("rf_2", 11.99))).toBe("amount_unverified");
+    expect(reportPaymentFault).toHaveBeenCalledTimes(2);
     expect(await revokeDownloadLinks(part("rf_3", 0.01))).toBe("revoked");
+  });
+
+  it("the same money at another dollar rate is not a disagreement", async () => {
+    fakeDb(tables([link()]));
+    const half = (dollars: number) => ({ ...part("rf_1", 0), refunded: { ...usd(dollars), original: { amount: 4.75, currency: "eur" } } });
+    expect(await revokeDownloadLinks(half(5.1))).toBe("partial_refund");
+    expect(await revokeDownloadLinks(half(5.2))).toBe("partial_refund");
+  });
+
+  it("reports a refund in another currency on a sale whose own currency was not recorded, and keeps the link", async () => {
+    const links = [link()];
+    fakeDb(tables(links, { payment_sale_snapshots: [{ ...PAID, presentment_currency: null, presentment_total: null }] }));
+    // All 9.50 EUR went back, worth 10.20 USD on the refund day; the sale was 10.26 USD.
+    expect(await revokeDownloadLinks({ ...part("rf_1", 0), refunded: { ...usd(10.2), original: { amount: 9.5, currency: "eur" } } })).toBe("amount_unverified");
+    expect(active(links[0])).toBe(true);
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
   });
 
   it("a refund that arrives first is kept, and marks the sale once the sale is recorded", async () => {

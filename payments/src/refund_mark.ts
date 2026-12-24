@@ -43,23 +43,28 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
 const PART_EVENT = "SALE_REFUND_PART";
 
 /** What is known of one refund. Null when the provider sent no usable amount: the refund happened, so it must not be forgotten. */
-export type RecordedPart = RefundPart | null;
+export type RecordedPart = (RefundPart & { /** Two equally clear notices of this refund name different amounts. */ disputed?: true }) | null;
 
 const money = (sum: { amount: number; currency: string } | undefined): string => (sum ? `${sum.amount}${sum.currency.toUpperCase()}` : "none");
 
-/** The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the smaller. */
+/**
+ * The clearer record of one refund: the one naming what the processor moved, then any amount, then none. Of two alike, the smaller,
+ * marked as disputed when they differ, so that it can prove a full refund but never a partial one.
+ */
 function clearer(known: RecordedPart, next: RecordedPart): RecordedPart {
   const rank = (part: RecordedPart): number => (part ? (part.original ? 2 : 1) : 0);
   if (rank(known) !== rank(next)) return rank(known) > rank(next) ? known : next;
-  const size = (part: RecordedPart): number => part?.original?.amount ?? part?.amount ?? 0;
-  return size(next) < size(known) ? next : known;
+  const sum = (part: RecordedPart): { amount: number; currency: string } | undefined => part?.original ?? part ?? undefined;
+  const smaller = (sum(next)?.amount ?? 0) < (sum(known)?.amount ?? 0) ? next : known;
+  const differ = money(sum(known)) !== money(sum(next)) || known?.disputed || next?.disputed;
+  return smaller && differ ? { ...smaller, disputed: true } : smaller;
 }
 
 /**
  * Records one settled refund. A repeated notice writes nothing; a later notice of the same refund with another amount is kept beside
  * the first, because a later notice can name the money the processor moved when the first did not. Throws on a database fault.
  */
-export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RecordedPart, signal: AbortSignal): Promise<void> {
+export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RefundPart | null, signal: AbortSignal): Promise<void> {
   const { error } = await sb
     .from("audit_log")
     .upsert(
