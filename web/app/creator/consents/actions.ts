@@ -54,7 +54,12 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     Sentry.captureException(toError(productError), { tags: { surface: "consents", query: "products" } });
     return { error: "Could not record your consent — please try again." };
   }
-  if (!product) return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
+  if (!product) {
+    // The consents page shows no form without a product, so it was unlinked after the page was opened.
+    console.warn("[consents] consent refused: no product is linked to the account");
+    Sentry.captureException(new Error("consent refused: no product is linked to the account"), { level: "warning", tags: { surface: "consents", reason: "no_product" } });
+    return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
+  }
 
   // C2 approves a specific release PDF — it must bind to that file's real hash
   // (the submit_consent RPC enforces the same rule). C1 has no document.

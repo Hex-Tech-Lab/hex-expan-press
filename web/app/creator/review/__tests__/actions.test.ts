@@ -55,6 +55,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: { anchor: null }, error: null });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_anchored" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -62,6 +63,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: { anchor: { touchpoints: [{}] } }, error: null });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_anchored" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -69,6 +71,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     itemMock.mockResolvedValueOnce({ data: null, error: null });
     const res = await submitReviewAnswerAction("item-missing", "A", null);
     expect(res.ok).toBe(false);
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.any(Error), { level: "warning", tags: { surface: "review", reason: "not_found" } }]]);
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
@@ -78,6 +81,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/session expired/i);
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
   });
 

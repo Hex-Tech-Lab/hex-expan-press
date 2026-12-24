@@ -145,6 +145,7 @@ export default async function ReviewPage() {
       items={items}
       saved={Object.fromEntries(saved)}
       pdfUrl={pdfUrl}
+      pdfFailed={pdfUrl === null && product.release_path !== null && product.release_path !== ""}
       bookTitle={product.title}
       supportEmail={GLOBAL.email.support}
     />

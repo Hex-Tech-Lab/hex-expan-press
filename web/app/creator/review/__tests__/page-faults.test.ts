@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 
 const captureException = vi.hoisted(() => vi.fn());
@@ -39,9 +39,12 @@ describe("review page: a failed read is reported, not only shown", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   it("reports nothing when every read works", async () => {
     const page = await open();
     expect(page.props.pdfUrl).toBe("https://files.example/book.pdf");
+    expect(page.props.pdfFailed).toBe(false);
     expect(captureException).not.toHaveBeenCalled();
   });
 
@@ -56,12 +59,19 @@ describe("review page: a failed read is reported, not only shown", () => {
     expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: `${query} down` }), { tags: { surface: "review", query } });
   });
 
+  it("a product without a PDF is not a fault", async () => {
+    const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null }], error: null }, review_pdf_link: down("review_pdf_link") });
+    expect(page.props).toMatchObject({ pdfUrl: null, pdfFailed: false });
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["refused", down("review_pdf_link")],
     ["broken", new Error("review_pdf_link down")],
   ])("a %s PDF link is reported once, and the questions still open", async (_case, answer) => {
     const page = await open({ review_pdf_link: answer });
     expect(page.props.pdfUrl).toBeNull();
+    expect(page.props.pdfFailed).toBe(true);
     expect(page.props.items).toHaveLength(1);
     expect(captureException).toHaveBeenCalledTimes(1);
     expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: "review_pdf_link down" }), { tags: { surface: "review", query: "review_pdf_link" } });

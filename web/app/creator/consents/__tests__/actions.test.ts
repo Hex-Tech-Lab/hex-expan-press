@@ -164,7 +164,7 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
-  it("tells a failed product read apart from no linked product, and reports only the failure", async () => {
+  it("tells a failed product read apart from no linked product, and reports each at its own level", async () => {
     productQueryResult = { data: null, error: { message: "db error" } };
     const errRes = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
     expect(errRes.error).toMatch(/could not record/i);
@@ -174,7 +174,8 @@ describe("signConsentAction (Wave 6.1)", () => {
     productQueryResult = { data: [], error: null };
     const emptyRes = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
     expect(emptyRes.error).toMatch(/no product is linked/i);
-    expect(sentryCaptureMock).toHaveBeenCalledTimes(1);
+    expect(sentryCaptureMock).toHaveBeenCalledTimes(2);
+    expect(sentryCaptureMock).toHaveBeenLastCalledWith(expect.any(Error), { level: "warning", tags: { surface: "consents", reason: "no_product" } });
 
     expect(rpcMock).not.toHaveBeenCalled();
   });

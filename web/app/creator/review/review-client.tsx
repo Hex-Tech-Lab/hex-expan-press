@@ -30,6 +30,8 @@ export interface ReviewClientProps {
   items: ReviewItemView[];
   saved: Record<string, SavedAnswer>;
   pdfUrl: string | null;
+  /** The product has a review PDF, but its link could not be made just now. */
+  pdfFailed: boolean;
   bookTitle: string;
   supportEmail?: string;
 }
@@ -54,7 +56,7 @@ const KIND_LABEL: Record<string, string> = {
   premise: "Premise",
 };
 
-export default function ReviewClient({ items, saved, pdfUrl, bookTitle, supportEmail }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
 
   const firstOpen = items.findIndex((it) => !saved[it.id]);
@@ -553,7 +555,11 @@ export default function ReviewClient({ items, saved, pdfUrl, bookTitle, supportE
             </div>
 
             <div className="flex flex-1 items-center justify-center overflow-auto rounded-2xl bg-white/80 p-3">
-              {!pdfUrl ? (
+              {pdfFailed ? (
+                <p className="max-w-[420px] text-center text-sm text-[#b3401e]">
+                  Your review PDF could not be opened just now. You can still answer from the questions shown, or reload in a moment.
+                </p>
+              ) : !pdfUrl ? (
                 <p className="max-w-[420px] text-center text-sm text-gray-600">
                   No review PDF was attached to your product yet. You can still answer from the questions shown.
                 </p>

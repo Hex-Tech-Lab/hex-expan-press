@@ -21,10 +21,12 @@ interface CreateEsignEnvelopeResponse {
  * sign-in profile name is never put on the agreement (ADR 0108 D3). A failed read is repeated up to `attempts` times.
  */
 async function readSignerName(productId: string, attempts: number): Promise<string> {
+  // A wrong setting is a setup fault, not a missing name: the creator must not be asked to try again.
+  if (!Number.isInteger(attempts) || attempts < 1) throw new Error(`signerNameReadAttempts must be a positive integer, got ${attempts}`);
   const supabase = await getSupabaseAdmin();
   if (!supabase) throw new Error("service-role Supabase client unconfigured");
 
-  let failure: unknown = new Error(`signerNameReadAttempts must be a positive integer, got ${attempts}`);
+  let failure: unknown;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const { data, error } = await supabase

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { SettingsRegistryPort } from "../../domain/settings/settings.port.ts";
 
 const mockCreateEnvelope = vi.hoisted(() => vi.fn());
@@ -34,6 +34,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }),
   };
 
+  afterEach(() => vi.restoreAllMocks());
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockCreateEnvelope.mockResolvedValue({
@@ -64,20 +66,32 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
   type Read = { data: { typed_name: string | null }[] | null; error: { message: string } | null } | Error;
   const signed = (typed_name: string | null): Read => ({ data: [{ typed_name }], error: null });
   const down: Read = { data: null, error: { message: "read down" } };
-  const create = (reads: Read[]) => {
+  const create = (reads: Read[], attempts?: number) => {
     const limit = vi.fn(async () => {
       const next = reads.shift();
       if (next === undefined) throw new Error("the test ran out of answers");
       if (next instanceof Error) throw next;
       return next;
     });
-    const query = { select: () => query, eq: () => query, order: () => query, limit };
-    mockGetSupabaseAdmin.mockResolvedValue({ from: () => query });
+    const steps: unknown[][] = [];
+    const step = (name: string) => (...args: unknown[]) => {
+      steps.push([name, ...args]);
+      return query;
+    };
+    const query = { select: step("select"), eq: step("eq"), order: step("order"), limit };
+    const getUserById = vi.fn(async () => ({ data: { user: { user_metadata: { name: "Profile Name" } } }, error: null }));
+    mockGetSupabaseAdmin.mockResolvedValue({ from: step("from"), auth: { admin: { getUserById } } });
+    const registry: SettingsRegistryPort = attempts === undefined ? settingsRegistry : {
+      getPortalSettings: async () => {
+        const settings = await settingsRegistry.getPortalSettings();
+        return { ...settings, esign: { ...settings.esign, signerNameReadAttempts: attempts } };
+      },
+    };
     const run = createEsignEnvelopeUseCase(
       { productId: "prod_1", userId: "user_1", userEmail: "creator@example.com", hostUrl: "https://expanpress.com" },
-      settingsRegistry,
+      registry,
     );
-    return { run, limit };
+    return { run, limit, steps, getUserById };
   };
 
   it.each([
@@ -87,7 +101,6 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await create(reads).run;
     expect(warn.mock.calls.map(([line]) => String(line).split("failed, ")[1])).toEqual(logged);
-    warn.mockRestore();
     expect(mockCreateEnvelope).toHaveBeenCalledWith(expect.objectContaining({
       signers: [{ email: "creator@example.com", name: "Jane Example" }],
       metadata: expect.objectContaining({ creatorName: "Jane Example" }),
@@ -109,21 +122,71 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(reportFault).toHaveBeenCalledWith(expect.any(SignerNameUnavailableError), { area: "esign.prepare", level: "error" });
   });
 
-  // Every order of three reads: refused, broken, a full name, a single word. More than pairwise, so this area needs no PICT model.
-  it("sends the first name it can read, or sends nothing and reports once, in all 64 orders of three reads", async () => {
+  // Every order of six read results, for one, two and three attempts (6 + 36 + 216). Complete, so this area needs no PICT model.
+  it("sends the first name it can read, or sends nothing and reports once, in all 258 orders of reads", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const answers = { refused: () => down, broken: () => new Error("socket closed"), full: () => signed("Jane Example"), single: () => signed("Jane") };
+    const answers = {
+      refused: () => down,
+      broken: () => new Error("socket closed"),
+      full: () => signed("Jane Example"),
+      single: () => signed("Jane"),
+      unnamed: () => signed(null),
+      absent: (): Read => ({ data: [], error: null }),
+    };
     const kinds = Object.keys(answers) as (keyof typeof answers)[];
-    for (const order of kinds.flatMap((a) => kinds.flatMap((b) => kinds.map((c) => [a, b, c])))) {
+    const longer = (orders: (typeof kinds)[]) => orders.flatMap((order) => kinds.map((kind) => [...order, kind]));
+    const one = longer([[]]);
+    const two = longer(one);
+    const orders = [...one, ...two, ...longer(two)];
+    expect(orders).toHaveLength(258);
+    for (const order of orders) {
       vi.clearAllMocks();
-      const answered = order.find((kind) => kind === "full" || kind === "single");
-      const outcome = await create(order.map((kind) => answers[kind]())).run.then(() => "sent", (err: unknown) => err);
-      if (answered === "full") expect(outcome, order.join()).toBe("sent");
+      const answeredAt = order.findIndex((kind) => kind !== "refused" && kind !== "broken");
+      const sent = order[answeredAt] === "full";
+      const { run, limit } = create(order.map((kind) => answers[kind]()), order.length);
+      const outcome = await run.then(() => "sent", (err: unknown) => err);
+      if (sent) expect(outcome, order.join()).toBe("sent");
       else expect(outcome, order.join()).toBeInstanceOf(SignerNameUnavailableError);
-      expect(mockCreateEnvelope, order.join()).toHaveBeenCalledTimes(answered === "full" ? 1 : 0);
-      expect(reportFault, order.join()).toHaveBeenCalledTimes(answered === "full" ? 0 : 1);
+      expect(limit, order.join()).toHaveBeenCalledTimes(answeredAt === -1 ? order.length : answeredAt + 1);
+      expect(mockCreateEnvelope, order.join()).toHaveBeenCalledTimes(sent ? 1 : 0);
+      expect(reportFault, order.join()).toHaveBeenCalledTimes(sent ? 0 : 1);
     }
-    vi.mocked(console.warn).mockRestore();
+  });
+
+  it("reads only this product's latest signed C1", async () => {
+    const { run, steps } = create([signed("Jane Example")]);
+    await run;
+    expect(steps).toEqual([
+      ["from", "consents"],
+      ["select", "typed_name"],
+      ["eq", "product_id", "prod_1"],
+      ["eq", "kind", "C1_data_accuracy"],
+      ["eq", "decision", "given"],
+      ["order", "signed_at", { ascending: false }],
+    ]);
+  });
+
+  it("never asks for the sign-in profile's name, although it holds a full one", async () => {
+    const { run, getUserById } = create([signed("Jane")]);
+    await expect(run).rejects.toBeInstanceOf(SignerNameUnavailableError);
+    expect(getUserById).not.toHaveBeenCalled();
+    expect(mockCreateEnvelope).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed settings read once and reads no name", async () => {
+    vi.mocked(settingsRegistry.getPortalSettings).mockRejectedValueOnce(new Error("settings down"));
+    const { run, limit } = create([signed("Jane Example")]);
+    await expect(run).rejects.toThrow("settings down");
+    expect(limit).not.toHaveBeenCalled();
+    expect(reportFault).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, -1, 2.5, Number.NaN])("reports a wrong number of attempts (%s) as a setup fault, not as a missing name", async (signerNameReadAttempts) => {
+    const failure = await create([signed("Jane Example")], signerNameReadAttempts).run.catch((err: unknown) => err);
+    expect(failure).toMatchObject({ message: expect.stringContaining("signerNameReadAttempts") });
+    expect(failure).not.toBeInstanceOf(SignerNameUnavailableError);
+    expect(mockCreateEnvelope).not.toHaveBeenCalled();
+    expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
   it("does not report a provider failure, because the e-sign router already did", async () => {
