@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), admin: vi.fn() }));
+vi.mock("../../../payments/src/launch_gate.ts", () => ({ assertLaunchConsents: m.gate }));
+vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
+vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({ getR2StorageAdapter: () => (m.r2Configured() ? { createSignedDownloadUrl: m.sign } : null) }));
+
+import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
+
+const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
+const REF = "abcdefghij";
+const APPLY = { productId: ID, apply: true, database: REF };
+type Row = Record<string, unknown>;
+let row: Row | null;
+let updates: Array<{ set: Row; where: Row }>;
+let duringChecks: () => void;
+let updateError: { message: string } | null;
+
+/** A products table with one row: an update changes it only when every filter still matches. */
+function client() {
+  return {
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row && { ...row }, error: null }) }) }),
+      update: (set: Row) => {
+        const where: Row = {};
+        const chain = {
+          // As PostgREST does it: eq never matches null, is does.
+          eq: (column: string, value: unknown) => ((where[column] = value ?? "eq.null matches nothing"), chain),
+          is: (column: string, value: null) => ((where[column] = value), chain),
+          select: async () => {
+            updates.push({ set, where });
+            if (updateError) return { data: null, error: updateError };
+            const hit = Object.entries(where).every(([column, value]) => row?.[column] === value);
+            if (hit) Object.assign(row!, set);
+            return { data: hit ? [{ id: ID }] : [], error: null };
+          },
+        };
+        return chain;
+      },
+    }),
+  };
+}
+
+beforeEach(() => {
+  row = { id: ID, creator_id: "creator-1", release_path: "release/x.pdf", release_sha256: "a".repeat(64), checkout_mode: "gated" };
+  updates = [];
+  duringChecks = () => {};
+  updateError = null;
+  m.gate.mockReset().mockImplementation(async () => duringChecks());
+  m.r2Configured.mockReset().mockReturnValue(true);
+  m.sign.mockReset().mockResolvedValue("https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s");
+  m.admin.mockReset().mockImplementation(async () => client());
+  vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("launch_product arguments", () => {
+  it.each([
+    [[ID], { productId: ID, apply: false }],
+    [[ID, "--apply", "--database", REF], APPLY],
+    [[], null],
+    [["not-a-uuid"], null],
+    [[ID, "--apply"], null],
+    [[ID, "--apply", "--database"], null],
+    [[ID, "--aply", "--database", REF], null],
+    [[ID, "--apply", "--database", REF, "extra"], null],
+    [[ID, "--apply", "--database", `https://${REF}.supabase.co`], null],
+    [[ID, "--apply", "--database", REF.toUpperCase()], null],
+  ])("%j", (argv, parsed) => expect(parseLaunchArgs(argv)).toEqual(parsed));
+
+  it.each([
+    [`https://${REF}.supabase.co`, REF],
+    [`https://${REF}.supabase.co/`, REF],
+    [`http://${REF}.supabase.co`, null],
+    [`https://${REF}.supabase.co:8443`, null],
+    [`https://${REF}.supabase.co/rest/v1`, null],
+    [`https://${REF}.supabase.co?x=1`, null],
+    [`https://${REF}.supabase.co#x`, null],
+    [`https://user@${REF}.supabase.co`, null],
+    [`https://${REF}.supabase.co.evil.test`, null],
+    ["not a url", null],
+    [undefined, null],
+  ])("database ref of %s", (url, ref) => expect(databaseRef(url)).toBe(ref));
+});
+
+describe("launchProduct", () => {
+  it("launches the checked release", async () => {
+    await expect(launchProduct(APPLY)).resolves.toContain("is live");
+    expect(m.gate).toHaveBeenCalledWith(ID);
+    expect(updates).toEqual([
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: "a".repeat(64), release_path: "release/x.pdf", checkout_mode: "gated" } },
+    ]);
+    expect(row?.checkout_mode).toBe("live");
+  });
+
+  it("changes nothing in a dry run", async () => {
+    await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain("nothing was changed");
+    expect(m.gate).toHaveBeenCalledTimes(1);
+    expect(updates).toEqual([]);
+  });
+
+  it("changes nothing when the book is already live, but still runs the checks", async () => {
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).resolves.toContain("already live");
+    expect(m.gate).toHaveBeenCalledTimes(1);
+    expect(updates).toEqual([]);
+  });
+
+  it.each<[string, () => void, string]>([
+    ["the consent gate refuses", () => m.gate.mockRejectedValue(new Error("launch blocked: creator terms missing")), "creator terms missing"],
+    ["R2 is not configured", () => m.r2Configured.mockReturnValue(false), "the R2 settings are missing"],
+    ["R2 has no current copy", () => m.sign.mockResolvedValue(null), "R2 gave no current copy"],
+    ["the product has no file", () => (row!.release_path = null), "no release_path"],
+    ["the product does not exist", () => (row = null), "product not found"],
+    ["the key is missing", () => m.admin.mockResolvedValue(null), "SUPABASE_SECRET_KEY"],
+    ["the URL is not a project", () => vi.stubEnv("SUPABASE_URL", "http://localhost:54321"), "not a Supabase project"],
+    ["another database is configured", () => vi.stubEnv("SUPABASE_URL", "https://zzzzzzzzzz.supabase.co"), "is not the configured database"],
+  ])("refuses and writes nothing when %s", async (_case, arrange, reason) => {
+    arrange();
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+    expect(updates).toEqual([]);
+  });
+
+  it.each<[string, () => void, string]>([
+    ["the consent gate refuses", () => m.gate.mockRejectedValue(new Error("launch blocked: creator terms missing")), "creator terms missing"],
+    ["R2 is not configured", () => m.r2Configured.mockReturnValue(false), "the R2 settings are missing"],
+    ["R2 has no current copy", () => m.sign.mockResolvedValue(null), "R2 gave no current copy"],
+  ])("a dry run and a live book are refused too when %s", async (_case, arrange, reason) => {
+    arrange();
+    await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(reason);
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+  });
+
+  it("asks R2 for the product's own release file", async () => {
+    await launchProduct({ productId: ID, apply: false });
+    expect(m.sign).toHaveBeenCalledExactlyOnceWith("release/x.pdf", expect.any(Number));
+  });
+
+  it("launches a product that has no checkout mode yet", async () => {
+    row!.checkout_mode = null;
+    await expect(launchProduct(APPLY)).resolves.toContain("is live");
+    expect(row?.checkout_mode).toBe("live");
+  });
+
+  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id"])("launches nothing when %s changes during the checks", async (column) => {
+    duringChecks = () => (row![column] = "changed");
+    await expect(launchProduct(APPLY)).rejects.toThrow("changed during the checks");
+    expect(row?.checkout_mode).not.toBe("live");
+  });
+
+  it("reports the database trigger's refusal", async () => {
+    updateError = { message: "launch blocked for product" };
+    await expect(launchProduct(APPLY)).rejects.toThrow("the database refused the launch: launch blocked for product");
+  });
+});
+
+describe("launch_product exit codes", () => {
+  it.each<[string, string[], () => void, number, string]>([
+    ["launched", [ID, "--apply", "--database", REF], () => {}, 0, "is live"],
+    ["a dry run that passed", [ID], () => {}, 0, "nothing was changed"],
+    ["refused", [ID], () => m.sign.mockResolvedValue(null), 1, "launch refused: R2 gave no current copy"],
+    ["another database", [ID, "--apply", "--database", "zzzzzzzzzz"], () => {}, 1, "is not the configured database"],
+    ["wrong arguments", [ID, "--apply"], () => {}, 2, "usage:"],
+  ])("%s", async (_case, argv, arrange, code, line) => {
+    const print = vi.spyOn(console, "log").mockImplementation(() => {});
+    const fail = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    arrange();
+    expect(await runCli(argv)).toBe(code);
+    const [said, silent] = code === 0 ? [print, fail] : [fail, print];
+    expect(said).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(line));
+    expect(silent).not.toHaveBeenCalled();
+  });
+});

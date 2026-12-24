@@ -263,6 +263,49 @@ describe("processBillingWebhookUseCase: payment_sale_snapshots persistence", () 
     expect(applyRecordedRefunds.mock.invocationCallOrder[1]).toBeLessThan(delivery.deliverSaleForWebhook.mock.invocationCallOrder[0]!);
   });
 
+  // Ultrareview finding 2 (PR 206): a paid sale whose buyer-currency figures the table would refuse was answered 422, so no order
+  // was booked and no link was sent. The sale now books and delivers on its USD figures, with the presentment record set to not
+  // recorded and the reason kept in fx_rate_source.
+  it.each([
+    ["a presentment currency that is not ISO 4217", { presentment_currency: "ZZZ" }, "presentment currency not iso"],
+    ["a JPY total with decimals", { presentment_currency: "JPY", presentment_subtotal: 1500, presentment_tax: 0, presentment_total: 1500.5 }, "presentment amount precision"],
+    ["a USD-style amount past the column scale with no currency", { presentment_currency: null, presentment_total: 1.2345 }, "presentment amount precision"],
+  ])("books, stores and delivers a sale with %s, presentment not recorded", async (_name, over, reason) => {
+    const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: { ...WHOP_SNAPSHOT, ...over } };
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)])).resolves.toBeUndefined();
+    expect(supa.orders).toHaveLength(1);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(1);
+    expect(supa.snapshots).toHaveLength(1);
+    const row = supa.snapshots[0]!.row;
+    expect(row).toMatchObject({
+      total_usd: 10.26,
+      usd_total: 10.26,
+      presentment_currency: null,
+      presentment_subtotal: null,
+      presentment_tax: null,
+      presentment_total: null,
+      fx_rate_presentment_per_usd: null,
+      fx_rate_source: `not recorded: ${reason}`,
+    });
+    expect((row.snapshot as Record<string, unknown>).fx_rate_low).toBeNull();
+  });
+
+  it("reports dropped presentment figures once, on the first booking, not again on a provider retry", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: { ...WHOP_SNAPSHOT, presentment_currency: "ZZZ" } };
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
+    await processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)]);
+    expect(delivery.deliverSaleForWebhook).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("presentment figures not recorded"))).toHaveLength(1);
+  });
+
+  it("still refuses before any write when a USD figure is wrong, since the sale books on USD", async () => {
+    const event: SaleCompletedEvent = { ...BASE_SALE, saleSnapshot: { ...WHOP_SNAPSHOT, total_usd: 10.261 } };
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapterFor(event)])).rejects.toMatchObject({ httpStatus: 422 });
+    expect(supa.orders).toHaveLength(0);
+    expect(delivery.deliverSaleForWebhook).not.toHaveBeenCalled();
+  });
+
   it("writes no snapshot row when saleSnapshot is absent", async () => {
     const event: SaleCompletedEvent = {
       ...BASE_SALE,

@@ -118,6 +118,69 @@ const SaleSnapshotRowSchema = z.strictObject({
 
 const orNull = <T>(val: T | undefined): T | null => (val === undefined ? null : val);
 
+/** The presentment fields that describe what the buyer saw in their own currency. They are a record only: the sale books in USD.
+ *  quote_id names the FX quote behind the rate, so it goes with the rate (cubic P2, PR 216). */
+const PRESENTMENT_RECORD_FIELDS = [
+  "presentment_currency",
+  ...PRESENTMENT_AMOUNT_FIELDS,
+  "fx_rate_presentment_per_usd",
+  "fx_rate_low",
+  "fx_rate_high",
+  "fx_rate_exact",
+  "quote_id",
+] as const;
+
+export type UnusablePresentment =
+  | "presentment_currency_not_iso"
+  | "presentment_amount_out_of_range"
+  | "presentment_amount_precision"
+  | "presentment_fx_rate_out_of_range";
+
+/** True for a value that is set. A snapshot key can be absent at run time, though its type says it is always there. */
+function isSet(value: unknown): boolean {
+  return value !== null && value !== undefined;
+}
+
+/** True when the value fits a presentment amount column: null, or a finite number in [0, numeric(15,3) max]. */
+function amountInRange(value: unknown): boolean {
+  return !isSet(value) || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= NUMERIC_15_3_MAX);
+}
+
+/**
+ * Why the presentment figures of a snapshot cannot be stored, or null when they can. These are every rule the row check below applies
+ * to the presentment fields: a currency that is not an ISO 4217 code (a value that is not a string included), an amount that is not
+ * a finite number in the column's range, an amount with more decimals than that currency (or, with no currency, the column) allows,
+ * and a stored rate outside numeric(14,4). A test pins that the two agree.
+ */
+export function unusablePresentment(saleSnapshot: SaleSnapshotInput): UnusablePresentment | null {
+  const currency = saleSnapshot.presentment_currency;
+  if (isSet(currency) && typeof currency !== "string") return "presentment_currency_not_iso";
+  const minor = typeof currency === "string" ? currencyMinorUnits(currency) : undefined;
+  if (typeof currency === "string" && minor === undefined) return "presentment_currency_not_iso";
+  const { presentment_subtotal, presentment_tax, presentment_total, fx_rate_presentment_per_usd: rate } = saleSnapshot;
+  const amounts = [presentment_subtotal, presentment_tax, presentment_total];
+  if (!amounts.every(amountInRange)) return "presentment_amount_out_of_range";
+  const allowed = Math.min(minor ?? PRESENTMENT_COLUMN_SCALE, PRESENTMENT_COLUMN_SCALE);
+  for (const value of amounts) {
+    if (typeof value === "number" && decimalPlaces(value) > allowed) return "presentment_amount_precision";
+  }
+  const rateStorable = typeof rate === "number" && Number.isFinite(rate) && rate >= 0.0001 && rate <= NUMERIC_14_4_MAX;
+  if (isSet(rate) && !rateStorable) {
+    return "presentment_fx_rate_out_of_range";
+  }
+  return null;
+}
+
+/**
+ * The snapshot with its presentment figures set to not recorded, and fx_rate_source saying why. A paid sale is booked and
+ * delivered on its USD figures; a presentment record the table would refuse must not stop that (ultrareview finding 2, PR 206).
+ * The USD figures are left exactly as they came, so a USD fault still refuses the sale.
+ */
+export function withoutPresentment(saleSnapshot: SaleSnapshotInput, reason: string): SaleSnapshotInput {
+  const cleared = Object.fromEntries(PRESENTMENT_RECORD_FIELDS.filter((field) => Object.hasOwn(saleSnapshot, field)).map((field) => [field, null]));
+  return { ...saleSnapshot, ...cleared, fx_rate_source: `not recorded: ${reason}` };
+}
+
 /**
  * Maps a SaleCompletedEvent.saleSnapshot and event identity into the exact column shape of
  * public.payment_sale_snapshots (migration 20261203153130_payment_sale_snapshots.sql).
