@@ -1,8 +1,9 @@
 // Once-per-process record of the unknown-route and unauthenticated-reject tags already sent to Sentry (PR1 convergence item 3, plan W1-27).
 //
 // The webhook endpoint is unauthenticated, so every request to an unknown route or unauthenticated reject would otherwise send one Sentry event.
-// The console line still gets every request; Sentry gets at most maxTags distinct tags per process. Once the Set reaches
-// maxTags, new tags are refused (console-only) rather than evicted, so cycling distinct tags cannot exceed the cap.
+// The console line still gets every request; Sentry gets at most maxTags distinct tags per group and process, so at most
+// twice maxTags in all. Once a group reaches maxTags, its new tags are refused (console-only) rather than evicted, so cycling distinct
+// tags cannot exceed the cap.
 
 // Unknown routes and unauthenticated rejects are counted apart (ultrareview finding 5, PR 206): anyone can invent route names, so junk
 // routes that fill their own cap must not silence a real provider's failing signatures. Those tags name a registered provider and a

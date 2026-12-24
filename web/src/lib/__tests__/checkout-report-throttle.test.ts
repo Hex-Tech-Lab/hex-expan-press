@@ -30,6 +30,12 @@ describe("repeated checkout faults do not flood Sentry", () => {
     for (const kind of kinds) expect(limitCheckoutReports(kind, 0)).toBe(kind);
   });
 
+  it("limits a provider dropped from the checkout choice too", () => {
+    const dropped = fault({ area: "checkout_routes", path: "dropped" });
+    expect(limitCheckoutReports(dropped, 0)).toBe(dropped);
+    expect(limitCheckoutReports(dropped, 1)).toBeNull();
+  });
+
   it("never holds back an event from anywhere else", () => {
     const others: Event[] = [fault({ area: "billing.webhook", path: "x" }), fault({}), { message: "no tags" }];
     for (const event of others) {

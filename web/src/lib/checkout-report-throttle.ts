@@ -1,7 +1,7 @@
 import { takeReportSlot } from "./download-faults";
 
-/** The labels the checkout puts on its reports: the route's own surface tag, and the fault reporter's areas. */
-const CHECKOUT_AREAS: ReadonlySet<unknown> = new Set(["billing.checkout", "whop.checkout"]);
+/** The labels the checkout puts on its reports: the route's own surface tag, and the fault reporter's areas (checkout_routes: a provider dropped from the choice). */
+const CHECKOUT_AREAS: ReadonlySet<unknown> = new Set(["billing.checkout", "whop.checkout", "checkout_routes"]);
 
 interface TaggedEvent {
   tags?: Record<string, unknown>;
