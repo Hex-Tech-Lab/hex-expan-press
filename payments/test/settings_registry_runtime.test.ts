@@ -358,14 +358,17 @@ describe("settings registry: buyer_country_gate_enabled (payments.buyer_country_
 });
 
 describe("settings registry: sale_contacts_capture_enabled (payments.sale_contacts_capture_enabled)", () => {
-  it("is on by default, reads a boolean, and reports a non-boolean and keeps the default", () => {
+  it("is on by default, reads a boolean, and is off and reported for anything else", () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(GLOBAL.payments.sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection(undefined).sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: true }).sale_contacts_capture_enabled).toBe(true);
     expect(loadPaymentsSection({ sale_contacts_capture_enabled: false }).sale_contacts_capture_enabled).toBe(false);
-    expect(loadPaymentsSection({ sale_contacts_capture_enabled: "yes" as unknown as boolean }).sale_contacts_capture_enabled).toBe(true);
-    expect(errSpy).toHaveBeenCalled();
+    for (const unreadable of ["false", "true", "", 0, 1, null, {}]) {
+      errSpy.mockClear();
+      expect(loadPaymentsSection({ sale_contacts_capture_enabled: unreadable as unknown as boolean }).sale_contacts_capture_enabled).toBe(false);
+      expect(errSpy).toHaveBeenCalled();
+    }
   });
 
   it("saleContactsCaptureOn reads the switch only", () => {

@@ -27,6 +27,8 @@ function notice(row: Row, second: boolean) {
 
 /** Full when one currency covers its own total. Partial only when nothing is open: ADR 0103 rules 1 and 4. */
 function expected(row: Row): boolean | null {
+  // With no original, the settled money is the named money. Dollars against pounds have no smaller one, so nothing is proved.
+  if (row.original === "none" && row.second_settled === "pounds") return null;
   // With no original, the settled money is also the named money, so fewer dollars is a dispute and the smaller notice counts.
   const lessNamed = row.original === "none" && row.second_settled === "less";
   const disputed = row.second_notice === "larger" || row.second_settled === "pounds" || lessNamed;
@@ -54,5 +56,24 @@ describe("full, partial or open, for every three-way combination", () => {
     for (const notices of [[notice(row, false), ...second], [...second, notice(row, false)]]) {
       expect(isFullRefund(await recorded(notices), { total_usd: "10.26", ...SALE[row.buyer_currency] })).toBe(expected(row));
     }
+  });
+});
+
+describe("a notice that names only settled money, beside one that names what the processor moved", () => {
+  const moved = { amount: 10.26, currency: "usd", original: { amount: 9.5, currency: "eur" } };
+  const pounds = { amount: 8.1, currency: "gbp" };
+  const judge = async (notices: unknown[]) => isFullRefund(await recorded(notices), { total_usd: "10.26", ...SALE.eur });
+  const everyOrder = (notices: unknown[]): unknown[][] =>
+    notices.length < 2 ? [notices] : notices.flatMap((first, i) => everyOrder(notices.filter((_, k) => k !== i)).map((rest) => [first, ...rest]));
+
+  it.each([
+    ["the settled currency agrees", [moved, { amount: 10.26, currency: "usd" }], true],
+    ["the moved currency agrees", [moved, { amount: 9.5, currency: "eur" }], true],
+    ["a third currency proves nothing", [moved, pounds], null],
+    ["a third currency proves nothing beside an agreeing notice", [moved, { amount: 10.26, currency: "usd" }, pounds], null],
+    ["the settled currency agrees with either of two clear notices", [moved, { amount: 9.5, currency: "eur", original: { amount: 9.5, currency: "eur" } }, { amount: 10.26, currency: "usd" }], true],
+    ["a notice with no amount changes nothing", [moved, null], true],
+  ])("%s, in every row order", async (_name, notices, answer) => {
+    for (const order of everyOrder(notices)) expect(await judge(order)).toBe(answer);
   });
 });

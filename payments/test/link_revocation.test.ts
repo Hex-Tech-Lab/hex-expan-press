@@ -204,6 +204,10 @@ describe("a refund that comes in parts, or before its sale", () => {
     ["a third notice that agrees with the smaller one does not settle it", PAID, [euros(4.7, 5.1), euros(4.75, 5.1), euros(4.7, 5.2)], "amount_unverified"],
     ["a clearer notice settles two that differ", PAID, [part("rf_1", 3), part("rf_1", 2), euros(4.75, 5)], "partial_refund"],
     ["equal euros with other dollars on a sale with no recorded currency", UNRECORDED, [euros(9.4, 10.26), euros(9.4, 10.2)], "amount_unverified"],
+    ["dollars that cover the sale against fewer pounds", DOLLARS, [part("rf_1", 20), { ...part("rf_1", 0), refunded: { amount: 16, currency: "gbp" } }], "amount_unverified"],
+    ["fewer dollars that cover the sale against more pounds", DOLLARS, [part("rf_1", 20), { ...part("rf_1", 0), refunded: { amount: 25, currency: "gbp" } }], "amount_unverified"],
+    ["euros that cover the sale against more pounds", PAID, [euros(9.5, 10.26), { ...part("rf_1", 0), refunded: { ...usd(10.26), original: { amount: 12, currency: "gbp" } } }], "amount_unverified"],
+    ["a third notice does not settle two currencies", PAID, [euros(9.5, 10.26), { ...part("rf_1", 0), refunded: { ...usd(10.26), original: { amount: 12, currency: "gbp" } } }, euros(9.5, 10.26)], "amount_unverified"],
     ["equal numbers in dollars and in pounds", UNRECORDED, [part("rf_1", 10.26), { ...part("rf_1", 0), refunded: { amount: 10.26, currency: "gbp" } }], "amount_unverified"],
     ["equal euros settled in dollars and in pounds", UNRECORDED, [euros(9.4, 10.26), { ...part("rf_1", 0), refunded: { amount: 10.26, currency: "gbp", original: { amount: 9.4, currency: "eur" } } }], "amount_unverified"],
   ] as const)("%s, whatever order the rows come in", async (_name, sale, notices, result) => {
