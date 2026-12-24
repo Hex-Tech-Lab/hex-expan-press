@@ -20,13 +20,20 @@ export function withheldMessageFault(err: unknown, status: number): Error {
 
 const WITHHELD_CAUSE_DEPTH = 5;
 
+/** A real frame: a code name, then a file path or node: module with line and column. A name holds code characters only. Frames
+ *  without a file, such as (native), say nothing for triage and are dropped. */
+const FRAME = /^\s+at (?:[\w$#.<>[\] ]+ \()?(?:async )?(?:file:\/\/|node:|\/)[^\s:]+:\d+:\d+\)?$/;
+/** An email address, which could stand in a path. A package version (name@2.117.1) does not match. */
+const EMAIL = /@[\w-]+\.[A-Za-z]{2,}/;
+
 /** The frame lines only. The message is cut out first, because one of its own lines can look like a frame. It must stand exactly
- *  where the stack's header puts it: a message changed after the stack was made leaves the old text in there, so no line is kept. */
+ *  between the stack's header and a line break: a message changed after the stack was made leaves the old text in there. If the
+ *  change cut the old text at a line break the two look alike, so each kept line must also be a real frame. */
 function stackFrames(stack: string, message: string): string[] {
-  const header = (message === "" ? /^[^\n:]*(?:: ?)?(?=\n)/ : /^[^\n:]*: /).exec(stack)?.[0];
+  const header = (message === "" ? /^[^\n:]*(?:: ?)?(?=\r?\n)/ : /^[^\n:]*: /).exec(stack)?.[0];
   if (header === undefined || !stack.startsWith(message, header.length)) return [];
   const rest = stack.slice(header.length + message.length);
-  return rest.split(/\r?\n/).filter((line) => /^\s+at .*(?::\d+:\d+|native|<anonymous>)\)?$/.test(line));
+  return /^\r?\n/.test(rest) ? rest.split(/\r?\n/).filter((line) => FRAME.test(line) && !EMAIL.test(line)) : [];
 }
 
 /** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */

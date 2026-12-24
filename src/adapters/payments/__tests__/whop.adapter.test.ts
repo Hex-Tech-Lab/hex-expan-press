@@ -387,15 +387,15 @@ describe("WhopAdapter", () => {
     expect(String(snap?.fx_rate_source)).toContain("quote not used: quote currency GBP differs from presentment EGP");
   });
 
-  it("skips the quote lookup when the API key's name says another mode than the sale", async () => {
+  it.each(["WHOP_LIVE_API_KEY", "WHOP_API_KEY"])("skips the quote lookup when the API key's name, %s, does not say the sale's mode", async (keyName) => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    whopSettingPatch = { api_key_env: "WHOP_LIVE_API_KEY" };
-    vi.stubEnv("WHOP_LIVE_API_KEY", "unit-key");
+    whopSettingPatch = { api_key_env: keyName };
+    vi.stubEnv(keyName, "unit-key");
     const { raw, headers } = signed(SALE_EGP_WITH_QUOTE);
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res.isValid).toBe(true);
     expect(whopClientCtorMock).not.toHaveBeenCalled();
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("the name WHOP_LIVE_API_KEY does not say sandbox"));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(`the name ${keyName} does not say sandbox`));
   });
 
   it("skips the quote lookup without building a client when base_urls is missing from the registry, and keeps the interval", async () => {

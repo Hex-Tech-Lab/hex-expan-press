@@ -265,6 +265,7 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(frames).not.toContain("jane@example.com");
     expect(frames).toMatch(/\n\s+at .*handler-branches/);
     const changed = new Error("failed\n    at jane@example.com");
+    void changed.stack;
     changed.message = "other";
     expect(withheldMessageFault(changed, 500).stack).not.toContain("jane@example.com");
   });
@@ -277,6 +278,36 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
       err.message = message;
       expect(withheldMessageFault(err, 500).stack).toBe("Error: [message withheld]");
     }
+  });
+
+  it.each([
+    ["failed\n    at buyer (jane@example.com:1:2)", "failed"],
+    ["failed\r\n    at buyer (jane@example.com:1:2)", "failed"],
+    ["failed\n    at jane@example.com (/srv/app.js:1:2)", "failed"],
+    ["failed\n    at jane@example.com (native)", "failed"],
+    ["failed\n    at buyer (/x/jane@example.com:1:2)", "failed"],
+    ["failed\n    at buyer (jane@example.com:1:2)", "fail"],
+    ["failed     at buyer (jane@example.com:1:2)", "failed"],
+    ["\n    at buyer (jane@example.com:1:2)", ""],
+  ])("keeps no message line when '%s' was cut to '%s' after the stack was made", async (before, after) => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const err = new Error(before);
+    void err.stack;
+    err.message = after;
+    expect(withheldMessageFault(err, 500).stack).not.toContain("jane@example.com");
+  });
+
+  it("keeps the frame shapes of a deployed function", async () => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const frames = [
+      "    at async Foo.#bar [as baz] (/var/task/web/app/(shop)/[id]/route.js:1:2)",
+      "    at new Client (/var/task/node_modules/.pnpm/@supabase+postgrest-js@2.117.1/node_modules/@supabase/postgrest-js/dist/index.mjs:3:4)",
+      "    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)",
+      "    at async file:///var/task/web/x.mjs:5:6",
+    ];
+    const err = new Error("failed");
+    err.stack = ["Error: failed", ...frames].join("\n");
+    expect(withheldMessageFault(err, 500).stack).toBe(["Error: [message withheld]", ...frames].join("\n"));
   });
 
   it("keeps the frames of an error without a message", async () => {

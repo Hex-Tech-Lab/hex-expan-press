@@ -125,16 +125,19 @@ describe("checkout refuses a rail whose webhook secret cannot book the sale", ()
   });
 
   it.each([
-    ["the webhook secret is empty", {}, ""],
-    ["the webhook secret is only spaces", {}, "  "],
-    ["the API key is a sandbox one", { api_key_env: "WHOP_SANDBOX_API_KEY" }, "set"],
-    ["the API key's name says no mode", { api_key_env: "WHOP_API_KEY" }, "set"],
-  ])("a live Whop product with a live secret name is refused when %s", async (_case, patch, secret) => {
+    ["the webhook secret is empty", {}, "", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
+    ["the webhook secret is only spaces", {}, "  ", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
+    ["the API key is a sandbox one", { api_key_env: "WHOP_SANDBOX_API_KEY" }, "set", "API key mode is sandbox"],
+    ["the API key's name says no mode", { api_key_env: "WHOP_API_KEY" }, "set", "API key mode is unnamed"],
+  ])("a live Whop product with a live secret name is refused when %s", async (_case, patch, secret, reason) => {
     install("whop", "live", "WHOP_LIVE_WEBHOOK_SECRET");
     state.patch = patch;
     vi.stubEnv("WHOP_LIVE_WEBHOOK_SECRET", secret);
+    // Both keys have a value, so only the name can be the reason.
+    vi.stubEnv("WHOP_SANDBOX_API_KEY", "unit-test-api-key");
+    vi.stubEnv("WHOP_API_KEY", "unit-test-api-key");
     await expectRefused(await GET(get()), "whop");
-    expect((spies.fault.mock.calls[0]?.[0] as Error).message).not.toContain("mode is live, product mode is live");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).toContain(reason);
   });
 
   it.each([["live", "sandbox"], ["sandbox", "production"], ["live", ""]] as const)("a %s Paddle product is refused when PADDLE_ENVIRONMENT is '%s'", async (mode, env) => {

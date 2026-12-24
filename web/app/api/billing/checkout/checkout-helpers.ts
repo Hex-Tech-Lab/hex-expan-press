@@ -147,7 +147,8 @@ export function railCredentialProblem(checkoutMode: string | null | undefined, p
   if (!secretEnv || secretMode === undefined || secretMode !== checkoutMode) return `webhook secret mode is ${secretMode ?? "unnamed"}`;
   if (!process.env[secretEnv]?.trim()) return `${secretEnv} is not set`;
   // provider_mode picks the provider's API address, and the API key's name must say the same mode: sandbox and live never mix.
-  // Paddle alone has no provider_mode in the registry: its webhook takes the mode from PADDLE_ENVIRONMENT.
+  // Paddle alone has no provider_mode in the registry: its webhook takes the mode from the secret's name and refuses when
+  // PADDLE_ENVIRONMENT disagrees, which the next check does here.
   const noModeExpected = provider === "paddle" && setting.provider_mode === undefined;
   if (!noModeExpected && setting.provider_mode !== checkoutMode) return `provider_mode is ${setting.provider_mode ?? "unset"}`;
   if (provider === "paddle" && paddleServerEnvironment() !== (checkoutMode === "live" ? "production" : "sandbox")) {

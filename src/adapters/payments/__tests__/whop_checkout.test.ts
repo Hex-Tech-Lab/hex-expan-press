@@ -174,6 +174,9 @@ describe("sdkWhopCheckoutApi", () => {
       expect(sdkWhopCheckoutApi({ ...base, provider_mode: "other" } as never)).toMatchObject({ ok: false });
       // A sandbox key never calls the live API.
       expect(sdkWhopCheckoutApi({ ...base, provider_mode: "live", base_urls: { live: "https://api.whop.com/api/v1" } } as never)).toMatchObject({ ok: false, reason: expect.stringContaining("does not say live") });
+      // A key whose name says no mode is refused, although it has a value.
+      vi.stubEnv("WHOP_UNIT_KEY", "unit-key");
+      expect(sdkWhopCheckoutApi({ ...base, api_key_env: "WHOP_UNIT_KEY" } as never)).toMatchObject({ ok: false, reason: expect.stringContaining("does not say sandbox") });
       expect(sdkWhopCheckoutApi({ ...base, base_urls: {} } as never)).toMatchObject({ ok: false });
       expect(sdkWhopCheckoutApi(base as never)).toMatchObject({ ok: true });
     } finally {
