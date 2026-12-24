@@ -83,13 +83,17 @@ describe("reportPaymentFault", () => {
     expect(() => reportPaymentFault(new Error("x"), { area: "a", level })).not.toThrow();
   });
 
-  it("still sends its own failure to Sentry when only the console throws", () => {
+  it("still sends the fault, and its own failure, to Sentry when only the console throws", () => {
     const consoleDown = new Error("console down");
     vi.spyOn(console, "error").mockImplementation(() => {
       throw consoleDown;
     });
-    expect(() => reportPaymentFault(new Error("x"), { area: "a" })).not.toThrow();
-    expect(captureException).toHaveBeenLastCalledWith(consoleDown, { level: "error", tags: { area: "fault_reporter", original_area: "a" } });
+    const fault = new Error("x");
+    expect(() => reportPaymentFault(fault, { area: "a" })).not.toThrow();
+    expect(captureException.mock.calls).toEqual([
+      [consoleDown, { level: "error", tags: { area: "fault_reporter", original_area: "a" } }],
+      [fault, { level: "error", tags: { area: "a" }, extra: undefined }],
+    ]);
   });
 
   it("sends the reporter's own failure to Sentry when only the first capture fails", () => {

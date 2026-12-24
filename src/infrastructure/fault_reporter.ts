@@ -24,9 +24,10 @@ export interface PaymentFaultContext {
 
 const nameOf = (failure: unknown): string => (failure instanceof Error ? failure.name : "unknown error");
 
+/** The console and Sentry are tried apart, so one that fails never costs the other its copy of the fault. */
 export function reportPaymentFault(err: unknown, context: PaymentFaultContext): void {
   const level = context.level ?? "error";
-  try {
+  attempt(context.area, () => {
     const name = err instanceof Error ? err.name : "non-Error";
     const message = err instanceof Error ? err.message : String(err);
     const line = `[${context.area}] ${name}: ${message}`;
@@ -35,24 +36,36 @@ export function reportPaymentFault(err: unknown, context: PaymentFaultContext): 
     } else {
       console.error(line);
     }
+  });
+  attempt(context.area, () => {
     Sentry.captureException(err, {
       level,
       // area goes last, so a caller tag named "area" cannot relabel the event (cubic P3, PR 170).
       tags: { ...context.tags, area: context.area },
       extra: context.extra,
     });
+  });
+}
+
+/** Runs one half of a report. The reporter must not throw: its own failure is logged by name and sent to Sentry, so it is never silent. */
+function attempt(area: string, send: () => void): void {
+  try {
+    send();
   } catch (reportErr) {
-    // The reporter must not throw. Its own failure is logged by name and sent to Sentry, so it is never silent.
     const asError = reportErr instanceof Error ? reportErr : new Error(String(reportErr));
-    lastTrace(() => console.error("[fault_reporter] failed to report a payment fault", nameOf(reportErr)));
+    lastTrace(() => {
+      console.error("[fault_reporter] failed to report a payment fault", nameOf(reportErr));
+    });
     try {
       Sentry.captureException(asError, {
         level: "error",
-        tags: { area: "fault_reporter", original_area: context.area },
+        tags: { area: "fault_reporter", original_area: area },
       });
     } catch (sentryErr) {
       // Sentry failed too. The console line above is the last trace, so this path still does not throw.
-      lastTrace(() => console.error("[fault_reporter] Sentry also failed to capture the reporter failure", nameOf(sentryErr)));
+      lastTrace(() => {
+        console.error("[fault_reporter] Sentry also failed to capture the reporter failure", nameOf(sentryErr));
+      });
     }
   }
 }
