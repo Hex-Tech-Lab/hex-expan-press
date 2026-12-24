@@ -39,6 +39,7 @@ describe("classifyVector: representative findings for the 2026-12-24 vectors", (
     ["V15", "two amounts in different currencies are ordered by number, so a partial refund counts as a full refund"],
     ["V16", "one checkout is shared by every buyer, so its mark is no proof of consent for this person"],
     ["V17", "the early return for a sale already marked skips the check that another provider sold it"],
+    ["V17", "a refund on a switched-off rail never reaches the audit check"],
     ["V18", "the fake upsert ignored its options"],
     ["V18", "the mock ignores the option and state leaks into other tests"],
   ] as const)("%s: %s", (vector, text) => {
