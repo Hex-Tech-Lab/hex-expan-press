@@ -1,4 +1,3 @@
-import { isHouse } from "../../web/src/lib/house.ts";
 import { randomUUID } from "node:crypto";
 import { bounded } from "./webhook_budget.ts";
 import {
@@ -10,6 +9,7 @@ import {
 } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { expanRedis, isRedisRestConfigured } from "../../src/infrastructure/redis/redis.client.ts";
+import { isHouse } from "../../web/src/lib/house.ts";
 import { WebhookValidationError } from "../../src/domain/webhook/webhook_errors.ts";
 import type { ProviderName } from "./provider.ts";
 import { DeliveryPendingError } from "./delivery_errors.ts";
