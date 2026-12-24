@@ -1194,6 +1194,33 @@ describe("billing/checkout creator-consent refusals are reported to Sentry at wa
     expect(options).toMatchObject({ level: "warning", tags: { area: "billing.checkout", path: "consents_not_active" } });
   });
 
+  const withAgreement = (answer: unknown) => {
+    const rpc = vi.fn(() => ({ abortSignal: async () => answer }));
+    adminModule.mockAdminClient = { ...(gateAdminClient() as object), rpc };
+    return rpc;
+  };
+
+  it.each(["revenue agreement (C3) was signed in test mode", null, "", "Accepted"])("refuses with 403 when the revenue agreement check answers %j, and reports it", async (data) => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    nodeSentry.captureException.mockClear();
+    const rpc = withAgreement({ data, error: null });
+    const res = await GET(request());
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("revenue_agreement_state", { p_creator_id: OWNER_ID, p_product_id: PID });
+    expect(reportedCalls().map(([, options]) => options.tags.path)).toEqual(["agreement_not_live"]);
+  });
+
+  it("answers 500 when the revenue agreement check fails, and reports it", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    sentry.captureException.mockClear();
+    withAgreement({ data: null, error: { message: "function not found" } });
+    const res = await GET(request());
+    expect(res.status).toBe(500);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException.mock.calls[0][1]).toMatchObject({ tags: { reason: "agreement_check_failed" } });
+  });
+
   it("reports a 403 for a creator release hash mismatch at warning level, with the release_hash_mismatch path", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     nodeSentry.captureException.mockClear();

@@ -6,7 +6,7 @@ import { splitMatchesOwner } from "../../../../../../../payments/src/terms";
 
 type Row = Record<string, unknown> | null;
 type Result = { data: Row; error: { message: string } | null };
-type Client = { from: (table: string) => unknown };
+type Client = { from: (table: string) => unknown; rpc?: unknown };
 type ProductsTable = { select: (cols: string, ...rest: unknown[]) => { eq: (col: string, value: string) => unknown } };
 
 export interface TermsWorld {
@@ -62,6 +62,8 @@ export function withTermsRow(client: unknown, world: TermsWorld = termsWorld()):
   const base = client as Client;
   return {
     ...base,
+    // The revenue agreement of a sellable book is accepted; a test of that check brings its own rpc.
+    rpc: base.rpc ?? (() => ({ abortSignal: async () => ({ data: "accepted", error: null }) })),
     from: (table: string) => {
       if (table === "creators") return { select: () => resolverQuery(world, table, world.creator) };
       if (table === "creator_terms") return { select: () => resolverQuery(world, table, world.terms) };
