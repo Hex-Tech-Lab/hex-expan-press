@@ -28,6 +28,8 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$ select current_user::text $$;
     create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
     create table public.creator_users (user_id uuid, creator_id uuid);
+    -- The columns of 20260926000000_creator_portal.sql that the purge reads.
+    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
   `);
   await db.exec(mig("20260927000200_orders_ledger.sql"));
   await db.exec(mig("20261003000200_orders_refund_reversal.sql"));
@@ -39,7 +41,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec("truncate public.sale_contacts, public.orders");
+  await db.exec("truncate public.sale_contacts, public.orders, public.audit_log");
 });
 
 async function addOrder(
@@ -144,6 +146,25 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     const later = new Date(NOW.getTime() + WINDOW_DAYS * DAY_MS);
     expect(await purge(WINDOW_DAYS, later)).toBe(2);
     expect(await remainingContacts()).toEqual([]);
+  });
+
+  it.each([
+    ["SALE_REFUNDED", "whop", "s1", 0, true],
+    ["SALE_REFUND_PART", "whop", "s1", 0, true],
+    ["MANUAL_REVIEW_REQUIRED_REFUND", "whop", "s1", 0, true],
+    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true],
+    ["SALE_REFUNDED", "whop", "s1", 1, false],
+    ["SALE_REFUNDED", "paddle", "s1", 0, false],
+    ["SALE_REFUNDED", "whop", "s2", 0, false],
+    ["WEBHOOK_503_RETRYING", "whop", "s1", 0, false],
+  ])("audit row %s for %s/%s, %i ms past the cutoff: contact held = %s", async (event, provider, saleId, pastMs, held) => {
+    await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
+    await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
+    await db.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
+      atAgeMs(WINDOW_DAYS * DAY_MS + pastMs), event, JSON.stringify({ provider, sale_id: saleId }),
+    ]);
+    expect(await purge()).toBe(held ? 0 : 1);
   });
 
   it("keeps two buyers independent and never clears orders.email_hash", async () => {

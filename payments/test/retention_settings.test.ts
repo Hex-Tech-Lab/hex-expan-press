@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GLOBAL, loadGlobalFrom, loadRetentionSection } from "../src/settings_registry.ts";
+import { GLOBAL, loadGlobalFrom, loadRetentionSection, retentionPurgeUrl } from "../src/settings_registry.ts";
 
 describe("retention settings loader (GLOBAL.retention)", () => {
   afterEach(() => {
@@ -10,8 +11,8 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     const r = loadRetentionSection(undefined);
     expect(r.buyer_contact_days).toBe(365);
     expect(r.purge_cron).toBe("0 1 * * *");
-    expect(r.purge_path).toBe("/api/privacy/retention-purge");
     expect(r.purge_schedule_id).toBe("retention-purge-buyer-data");
+    expect(r.qstash_url).toBe("https://qstash.upstash.io");
     expect(GLOBAL.retention.buyer_contact_days).toBe(365);
   });
 
@@ -19,12 +20,12 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     const r = loadRetentionSection({
       buyer_contact_days: 730,
       purge_cron: " 0 2 * * * ",
-      purge_path: " /api/privacy/custom-purge ",
       purge_schedule_id: " custom-schedule ",
+      qstash_url: " https://qstash-us-east-1.upstash.io ",
     });
     expect(r.buyer_contact_days).toBe(730);
     expect(r.purge_cron).toBe("0 2 * * *");
-    expect(r.purge_path).toBe("/api/privacy/custom-purge");
+    expect(r.qstash_url).toBe("https://qstash-us-east-1.upstash.io");
     expect(r.purge_schedule_id).toBe("custom-schedule");
   });
 
@@ -52,19 +53,31 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     expect(loadRetentionSection({ purge_cron: good }).purge_cron).toBe(good);
   });
 
-  it("rejects blank or malformed purge_path, purge_cron, and purge_schedule_id", () => {
+  it("rejects blank or malformed purge_cron and purge_schedule_id", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = loadRetentionSection({
       purge_cron: "   ",
-      purge_path: "no-leading-slash",
       purge_schedule_id: "",
     });
     expect(r.purge_cron).toBe("0 1 * * *");
-    expect(r.purge_path).toBe("/api/privacy/retention-purge");
     expect(r.purge_schedule_id).toBe("retention-purge-buyer-data");
     expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_cron"));
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_path"));
     expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_schedule_id"));
+  });
+
+  it.each(["http://127.0.0.1:8080", "http://qstash.upstash.io", "https://qstash.upstash.io.evil.test", "https://qstash.upstash.io/v2", 1])(
+    "rejects a qstash_url that is not a hosted QStash origin (%s)",
+    (bad) => {
+      const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      expect(loadRetentionSection({ qstash_url: bad }).qstash_url).toBe("https://qstash.upstash.io");
+      expect(err).toHaveBeenCalledWith(expect.stringContaining("qstash_url"));
+    },
+  );
+
+  it("keeps the purge address on the one route that exists, whatever the settings say", () => {
+    expect(retentionPurgeUrl()).toBe(`${GLOBAL.delivery.download_origin}/api/privacy/retention-purge`);
+    expect(loadRetentionSection({ purge_path: "/elsewhere" })).not.toHaveProperty("purge_path");
+    expect(existsSync(new URL("../../web/app/api/privacy/retention-purge/route.ts", import.meta.url))).toBe(true);
   });
 
   it("warns and falls back when the retention section is not a plain object", () => {
