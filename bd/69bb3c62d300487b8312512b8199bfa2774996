@@ -1,0 +1,27 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_cd3f1e91cc2257 1155
+scripts/lib/write_atomic.ts
+  s_39358bebae2990::t_d351cab903d10a 6-7
+scripts/qa-intel.ts
+  s_39358bebae2990::t_4758bb11bb33e9 367-368
+scripts/qa-intel/engine/domain/__tests__/match.test.ts
+  s_39358bebae2990::t_affece68f4dd48 72
+scripts/qa-intel/engine/domain/match.ts
+  s_39358bebae2990::t_9ead0bf7a2c4e3 28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd69bb3c62d300487b8312512b8199bfa2774996",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
