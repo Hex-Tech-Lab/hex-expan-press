@@ -221,7 +221,7 @@ async function handleWebhook(
     // Unauthenticated rejects (401 / senderVerified=false) share the per-process dedupe helper so public traffic cannot flood Sentry.
     if ((err as { alreadyReported?: boolean } | null | undefined)?.alreadyReported !== true) {
       const isUnauth = status === 401 || (err as { senderVerified?: boolean }).senderVerified === false;
-      if (isUnauth && !claimUnknownRouteReport(`unauth:${endpointProvider ?? "unknown"}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+      if (isUnauth && !claimUnknownRouteReport(`${endpointProvider ?? "unknown"}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags, "unauth")) {
         console.warn(`[${WEBHOOK_GENERIC_AREA}] unauthenticated reject (${status}, Sentry deduped/capped in this process)`);
       } else {
         reportPaymentFault(withheldMessageFault(err, status), {
@@ -298,7 +298,7 @@ async function refuseSwitchedOffDelivery(
       // Creem return them silently), so this report is the only signal for this path. It goes
       // through the same per-process dedupe as the main path, so public traffic cannot flood Sentry (cubic P2, PR 175).
       const status = String(result.httpStatus ?? "unknown");
-      if (claimUnknownRouteReport(`unauth:switched_off:${rail.providerName}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags)) {
+      if (claimUnknownRouteReport(`switched_off:${rail.providerName}:${status}`, GLOBAL.payments.unknown_route_sentry_max_tags, "unauth")) {
         reportPaymentFault(new Error(`switched-off rail ${rail.providerName} refused an unverified delivery (httpStatus=${status}); nothing recorded`), {
           area: WEBHOOK_SWITCHED_OFF_AREA,
           level: "warning",

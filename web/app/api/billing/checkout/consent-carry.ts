@@ -1,8 +1,8 @@
 import type { NextResponse } from "next/server";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
-import { createWhopConsentCheckout } from "../../../../../src/adapters/payments/whop_checkout";
 import { consentCarriedByRail, jsonError, retryAfterUnavailable, type CheckoutRail } from "./checkout-helpers";
+import { sharedWhopConsentCheckout } from "./consent-checkout-reuse";
 
 // Fault reporter area, shared with route.ts. A label, not a tunable value.
 const CHECKOUT_AREA = "billing.checkout";
@@ -50,7 +50,7 @@ export function refuseUncarriedConsent(input: ConsentCarryInput): NextResponse |
  * F-1 (PR #171 review): a consent the buyer gave is carried to the provider, or the checkout is refused before any redirect.
  * It is never dropped on the way to the sale (which would record buyer_email_consent as NULL).
  * - Carried as is: no consent given, the overlay answers, or the rail's link carries consent metadata (Creem).
- * - Whop: a checkout configuration carries it as metadata; the buyer goes to its purchase_url. If Whop cannot make one, the
+ * - Whop: a checkout configuration, shared for a few minutes, carries it as metadata; the buyer goes to its purchase_url. If Whop cannot make one, the
  *   checkout answers 503 with Retry-After (the fault is reported by whop_checkout.ts).
  * - Any other rail: refused by refuseUncarriedConsent. The route calls that first, so its split gate runs between the two.
  */
@@ -61,7 +61,7 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
   if (refusal) return { ok: false, response: refusal };
   // A HEAD probe answers as the GET would, but creates no checkout configuration at Whop.
   if (input.probe) return { ok: true, redirectUrl };
-  const created = await createWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
+  const created = await sharedWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
   if (created.ok) return { ok: true, redirectUrl: created.url };
   return {
     ok: false,
