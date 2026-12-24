@@ -1,0 +1,33 @@
+docs/testing/pairwise/sale_contacts_capture.model.txt
+  s_39358bebae2990::t_c1baa538b0077c 11,13-15
+docs/testing/pairwise/sale_contacts_capture.rows.tsv
+  s_39358bebae2990::t_061c23a9d0ae92 2-20
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_644961b0ae8e11 433-434,1021,2001-2003,2006,2014-2016,2031,2042
+payments/test/retention_settings.test.ts
+  s_39358bebae2990::t_f5bad4be5b5ee8 1,3,15,24,28,56,68-82
+payments/test/sale_contacts_capture.pairwise.test.ts
+  s_39358bebae2990::t_55fffee1149e49 385,392
+scripts/ops/__tests__/register_retention_schedule.test.ts
+  s_39358bebae2990::t_bf5dc11153ec26 15,17,38,44,55,60-77,80,86-87,93-109
+scripts/ops/register-retention-schedule.ts
+  s_39358bebae2990::t_70c0575d1a16ca 2-4,6-9,11,13,18-19,21,28,33-37,41,47-50,52-54,62-78,80-81
+web/app/api/privacy/__tests__/retention-purge.test.ts
+  s_39358bebae2990::t_62098cf0a2c11a 33,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "60596a839308b3293410f1fda567a7097595c8ee",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
