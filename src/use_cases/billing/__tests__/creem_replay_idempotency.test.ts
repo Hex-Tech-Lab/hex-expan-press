@@ -582,6 +582,25 @@ describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)"
     expect(dubLinkCalls).toBe(1);
   });
 
+  it("a contact that cannot be saved after the email went out asks for a retry, which saves it and sends nothing again", async () => {
+    const saleId = "ord_creem_contact_down";
+    const deliver = (eventId: string) => processBillingWebhookUseCase(signedCreemDelivery(saleId, eventId), [new CreemAdapter()]);
+    await pg.exec("alter table public.sale_contacts rename to sale_contacts_away");
+    try {
+      await expect(deliver("evt_contact_1")).rejects.toThrow("sale_contacts read failed");
+    } finally {
+      await pg.exec("alter table public.sale_contacts_away rename to sale_contacts");
+    }
+    expect(sendEmailSpy).toHaveBeenCalledTimes(1);
+
+    await expect(deliver("evt_contact_2")).resolves.toBeUndefined();
+    const count = async (table: string) => (await pg.query<{ n: number }>(`select count(*)::int as n from public.${table} where sale_id = $1`, [saleId])).rows[0]?.n;
+    expect(await count("sale_contacts")).toBe(1);
+    expect(await count("orders")).toBe(1);
+    expect(sendEmailSpy).toHaveBeenCalledTimes(1);
+    expect(dubLinkCalls).toBe(1);
+  });
+
   it("within-TTL replay while lock is held confirms via orders + delivery_sends and triggers 1 order and 1 delivery", async () => {
     const first = signedCreemDelivery("ord_creem_replay_ttl_1", "evt_ttl_1");
     const replay = signedCreemDelivery("ord_creem_replay_ttl_1", "evt_ttl_2");

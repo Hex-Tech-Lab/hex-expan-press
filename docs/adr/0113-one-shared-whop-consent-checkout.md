@@ -20,6 +20,10 @@ address, and still lets many addresses use up the quota.
 
 ## Consequences / Tradeoffs
 
+- `buyer_email_consent` says that the checkout link was opened with the box ticked. Whop copies the configuration's metadata to every
+  payment made through the link, so a person who was sent the link pays with the same mark. That was already so with one configuration
+  per request, because its link could be passed on too. The mark is therefore not proof that this buyer agreed. Before the first
+  mailing to it, the buyer confirms by email (double opt-in). The first mailing work must build that.
 - The record is kept per server process, so several processes each make their own. That stays far below one per request.
 - A change to the plan's redirect or payment settings at Whop reaches consenting buyers after at most the reuse time.
 - While Whop fails, each request still tries once.

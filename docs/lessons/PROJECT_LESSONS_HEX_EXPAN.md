@@ -226,8 +226,8 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 ## P32. Money in two currencies has no order (PR #208, #220, #221)
 
 - **What happened.** Refund notices of one sale were ordered by the number alone, so a smaller figure in another currency could win. A sale whose currency was not recorded was judged partial. A notice in a third currency was dropped because a clearer notice was preferred first.
-- **Origin.** Founder's review and cubic P2 on PR #221; EXPAN-TL's audit item 208 A1.
-- **Lesson or rule.** Compare currencies before amounts, and before any early return. When they differ, the answer is unknown: keep the link, report it. Test every row order. Vector V15, rule `lessons-20261224-amount-ordered-without-currency`.
+- **Origin.** Founder's review, cubic and CodeRabbit on PR #221; EXPAN-TL's audit item 208 A1.
+- **Lesson or rule.** Compare currencies before amounts, and before any early return. Judge all notices of a refund together: comparing them two at a time dropped a currency that a third notice agreed with. When they differ, the answer is unknown: keep the link, report it. Test every row order. Vector V15, rule `lessons-20261224-amount-ordered-without-currency`.
 
 ## P33. A failed write was hidden before a final refusal (PR #219)
 
