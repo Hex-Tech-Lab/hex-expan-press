@@ -11,6 +11,7 @@ import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
 import { toError } from "../../../src/lib/error-reporting";
 import { SignerNameUnavailableError } from "../../../../src/domain/esign/signer_name_unavailable";
+import { SupabaseAdapter } from "../../../../src/adapters/database/supabase.adapter";
 import { createEsignEnvelopeUseCase } from "../../../../src/use_cases/create_esign_envelope";
 
 /**
@@ -86,6 +87,7 @@ export async function startPublisherAgreementAction(): Promise<void> {
     const result = await createEsignEnvelopeUseCase(
       { productId, userId: user.id, userEmail: user.email ?? "", hostUrl: siteOrigin },
       new EnvSettingsAdapter(),
+      new SupabaseAdapter(),
     );
     redirect(result.signUrl);
   } catch (err) {

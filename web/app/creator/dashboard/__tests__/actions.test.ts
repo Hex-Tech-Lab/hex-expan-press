@@ -150,6 +150,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     expect(createEnvelopeMock).toHaveBeenCalledWith(
       expect.objectContaining({ productId: "p1", userId: "u1", userEmail: "creator@expanpress.com" }),
       expect.anything(),
+      expect.objectContaining({ saveEnvelope: expect.any(Function), findEnvelope: expect.any(Function) }),
     );
   });
 
@@ -283,6 +284,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     expect(createEnvelopeMock).toHaveBeenCalledWith(
       expect.objectContaining({ productId: "p1", userId: "u1", userEmail: "creator@expanpress.com" }),
       expect.anything(),
+      expect.objectContaining({ saveEnvelope: expect.any(Function), findEnvelope: expect.any(Function) }),
     );
   });
 
@@ -314,6 +316,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     expect(createEnvelopeMock).toHaveBeenCalledWith(
       expect.objectContaining({ productId: "p1", userId: "u1", userEmail: "creator@expanpress.com" }),
       expect.anything(),
+      expect.objectContaining({ saveEnvelope: expect.any(Function), findEnvelope: expect.any(Function) }),
     );
   });
 

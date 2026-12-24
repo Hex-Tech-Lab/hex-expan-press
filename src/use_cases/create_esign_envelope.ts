@@ -1,6 +1,8 @@
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
 import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import type { DraftEnvelope } from "../domain/esign/esign.port.ts";
+import type { EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
 import { isFullLegalName } from "../domain/esign/legal_name.ts";
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
 import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
@@ -73,7 +75,8 @@ async function prepare(productId: string, userId: string, settingsRegistry: Sett
 
 export async function createEsignEnvelopeUseCase(
   req: CreateEsignEnvelopeRequest,
-  settingsRegistry: SettingsRegistryPort
+  settingsRegistry: SettingsRegistryPort,
+  envelopes: EsignEnvelopeStore,
 ): Promise<CreateEsignEnvelopeResponse> {
   // 1. Settings (no hardcoded templates) and the creator's legal name
   const { esign, creatorName } = await prepare(req.productId, req.userId, settingsRegistry);
@@ -81,15 +84,16 @@ export async function createEsignEnvelopeUseCase(
   // 2. Instantiate the correct provider via cascade/factory
   const esignProvider = createEsignAdapter(esign);
 
-  // 3. Build the provider-agnostic domain command
+  // 3. Build the provider-agnostic domain command. The wording version is read now, so the record holds the version the creator is
+  // shown even if the registry changes during the signing window.
+  const textVersion = consentTextVersion();
   const command = {
     agreementPath: esign.revenueSplitDocumentPath,
     signers: [{ email: req.userEmail, name: creatorName }],
-    // textVersion is snapshotted now: the webhook records the version the creator was shown,
-    // even if the registry version changes during the signing window.
-    metadata: { productId: req.productId, userId: req.userId, creatorName, textVersion: consentTextVersion() },
+    title: `Creator Revenue-Split Agreement — ${creatorName}`,
     redirectUrl: `${req.hostUrl}/creator/consents/esign_done`,
-    webhookUrl: `${req.hostUrl}/api/esign/webhook` // Completely abstracts the vendor
+    recordBeforeSend: (draft: DraftEnvelope) =>
+      envelopes.saveEnvelope({ ...draft, kind: "C3_revenue_split", productId: req.productId, signerId: req.userId, textVersion }),
   };
 
   // 4. Execute through the port interface

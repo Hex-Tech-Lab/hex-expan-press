@@ -39,3 +39,9 @@ export function describeFirmaShape(data: unknown): string {
   const names = typeof data === "object" && data !== null ? Object.keys(data).flatMap(field) : [];
   return names.length ? `it has ${names.join(", ")}` : "it is empty";
 }
+
+/** Firma's error code in a refused answer, or undefined. */
+export function firmaErrorCode(body: string): string | undefined {
+  const [found] = code(parse(body).code);
+  return found;
+}

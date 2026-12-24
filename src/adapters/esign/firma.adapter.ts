@@ -6,10 +6,25 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}...` : text;
 }
 
-import { describeFirmaError, describeFirmaShape } from "./firma_error";
+import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_error";
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
+
+/**
+ * A network-level failure of a Firma call (fetch or body read rejected, aborted or timed out) is a provider outage, so it carries
+ * status 503 for the router. Any other error passes unchanged. A request that undici refuses to build (UND_ERR_INVALID_ARG, for example
+ * a DEL character in a header) is also a TypeError, but it is a configuration fault, so it is not wrapped.
+ */
+function toTransportError(step: string, cause: unknown): unknown {
+  const name = (cause as { name?: unknown } | null)?.name;
+  if (((cause as { cause?: { code?: unknown } } | null)?.cause)?.code === "UND_ERR_INVALID_ARG") return cause;
+  if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
+    return Object.assign(new Error(`Firma ${step} unreachable: ${(cause as Error).message}`), { status: 503, cause });
+  }
+  return cause;
+}
 
 /** Host-resolution seam (sprint-12 closure, Cubic P2): injectable so hermetic
  *  tests never touch the platform resolver; production defaults to DNS. */
@@ -505,7 +520,71 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     return { firstName: parts.join(" "), lastName };
   }
 
+  /** The key's own prefix says its mode (docs.firma.dev/guides/creating-workspaces). A key that names no mode is refused, never guessed. */
+  private keyMode(): EsignProviderMode {
+    const apiKey = process.env.FIRMA_API_KEY ?? "";
+    if (apiKey.startsWith("firma_live_")) return "live";
+    if (apiKey.startsWith("firma_test_")) return "test";
+    throw new Error("FIRMA_API_KEY starts with neither firma_live_ nor firma_test_ (configuration fault)");
+  }
+
+  /**
+   * One Firma call. A refusal carries Firma's HTTP status and error code. A network failure or an expired deadline carries status 503,
+   * so the router reads it as an outage. Any other error (a disallowed protocol, a malformed base URL) is a configuration fault and
+   * passes unchanged.
+   */
+  private async callFirma(step: string, path: string, init: { method: "GET" | "POST"; body?: string }, timeoutMs: number): Promise<unknown> {
+    const endpoint = new URL(`${this.base()}${path}`).toString();
+    const headers = this.authHeaders();
+    let res: Response;
+    try {
+      res = await this.fetchWithRelease(endpoint, { ...init, headers, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (cause) {
+      throw toTransportError(step, cause);
+    }
+    if (!res.ok) {
+      // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
+      const text = await res.text().catch(() => null);
+      const detail = text === null ? "body unreadable" : describeFirmaError(text);
+      throw Object.assign(new Error(`Firma ${step} failed (${res.status}): ${truncate(detail, 500)}`), { status: res.status, code: text === null ? undefined : firmaErrorCode(text) });
+    }
+    try {
+      return await res.json();
+    } catch (cause) {
+      throw toTransportError(step, cause);
+    }
+  }
+
+  /**
+   * Sends the draft. Firma may have sent it although the answer was lost, or answer that it is already sent or being sent. Its own
+   * record then decides (docs.firma.dev: check the request with GET before treating a 409 Conflict as a failure). Sending twice is
+   * charged once.
+   */
+  private async sendEnvelope(envelopeId: string): Promise<void> {
+    const request = `/signing-requests/${encodeURIComponent(envelopeId)}`;
+    try {
+      await this.callFirma("send", `${request}/send`, { method: "POST" }, ESIGN_CONFIG.send_envelope_timeout_ms);
+    } catch (caught) {
+      const sendErr = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
+      const { status, code } = sendErr as { status?: number; code?: string };
+      if (status === 409 && code === "ALREADY_SENT") return;
+      // A plain refusal sent nothing. Every other failure leaves the outcome open, an unreadable answer to a successful call included.
+      const refused = typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 409;
+      if (refused) throw sendErr;
+      const found = await this.callFirma("send check", request, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms).catch((checkErr: unknown) => {
+        // The send error is thrown below; this one says why the check could not clear it.
+        console.error(`[firma-adapter] could not check whether envelope ${envelopeId} was sent:`, checkErr instanceof Error ? checkErr.message : "unknown");
+        return null;
+      });
+      if ((found as { status?: { sent?: unknown } } | null)?.status?.sent !== true) throw sendErr;
+      console.warn(`[firma-adapter] envelope ${envelopeId} was sent although the send call failed (${status ?? "unreadable answer"})`);
+    }
+  }
+
   async createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult> {
+    // Configuration faults first: nothing is fetched or created with a key that names no mode.
+    this.authHeaders();
+    const providerMode = this.keyMode();
     const pdf = await this.fetchAgreementPdf(command.agreementPath);
 
     const recipients = command.signers.map((signer, idx) => {
@@ -527,7 +606,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     ];
 
     const body: Record<string, unknown> = {
-      name: `Creator Revenue-Split Agreement — ${command.metadata.creatorName ?? command.metadata.productId ?? ""}`.trim(),
+      name: command.title,
       document: Buffer.from(pdf).toString("base64"),
       expiration_hours: 168,
       recipients,
@@ -540,63 +619,22 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       }
     };
     if (command.redirectUrl) body.completion_redirect_url = command.redirectUrl;
-    if (command.webhookUrl) body.webhook_url = command.webhookUrl;
-    if (Object.keys(command.metadata ?? {}).length) body.metadata = command.metadata;
 
-    // A malformed base URL is a configuration fault. It throws here, before the outage wrap below, so it never reads as an outage.
-    // The endpoint, credentials and body are built here, outside the outage wrap: a missing or malformed FIRMA_API_KEY or base
-    // URL is a configuration fault and must not be classified as a provider outage.
-    const endpoint = new URL(`${this.base()}/signing-requests/create-and-send`).toString();
-    const headers = this.authHeaders();
-    const payload = JSON.stringify(body);
-    const toTransportError = (cause: unknown): unknown => {
-      // The Firma call or response-body read failed in transport: fetch/json rejected with a network-level TypeError (or an abort or timeout name).
-      // That is a provider outage, so it carries status 503 for the router. Any other error (for example a disallowed protocol or SyntaxError) propagates as is.
-      const name = (cause as { name?: unknown } | null)?.name;
-      // Some refused requests (for example a DEL character in a header) come back as a TypeError whose cause is UND_ERR_INVALID_ARG.
-      // That is a configuration fault, not a network outage, so it is not wrapped. authHeaders() rejects every character outside
-      // printable ASCII before the call, so a NUL or a curly quote never reaches fetch.
-      const undiciCode = ((cause as { cause?: { code?: unknown } } | null)?.cause)?.code;
-      if (undiciCode === "UND_ERR_INVALID_ARG") return cause;
-      if (cause instanceof TypeError || name === "AbortError" || name === "TimeoutError") {
-        return Object.assign(new Error(`Firma create-and-send unreachable: ${(cause as Error).message}`), { status: 503, cause });
-      }
-      return cause;
-    };
-
-    let res: Response;
-    try {
-      res = await this.fetchWithRelease(endpoint, {
-        method: "POST",
-        headers,
-        body: payload,
-        signal: AbortSignal.timeout(ESIGN_CONFIG.create_envelope_timeout_ms),
-      });
-    } catch (cause) {
-      throw toTransportError(cause);
+    // Draft, record, send: when the record cannot be stored the draft stays unsent, and nobody is asked to sign an envelope
+    // that the webhook could not recognise.
+    const draft = (await this.callFirma("create", "/signing-requests", { method: "POST", body: JSON.stringify(body) }, ESIGN_CONFIG.create_envelope_timeout_ms)) as {
+      id?: string;
+      recipients?: Array<{ id?: string }>;
+    } | null;
+    const recipientId = draft?.recipients?.[0]?.id;
+    if (!draft?.id || !recipientId) {
+      throw new Error(`Firma response missing id/recipients: ${truncate(describeFirmaShape(draft), 300)}`);
     }
-
-    if (!res.ok) {
-      // The body is only detail for the message. An interrupted body read must not drop the status, which decides the outage.
-      const detail = await res.text().then(describeFirmaError, () => "body unreadable");
-      const err = new Error(`Firma create-and-send failed (${res.status}): ${truncate(detail, 500)}`);
-      (err as unknown as { status: number }).status = res.status;
-      throw err;
-    }
-
-    let data: { id?: string; recipients?: Array<{ id?: string }> } | null | undefined;
-    try {
-      data = await res.json();
-    } catch (cause) {
-      throw toTransportError(cause);
-    }
-    const recipientId = data?.recipients?.[0]?.id;
-    if (!data?.id || !recipientId) {
-      throw new Error(`Firma response missing id/recipients: ${truncate(describeFirmaShape(data), 300)}`);
-    }
+    await command.recordBeforeSend({ provider: "firma", envelopeId: draft.id, providerMode });
+    await this.sendEnvelope(draft.id);
 
     return {
-      envelopeId: data.id,
+      envelopeId: draft.id,
       signUrl: `https://app.firma.dev/signing/${recipientId}`
     };
   }
@@ -629,24 +667,14 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     try {
       const payload = JSON.parse(body);
       const type = payload.type || payload.event || "";
-      if (type !== "signing_request.completed") {
-        return { providerName: "firma", isValid: true, event: { eventType: "unknown", envelopeId: payload?.data?.signing_request?.id || "unknown", metadata: payload?.data?.signing_request?.metadata || {}, documentHash: "" } };
-      }
+      // Only the event and the envelope are read. Firma sends neither the book, the person, the wording nor a fingerprint.
       return {
         providerName: "firma",
         isValid: true,
         event: {
-          eventType: "envelope.completed",
+          eventType: type === "signing_request.completed" ? "envelope.completed" : "unknown",
           envelopeId: payload?.data?.signing_request?.id || "unknown",
-          metadata: payload?.data?.signing_request?.metadata || {},
-          // String-typed only: a JSON-array hash ("[\"<64hex>\"]") would coerce
-          // through the regex gate and then explode on .toLowerCase() with an
-          // unhandled 500 retry loop (external review PR #78). Non-strings
-          // map to "" so the use case's hash gate answers a typed 400.
-          documentHash: typeof payload?.data?.signing_request?.document_sha256 === "string"
-            ? payload.data.signing_request.document_sha256
-            : ""
-        }
+        },
       };
     } catch (err) {
       console.error("[firma-adapter] webhook body is not valid JSON", err);
