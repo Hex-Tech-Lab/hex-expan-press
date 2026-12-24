@@ -9,7 +9,7 @@ import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 
 type Mode = "live" | "sandbox";
 type Provider = "whop" | "paddle";
-const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop", mode: "live", secret: undefined as string | undefined }));
+const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop", mode: "live", secret: undefined as string | undefined, patch: {} as Record<string, unknown> }));
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => state.client) }));
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn(async () => state.provider) },
@@ -24,8 +24,12 @@ vi.mock("../../../../../../payments/src/settings_registry", async (importOrigina
   return {
     ...actual,
     isEnabledPaymentProvider: (name: string) => name === state.provider,
-    // provider_mode always agrees with the product, so only the secret's name can cause a refusal here.
-    paymentProviderSetting: (name: string) => ({ ...actual.paymentProviderSetting(name), provider_mode: state.mode, secret_env: state.secret }),
+    // Everything agrees with the product except the secret's name and what a test patches.
+    paymentProviderSetting: (name: string) => {
+      const real = actual.paymentProviderSetting(name);
+      const key = real?.api_key_env ? { api_key_env: `${name.toUpperCase()}_${state.mode.toUpperCase()}_API_KEY` } : {};
+      return { ...real, ...key, provider_mode: state.mode, secret_env: state.secret, ...state.patch };
+    },
   };
 });
 const spies = vi.hoisted(() => ({ whop: vi.fn(), fault: vi.fn() }));
@@ -45,7 +49,10 @@ const CONSENTS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"]
 }));
 
 function install(provider: Provider, mode: Mode, secret: string | undefined): void {
-  Object.assign(state, { provider, mode, secret });
+  Object.assign(state, { provider, mode, secret, patch: {} });
+  if (secret) vi.stubEnv(secret, "unit-test-webhook-secret");
+  vi.stubEnv(`${provider.toUpperCase()}_${mode.toUpperCase()}_API_KEY`, "unit-test-api-key");
+  vi.stubEnv("PADDLE_ENVIRONMENT", mode === "live" ? "production" : "sandbox");
   testRouting.provider = provider;
   const row = {
     id: PID, store_product_id: "store_book_1", creator_id: "c0a80101-0000-4000-8000-000000000001", release_sha256: SHA,
@@ -115,6 +122,72 @@ describe("checkout refuses a rail whose webhook secret cannot book the sale", ()
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toContain(new URL(RAIL[provider][mode]).host);
     expect(spies.fault).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the webhook secret is empty", {}, "", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
+    ["the webhook secret is only spaces", {}, "  ", "WHOP_LIVE_WEBHOOK_SECRET is not set"],
+    ["the API key is a sandbox one", { api_key_env: "WHOP_SANDBOX_API_KEY" }, "set", "API key mode is sandbox"],
+    ["the API key's name says no mode", { api_key_env: "WHOP_API_KEY" }, "set", "API key mode is unnamed"],
+  ])("a live Whop product with a live secret name is refused when %s", async (_case, patch, secret, reason) => {
+    install("whop", "live", "WHOP_LIVE_WEBHOOK_SECRET");
+    state.patch = patch;
+    vi.stubEnv("WHOP_LIVE_WEBHOOK_SECRET", secret);
+    // Both keys have a value, so only the name can be the reason.
+    vi.stubEnv("WHOP_SANDBOX_API_KEY", "unit-test-api-key");
+    vi.stubEnv("WHOP_API_KEY", "unit-test-api-key");
+    await expectRefused(await GET(get()), "whop");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).toContain(reason);
+  });
+
+  it.each([["live", "sandbox"], ["sandbox", "production"], ["live", ""]] as const)("a %s Paddle product is refused when PADDLE_ENVIRONMENT is '%s'", async (mode, env) => {
+    install("paddle", mode, `PADDLE_${mode.toUpperCase()}_WEBHOOK_SECRET`);
+    vi.stubEnv("PADDLE_ENVIRONMENT", env);
+    await expectRefused(await GET(get()), "paddle");
+  });
+
+  // A live product with a sandbox provider_mode is refused earlier, by the live readiness check.
+  it("a sandbox product is refused when provider_mode is live, which would call the live API", async () => {
+    install("whop", "sandbox", "WHOP_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: "live" };
+    await expectRefused(await GET(get()), "whop");
+  });
+
+  it("a sandbox Whop product is refused when provider_mode is missing: its webhook would refuse the paid sale", async () => {
+    install("whop", "sandbox", "WHOP_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: undefined };
+    await expectRefused(await GET(get()), "whop");
+  });
+
+  it.each([
+    ["the API key is a live one", "unit-test-api-key", { api_key_env: "WHOP_LIVE_API_KEY" }, "API key mode is live"],
+    ["the API key is empty", "", {}, "WHOP_SANDBOX_API_KEY is not set"],
+  ])("a sandbox Whop product is refused when %s", async (_case, value, patch, reason) => {
+    install("whop", "sandbox", "WHOP_SANDBOX_WEBHOOK_SECRET");
+    state.patch = patch;
+    vi.stubEnv("WHOP_LIVE_API_KEY", "unit-test-api-key");
+    vi.stubEnv("WHOP_SANDBOX_API_KEY", value);
+    await expectRefused(await GET(get()), "whop");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).toContain(reason);
+  });
+
+  it("a sandbox Paddle product is refused when provider_mode is stated and is live", async () => {
+    install("paddle", "sandbox", "PADDLE_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: "live" };
+    await expectRefused(await GET(get()), "paddle");
+  });
+
+  it("control: Paddle needs no provider_mode, PADDLE_ENVIRONMENT says it", async () => {
+    install("paddle", "sandbox", "PADDLE_SANDBOX_WEBHOOK_SECRET");
+    state.patch = { provider_mode: undefined };
+    expect((await GET(get())).status).toBe(302);
+  });
+
+  it.each(["", "  ", undefined])("a live Whop product is refused when the API key's value is '%s'", async (value) => {
+    install("whop", "live", "WHOP_LIVE_WEBHOOK_SECRET");
+    vi.stubEnv("WHOP_LIVE_API_KEY", value);
+    await expectRefused(await GET(get()), "whop");
+    expect((spies.fault.mock.calls[0]?.[0] as Error).message).toContain("WHOP_LIVE_API_KEY is not set");
   });
 
   it("a consented Whop buyer is refused before the Whop API is called", async () => {

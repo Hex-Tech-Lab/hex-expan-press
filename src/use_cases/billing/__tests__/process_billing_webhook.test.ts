@@ -18,7 +18,7 @@ import { CreemAdapter } from "../../../adapters/payments/creem.adapter.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { fungiesProvider } from "../../../../payments/src/providers/fungies.ts";
 import { fastspringProvider } from "../../../../payments/src/providers/fastspring.ts";
-import { useCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
+import { stubCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
 import type { PaymentProviderPort, SaleCompletedEvent, RefundIssuedEvent } from "../../../../src/domain/payments/payments.port.ts";
 
 // Delivery is stubbed here: the sale-path tests assert the webhook contract, not mail or Dub.
@@ -1858,7 +1858,7 @@ describe("legacy-wrapped Fungies sale end-to-end (audit R01)", () => {
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-    useCredential("fungies", "live", E2E_SECRET);
+    stubCredential("fungies", "live", E2E_SECRET);
   });
   afterEach(() => {
     rmSync(salesFileDir, { recursive: true, force: true });
@@ -1902,7 +1902,7 @@ describe("multi-event delivery end-to-end (audit R04)", () => {
     mkdirSync(salesFileDir, { recursive: true });
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://unit.test.redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "unit-test-token");
-    useCredential("fastspring", "live", FS_SECRET);
+    stubCredential("fastspring", "live", FS_SECRET);
   });
   afterEach(() => {
     rmSync(salesFileDir, { recursive: true, force: true });
@@ -2369,7 +2369,7 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
 
   it("Creem: only an explicit metadata true is stored as buyer_email_consent true; absent or false never opts in", async () => {
     const creemSecret = "whsec_test_consent_consumer";
-    useCredential("creem", "live", creemSecret);
+    stubCredential("creem", "live", creemSecret);
     const key = GLOBAL.delivery.buyer_consent_metadata_key;
     try {
       for (const [suffix, metadataValue, omit, expectedRowVal] of [
@@ -2412,7 +2412,7 @@ describe("F-05 duplicate identity checks on refund_issued and refund_reversed", 
 
   it("Creem: replaying the same checkout.completed confirmation (sale_id = data.order.id) creates 1 order and triggers 1 delivery", async () => {
     const creemSecret = "whsec_test_creem_replay_unit";
-    useCredential("creem", "live", creemSecret);
+    stubCredential("creem", "live", creemSecret);
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
     supa.trackOrdersByKey = true;

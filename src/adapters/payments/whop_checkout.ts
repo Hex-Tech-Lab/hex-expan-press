@@ -24,6 +24,7 @@
 import { WhopClient } from "@whop/sdk";
 import { GLOBAL, buyerLinkOrigin, onSandboxDatabase, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { credentialMode } from "../../../payments/src/credential_mode.ts";
 
 export type WhopThreeDsLevel = "mandate_challenge" | "mandate_if_required" | "frictionless_if_required";
 
@@ -131,6 +132,7 @@ export function sdkWhopCheckoutApi(
   if (!apiKey) return { ok: false, reason: `missing ${apiKeyEnv}` };
   const mode = setting?.provider_mode;
   if (mode !== "live" && mode !== "sandbox") return { ok: false, reason: "provider_mode is missing or unknown in the settings registry" };
+  if (credentialMode(apiKeyEnv) !== mode) return { ok: false, reason: `the name ${apiKeyEnv} does not say ${mode}, the provider_mode` };
   const baseUrl = setting?.base_urls?.[mode];
   if (!baseUrl) return { ok: false, reason: `base_urls.${mode} is not set in the settings registry` };
   const client = (timeoutMs: number) =>

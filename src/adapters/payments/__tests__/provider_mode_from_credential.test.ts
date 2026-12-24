@@ -15,7 +15,7 @@ import { LegacyPaymentAdapterWrapper } from "../legacy.adapter.ts";
 import { CreemAdapter } from "../creem.adapter.ts";
 import { PaddleAdapter } from "../paddle.adapter.ts";
 import { WhopAdapter } from "../whop.adapter.ts";
-import { useCredential as bindCredential } from "./support/credential.ts";
+import { stubCredential as bindCredential } from "./support/credential.ts";
 
 const SECRET = randomBytes(16).toString("hex");
 type Mode = "live" | "sandbox";
@@ -23,7 +23,7 @@ type Flag = Mode | undefined;
 
 const hmac = (data: string, enc: "hex" | "base64") => createHmac("sha256", SECRET).update(data, "utf8").digest(enc);
 
-const useCredential = (provider: string, mode: Mode | undefined) => bindCredential(provider, mode, SECRET);
+const stubCredential = (provider: string, mode: Mode | undefined) => bindCredential(provider, mode, SECRET);
 
 const fsOrder = (id: string, live: unknown) => ({
   id: `evt_${id}`, type: "order.completed", created: 1759000000000,
@@ -97,14 +97,14 @@ describe("credentialMode", () => {
 
 describe.each(Object.keys(flagged) as (keyof typeof flagged)[])("%s: the credential decides, the payload flag only has to agree", (provider) => {
   it.each(["live", "sandbox"] as const)("%s secret, agreeing or absent flag → that mode", async (mode) => {
-    useCredential(provider, mode);
+    stubCredential(provider, mode);
     expect(saleMode(await flagged[provider](mode))).toBe(mode);
     expect(saleMode(await flagged[provider](undefined))).toBe(mode);
     expect(reportFault).not.toHaveBeenCalled();
   });
 
   it.each([["live", "sandbox"], ["sandbox", "live"]] as const)("%s secret, %s flag → refused 422 and reported once", async (mode, flag) => {
-    useCredential(provider, mode);
+    stubCredential(provider, mode);
     expect(await flagged[provider](flag)).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
     expect(reportFault).toHaveBeenCalledTimes(1);
     expect(reportFault).toHaveBeenCalledWith(expect.any(Error), {
@@ -115,43 +115,43 @@ describe.each(Object.keys(flagged) as (keyof typeof flagged)[])("%s: the credent
   });
 
   it("a secret whose name carries no mode → a live flag does not make the sale live", async () => {
-    useCredential(provider, undefined);
+    stubCredential(provider, undefined);
     expect(saleMode(await flagged[provider]("live"))).toBeUndefined();
   });
 });
 
 describe("FastSpring and Fungies edge cases", () => {
   it("one contradicting event refuses the whole FastSpring delivery, so no sibling sale is dropped unrecorded", async () => {
-    useCredential("fastspring", "live");
+    stubCredential("fastspring", "live");
     expect(await fastspring(fsOrder("ord_1", true), fsOrder("ord_2", false))).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
   it.each([["live", false, true], ["live", true, false], ["sandbox", true, false], ["sandbox", false, true]] as const)(
     "a %s FastSpring sale whose envelope flag (%s) and data flag (%s) disagree → 422", async (mode, envelope, data) => {
-      useCredential("fastspring", mode);
+      stubCredential("fastspring", mode);
       expect(await fastspring({ ...(fsOrder("ord_1", data) as object), live: envelope })).toMatchObject({ isValid: false, httpStatus: 422 });
     });
 
   it.each([["fastspring", "true"], ["fungies", "false"]] as const)("%s: a present flag that is not a boolean is not agreement → 422", async (provider, value) => {
-    useCredential(provider, "live");
+    stubCredential(provider, "live");
     const r = provider === "fastspring" ? await fastspring(fsOrder("ord_1", value)) : await fungies("payment_success", value);
     expect(r).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
   it("a test refund on a live secret is refused; a test refund on a sandbox secret is forwarded", async () => {
-    useCredential("fastspring", "live");
-    useCredential("fungies", "live");
+    stubCredential("fastspring", "live");
+    stubCredential("fungies", "live");
     expect(await fastspring(fsReturn(false))).toMatchObject({ isValid: false, httpStatus: 422 });
     expect(await fungies("payment_refunded", true)).toMatchObject({ isValid: false, httpStatus: 422 });
-    useCredential("fastspring", "sandbox");
-    useCredential("fungies", "sandbox");
+    stubCredential("fastspring", "sandbox");
+    stubCredential("fungies", "sandbox");
     expect(await fastspring(fsReturn(false))).toMatchObject({ isValid: true, event: { eventType: "refund_issued" } });
     expect(await fungies("payment_refunded", true)).toMatchObject({ isValid: true, event: { eventType: "refund_issued" } });
   });
 
   it("a test event on a secret with no mode is still ignored, as before", async () => {
-    useCredential("fastspring", undefined);
-    useCredential("fungies", undefined);
+    stubCredential("fastspring", undefined);
+    stubCredential("fungies", undefined);
     expect(await flagged.fastspring("sandbox")).toMatchObject({ isValid: true, event: { eventType: "ignored" } });
     expect(await flagged.fungies("sandbox")).toMatchObject({ isValid: true, event: { eventType: "ignored" } });
   });
@@ -159,14 +159,14 @@ describe("FastSpring and Fungies edge cases", () => {
 
 describe("Creem edge cases", () => {
   it("object and order flags that disagree with each other → 422", async () => {
-    useCredential("creem", "live");
+    stubCredential("creem", "live");
     expect(await creem("live", "test")).toMatchObject({ isValid: false, httpStatus: 422 });
   });
 
   it.each([
     ["live", "live"], ["live", "prod"], ["sandbox", "test"], ["sandbox", "sandbox"], ["sandbox", "local"],
   ] as const)("a %s secret accepts Creem's own name %s for that mode", async (mode, flag) => {
-    useCredential("creem", mode);
+    stubCredential("creem", mode);
     expect(saleMode(await creem(flag))).toBe(mode);
     expect(reportFault).not.toHaveBeenCalled();
   });
@@ -175,18 +175,18 @@ describe("Creem edge cases", () => {
     ["live", "test"], ["live", "sandbox"], ["live", "local"], ["live", "staging"], ["live", ""],
     ["sandbox", "live"], ["sandbox", "prod"], ["sandbox", "staging"], ["sandbox", ""],
   ] as const)("a %s secret refuses the mode %j", async (mode, flag) => {
-    useCredential("creem", mode);
+    stubCredential("creem", mode);
     expect(await creem(flag)).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
   it.each(["test", "sandbox", "local"])("a secret with no mode still needs the open test gate for %s", async (flag) => {
-    useCredential("creem", undefined);
+    stubCredential("creem", undefined);
     expect(await creem(flag, flag, { accept: false })).toMatchObject({ isValid: false, httpStatus: 400 });
   });
 
   it("a sandbox secret with no flag still needs the open test gate", async () => {
-    useCredential("creem", "sandbox");
+    stubCredential("creem", "sandbox");
     expect(await creem(undefined, undefined, { accept: false })).toMatchObject({ isValid: false, httpStatus: 400 });
   });
 });
@@ -206,22 +206,23 @@ describe("Paddle: PADDLE_ENVIRONMENT does not decide the mode", () => {
   beforeEach(() => vi.stubEnv("PADDLE_PRICE_MAP", JSON.stringify({ pri_1: "p1" })));
 
   it.each([["live", "production"], ["sandbox", "sandbox"]] as const)("%s secret with PADDLE_ENVIRONMENT=%s → that mode", async (mode, env) => {
-    useCredential("paddle", mode);
+    stubCredential("paddle", mode);
     vi.stubEnv("PADDLE_ENVIRONMENT", env);
     expect(saleMode(await paddle())).toBe(mode);
   });
 
   it.each([["live", "sandbox"], ["sandbox", "production"]] as const)("%s secret with PADDLE_ENVIRONMENT=%s → 500 and reported", async (mode, env) => {
-    useCredential("paddle", mode);
+    stubCredential("paddle", mode);
     vi.stubEnv("PADDLE_ENVIRONMENT", env);
     expect(await paddle()).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
-  it("a secret whose name carries no mode → PADDLE_ENVIRONMENT=production does not make the sale live", async () => {
-    useCredential("paddle", undefined);
-    vi.stubEnv("PADDLE_ENVIRONMENT", "production");
-    expect(saleMode(await paddle())).toBeUndefined();
+  it.each(["production", "sandbox"])("a secret whose name carries no mode with PADDLE_ENVIRONMENT=%s → 500 and reported, so Paddle retries the sale", async (env) => {
+    stubCredential("paddle", undefined);
+    vi.stubEnv("PADDLE_ENVIRONMENT", env);
+    expect(await paddle()).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
+    expect(reportFault).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -237,7 +238,7 @@ describe("Whop: a registry provider_mode that disagrees with the secret is refus
   }
 
   it.each([["sandbox", "live"], ["live", "sandbox"], [undefined, "live"]] as const)("%s secret with provider_mode=%s → 500 and reported", async (mode, registryMode) => {
-    useCredential("whop", mode);
+    stubCredential("whop", mode);
     PAYMENT_PROVIDERS.whop = { ...PAYMENT_PROVIDERS.whop!, provider_mode: registryMode };
     expect(await whop()).toMatchObject({ isValid: false, httpStatus: 500, reported: true });
     expect(reportFault).toHaveBeenCalledWith(expect.any(Error), {
