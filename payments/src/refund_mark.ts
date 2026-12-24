@@ -53,9 +53,12 @@ const named = (part: RefundPart): { amount: number; currency: string } => part.o
 const currencyKey = (sum: { currency: string }): string => (sum.currency.toUpperCase() === "USD" ? "~" : sum.currency.toUpperCase());
 
 /** Orders two equally clear notices: smaller amounts first, then by currency. Never by which row was read first. */
-function compareNotices(a: RefundPart, b: RefundPart): number {
-  const [x, y] = [a, b].map((part) => `${currencyKey(named(part))} ${currencyKey(part)}`);
-  return named(a).amount - named(b).amount || a.amount - b.amount || (x < y ? -1 : Number(x > y));
+function compareNotices(left: RefundPart, right: RefundPart): number {
+  const [leftKey, rightKey] = [left, right].map((part) => `${currencyKey(named(part))} ${currencyKey(part)}`);
+  if (named(left).amount !== named(right).amount) return named(left).amount - named(right).amount;
+  if (left.amount !== right.amount) return left.amount - right.amount;
+  if (leftKey === rightKey) return 0;
+  return leftKey < rightKey ? -1 : 1;
 }
 
 /**

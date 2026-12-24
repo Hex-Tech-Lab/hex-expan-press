@@ -16,5 +16,5 @@ second_settled: same, less, pounds
 
 # Euros exist only when the refund names them.
 IF [original] <> "eur" THEN [euros] = "below";
-# A second settled amount of its own exists only when there is a second notice and it also names an original.
-IF [second_notice] = "none" OR [original] = "none" THEN [second_settled] = "same";
+# Without a second notice there is no second settled amount.
+IF [second_notice] = "none" THEN [second_settled] = "same";

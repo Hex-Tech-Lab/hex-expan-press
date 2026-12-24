@@ -19,7 +19,7 @@ const SALE = {
 function notice(row: Row, second: boolean) {
   const extra = second && row.second_notice === "larger" ? 0.01 : 0;
   const dollars = (row.dollars === "equal" ? 10.26 : 10.2) + extra;
-  // Only the second notice settles other money than the first; what it names stays as it was.
+  // Only the second notice settles other money than the first. An original, when named, stays as it was.
   const settled = { amount: dollars - (second && row.second_settled === "less" ? 0.06 : 0), currency: second && row.second_settled === "pounds" ? "gbp" : "usd" };
   const original = row.original === "eur" ? { amount: (row.euros === "equal" ? 9.5 : 9.4) + extra, currency: "eur" } : { amount: dollars, currency: "usd" };
   return { ...settled, ...(row.original === "none" ? {} : { original }) };
@@ -27,11 +27,15 @@ function notice(row: Row, second: boolean) {
 
 /** Full when one currency covers its own total. Partial only when nothing is open: ADR 0103 rules 1 and 4. */
 function expected(row: Row): boolean | null {
-  const disputed = row.second_notice === "larger" || row.second_settled === "pounds";
+  // With no original, the settled money is also the named money, so fewer dollars is a dispute and the smaller notice counts.
+  const lessNamed = row.original === "none" && row.second_settled === "less";
+  const disputed = row.second_notice === "larger" || row.second_settled === "pounds" || lessNamed;
+  const secondCounts = lessNamed || (row.original !== "usd" && row.second_notice === "same" && row.second_settled !== "same");
+  const dollarsCover = row.dollars === "equal" && !secondCounts;
   if (row.buyer_currency === "eur" && row.original === "eur") return row.euros === "equal" || (disputed ? null : false);
   // Euros named on a sale with no euro total: only the settled dollars can be compared, and they never prove a partial refund.
-  if (row.original === "eur") return row.dollars === "equal" && (row.second_notice !== "same" || row.second_settled === "same") ? true : null;
-  return row.dollars === "equal" || (disputed || row.buyer_currency.startsWith("eur") ? null : false);
+  if (row.original === "eur") return dollarsCover || null;
+  return dollarsCover || (disputed || row.buyer_currency.startsWith("eur") ? null : false);
 }
 
 async function recorded(notices: unknown[]) {
