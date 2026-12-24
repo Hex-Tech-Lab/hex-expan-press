@@ -1,0 +1,73 @@
+src/adapters/settings/__tests__/env_settings.adapter.test.ts
+  s_39358bebae2990::t_69260613f3a209 36-38
+src/adapters/settings/env_settings.adapter.ts
+  s_39358bebae2990::t_88a27c99bc5c4a 21
+src/config/esign.ts
+  s_39358bebae2990::t_c7e1fda06a0226 13-14
+src/domain/esign/__tests__/legal_name.test.ts
+  s_39358bebae2990::t_54c00124398447 1-10
+src/domain/esign/legal_name.ts
+  s_39358bebae2990::t_3f43956045ff24 1-8
+src/domain/esign/signer_name_unavailable.ts
+  s_39358bebae2990::t_466de25f5035f5 1-12
+src/domain/settings/settings.port.ts
+  s_39358bebae2990::t_abf797a2eef46d 17-18
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_39358bebae2990::t_fb101219f7d216 1,17-20,29,37-38,63-209
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_c2fed73b53d236 4-6,21-24,26-71,78-79,81-82,84,86,95
+vitest.config.ts
+  s_39358bebae2990::t_c44a8e5d611760 14
+web/app/creator/consents/__tests__/actions.test.ts
+  s_39358bebae2990::t_3bf94ea7968f93 8-10,63,141,145-148,167,170-172,177-178
+web/app/creator/consents/actions.ts
+  s_39358bebae2990::t_156dccdcf9064b 3,10-11,41,43,51-61,92
+web/app/creator/dashboard/__tests__/actions.test.ts
+  s_39358bebae2990::t_13c913fa451157 94,370-378
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  s_39358bebae2990::t_9ed28819aa3047 106-116
+web/app/creator/dashboard/__tests__/page.test.ts
+  s_39358bebae2990::t_a81fa10b3aeb56 67-68,103-108
+web/app/creator/dashboard/actions.ts
+  s_39358bebae2990::t_20b863606ced79 12,96,98
+web/app/creator/dashboard/dashboard-client.tsx
+  s_39358bebae2990::t_0b5cf5ef999068 55,70-73
+web/app/creator/dashboard/page.tsx
+  s_39358bebae2990::t_7eca951d937140 43
+web/app/creator/review/__tests__/actions.test.ts
+  s_39358bebae2990::t_69c78cdebb4bc4 7-9,48,58,66,74,84,98,106-116,121-123
+web/app/creator/review/__tests__/client-optimizations.test.ts
+  s_39358bebae2990::t_fe229a20fd4f3a 31
+web/app/creator/review/__tests__/page-faults.test.ts
+  s_39358bebae2990::t_da70600b7fd8e7 1-80
+web/app/creator/review/__tests__/pdf-notice.test.ts
+  s_39358bebae2990::t_74fba4d5264c57 1-26
+web/app/creator/review/__tests__/stepper-focus.test.ts
+  s_39358bebae2990::t_d84281c2b310d1 34
+web/app/creator/review/__tests__/viewer-page-fallback.test.ts
+  s_39358bebae2990::t_88ae38ecb396fb 47
+web/app/creator/review/actions.ts
+  s_39358bebae2990::t_ed72e7d5860ff6 3,6,24,40,44-49,60
+web/app/creator/review/page.tsx
+  s_39358bebae2990::t_b05dbb64ad0fd8 2,5,49,70,103-109,115,147,154-160
+web/app/creator/review/review-client.tsx
+  s_39358bebae2990::t_c93e23b830b573 33-34,59,558-562
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_0076b47f1d9e43 1163-1171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc2bc76b1167728fbebf7dbd7b872c74512fbcc6",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
