@@ -9,7 +9,7 @@
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError } from "../../../payments/src/ledger.ts";
-import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded } from "../../../payments/src/sale_snapshot.ts";
+import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
@@ -239,6 +239,25 @@ export interface ProcessWebhookRequest {
   body: string;
   /** Absolute epoch-ms answer deadline (payments.webhook_total_budget_ms). Delivery and the buyer lookup take only what is left. */
   deadlineAt?: number;
+}
+
+/**
+ * A paid sale books and delivers on its USD figures. The buyer-currency (presentment) figures are a record only, so when the
+ * snapshot table would refuse them (a currency that is not an ISO 4217 code, or an amount with more decimals than that currency
+ * allows), they are stored as not recorded and the reason is reported, instead of refusing the whole sale with no order and no
+ * link (ultrareview finding 2, PR 206). Any other snapshot fault, a USD one included, still refuses the sale before any write.
+ */
+function withRecordablePresentment(sale: SaleCompletedEvent): SaleCompletedEvent {
+  if (!sale.saleSnapshot) return sale;
+  const reason = unusablePresentment(sale.saleSnapshot);
+  if (reason === null) return sale;
+  console.warn(`[billing-webhook] sale ${sale.saleId} from ${sale.providerName}: presentment figures not recorded (${reason})`);
+  reportPaymentFault(new Error("sale snapshot presentment not recorded"), {
+    area: "billing.snapshot",
+    level: "warning",
+    tags: { path: reason, provider: sale.providerName },
+  });
+  return { ...sale, saleSnapshot: withoutPresentment(sale.saleSnapshot, reason.replace(/_/g, " ")) };
 }
 
 export async function processBillingWebhookUseCase(
@@ -724,7 +743,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
 
   // 5. Sale completed
   if (event.eventType === "sale_completed") {
-    const saleEvent = event as SaleCompletedEvent;
+    const saleEvent = withRecordablePresentment(event as SaleCompletedEvent);
     const saleLockPrefix = requireLockPrefix(GLOBAL.payments.webhook_lock_sale_prefix, "webhook_lock_sale_prefix");
     // Every Supabase read on the sale path takes this signal, so a hung read is cut at the request budget. The sale write does not.
     const readSignal = requestSignal(deadlineAt);

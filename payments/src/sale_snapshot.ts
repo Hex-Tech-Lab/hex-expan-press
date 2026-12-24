@@ -118,6 +118,45 @@ const SaleSnapshotRowSchema = z.strictObject({
 
 const orNull = <T>(val: T | undefined): T | null => (val === undefined ? null : val);
 
+/** The presentment fields that describe what the buyer saw in their own currency. They are a record only: the sale books in USD. */
+const PRESENTMENT_RECORD_FIELDS = [
+  "presentment_currency",
+  ...PRESENTMENT_AMOUNT_FIELDS,
+  "fx_rate_presentment_per_usd",
+  "fx_rate_low",
+  "fx_rate_high",
+  "fx_rate_exact",
+] as const;
+
+/**
+ * Why the presentment figures of a snapshot cannot be stored, or null when they can: a currency that is not an ISO 4217 code, or an
+ * amount with more decimals than that currency (or, with no currency, the column) allows. The same rules as the row check below.
+ */
+export function unusablePresentment(saleSnapshot: SaleSnapshotInput): "presentment_currency_not_iso" | "presentment_amount_precision" | null {
+  const currency = saleSnapshot.presentment_currency;
+  const code = typeof currency === "string" ? currency : null;
+  const minor = code === null ? undefined : currencyMinorUnits(code);
+  if (code !== null && minor === undefined) return "presentment_currency_not_iso";
+  const allowed = Math.min(minor ?? PRESENTMENT_COLUMN_SCALE, PRESENTMENT_COLUMN_SCALE);
+  for (const field of PRESENTMENT_AMOUNT_FIELDS) {
+    const value = saleSnapshot[field];
+    if (typeof value === "number" && decimalPlaces(value) > allowed) return "presentment_amount_precision";
+  }
+  return null;
+}
+
+/**
+ * The snapshot with its presentment figures set to not recorded, and fx_rate_source saying why. A paid sale is booked and
+ * delivered on its USD figures; a presentment record the table would refuse must not stop that (ultrareview finding 2, PR 206).
+ * The USD figures are left exactly as they came, so a USD fault still refuses the sale.
+ */
+export function withoutPresentment(saleSnapshot: SaleSnapshotInput, reason: string): SaleSnapshotInput {
+  const out: Record<string, string | number | boolean | null> = { ...saleSnapshot };
+  for (const field of PRESENTMENT_RECORD_FIELDS) if (field in out) out[field] = null;
+  out.fx_rate_source = `not recorded: ${reason}`;
+  return out;
+}
+
 /**
  * Maps a SaleCompletedEvent.saleSnapshot and event identity into the exact column shape of
  * public.payment_sale_snapshots (migration 20261203153130_payment_sale_snapshots.sql).
