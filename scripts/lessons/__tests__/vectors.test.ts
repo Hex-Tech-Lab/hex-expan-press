@@ -34,12 +34,26 @@ describe("classifyVector: representative findings for the 2026-12-01 vectors (au
   });
 });
 
+describe("classifyVector: representative findings for the 2026-12-24 vectors", () => {
+  test.each([
+    ["V15", "two amounts in different currencies are ordered by number, so a partial refund counts as a full refund"],
+    ["V16", "one checkout is shared by every buyer, so its mark is no proof of consent for this person"],
+    ["V17", "the early return for a sale already marked skips the check that another provider sold it"],
+    ["V17", "a refund on a switched-off rail never reaches the audit check"],
+    ["V18", "the fake upsert ignored its options"],
+    ["V18", "the mock ignores the option and state leaks into other tests"],
+  ] as const)("%s: %s", (vector, text) => {
+    expect(classifyVector(text)).toBe(vector);
+  });
+});
+
 describe("classifyVector: words that also have an everyday meaning", () => {
   test.each([
     ["the webhook trigger fires on every order", "V14"],
     ["a deployment rollback restores the old build", "V12"],
     ["the cache purge and log retention run nightly", "V11"],
     ["a retry hits the same failure", "V13"],
+    ["the row is proof of delivery", "V16"],
   ] as const)("%s is not %s", (text, vector) => {
     expect(vectorScores(text)[vector]).toBe(0);
   });
@@ -58,7 +72,7 @@ describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");
     expect(Object.keys(scores).sort()).toEqual(
-      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14"].sort(),
+      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18"].sort(),
     );
     expect(Object.values(scores).every((n) => n === 0)).toBe(true);
   });

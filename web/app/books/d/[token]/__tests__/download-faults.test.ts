@@ -128,13 +128,15 @@ describe("download route faults (audit H4)", () => {
 
   it("reports one event per reason per minute, then counts what it skipped", async () => {
     admin = null;
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
     try {
       for (let i = 0; i < 5; i++) expect((await GET(req(), ctx)).status).toBe(500);
       expect(reportMock).toHaveBeenCalledTimes(1);
       expect(reportMock.mock.calls[0][1].extra).toEqual({});
 
-      vi.setSystemTime(Date.now() + 60_000);
+      // The system clock is set back a day: the window still ends after one real minute.
+      vi.setSystemTime(Date.now() - 86_400_000);
+      vi.advanceTimersByTime(60_000);
       expect((await GET(req(), ctx)).status).toBe(500);
       expect(reportMock).toHaveBeenCalledTimes(2);
       expect(reportMock.mock.calls[1][1].extra).toEqual({ suppressed_since_last_report: 4 });

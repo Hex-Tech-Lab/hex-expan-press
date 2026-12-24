@@ -1,13 +1,13 @@
 /**
  * Defect-vector classifier for harvested bot findings. V1-V10 map to the vector headings in
  * cubic-lessons.md. V11-V14 were added on 2026-12-01 from the cubic review of PRs #165-#167
- * (docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md P24-P30). "new" means no keyword hit. Pure: no I/O.
+ * (docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md P24-P30). V15-V18 were added on 2026-12-24 from the reviews of PRs #199-#221 (P32-P46). "new" means no keyword hit. Pure: no I/O.
  */
 
-export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "V11" | "V12" | "V13" | "V14" | "new";
+export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "V11" | "V12" | "V13" | "V14" | "V15" | "V16" | "V17" | "V18" | "new";
 
 /**
- * Keyword heuristics for V1-V14 (see the vector headings in cubic-lessons.md). The
+ * Keyword heuristics for V1-V18 (see the vector headings in cubic-lessons.md). The
  * best-scoring vector wins; ties go to the lower number; no hit gives "new".
  */
 const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
@@ -25,6 +25,10 @@ const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
   ["V12", /atomic|partial (write|failure|state|completion)|written before|mis-?ordered|ordering|half[- ]written|\b(transaction|row|record|write|state)s? rollback|rollback of (the |a )?(transaction|row|record|write|state)|non-?atomic/g],
   ["V13", /duplicate (sentry|report|event|alert)|reported twice|double[- ]report|alert noise|reports? the same/g],
   ["V14", /workflow_dispatch|\bcron\b|(schedule|workflow|ci|pipeline) triggers?|rollout|apply before|migration (order|sequenc)|deploy order|change control|runbook/g],
+  ["V15", /\bcurrenc(y|ies)\b|exchange rate|fx rate|presentment|\bminor units?\b|\bcents\b|(full|partial|part) refunds?|refund (amount|total)/g],
+  ["V16", /\bconsent\b|double opt-in|opt(ed)?[- ]?(in|out)\b|per[- ]buyer|shared (by|across|between) (all |every )?buyers?|proof of (\w+ )?(consent|identity|agreement)/g],
+  ["V17", /early[- ]return|short[- ]circuit|skips? (the |a )?(check|guard|validation|lookup)|bypasses the (shared|normal) (path|check)|not (checked|applied) on (the |this )?\w+ path|sibling path|only one path|(switched[- ]off|disabled|inactive|parked) (\w+ )?(rail|route|provider)s?/g],
+  ["V18", /(state|env|environment|mock|stub|spy|timer)s? (leaks?|leaked|carr(y|ies|ied) over)|leaks? (between|into|across) (other )?tests?|test order|order-dependent tests?|not (reset|restored) (between|after)|\b(fake|mock|stub)\b[^.]{0,40}\b(does not|did not|ignor(es|ed)|hides?|hid)\b/g],
 ];
 
 /** Hit count per vector. Exposed so every classification can be audited. */
