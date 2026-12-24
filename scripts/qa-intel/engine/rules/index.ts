@@ -63,3 +63,4 @@ export { StreamReaderWithoutFinallyRule, UnregisteredSettingsKeyRule } from "./l
 export { UnguardedInOperatorRule, SqlSecurityDefinerCurrentUserRule, DotenvWithoutOverrideRule, ReplaceWithDynamicDollarReplacementRule } from "./lessons-20261123";
 export { RegExpCtorUnguardedRule, HttpSchemeAcceptRule, CatchReturnsEmptyRule } from "./lessons-20261130";
 export { ShellSubstitutionFailOpenRule, GeneratedShellSingleQuotedInterpolationRule, CommonDirParentAsCheckoutRule, PiiColumnWithoutRetentionRule } from "./lessons-20261201";
+export { AmountOrderedWithoutCurrencyRule, WriteFailureHiddenBeforeRethrowRule, WallClockCacheAgeRule, UnreadablePrivacySwitchStaysOnRule } from "./lessons-20261224";
