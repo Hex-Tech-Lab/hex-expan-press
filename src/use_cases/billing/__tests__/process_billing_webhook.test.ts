@@ -143,6 +143,7 @@ const supa = vi.hoisted(() => ({
   auditInserts: [] as Record<string, unknown>[],
   orderInserts: [] as Record<string, unknown>[],
   contacts: [] as SaleContactRow[],
+  contactsDown: false,
   trackOrdersByKey: false,
   collisionKeys: new Set<string>(),
   auditError: null as unknown,
@@ -176,7 +177,10 @@ vi.mock("@supabase/supabase-js", () => ({
       return { data: supa.conflicts.get(key)!.id, error: null };
     },
     from: (table: string) => {
-      if (table === "sale_contacts") return saleContactsTable(supa.contacts);
+      if (table === "sale_contacts") {
+        if (supa.contactsDown) throw new Error("sale_contacts unavailable");
+        return saleContactsTable(supa.contacts);
+      }
       if (table === "audit_log") {
         return {
           insert: async (row: Record<string, unknown>) => insertAudit(row),
@@ -2116,6 +2120,21 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
     expect(supa.orderInserts.filter((row) => row.sale_id === saleId)).toHaveLength(1);
     // A missing release file is retried (503), and the retry saves the contact. A refused address is not.
     expect(supa.contacts.filter((row) => row.sale_id === saleId)).toHaveLength(saved);
+  });
+
+  it("a refused address with the contact table down asks for a retry, and the retry saves the contact and answers the refusal", async () => {
+    const saleId = "sale_blocked_store_down";
+    const refused = () => new DeliveryBlockedError("no_email", saleId);
+    const sale = { ...SALE, saleId, buyerEmailHash: hashEmail("buyer@example.com"), providerMode: "live" as const };
+    delivery.deliverSaleForWebhook.mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused());
+    supa.contactsDown = true;
+    const fault = (await run(sale).catch((e: unknown) => e)) as Error & { httpStatus?: number };
+    supa.contactsDown = false;
+    // No status of its own: the route answers 500, and the provider sends the sale again.
+    expect(fault.message).toBe("ledger: sale_contacts read failed");
+    expect(fault.httpStatus).toBeUndefined();
+    await expect(run(sale)).rejects.toMatchObject({ name: "DeliveryBlockedError", httpStatus: 422 });
+    expect(supa.contacts.filter((row) => row.sale_id === saleId)).toHaveLength(1);
   });
 
   it("a sandbox sale on a sandbox product is booked (the mode matches)", async () => {

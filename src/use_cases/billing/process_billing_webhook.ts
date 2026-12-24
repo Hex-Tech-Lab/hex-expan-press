@@ -67,7 +67,8 @@ export function deliverWithinBudget(input: DeliveryInput): Promise<void> {
 /**
  * Delivers, then saves the buyer's contact, so a contact-store fault never stops delivery; the provider's retry saves it without a
  * second email. When the mail service refuses the address for good (422), no retry comes, so the contact is saved before that refusal
- * is passed on: this is a buyer support has to reach.
+ * is passed on: this is a buyer support has to reach. If that save fails, its retryable fault is the answer instead, so the provider
+ * sends the sale again.
  */
 async function deliverThenSaveContact(input: DeliveryInput, sale: SaleRecord, signal: AbortSignal | undefined): Promise<void> {
   const { buyerEmail } = input;
@@ -77,12 +78,7 @@ async function deliverThenSaveContact(input: DeliveryInput, sale: SaleRecord, si
   try {
     await deliverWithinBudget(input);
   } catch (err) {
-    if (err instanceof DeliveryBlockedError && err.httpStatus === 422) {
-      // persistSaleContact reports its own fault. The refusal stays the answer.
-      await saveContact().catch((contactErr: unknown) => {
-        console.error(`[billing-webhook] contact of sale ${sale.sale_id} not saved after a refused address:`, contactErr instanceof Error ? contactErr.name : "unknown");
-      });
-    }
+    if (err instanceof DeliveryBlockedError && err.httpStatus === 422) await saveContact();
     throw err;
   }
   await saveContact();
