@@ -1,5 +1,5 @@
-/** The id an adapter gives an envelope when a completed message carries none. Not a real envelope. */
-export const ADAPTER_MISSING_ENVELOPE_ID = "unknown";
+/** The id an adapter gives an envelope when a completed message carries none. No real id has brackets or a space (table esign_envelopes). */
+export const ADAPTER_MISSING_ENVELOPE_ID = "(no id)";
 
 /** One finished envelope whose signed PDF and consent still have to be stored. */
 export interface EsignEvidenceJob {
@@ -13,7 +13,7 @@ export interface EsignEvidenceJob {
 export interface EsignEvidenceQueue {
   /**
    * Resolves only when the queue has accepted the job, and throws otherwise. `trigger` names what asked for the job: a second job for the
-   * same envelope and trigger may be dropped, one with another trigger is always kept.
+   * same envelope and trigger may be dropped, one with any other trigger is kept.
    */
   enqueue(job: EsignEvidenceJob, trigger: string): Promise<void>;
 }

@@ -10,6 +10,7 @@ import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
+import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
 import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
 
@@ -130,9 +131,9 @@ export function assertDialIsSafe(
  * (NOT /v1 — the old base 404'd on every path, which the previous mock
  * fallback silently converted into a fake signing URL. Fails loud now.)
  *
- * Flow used: signing-requests/create-and-send (atomic) with the agreement
- * PDF + anchor tags ({{CREATOR_SIGN}} etc. are auto-located and converted
- * into positioned fields), then the embedded signing URL is
+ * Flow used: create a draft (the agreement PDF + anchor tags, {{CREATOR_SIGN}} etc.,
+ * which Firma locates and converts into positioned fields), store my own record of it,
+ * then send it. A draft without a record is never sent. The embedded signing URL is
  * https://app.firma.dev/signing/<recipient_id>.
  */
 export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignEvidencePort {
@@ -508,9 +509,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       headers: { ...headers, "Content-Type": "application/pdf" },
       body: Buffer.from(bytes)
     });
+    // Read in every case: an unread answer keeps its connection open.
+    const detail = await post.text().catch(() => "");
     let taken = false;
     if (!post.ok) {
-      const detail = await post.text().catch(() => "");
       if (post.status === 400 && detail.includes("Bucket not found")) {
         throw new Error(`Consent evidence upload failed: Storage bucket "consents" does not exist — provision it in the Supabase project (F1 evidence gate cannot record without it)`);
       }
@@ -702,7 +704,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
         isValid: true,
         event: {
           eventType: type === "signing_request.completed" ? "envelope.completed" : "unknown",
-          envelopeId: payload?.data?.signing_request?.id || "unknown",
+          envelopeId: payload?.data?.signing_request?.id || ADAPTER_MISSING_ENVELOPE_ID,
         },
       };
     } catch (err) {

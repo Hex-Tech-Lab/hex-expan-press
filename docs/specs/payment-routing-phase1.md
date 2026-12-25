@@ -93,7 +93,7 @@ Done on branch `refactor/b2b-b2c-separation`:
 - `payments/src/provider_router.ts` and its test are deleted. `MatrixRouter` is the only router.
 - The portal settings port serves B2B (e-sign) only. Payment fields were removed from `PortalSettings`.
 - E-sign values live in `src/config/esign.ts` (tracked, B2B only). The adapter reads them, and env vars still override at deploy time. The `2d` mode is gone from e-sign.
-- The e-sign webhook times its audit insert from `ESIGN_CONFIG.terminal_reject_audit_timeout_ms` (5000 ms, the same value as before), not from the payment webhook budget.
+- The e-sign webhook times its audit insert from `ESIGN_CONFIG.terminal_reject_audit_timeout_ms` (3500 ms, so that the answer arrives within the 5 seconds Firma waits), not from the payment webhook budget.
 - The weight-0 cascade rule has tests in `matrix_router.test.ts` (primary healthy, primary down, recovery, both down, no fallback).
 
 Not done yet (next work, in order):

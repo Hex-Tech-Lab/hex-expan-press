@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client } from "@upstash/qstash";
 import { ESIGN_CONFIG, esignJobUrl } from "../../config/esign.ts";
 import type { EsignEvidenceJob, EsignEvidenceQueue } from "../../domain/esign/evidence_queue.ts";
@@ -13,8 +14,8 @@ export class QstashEvidenceQueue implements EsignEvidenceQueue {
       url: esignJobUrl("complete"),
       body: job,
       retries: ESIGN_CONFIG.evidence_job_retries,
-      // QStash refuses ":" and spaces here. Envelope ids are [A-Za-z0-9_-] (table esign_envelopes); anything else is replaced.
-      deduplicationId: `esign-${job.provider}-${job.envelopeId}-${trigger}`.replace(/[^A-Za-z0-9_-]/g, "_"),
+      // A hash, because QStash limits the length and the characters of this id, and two different jobs must never share one.
+      deduplicationId: `esign-${createHash("sha256").update(JSON.stringify([job.provider, job.envelopeId, trigger])).digest("hex")}`,
     });
     // The SDK takes no deadline. When this one passes, the job may still arrive; a second delivery of the same job is harmless.
     let timer: ReturnType<typeof setTimeout> | undefined;

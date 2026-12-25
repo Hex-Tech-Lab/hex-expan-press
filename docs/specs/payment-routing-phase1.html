@@ -84,7 +84,7 @@
 <li><code>payments/src/provider_router.ts</code> and its test are deleted. <code>MatrixRouter</code> is the only router.</li>
 <li>The portal settings port serves B2B (e-sign) only. Payment fields were removed from <code>PortalSettings</code>.</li>
 <li>E-sign values live in <code>src/config/esign.ts</code> (tracked, B2B only). The adapter reads them, and env vars still override at deploy time. The <code>2d</code> mode is gone from e-sign.</li>
-<li>The e-sign webhook times its audit insert from <code>ESIGN_CONFIG.terminal_reject_audit_timeout_ms</code> (5000 ms, the same value as before), not from the payment webhook budget.</li>
+<li>The e-sign webhook times its audit insert from <code>ESIGN_CONFIG.terminal_reject_audit_timeout_ms</code> (3500 ms, so that the answer arrives within the 5 seconds Firma waits), not from the payment webhook budget.</li>
 <li>The weight-0 cascade rule has tests in <code>matrix_router.test.ts</code> (primary healthy, primary down, recovery, both down, no fallback).</li>
 </ul>
 <p>Not done yet (next work, in order):</p>

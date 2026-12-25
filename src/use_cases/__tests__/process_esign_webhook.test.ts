@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import type { EsignEnvelopeRecord } from "../../domain/esign/envelope_store.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 
 // A lowercase UUID: the Storage path rule (consent evidence) requires one as the first segment.
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -306,7 +307,7 @@ describe("processEsignWebhookUseCase — facts come from my own record (ADR 0115
   });
 
   it("does not look up the placeholder of a message without an envelope id", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ envelopeId: "unknown" }));
+    firmaMock.parseResult = validParseResult(completedEvent({ envelopeId: ADAPTER_MISSING_ENVELOPE_ID }));
     const database = makeDatabase();
     await expect(run(database)).rejects.toBeInstanceOf(WebhookValidationError);
     expect(database.findEnvelope).not.toHaveBeenCalled();

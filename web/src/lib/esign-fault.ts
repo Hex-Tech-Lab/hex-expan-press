@@ -10,6 +10,7 @@ const AREA = "esign.webhook";
  *  Resolves true only when the row was written. Every failure is reported through the fault reporter. Never throws. */
 async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signal: AbortSignal): Promise<boolean> {
   try {
+    // Not getSupabaseAdmin(): it lives in payments/, which no e-sign (B2B) file may import (payments/test/fault_reporter.test.ts).
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) {
@@ -21,16 +22,18 @@ async function insertTerminalRejectAudit(bodyBuffer: Buffer, err: unknown, signa
     }
     const { createClient } = await import("@supabase/supabase-js");
     const supabase = createClient(url, key);
+    const payloadSha256 = createHash("sha256").update(bodyBuffer).digest("hex");
+    // One row per payload: a write that outlives its deadline is answered 503, and the repeated delivery must not add a second row.
     const { error } = await supabase
       .from("audit_log")
-      .insert({
-        event: "WEBHOOK_TERMINAL_REJECT",
-        details: {
-          provider: "esign",
-          reason: err instanceof Error ? err.name : "unknown",
-          payload_sha256: createHash("sha256").update(bodyBuffer).digest("hex"),
+      .upsert(
+        {
+          event: "WEBHOOK_TERMINAL_REJECT",
+          details: { provider: "esign", reason: err instanceof Error ? err.name : "unknown", payload_sha256: payloadSha256 },
+          idempotency_key: `WEBHOOK_TERMINAL_REJECT:esign:${payloadSha256}`,
         },
-      })
+        { onConflict: "idempotency_key", ignoreDuplicates: true },
+      )
       .abortSignal(signal);
     if (error) {
       reportPaymentFault(new Error(`terminal-reject quarantine insert failed: ${error.message}`), {

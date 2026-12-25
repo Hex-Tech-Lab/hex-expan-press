@@ -14,6 +14,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import { SupabaseAdapter } from "../supabase.adapter";
+import { ESIGN_CONFIG } from "../../../config/esign";
 
 describe("SupabaseAdapter lazy client (webhook pre-auth contract)", () => {
   afterEach(() => {
@@ -135,18 +136,23 @@ describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
   const env = (id: string) => ({ provider: "firma", envelope_id: id, kind: "C3_revenue_split" });
   const signed = (id: string, kind = "C3_revenue_split") => ({ kind, external_ref: id });
   const ranges: number[][] = [];
+  const signals: AbortSignal[] = [];
+  const signal = new AbortController().signal;
+  const page = (name: string) => Array.from({ length: ESIGN_CONFIG.reconcile_page_size }, (_, i) => `${name}${i}`);
 
   function adapterAnswering(answers: Answer[]) {
     ranges.length = 0;
+    signals.length = 0;
     const chain: Record<string, unknown> = {};
     for (const step of ["from", "select", "gte", "order"]) chain[step] = () => chain;
-    chain.range = async (...args: number[]) => (ranges.push(args), answers.shift());
-    chain.in = async () => answers.shift();
+    const answer = () => ({ abortSignal: async (given: AbortSignal) => (signals.push(given), answers.shift()) });
+    chain.range = (...args: number[]) => (ranges.push(args), answer());
+    chain.in = answer;
     createClientMock.mockReturnValue(chain);
     return new SupabaseAdapter();
   }
   const rows = (data: unknown): Answer => ({ data, error: null });
-  const list = (answers: Answer[], limit = 2) => adapterAnswering(answers).listEnvelopesWithoutConsent(new Date(0), limit);
+  const list = (answers: Answer[]) => adapterAnswering(answers).listEnvelopesWithoutConsent(new Date(0), signal);
 
   beforeEach(() => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
@@ -157,17 +163,19 @@ describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
     createClientMock.mockReset();
   });
 
-  it("leaves out signed envelopes and reads on until the limit, so signed ones cannot hide a waiting one", async () => {
-    const found = await list([rows([env("a"), env("b")]), rows([signed("a"), signed("b")]), rows([env("c")]), rows([])]);
-    expect(found).toEqual([{ provider: "firma", envelopeId: "c" }]);
-    expect(ranges).toEqual([[0, 1], [2, 3]]);
+  it("leaves out signed envelopes and reads every page, each under the caller's deadline", async () => {
+    const size = ESIGN_CONFIG.reconcile_page_size;
+    const found = await list([rows(page("a").map(env)), rows(page("a").map((id) => signed(id))), rows(page("b").map(env)), rows([]), rows([env("c")]), rows([])]);
+    expect(found.map((e) => e.envelopeId)).toEqual([...page("b"), "c"]);
+    expect(ranges).toEqual([[0, size - 1], [size, 2 * size - 1], [2 * size, 3 * size - 1]]);
+    expect(signals).toEqual(Array(6).fill(signal));
   });
 
   it("a consent of another kind with the same reference does not count", async () => {
     await expect(list([rows([env("a")]), rows([signed("a", "C1_data_accuracy")])])).resolves.toHaveLength(1);
   });
 
-  it("stops at the limit, and ends on an empty page", async () => {
+  it("ends on a short page and on an empty one", async () => {
     await expect(list([rows([env("a"), env("b")]), rows([])])).resolves.toHaveLength(2);
     await expect(list([rows([])])).resolves.toEqual([]);
   });
