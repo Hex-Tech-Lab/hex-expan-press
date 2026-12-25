@@ -9,6 +9,7 @@ import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
+import { siteOrigin } from "../../../../src/config/site";
 import { toError } from "../../../src/lib/error-reporting";
 import { SignerNameUnavailableError } from "../../../../src/domain/esign/signer_name_unavailable";
 import { SupabaseAdapter } from "../../../../src/adapters/database/supabase.adapter";
@@ -82,10 +83,17 @@ export async function startPublisherAgreementAction(): Promise<void> {
   }
 
   const productId = primary.id;
-  const siteOrigin = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "https://expanpress.com";
+  let hostUrl: string;
+  try {
+    hostUrl = siteOrigin();
+  } catch (err) {
+    console.error("[dashboard] site address missing:", err);
+    Sentry.captureException(toError(err), { tags: { surface: "dashboard", query: "site_origin" } });
+    redirect("/creator/dashboard?error=esign");
+  }
   try {
     const result = await createEsignEnvelopeUseCase(
-      { productId, userId: user.id, userEmail: user.email ?? "", hostUrl: siteOrigin },
+      { productId, userId: user.id, userEmail: user.email ?? "", hostUrl },
       new EnvSettingsAdapter(),
       new SupabaseAdapter(),
     );

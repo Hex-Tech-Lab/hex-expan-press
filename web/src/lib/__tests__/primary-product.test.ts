@@ -112,6 +112,7 @@ describe("resolvePrimaryProduct", () => {
 
 describe("C3 binding (startPublisherAgreementAction)", () => {
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://site.example.test");
     mockCreateEsignEnvelopeUseCase.mockReset();
     mockCreateEsignEnvelopeUseCase.mockResolvedValue({ signUrl: "https://firma.example/sign/abc" });
   });
