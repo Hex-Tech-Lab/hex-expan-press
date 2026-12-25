@@ -1,3 +1,5 @@
+import { siteOrigin } from "./site.ts";
+
 // B2B e-sign settings (creator onboarding documents). Tracked in git and part of the build, so every deploy has them.
 // This file is B2B only. Payment (B2C) settings live in payments/src/settings_registry.ts and never read from here.
 // Phase 1: Firma is the only e-sign provider and there is no fallback. Deploy-time env vars may override the
@@ -52,7 +54,5 @@ const JOB_PATHS = { complete: "/api/esign/complete", reconcile: "/api/esign/reco
 
 /** The full address of a job route. QStash signs it, so publishing and the signature check must use the same string. */
 export function esignJobUrl(job: keyof typeof JOB_PATHS): string {
-  const origin = process.env.NEXT_PUBLIC_SITE_ORIGIN;
-  if (!origin) throw new Error("NEXT_PUBLIC_SITE_ORIGIN is not set: the e-sign job address is unknown");
-  return new URL(JOB_PATHS[job], origin).toString();
+  return new URL(JOB_PATHS[job], siteOrigin()).toString();
 }

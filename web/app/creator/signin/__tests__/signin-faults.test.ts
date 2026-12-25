@@ -32,7 +32,22 @@ function sendLink(): Promise<string> {
   return target(signInWithOtpAction(form));
 }
 
+describe("a live-mode site without its own address", () => {
+  it.each([
+    ["email link", sendLink, "otp", "email_send"],
+    ["Google", () => target(signInWithGoogleAction()), "oauth", "google_start"],
+  ])("%s: reported, never sent to another site", async (_, run, param, step) => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "");
+    expect(await run()).toBe(`/creator/signin?error=${param}`);
+    expect(reports()).toEqual([[`auth ${step} failed: SiteOriginMissing`, "error"]]);
+    expect(mocks.signInWithOtp).not.toHaveBeenCalled();
+    expect(mocks.signInWithOAuth).not.toHaveBeenCalled();
+  });
+});
+
 beforeEach(() => {
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
   resetDownloadReportThrottle();
   mocks.createSsrClient.mockImplementation(async () => ({ auth: { signInWithOtp: mocks.signInWithOtp, signInWithOAuth: mocks.signInWithOAuth } }));
