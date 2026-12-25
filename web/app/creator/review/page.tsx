@@ -67,15 +67,23 @@ export default async function ReviewPage() {
     .order("code", { ascending: true })
     .limit(500);
 
-  if (itemsRes.error) reportReadFault("review_items", itemsRes.error);
+  const itemsFault = listFault(itemsRes);
+  if (itemsFault) reportReadFault("review_items", itemsFault);
   const sortedItems = (itemsRes.data ?? []).sort((a, b) => naturalCode(a.code, b.code));
   // Gate: a question with no page anchor used to highlight page 1. Serve only anchored questions.
   const allItems = sortedItems.filter((it) => anchorPageOf(it.anchor) !== null);
+  if (allItems.length < sortedItems.length) {
+    const withheld = sortedItems.filter((it) => anchorPageOf(it.anchor) === null).map((it) => it.code);
+    reportReadFault(
+      "review_items_page",
+      new Error(`${withheld.length} of ${sortedItems.length} questions withheld, no page in the book: ${withheld.join(", ")}`),
+    );
+  }
 
-  if (itemsRes.error || sortedItems.length === 0) {
+  if (itemsFault || sortedItems.length === 0) {
     return (
       <ReviewNotice
-        title={itemsRes.error ? "We couldn't load your review items." : "No review items yet."}
+        title={itemsFault ? "We couldn't load your review items." : "No review items yet."}
         body={`Please reload in a moment, or contact ${GLOBAL.email.support} if this persists.`}
       />
     );
@@ -111,8 +119,9 @@ export default async function ReviewPage() {
   ]);
 
   // A failed answers read must not look like "nothing answered yet".
-  if (answersRes.error) {
-    reportReadFault("review_answers", answersRes.error);
+  const answersFault = listFault(answersRes);
+  if (answersFault) {
+    reportReadFault("review_answers", answersFault);
     return (
       <ReviewNotice
         title="We couldn't load your saved answers."
@@ -149,6 +158,11 @@ export default async function ReviewPage() {
       supportEmail={GLOBAL.email.support}
     />
   );
+}
+
+/** The error of a list read. A reply with neither rows nor an error is a fault too: an empty list arrives as []. */
+function listFault(reply: { data: unknown; error: unknown }): unknown {
+  return reply.error ?? (reply.data ? null : new Error("the database returned neither rows nor an error"));
 }
 
 /** The creator sees a notice, or the questions without the PDF; the fault itself goes to the log and to Sentry. */
