@@ -24,6 +24,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0102](0102-vercel-deploys-only-main.md) | Vercel deploys only main; previews are made by hand |
 | [0103](0103-refunds-of-one-sale-add-up.md) | Refunds of one sale add up, whenever they arrive |
 | [0113](0113-one-shared-whop-consent-checkout.md) | One Whop consent checkout is shared by all buyers of a product |
+| [0116](0116-review-machines-first-then-one-prompt.md) | Review: machines first, then one measured prompt |
 
 ## Held in the private register
 

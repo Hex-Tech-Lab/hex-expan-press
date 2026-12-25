@@ -312,3 +312,46 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **What happened.** The founder had said to save buyer emails. The switch was left off until after the provider's approval, on the agent's own view.
 - **Origin.** Founder, 2026-12-24.
 - **Lesson or rule.** A founder's decision is carried out. A concern is raised at once, with a reason, and does not turn into a silent delay.
+
+## P47. The newest row was read without saying whose (PR #226)
+
+- **What happened.** The signer's name came from the newest C1 consent of the book. With two users of one creator, the agreement could carry the other user's name. Six reviews passed it.
+- **Origin.** Cubic on PR #226.
+- **Lesson or rule.** A question about a person names that person in the query. Rule `lessons-20261225-latest-row-without-actor`. Vector V19.
+
+## P48. A new table the API could not see, twice (PR #204, #232)
+
+- **What happened.** Two migrations made a table without telling the API to reload its cache. The first also gave the server no explicit right.
+- **Origin.** Cubic on PRs #204 and #232.
+- **Lesson or rule.** The second time a fault comes back it becomes a check. Rule `lessons-20261225-api-table-not-ready`. Vector V14.
+
+## P49. The words of an error decided whether a delivery was dropped (PR #235)
+
+- **What happened.** Any error text with "validation failed" got a final 400. A database fault with those words would have been dropped.
+- **Origin.** Review of PR #235.
+- **Lesson or rule.** Decide on a class or a code. Rule `lessons-20261225-error-text-decides-status`. Vector V3.
+
+## P50. A late job could replace a signed file (PR #235)
+
+- **What happened.** The upload of the signed PDF was allowed to overwrite. A second run could change the file after its hash was on record.
+- **Origin.** Review of PR #235.
+- **Lesson or rule.** Evidence is created once. Rule `lessons-20261225-stored-file-overwrite`. Vector V12.
+
+## P51. Tests that nobody ran (PR #226 and this change)
+
+- **What happened.** A new test lay outside every pattern of the runner. The check made for it then found four Python test files that no CI step had ever run. They passed, and CI runs them now.
+- **Origin.** The audit prompt on PR #226; `scripts/__tests__/every-test-is-run.test.ts`.
+- **Lesson or rule.** A test counts only when a runner collects it. The check fails on any test file that nothing runs. Vector V10.
+
+## P52. The reviewer named the right file and could not open it (PR #231 to #236)
+
+- **What happened.** Six review chats needed 67 follow-up questions. In five of them the answer was mostly "that file is not in this pull request". Several "gaps" were already closed in a file the reviewer could not see.
+- **Origin.** The founder's review chats of 2026-12-25.
+- **Lesson or rule.** Give the reviewer the text, not only the names. `scripts/review/review_context.ts --bundle` writes both.
+
+## How the review learns (2026-12-25)
+
+1. Every serious finding goes into `review_cases.jsonl` with the commit that had it and a class. Of the 86 from PRs #200 to #234, 21 fit the five classes "fencing, idempotency, credential mode, test harness, bounded work". The largest classes are others: money, the shape of input, and faults in our own checks. One reader sorted them, so read the numbers as an estimate.
+2. A fault that has a fixed shape becomes a rule, a test or a line in the context block. It must fire on the old commit before it is kept.
+3. A fault that depends on meaning becomes one line in the review prompt, only if no line there covers it.
+4. A change to the prompt is measured with `scripts/lessons/review_exam.ts` on ten old faults: how many are found, and how many are still reported on the merged code. A version that does not do better is not adopted.

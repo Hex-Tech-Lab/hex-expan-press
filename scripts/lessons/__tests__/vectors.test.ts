@@ -72,8 +72,17 @@ describe("vectorScores", () => {
   test("reports every vector and new, all zero when nothing matches", () => {
     const scores = vectorScores("nothing relevant here");
     expect(Object.keys(scores).sort()).toEqual(
-      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18"].sort(),
+      ["new", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18", "V19", "V20"].sort(),
     );
     expect(Object.values(scores).every((n) => n === 0)).toBe(true);
+  });
+});
+
+describe("classifyVector: representative findings for the 2026-12-25 vectors", () => {
+  test.each([
+    ["V19", "this can put another linked creator user's legal name on the agreement; filter by signed_by"],
+    ["V20", "a test-mode envelope is treated like a live-mode one because provider_mode is never read"],
+  ])("%s", (vector, text) => {
+    expect(classifyVector(text)).toBe(vector);
   });
 });
