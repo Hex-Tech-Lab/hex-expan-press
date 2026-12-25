@@ -101,7 +101,8 @@ async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<
 }
 
 /**
- * Creator gate. C1, C2 and C3 must each have exactly one active head, and the C2 head must approve the product's release hash.
+ * Creator gate. C1, C2 and C3 must each have exactly one active head, the C2 head must approve the product's release hash,
+ * and C3 must rest on a live envelope.
  * Returns the refusal, or null when checkout may continue. Errors inside propagate to handleCheckout's fail-closed catch.
  */
 async function checkCreatorConsents(
@@ -159,6 +160,24 @@ async function checkCreatorConsents(
       tags: { path: "release_hash_mismatch" },
     });
     return jsonError(403, "Checkout forbidden: release hash mismatch");
+  }
+
+  // The revenue agreement must rest on a live envelope (migration 20261224210000). The rule lives in SQL; anything but "accepted" refuses.
+  const { data: agreement, error: agreementErr } = await buyerRead(
+    supabase.rpc("revenue_agreement_state", { p_creator_id: ownerId, p_product_id: resolvedProduct.id }),
+  );
+  if (agreementErr) {
+    console.error(`[billing/checkout] failed to check the revenue agreement for '${product}': ${agreementErr.message}`);
+    Sentry.captureException(new Error(`checkout: revenue agreement check failed: ${agreementErr.message}`), { tags: { surface: "checkout_route", reason: "agreement_check_failed" } });
+    return jsonError(500, CONSENT_VERIFICATION_FAILED);
+  }
+  if (agreement !== "accepted") {
+    reportPaymentFault(new Error(`checkout refused: product '${product}': ${String(agreement)}`), {
+      area: CHECKOUT_AREA,
+      level: "warning",
+      tags: { path: "agreement_not_live" },
+    });
+    return jsonError(403, "Checkout forbidden: required creator consents are not active");
   }
   return null;
 }
