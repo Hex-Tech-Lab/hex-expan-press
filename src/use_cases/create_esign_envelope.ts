@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
 import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
@@ -62,8 +63,10 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
 }
 
 /** Everything needed before the provider is called. A fault here is reported here: the e-sign router reports only its own. */
-async function prepare(productId: string, userId: string, settingsRegistry: SettingsRegistryPort) {
+async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequest, settingsRegistry: SettingsRegistryPort) {
   try {
+    // The provider mails the agreement to this address. The caller passes an empty one when the account has none.
+    if (!z.email().safeParse(userEmail).success) throw new Error("the signer's account has no usable email address");
     const { esign } = await settingsRegistry.getPortalSettings();
     return { esign, creatorName: await readSignerName(productId, userId, esign.signerNameReadAttempts) };
   } catch (caught) {
@@ -79,7 +82,7 @@ export async function createEsignEnvelopeUseCase(
   envelopes: EsignEnvelopeStore,
 ): Promise<CreateEsignEnvelopeResponse> {
   // 1. Settings (no hardcoded templates) and the creator's legal name
-  const { esign, creatorName } = await prepare(req.productId, req.userId, settingsRegistry);
+  const { esign, creatorName } = await prepare(req, settingsRegistry);
 
   // 2. Instantiate the correct provider via cascade/factory
   const esignProvider = createEsignAdapter(esign);
