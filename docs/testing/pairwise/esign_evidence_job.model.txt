@@ -1,0 +1,18 @@
+# The evidence job of one finished envelope: POST /api/esign/complete (ADR 0115 step 5).
+# A factor after the step that ends the job is pinned to its first value: nothing reads it.
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_evidence_job.model.txt > docs/testing/pairwise/esign_evidence_job.rows.tsv
+Signature:  valid, missing, forged, other_route
+Body:       from_webhook, from_daily_check, not_json, no_envelope_id
+Record:     stored, absent, read_fails
+Consent:    absent, present
+Pdf:        ready, not_ready
+Stored:     none, same, other_version
+Insert:     stored, duplicate, fails
+Quarantine: written, fails
+
+IF [Signature] <> "valid" THEN [Body] = "from_webhook";
+IF [Signature] <> "valid" OR [Body] IN {"not_json", "no_envelope_id"} THEN [Record] = "stored" AND [Consent] = "absent" AND [Pdf] = "ready" AND [Stored] = "none" AND [Insert] = "stored";
+IF [Record] <> "stored" THEN [Consent] = "absent" AND [Pdf] = "ready" AND [Stored] = "none" AND [Insert] = "stored";
+IF [Consent] = "present" THEN [Pdf] = "ready" AND [Stored] = "none" AND [Insert] = "stored";
+IF [Pdf] = "not_ready" THEN [Stored] = "none" AND [Insert] = "stored";
+IF [Signature] <> "valid" OR ([Body] IN {"from_webhook", "from_daily_check"} AND [Record] <> "absent") THEN [Quarantine] = "written";

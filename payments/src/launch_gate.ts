@@ -198,5 +198,13 @@ export const assertLaunchConsents = async (
   if (approvedSha !== releaseSha) {
     blocked(`C2 approved a different release (approved ${approvedSha}, current ${releaseSha})`);
   }
+  // Migration 20261224210000: C3 must rest on a live envelope. The rule lives in SQL; anything but "accepted" blocks.
+  const agreement = await getJson<unknown>(
+    `${base}/rest/v1/rpc/revenue_agreement_state?p_creator_id=${encodeURIComponent(ownerId!)}&p_product_id=${encodeURIComponent(dbProductId)}`,
+    "revenue agreement",
+  );
+  if (agreement !== "accepted") {
+    blocked(typeof agreement === "string" && agreement ? agreement : "revenue agreement (C3) could not be checked");
+  }
   await assertCreatorTerms(false);
 };

@@ -6,8 +6,9 @@ export interface SubmitConsentCommand {
   textVersion: string;
   documentSha256: string;
   typedName: string;
-  ip: string;
-  userAgent: string;
+  /** Null when it is not known. */
+  ip: string | null;
+  userAgent: string | null;
   authProvider: string;
   externalRef?: string;
   evidencePath?: string;

@@ -19,7 +19,8 @@ function createMockAdapter(name: string, overrides: Partial<EsignAdapter> = {}):
     }),
     parseAndValidateWebhook: vi.fn().mockReturnValue({ isValid: true, event: { eventId: "evt_1" } }),
     fetchCompletedDocument: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
-    uploadConsentEvidence: vi.fn().mockResolvedValue(undefined),
+    uploadConsentEvidence: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
+    envelopeState: vi.fn().mockResolvedValue("finished"),
     ...overrides,
   };
 }
@@ -304,20 +305,11 @@ describe("CompositeEsignAdapter", () => {
     );
   });
 
-  it("requires a validated webhook before evidence operations", () => {
-    const adapterMap = new Map<string, EsignAdapter>([["firma", createMockAdapter("firma")]]);
-    const strategy: ProviderStrategy = {
-      distribution: [{ provider: "firma", weight: 100 }],
-      fallbacks: [],
-    };
-    const composite = new CompositeEsignAdapter(strategy, adapterMap);
-
-    expect(() => composite.fetchCompletedDocument("env_1")).toThrowError(
-      "No e-sign provider validated this webhook — evidence operations are unavailable"
-    );
-    expect(() => composite.uploadConsentEvidence("path/doc.pdf", new Uint8Array())).toThrowError(
-      "No e-sign provider validated this webhook — evidence operations are unavailable"
-    );
+  it("hands evidence work to the named provider's own adapter, and refuses one it does not have", () => {
+    const firma = createMockAdapter("firma");
+    const composite = new CompositeEsignAdapter({ distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, new Map([["firma", firma], ["docusign", createMockAdapter("docusign")]]));
+    expect(composite.forProvider("Firma")).toBe(firma);
+    expect(() => composite.forProvider("other")).toThrowError("Provider other is not registered in the factory.");
   });
 
   it("an empty adapter map answers an unverified delivery 401 (httpStatus), so the route never quarantines it", () => {
