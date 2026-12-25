@@ -5,6 +5,7 @@ import { getPortalSession } from "../../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../../src/lib/primary-product";
 import { portalConsentState } from "../../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../../src/lib/creator-consents";
+import { readAgreement } from "../../../../src/lib/agreement-in-force";
 import { toError } from "../../../../src/lib/error-reporting";
 
 /**
@@ -16,7 +17,7 @@ import { toError } from "../../../../src/lib/error-reporting";
  *
  * The return URL is NOT proof of signing (anyone can open it, and the browser
  * can arrive before Firma's webhook lands). Completion is claimed only when the
- * C3 consent row exists for the creator's product; otherwise the page says the
+ * agreement for the creator's product is in force; otherwise the page says the
  * signature is being finalised.
  */
 // Explicitly dynamic: the page reads the session cookie. Without this, Next tries a
@@ -29,7 +30,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type C3Status = "recorded" | "pending" | "failed";
+type C3Status = "recorded" | "not_in_force" | "pending" | "failed";
 
 async function readC3Status(): Promise<C3Status> {
   try {
@@ -57,7 +58,14 @@ async function readC3Status(): Promise<C3Status> {
       Sentry.captureException(error, { tags: { surface: "esign_done", query: "consents" } });
       return "failed";
     }
-    return portalConsentState(rows, product.id, product.release_sha256).hasC3 ? "recorded" : "pending";
+    const { hasC3 } = portalConsentState(rows, product.id, product.release_sha256);
+    const { agreement, error: agreementError } = await readAgreement(hasC3, product.creator_id, product.id);
+    if (agreementError) {
+      console.error("[esign_done] agreement check failed:", agreementError.message);
+      Sentry.captureException(agreementError, { tags: { surface: "esign_done", query: "agreement" } });
+      return "failed";
+    }
+    return ({ signed: "recorded", not_in_force: "not_in_force", none: "pending" } as const)[agreement];
   } catch (err) {
     const error = toError(err);
     console.error("[esign_done] C3 status check failed:", error);
@@ -70,6 +78,7 @@ export default async function EsignDonePage() {
   const status = await readC3Status();
   const recorded = status === "recorded";
   const failed = status === "failed";
+  const notInForce = status === "not_in_force";
   return (
     <BrandFrame outerClassName="justify-between">
       <header className="flex items-center justify-between">
@@ -88,6 +97,8 @@ export default async function EsignDonePage() {
               ? "Revenue-split agreement signed"
               : failed
                 ? "We couldn't verify your signature status"
+                : notInForce
+                  ? "Your signature is recorded, but the agreement is not in force yet"
                 : "Finalising your signature"}
           </h1>
           {failed ? (
@@ -99,6 +110,8 @@ export default async function EsignDonePage() {
               <p className="mt-3 text-base text-gray-700">
                 {recorded
                   ? "Thank you — your signature and the completion certificate have been recorded."
+                  : notInForce
+                    ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${GLOBAL.email.support} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
               <p className="mt-2 text-base text-gray-700">

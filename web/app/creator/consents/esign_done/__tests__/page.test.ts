@@ -27,6 +27,9 @@ vi.mock("../../../../../src/lib/creator-consents", () => ({
   loadCreatorConsentRows: loadCreatorConsentRowsMock,
 }));
 
+const readAgreementMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+
 import EsignDonePage from "../page";
 
 const RELEASE_SHA = "a".repeat(64);
@@ -43,6 +46,25 @@ describe("EsignDonePage", () => {
       error: null,
     });
     loadCreatorConsentRowsMock.mockResolvedValue({ rows: [], error: null });
+    readAgreementMock.mockReset();
+    readAgreementMock.mockImplementation(async (hasC3: boolean) => ({ agreement: hasC3 ? "signed" : "none", error: null }));
+  });
+
+  it("a signature that is not in force is not shown as a signed agreement", async () => {
+    readAgreementMock.mockResolvedValueOnce({ agreement: "not_in_force", error: null });
+    const html = renderToStaticMarkup(await EsignDonePage());
+    expect(html).toContain("not in force yet");
+    expect(html).not.toContain("Revenue-split agreement signed");
+    expect(html).not.toContain("✓");
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
+  it("a failed agreement check is shown as failed and reported once", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    const error = new Error("rule unavailable");
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
+    expect(renderToStaticMarkup(await EsignDonePage())).toContain('role="alert"');
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "esign_done", query: "agreement" } });
   });
 
   it("renders the pending state when no session exists without reporting an error", async () => {

@@ -93,6 +93,17 @@ afterEach(async () => {
   container = null;
 });
 
+describe("DashboardClient agreement status", () => {
+  it.each([
+    ["in force", { hasC3: true }, "Agreement Signed — Ready for Release"],
+    ["signed but not in force", { hasC3: false, agreementNotInForce: true }, "Signed, not in force yet"],
+  ])("%s", async (_case, props, text) => {
+    const el = await renderDashboard(props);
+    expect(el.textContent).toContain(text);
+    expect(el.textContent?.includes("Ready for Release")).toBe(props.hasC3);
+  });
+});
+
 describe("DashboardClient actionError banner", () => {
   it("renders the load_failed alert banner when actionError is load_failed", async () => {
     const el = await renderDashboard({ actionError: "load_failed" });

@@ -20,7 +20,9 @@ export interface ConsentCardsProps {
   bookTitle: string;
   hasC1: boolean;
   hasC2: boolean;
+  /** The agreement is in force, not only signed. */
   hasC3: boolean;
+  agreementNotInForce?: boolean;
   supportEmail?: string;
 }
 
@@ -113,7 +115,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, supportEmail }: ConsentCardsProps) {
+export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
   const router = useRouter();
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -190,6 +192,12 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, supportEm
                 </p>
               ) : (
                 <>
+                  {agreementNotInForce && (
+                    <p className="mt-3 text-base font-medium text-[#8A4B2D]" role="status">
+                      Your signature is recorded, but this agreement is not in force yet, so your book is not cleared for release. Please sign it again
+                      below{supportEmail ? `, or contact ${supportEmail}` : ""}.
+                    </p>
+                  )}
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
                     Sign the revenue split agreement electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
