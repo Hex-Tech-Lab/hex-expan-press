@@ -76,13 +76,13 @@ jobs:
       # (target 100% in vitest.config.ts) at their measured whole-point floor, so coverage cannot fall below it.
       - run: pnpm exec vitest run --config vitest.coverage-ci.config.ts --coverage
       # Python tests of our own scripts. scripts/__tests__/every-test-is-run.test.ts fails when a test file is named by no step.
-      - run: python3 scripts/__tests__/test_bundle_manifest.py
-      - run: python3 scripts/lessons/__tests__/test_classify_review_findings.py
-      - run: python3 scripts/lessons/__tests__/test_summarise_classified.py
-      - name: Preview PDF build tests
+      - name: Python tests
         run: |
           python3 -m pip install --quiet --break-system-packages pypdf==6.17.0
+          python3 scripts/__tests__/test_bundle_manifest.py
           python3 scripts/__tests__/test_preview_pdf_build.py
+          python3 scripts/lessons/__tests__/test_classify_review_findings.py
+          python3 scripts/lessons/__tests__/test_summarise_classified.py
       # Latency summarizer tests use node:test, not vitest (vitest.config.ts globs only .ts).
       # A file with no test() calls still exits 0, so require at least 22 passing tests and none failing.
       - name: Latency summarizer tests (at least 22 passing)
