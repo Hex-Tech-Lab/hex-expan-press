@@ -7,6 +7,7 @@ import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { reviewPdfLink } from "../../../src/lib/review-pdf-link";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import ReviewClient from "./review-client";
 
@@ -108,13 +109,9 @@ export default async function ReviewPage() {
     // Short-lived signed URL for the private review PDF (server-side, RLS).
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
-      const { data, error } = await supabase.storage
-        .from("review-pdfs")
-        .createSignedUrl(product.release_path, 3600)
-        .catch((thrown: unknown) => ({ data: null, error: toError(thrown) }));
-      if (data?.signedUrl) return data.signedUrl;
-      reportReadFault("review_pdf_link", error ?? new Error("storage returned neither a link nor an error"));
-      return null;
+      const { url, error } = await reviewPdfLink(supabase, product.release_path);
+      if (error) reportReadFault("review_pdf_link", error);
+      return url;
     })(),
   ]);
 

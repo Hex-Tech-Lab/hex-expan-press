@@ -4,12 +4,13 @@ import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
-import { portalConsentState } from "../../../src/lib/consent-chain";
+import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
+import { reviewPdfLink } from "../../../src/lib/review-pdf-link";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
-import ConsentCards from "./consent-cards";
+import ConsentCards, { type ConsentCardsProps } from "./consent-cards";
 
 export const metadata: Metadata = {
   title: "Legal Consents · ExpanPress",
@@ -33,9 +34,9 @@ export default async function ConsentsPage() {
   const { supabase } = session;
 
   // Product first (its owner scopes the consent chain), then the owner's complete chain.
-  const productRes = await resolvePrimaryProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null }>(
+  const productRes = await resolvePrimaryProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null; release_path: string | null }>(
     supabase,
-    "id, title, creator_id, release_sha256",
+    "id, title, creator_id, release_sha256, release_path",
   );
   const product = productRes.product;
   if (productRes.error) {
@@ -85,9 +86,22 @@ export default async function ConsentsPage() {
     );
   }
 
+  const releaseSha256 = normalizeSha256(product.release_sha256);
+  let release: ConsentCardsProps["release"] = null;
+  if (releaseSha256 && product.release_path) {
+    // Without the link the file can still be read on the review page, so the consent stays open.
+    const { url, error } = await reviewPdfLink(supabase, product.release_path);
+    if (error) {
+      console.error("[consents] release file link failed:", error.message);
+      Sentry.captureException(error, { tags: { surface: "consents", query: "review_pdf_link" } });
+    }
+    release = { sha256: releaseSha256, fileName: product.release_path.split("/").pop() ?? "", url };
+  }
+
   return (
     <ConsentCards
       bookTitle={product.title}
+      release={release}
       hasC1={state.hasC1}
       hasC2={state.hasC2}
       hasC3={agreement === "signed"}

@@ -49,10 +49,11 @@ vi.mock("next/cache", () => ({
 
 import { signConsentAction } from "../actions";
 
-function fd(kind: string, name: string): FormData {
+function fd(kind: string, name: string, shownSha: string | null = "a".repeat(64)): FormData {
   const f = new FormData();
   f.set("kind", kind);
   f.set("typedName", name);
+  if (kind === "C2_release_approval" && shownSha !== null) f.set("releaseSha256", shownSha);
   return f;
 }
 
@@ -128,6 +129,18 @@ describe("signConsentAction (Wave 6.1)", () => {
       }),
     );
   });
+
+  it.each([["another file", "b".repeat(64)], ["no file named", null], ["a blank name", ""]])(
+    "refuses C2 when the page showed something else than the current release (%s)",
+    async (_case, shown) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const res = await signConsentAction({}, fd("C2_release_approval", "Jane Example", shown));
+      expect(res.error).toMatch(/release file changed/);
+      expect(rpcMock).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
+    },
+  );
 
   it("refuses C2 when the release hash is missing or the zero placeholder — never writes", async () => {
     for (const bad of [null, "0".repeat(64), "not-a-hash"]) {

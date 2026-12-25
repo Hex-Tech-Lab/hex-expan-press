@@ -37,6 +37,8 @@ vi.mock("../consent-cards", () => ({
 }));
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+const reviewPdfLinkMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/review-pdf-link", () => ({ reviewPdfLink: reviewPdfLinkMock }));
 
 import ConsentsPage from "../page";
 
@@ -50,6 +52,7 @@ describe("ConsentsPage query failures", () => {
     resolvePrimaryProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
     getPortalSessionMock.mockResolvedValue({ supabase: {} });
+    reviewPdfLinkMock.mockReset().mockResolvedValue({ url: "https://files.example.test/x", error: null });
   });
 
   afterEach(() => {
@@ -88,6 +91,29 @@ describe("ConsentsPage query failures", () => {
     renderToStaticMarkup(await ConsentsPage());
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining(props));
     expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["release/My_Book.pdf", "A".repeat(64), { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: "https://files.example.test/x" }],
+    ["release/My_Book.pdf", null, null],
+    [null, "a".repeat(64), null],
+  ])("hands the card the file to approve: %s, %s", async (release_path, release_sha256, release) => {
+    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256, release_path }, error: null });
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
+    renderToStaticMarkup(await ConsentsPage());
+    expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release }));
+  });
+
+  it("still offers the file to approve when its link fails, and reports that once", async () => {
+    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64), release_path: "release/My_Book.pdf" }, error: null });
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
+    const error = new Error("storage down");
+    reviewPdfLinkMock.mockResolvedValueOnce({ url: null, error });
+    renderToStaticMarkup(await ConsentsPage());
+    expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release: { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: null } }));
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "review_pdf_link" } });
   });
 
   it("shows a notice and reports it when the agreement check fails", async () => {
