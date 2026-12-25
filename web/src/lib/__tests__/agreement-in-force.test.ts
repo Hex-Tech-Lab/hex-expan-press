@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ admin: vi.fn(), rpc: vi.fn() }));
+const h = vi.hoisted(() => ({ admin: vi.fn(), rpc: vi.fn(), report: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureMessage: h.report }));
 vi.mock("../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: h.admin }));
 import { readAgreement } from "../agreement-in-force";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
   h.admin.mockResolvedValue({ rpc: h.rpc });
 });
 
@@ -16,13 +18,15 @@ describe("readAgreement", () => {
   });
 
   it.each([
-    ["accepted", "signed"],
-    ["revenue agreement (C3) was signed in test mode", "not_in_force"],
-    ["revenue agreement (C3) has no recorded envelope", "not_in_force"],
-  ])("the database rule says %j: %s", async (data, agreement) => {
+    ["accepted", "signed", 0],
+    ["revenue agreement (C3) was signed in test mode", "not_in_force", 0],
+    ["revenue agreement (C3) has no recorded envelope", "not_in_force", 1],
+  ])("the database rule says %j: %s, reports sent: %i", async (data, agreement, reports) => {
     h.rpc.mockResolvedValue({ data, error: null });
     await expect(readAgreement(true, "cr1", "p1")).resolves.toEqual({ agreement, error: null });
     expect(h.rpc).toHaveBeenCalledExactlyOnceWith("revenue_agreement_state", { p_creator_id: "cr1", p_product_id: "p1" });
+    expect(h.report).toHaveBeenCalledTimes(reports);
+    if (reports) expect(h.report).toHaveBeenCalledWith(data, expect.objectContaining({ level: "error", extra: { creatorId: "cr1", productId: "p1" } }));
   });
 
   it.each([

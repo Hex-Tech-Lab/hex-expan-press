@@ -1,5 +1,9 @@
+import * as Sentry from "@sentry/nextjs";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin";
 import { toError } from "./error-reporting";
+
+/** The one refusal of revenue_agreement_state that is expected and needs no report. */
+const TEST_MODE = "revenue agreement (C3) was signed in test mode";
 
 export interface AgreementRead {
   /** none: no signature on record. not_in_force: signed, but it opens no sale (for example with a test key). */
@@ -9,7 +13,8 @@ export interface AgreementRead {
 
 /**
  * What the creator pages may say about the revenue agreement. A given C3 consent alone is not enough: the same database rule that checkout
- * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. Never throws.
+ * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A refusal other than test mode (no recorded envelope)
+ * means my own record is broken: it is reported here, and the page still opens. Never throws.
  */
 export async function readAgreement(hasC3: boolean, creatorId: string | null, productId: string): Promise<AgreementRead> {
   if (!hasC3) return { agreement: "none", error: null };
@@ -20,7 +25,12 @@ export async function readAgreement(hasC3: boolean, creatorId: string | null, pr
     if (error) throw error;
     // The function always answers with a text. Anything else is a fault, not an answer.
     if (typeof data !== "string") throw new Error("revenue_agreement_state gave no answer");
-    return { agreement: data === "accepted" ? "signed" : "not_in_force", error: null };
+    if (data === "accepted") return { agreement: "signed", error: null };
+    if (data !== TEST_MODE) {
+      console.error("[agreement] a given C3 consent is refused:", data);
+      Sentry.captureMessage(data, { level: "error", tags: { surface: "agreement", query: "revenue_agreement_state" }, extra: { creatorId, productId } });
+    }
+    return { agreement: "not_in_force", error: null };
   } catch (err) {
     return { agreement: "none", error: toError(err) };
   }

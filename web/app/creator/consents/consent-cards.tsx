@@ -194,8 +194,8 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreement
                 <>
                   {agreementNotInForce && (
                     <p className="mt-3 text-base font-medium text-[#8A4B2D]" role="status">
-                      Your signature is recorded, but this agreement is not in force yet, so your book is not cleared for release. Please sign it again
-                      below{supportEmail ? `, or contact ${supportEmail}` : ""}.
+                      Your signature is recorded, but this agreement is not in force yet, so your book is not cleared for release. Please contact
+                      support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
                     </p>
                   )}
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
