@@ -1,0 +1,23 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_c39e2f24ec3847 1209,1213
+supabase/migrations/20261225040000_agreement_order.sql
+  s_39358bebae2990::t_49f9e976e0f3ad 1-240
+web/src/lib/__tests__/agreement-order.sql.test.ts
+  s_39358bebae2990::t_b623363f650f73 1-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bfdc253e490d3fff26d61a71143ec5b81dd4d8b2",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
