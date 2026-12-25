@@ -28,9 +28,15 @@ vi.mock("../../../../src/lib/creator-consents", () => ({
   loadCreatorConsentRows: loadCreatorConsentRowsMock,
 }));
 
+const cards = vi.hoisted(() => vi.fn());
 vi.mock("../consent-cards", () => ({
-  default: () => React.createElement("div", null, "consent cards"),
+  default: (props: unknown) => {
+    cards(props);
+    return React.createElement("div", null, "consent cards");
+  },
 }));
+const readAgreementMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
 
 import ConsentsPage from "../page";
 
@@ -69,6 +75,28 @@ describe("ConsentsPage query failures", () => {
     expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signed", { hasC3: true, agreementNotInForce: false }],
+    ["not_in_force", { hasC3: false, agreementNotInForce: true }],
+    ["none", { hasC3: false, agreementNotInForce: false }],
+  ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
+    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
+    renderToStaticMarkup(await ConsentsPage());
+    expect(cards).toHaveBeenLastCalledWith(expect.objectContaining(props));
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a notice and reports it when the agreement check fails", async () => {
+    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    const error = new Error("rule unavailable");
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
+    expect(renderToStaticMarkup(await ConsentsPage())).toContain("load your agreement status");
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "agreement" } });
   });
 
   it("reports a consents read failure to Sentry as an Error carrying the message", async () => {

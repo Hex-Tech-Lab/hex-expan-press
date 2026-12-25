@@ -6,6 +6,7 @@ import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import ConsentCards from "./consent-cards";
@@ -72,12 +73,25 @@ export default async function ConsentsPage() {
 
   const state = portalConsentState(rows, product.id, product.release_sha256);
 
+  const { agreement, error: agreementError } = await readAgreement(state.hasC3, product.creator_id, product.id);
+  if (agreementError) {
+    console.error("[consents] agreement check failed:", agreementError.message);
+    Sentry.captureException(agreementError, { tags: { surface: "consents", query: "agreement" } });
+    return (
+      <ConsentNotice
+        title="We couldn't load your agreement status."
+        body="Please reload in a moment — your progress is safe."
+      />
+    );
+  }
+
   return (
     <ConsentCards
       bookTitle={product.title}
       hasC1={state.hasC1}
       hasC2={state.hasC2}
-      hasC3={state.hasC3}
+      hasC3={agreement === "signed"}
+      agreementNotInForce={agreement === "not_in_force"}
       supportEmail={GLOBAL.email.support}
     />
   );

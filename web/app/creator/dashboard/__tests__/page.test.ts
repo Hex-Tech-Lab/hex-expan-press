@@ -35,6 +35,9 @@ vi.mock("../dashboard-client", () => ({
   default: dashboardClientMock,
 }));
 
+const readAgreementMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+
 import DashboardPage from "../page";
 
 const RELEASE_SHA = "a".repeat(64);
@@ -88,6 +91,24 @@ describe("DashboardPage", () => {
       error: null,
     });
     loadCreatorConsentRowsMock.mockResolvedValue({ rows: [], error: null });
+    readAgreementMock.mockReset();
+    readAgreementMock.mockResolvedValue({ agreement: "none", error: null });
+  });
+
+  it.each([
+    ["signed", { hasC3: true, agreementNotInForce: false, journeyActive: 2 }],
+    ["not_in_force", { hasC3: false, agreementNotInForce: true, journeyActive: 0 }],
+  ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
+    readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
+    await renderDashboard();
+    const [[given]] = dashboardClientMock.mock.calls as unknown as [[Record<string, unknown>]];
+    expect(given).toMatchObject(props);
+  });
+
+  it("shows the load error and reports it when the agreement check fails", async () => {
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: new Error("rule unavailable") });
+    expect(await renderDashboard()).toContain('role="alert"');
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "rule unavailable" }), { tags: { surface: "dashboard", query: "agreement" } });
   });
 
   afterEach(() => {

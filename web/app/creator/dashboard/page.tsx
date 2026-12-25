@@ -5,6 +5,7 @@ import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import DashboardClient from "./dashboard-client";
@@ -102,6 +103,11 @@ export default async function DashboardPage({
           .limit(500)
       : { data: [], error: null };
 
+  // Same rule and product binding as the consents page, esign_done and checkout.
+  const { hasC1, hasC2, hasC3 } = portalConsentState(consentsRes.data, product?.id ?? "", product?.release_sha256);
+  const agreementRes = await readAgreement(hasC3, product?.creator_id ?? null, product?.id ?? "");
+  const signed = agreementRes.agreement === "signed";
+
   const failed = (
     [
       ["profiles", profileRes],
@@ -109,6 +115,7 @@ export default async function DashboardPage({
       ["review_items", itemsRes],
       ["review_answers", answersRes],
       ["consents", consentsRes],
+      ["agreement", agreementRes],
     ] as const
   ).filter(([, res]) => res.error);
   if (failed.length > 0) {
@@ -150,11 +157,7 @@ export default async function DashboardPage({
   const { answered, total } = reviewProgress(itemIds, (answersRes.data ?? []).map((a) => a.item_id));
   // NOTE: DB enum kind is C2_release_approval (the legacy HTML checked a
   // non-existent "C2_marketing_release" — step 2 could never complete there).
-  // Same rule and product binding as the consents page, esign_done and checkout.
-  const state = portalConsentState(consentsRes.data ?? [], product?.id ?? "", product?.release_sha256);
-  const { hasC1, hasC2, hasC3 } = state;
-
-  const journeyActive = computeJourneyStep({ hasC1, hasC2, hasC3 });
+  const journeyActive = computeJourneyStep({ hasC1, hasC2, hasC3: signed });
 
   const clientActionError =
     actionError && actionError !== "c2_required" ? actionError : undefined;
@@ -168,7 +171,8 @@ export default async function DashboardPage({
       answersTarget={total}
       hasC1={hasC1}
       hasC2={hasC2}
-      hasC3={hasC3}
+      hasC3={signed}
+      agreementNotInForce={agreementRes.agreement === "not_in_force"}
       journeyActive={journeyActive}
       actionError={clientActionError}
       c2RequiredBanner={actionError === "c2_required"}
