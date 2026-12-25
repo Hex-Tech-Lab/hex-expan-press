@@ -66,7 +66,9 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   await page.goto("/creator/dashboard");
   await page.getByText("Review & sign agreement →").click();
   await expect(page).toHaveURL(`https://app.firma.dev/signing/${E2E.firmaRecipientId}`);
-  expect((await rpcCalls()).some((c) => c.fn === "firma.create-and-send")).toBe(true);
+  const signing = (await rpcCalls()).filter((c) => c.fn.startsWith("firma.") || c.fn === "insert.esign_envelopes");
+  expect(signing.map((c) => c.fn)).toEqual(["firma.create", "insert.esign_envelopes", "firma.send"]); // recorded before it is sent
+  expect(signing[1].args).toMatchObject({ provider: "firma", envelope_id: "env_e2e", kind: "C3_revenue_split", provider_mode: "test" });
 
   // 6. Buyer page. Buyer pages are static artifacts: the consent gate runs at
   //    BUILD time (payments/bake_checkout.ts bakes "gated" unless C1/C2/C3 are

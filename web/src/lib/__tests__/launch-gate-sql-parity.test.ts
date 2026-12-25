@@ -40,6 +40,8 @@ const MIGRATIONS = [
   "20261116142329_consents_supersedes_set.sql",
   "20261119130000_house_title_exemption.sql",
   "20261223200000_creator_split_launch_check.sql",
+  "20261224191500_esign_envelopes.sql",
+  "20261224210000_live_agreement_gate.sql",
 ].map(migration);
 
 // Minimal stand-ins for the tables/types the migration depends on.
@@ -53,8 +55,12 @@ const SCHEMA = `
   );
   create table public.consents (
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
   );
+  create schema auth; create schema private;
+  create table auth.users (id uuid primary key);
+  create function private.forbid_mutation() returns trigger language plpgsql set search_path = '' as
+    $$ begin raise exception '% is append-only', tg_table_name; end $$;
   ${CREATOR_TERMS_TABLE_SQL}
 `;
 
@@ -64,6 +70,8 @@ const OTHER_CREATOR = u(901);
 const P1 = u(100);
 const P2 = u(200);
 const SHA = "c".repeat(64);
+const SIGNER = u(700);
+const OTHER_SIGNER = u(701);
 const KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
 
 interface Row {
@@ -111,7 +119,15 @@ const FIXTURES: Record<string, Row[]> = {
 
 let db: PGlite;
 
-async function load(rows: Row[], release: string | null = SHA, mode = "gated") {
+const ENVELOPE = "env_1";
+const LIVE = { envelope_id: ENVELOPE, kind: KINDS[2], product_id: P1, signer_id: SIGNER, provider_mode: "live" };
+const addEnvelope = (e: typeof LIVE) =>
+  db.query(
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', $1, $2, $3, $4, 'v1.1', $5)",
+    [e.envelope_id, e.kind, e.product_id, e.signer_id, e.provider_mode],
+  );
+
+async function load(rows: Row[], release: string | null = SHA, mode = "gated", envelope: typeof LIVE | null = LIVE) {
   // audit_launch_events is append-only (no truncate/delete), so the fixture
   // reset briefly disables its guards — superuser-only, as in production.
   await db.exec(`
@@ -121,6 +137,10 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated") {
     alter table public.audit_launch_events disable trigger user;
     truncate public.audit_launch_events;
     alter table public.audit_launch_events enable trigger user;
+    alter table public.esign_envelopes disable trigger user;
+    truncate public.esign_envelopes;
+    alter table public.esign_envelopes enable trigger user;
+    delete from public.launch_gate_settings;
     delete from public.products;
     delete from public.creators;
   `);
@@ -132,16 +152,18 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated") {
   }
   for (const x of rows) {
     await db.query(
-      "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, supersedes, supersedes_ids) values ($1, $2, $3, $4, $5, $6, $7, $8::uuid[])",
-      [x.id, x.kind, x.product_id, x.creator_id ?? CREATOR, x.decision, x.document_sha256 ?? null, x.supersedes, x.supersedes_ids ?? []],
+      "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, supersedes, supersedes_ids, external_ref, signed_by) values ($1, $2, $3, $4, $5, $6, $7, $8::uuid[], $9, $10)",
+      [x.id, x.kind, x.product_id, x.creator_id ?? CREATOR, x.decision, x.document_sha256 ?? null, x.supersedes, x.supersedes_ids ?? [], x.kind === KINDS[2] ? ENVELOPE : null, SIGNER],
     );
   }
+  if (envelope) await addEnvelope(envelope);
 }
 
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
   for (const m of MIGRATIONS) await db.exec(m);
+  await db.query("insert into auth.users values ($1), ($2)", [SIGNER, OTHER_SIGNER]);
 });
 
 describe("SQL strict_active_consent_kinds ≡ TS strictActiveConsentKinds", () => {
@@ -357,6 +379,13 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
       if (parsed.pathname.endsWith("/rest/v1/consents")) {
         return ok(consents.map((c) => ({ ...c, signed_at: "2026-10-01T00:00:00Z" })));
       }
+      if (parsed.pathname.endsWith("/rest/v1/rpc/revenue_agreement_state")) {
+        // The real function answers, so both gates are compared on the same rule, not on a copy of it.
+        const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [
+          parsed.searchParams.get("p_creator_id"), parsed.searchParams.get("p_product_id"),
+        ]);
+        return new Response(JSON.stringify(rows[0].state), { status: 200 });
+      }
       if (parsed.pathname.endsWith("/rest/v1/creator_terms")) {
         const lte = parsed.searchParams.get("effective_from")?.replace(/^lte\./, "");
         const creatorEq = parsed.searchParams.get("creator_id")?.replace(/^eq\./, "");
@@ -444,6 +473,67 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     );
   });
 
+  const TEST_MODE = "revenue agreement (C3) was signed in test mode";
+  const NO_ENVELOPE = "revenue agreement (C3) has no recorded envelope";
+  it.each([
+    ["a live envelope", LIVE, null, null],
+    ["a test envelope", { ...LIVE, provider_mode: "test" }, null, TEST_MODE],
+    ["a test envelope with test agreements switched off in the row", { ...LIVE, provider_mode: "test" }, false, TEST_MODE],
+    ["a test envelope with test agreements switched on", { ...LIVE, provider_mode: "test" }, true, null],
+    ["no envelope", null, null, NO_ENVELOPE],
+    ["no envelope with test agreements switched on", null, true, NO_ENVELOPE],
+    ["another envelope", { ...LIVE, envelope_id: "env_2" }, null, NO_ENVELOPE],
+    ["the envelope of another book", { ...LIVE, product_id: P2 }, null, NO_ENVELOPE],
+    ["the envelope of another signer", { ...LIVE, signer_id: OTHER_SIGNER }, null, NO_ENVELOPE],
+    ["the envelope of another consent kind", { ...LIVE, kind: KINDS[1] }, null, NO_ENVELOPE],
+  ] as const)("C3 on %s: both gates agree, and so does going live", async (_case, envelope, acceptTest, want) => {
+    vi.stubEnv("SUPABASE_URL", "https://db.invalid");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test");
+    await load(allGiven(), SHA, "gated", envelope);
+    if (acceptTest !== null) await db.query("insert into public.launch_gate_settings (accept_test_agreements, reason) values ($1, 'test database')", [acceptTest]);
+    const { rows } = await db.query<{ reason: string | null }>("select public.launch_block_reason($1, $2, $3) as reason", [P1, CREATOR, SHA]);
+    expect(rows[0].reason).toBe(want);
+    const operator = assertLaunchConsents(P1, makeFetch(CREATOR, false, [creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.creator)], allGiven()));
+    const goLive = db.query("update public.products set checkout_mode = 'live' where id = $1", [P1]);
+    if (want === null) {
+      await expect(operator).resolves.toBeUndefined();
+      await expect(goLive).resolves.toBeDefined();
+    } else {
+      await expect(operator).rejects.toThrow(`launch blocked: ${P1}: ${want}`);
+      await expect(goLive).rejects.toThrow(want);
+    }
+  });
+
+  it("judges only the agreement in force: a live one replaced by a test one no longer counts", async () => {
+    await load(allGiven());
+    await addEnvelope({ ...LIVE, envelope_id: "env_2", provider_mode: "test" });
+    await db.query(
+      "insert into public.consents (id, kind, product_id, creator_id, decision, supersedes, external_ref, signed_by) values ($1, 'C3_revenue_split', $2, $3, 'given', $4, 'env_2', $5)",
+      [u(9), P1, CREATOR, u(3), SIGNER],
+    );
+    const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
+    expect(rows[0].state).toBe(TEST_MODE);
+  });
+
+  it("refuses two live agreements in force at once", async () => {
+    await load([...allGiven(), r(4, KINDS[2], "given")]);
+    const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
+    expect(rows[0].state).toBe(NO_ENVELOPE);
+  });
+
+  it("lets service_role ask and read the switch, never set it; clients can do neither", async () => {
+    const { rows } = await db.query(`select r.role,
+      has_function_privilege(r.role, 'public.revenue_agreement_state(uuid, uuid)', 'execute') as ask,
+      has_table_privilege(r.role, 'public.launch_gate_settings', 'select') as read,
+      has_table_privilege(r.role, 'public.launch_gate_settings', 'insert, update, delete, truncate') as write
+      from (values ('anon'), ('authenticated'), ('service_role')) r(role) order by 1`);
+    expect(rows).toEqual([
+      { role: "anon", ask: false, read: false, write: false },
+      { role: "authenticated", ask: false, read: false, write: false },
+      { role: "service_role", ask: true, read: true, write: false },
+    ]);
+  });
+
   it("latest effective_from <= now wins, future rows and other products/creators are ignored", async () => {
     vi.stubEnv("SUPABASE_URL", "https://db.invalid");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test");
@@ -489,8 +579,8 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     // Give OTHER_CREATOR valid consents for P1 so the creator_terms check is the gate that blocks.
     for (const [idx, kind] of KINDS.entries()) {
       await db.query(
-        "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256) values ($1, $2, $3, $4, 'given', $5)",
-        [u(800 + idx), kind, P1, OTHER_CREATOR, kind === "C2_release_approval" ? SHA : null],
+        "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, external_ref, signed_by) values ($1, $2, $3, $4, 'given', $5, $6, $7)",
+        [u(800 + idx), kind, P1, OTHER_CREATOR, kind === "C2_release_approval" ? SHA : null, kind === "C3_revenue_split" ? ENVELOPE : null, SIGNER],
       );
     }
     await expect(db.query("update public.products set creator_id = $2 where id = $1", [P1, OTHER_CREATOR])).rejects.toThrow(

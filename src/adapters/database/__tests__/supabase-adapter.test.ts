@@ -5,7 +5,7 @@
 // must be created lazily at the point of real DB work — construction with
 // no env configured must not throw, and the configuration error must
 // surface only when the adapter is actually used.
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 const createClientMock = vi.fn();
 
@@ -81,5 +81,51 @@ describe("SupabaseAdapter lazy client (webhook pre-auth contract)", () => {
       evidencePath: "p",
     }).catch((e: unknown) => e);
     expect((err as { constraint?: string }).constraint).toBe("consents_kind_external_ref_uidx");
+  });
+});
+
+describe("SupabaseAdapter e-sign envelope record", () => {
+  const RECORD = {
+    provider: "firma", envelopeId: "env_1", kind: "C3_revenue_split", productId: "p1", signerId: "u1", textVersion: "v0.4", providerMode: "test",
+  } as const;
+  const ROW = { kind: "C3_revenue_split", product_id: "p1", signer_id: "u1", text_version: "v0.4", provider_mode: "test" };
+  const steps: unknown[][] = [];
+
+  function adapterAnswering(answer: { data?: unknown; error: { message: string } | null }) {
+    const chain: Record<string, unknown> = {};
+    for (const step of ["from", "select", "eq"]) chain[step] = (...args: unknown[]) => (steps.push([step, ...args]), chain);
+    for (const last of ["insert", "limit"]) chain[last] = async (...args: unknown[]) => (steps.push([last, ...args]), answer);
+    createClientMock.mockReturnValue(chain);
+    return new SupabaseAdapter();
+  }
+
+  beforeEach(() => {
+    steps.length = 0;
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "secret");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    createClientMock.mockReset();
+  });
+
+  it("stores every fact of the envelope", async () => {
+    await adapterAnswering({ error: null }).saveEnvelope(RECORD);
+    expect(steps).toEqual([["from", "esign_envelopes"], ["insert", { provider: "firma", envelope_id: "env_1", ...ROW }]]);
+  });
+
+  it("throws when the envelope is not stored", async () => {
+    await expect(adapterAnswering({ error: { message: "refused" } }).saveEnvelope(RECORD)).rejects.toThrow("Failed to record e-sign envelope env_1: refused");
+  });
+
+  it("reads back the same record, by provider and envelope", async () => {
+    await expect(adapterAnswering({ data: [ROW], error: null }).findEnvelope("firma", "env_1")).resolves.toEqual(RECORD);
+    expect(steps.filter(([step]) => step === "eq")).toEqual([["eq", "provider", "firma"], ["eq", "envelope_id", "env_1"]]);
+  });
+
+  it("answers null only for an empty list", async () => {
+    await expect(adapterAnswering({ data: [], error: null }).findEnvelope("firma", "env_1")).resolves.toBeNull();
+    await expect(adapterAnswering({ data: null, error: null }).findEnvelope("firma", "env_1")).rejects.toThrow("neither rows nor an error");
+    await expect(adapterAnswering({ data: null, error: { message: "down" } }).findEnvelope("firma", "env_1")).rejects.toThrow("down");
   });
 });

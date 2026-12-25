@@ -45,6 +45,7 @@ const fetchFor = (
     if (u.includes("/products")) return ok(productsBody);
     if (u.includes("/creators")) return ok([{ is_house: false }]);
     if (u.includes("/creator_terms")) return ok(termsBody);
+    if (u.includes("/rpc/revenue_agreement_state")) return ok("accepted");
     return ok(consentsBody);
   }) as unknown as typeof fetch;
 
@@ -152,6 +153,7 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
     (async (url: string) => {
       if (String(url).includes("/sale_contacts")) return ok([]);
       const u = String(url);
+      if (u.includes("/rpc/revenue_agreement_state")) return ok("accepted");
       const body = u.includes("/products")
         ? productsBody
         : u.includes("/creators")
@@ -178,6 +180,7 @@ describe("F6 launch gate vs a PostgREST-faithful select projection", () => {
       if (u.includes("/products")) return ok([{ id: "p1", release_sha256: CURRENT, creator_id: "cr1" }]);
       if (u.includes("/creators")) return ok([{ is_house: false }]);
       if (u.includes("/creator_terms")) return ok(project(u, defaultTerms));
+      if (u.includes("/rpc/revenue_agreement_state")) return ok("accepted");
       seenOrder = new URL(u).searchParams.get("order");
       return ok(project(u, fullRows(CURRENT)));
     }) as unknown as typeof fetch;
@@ -220,11 +223,29 @@ describe("Sprint 17 parity: creator-wide supersession (matches the checkout rout
       if (u.includes("/products")) return ok(PRODUCT);
       if (u.includes("/creators")) return ok([{ is_house: false }]);
       if (u.includes("/creator_terms")) return ok(defaultTerms);
+      if (u.includes("/rpc/revenue_agreement_state")) return ok("accepted");
       consentsUrl = u;
       return ok(fullRows(CURRENT));
     }) as unknown as typeof fetch;
     await assertLaunchConsents("p1", probe);
     expect(new URL(consentsUrl).searchParams.get("creator_id")).toBe("eq.cr1");
+  });
+});
+
+describe("revenue agreement on a live envelope (migration 20261224210000)", () => {
+  // Only the exact text passes: an empty, missing or unexpected answer is never read as a yes.
+  it.each([null, "", "Accepted", true, [], ["accepted"], {}])("blocks launch when the check answers %j", async (answer) => {
+    env();
+    const base = fetchFor([{ id: "p1", release_sha256: CURRENT, creator_id: "cr1" }], fullRows(CURRENT));
+    const answering = (async (url: string) => (String(url).includes("/rpc/") ? new Response(JSON.stringify(answer)) : base(url))) as unknown as typeof fetch;
+    await expect(assertLaunchConsents("p1", answering)).rejects.toThrow(/launch blocked: p1: (Accepted|revenue agreement \(C3\) could not be checked)$/);
+  });
+
+  it("blocks launch when the database does not have the check yet", async () => {
+    env();
+    const base = fetchFor([{ id: "p1", release_sha256: CURRENT, creator_id: "cr1" }], fullRows(CURRENT));
+    const missing = (async (url: string) => (String(url).includes("/rpc/") ? new Response("{}", { status: 404 }) : base(url))) as unknown as typeof fetch;
+    await expect(assertLaunchConsents("p1", missing)).rejects.toThrow("launch blocked: p1: revenue agreement lookup HTTP 404");
   });
 });
 

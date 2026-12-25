@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { CreateEnvelopeCommand } from "../../domain/esign/esign.port.ts";
 import type { SettingsRegistryPort } from "../../domain/settings/settings.port.ts";
 
 const mockCreateEnvelope = vi.hoisted(() => vi.fn());
@@ -34,6 +35,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }),
   };
 
+  const envelopes = { saveEnvelope: vi.fn(async () => undefined), findEnvelope: vi.fn(async () => null) };
+
   afterEach(() => vi.restoreAllMocks());
 
   beforeEach(() => {
@@ -55,7 +58,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
           userEmail: "creator@example.com",
           hostUrl: "https://expanpress.com",
         },
-        settingsRegistry
+        settingsRegistry,
+        envelopes,
       )
     ).rejects.toThrow(/service-role Supabase client unconfigured/);
 
@@ -90,6 +94,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     const run = createEsignEnvelopeUseCase(
       { productId: "prod_1", userId: "user_1", userEmail: "creator@example.com", hostUrl: "https://expanpress.com" },
       registry,
+      envelopes,
     );
     return { run, limit, steps, getUserById };
   };
@@ -103,7 +108,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(warn.mock.calls.map(([line]) => String(line).split("failed, ")[1])).toEqual(logged);
     expect(mockCreateEnvelope).toHaveBeenCalledWith(expect.objectContaining({
       signers: [{ email: "creator@example.com", name: "Jane Example" }],
-      metadata: expect.objectContaining({ creatorName: "Jane Example" }),
+      title: "Creator Revenue-Split Agreement — Jane Example",
     }));
     expect(reportFault.mock.calls).toEqual(logged.length === 0 ? [] : [
       [expect.objectContaining({ message: "the signer's name was read only at attempt 3 of 3", cause: expect.any(Error) }), { area: "esign.prepare", level: "warning" }],
@@ -207,5 +212,17 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     mockCreateEnvelope.mockRejectedValueOnce(new Error("provider down"));
     await expect(create([signed("Jane Example")]).run).rejects.toThrow("provider down");
     expect(reportFault).not.toHaveBeenCalled();
+  });
+
+  it("records the draft with this book, this person, the wording shown and the key mode, and lets a failed save stop the send", async () => {
+    await create([signed("Jane Example")]).run;
+    const { recordBeforeSend } = mockCreateEnvelope.mock.calls[0][0] as CreateEnvelopeCommand;
+    expect(envelopes.saveEnvelope).not.toHaveBeenCalled();
+    await recordBeforeSend({ provider: "firma", envelopeId: "env_1", providerMode: "test" });
+    expect(envelopes.saveEnvelope).toHaveBeenCalledWith({
+      provider: "firma", envelopeId: "env_1", providerMode: "test", kind: "C3_revenue_split", productId: "prod_1", signerId: "user_1", textVersion: expect.stringMatching(/^v\d+(\.\d+)*$/),
+    });
+    envelopes.saveEnvelope.mockRejectedValueOnce(new Error("insert refused"));
+    await expect(recordBeforeSend({ provider: "firma", envelopeId: "env_2", providerMode: "test" })).rejects.toThrow("insert refused");
   });
 });

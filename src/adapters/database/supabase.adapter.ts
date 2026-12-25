@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { ConsentDatabasePort, ConsentManualReviewFlag, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
+import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
+import type { EsignEnvelopeRecord, EsignEnvelopeStore } from "../../domain/esign/envelope_store.ts";
 
 /**
  * Consent database adapter (service-role). The Supabase client is created
@@ -8,7 +9,7 @@ import { ConsentDatabasePort, ConsentManualReviewFlag, SubmitConsentCommand } fr
  * DB dependency is touched — an unconfigured environment must surface as a
  * clean error at the point of real DB work, never as a pre-auth 500.
  */
-export class SupabaseAdapter implements ConsentDatabasePort {
+export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore {
   private client: SupabaseClient | null = null;
 
   private ensureClient(): SupabaseClient {
@@ -49,19 +50,40 @@ export class SupabaseAdapter implements ConsentDatabasePort {
     }
   }
 
-  async flagConsentForManualReview(flag: ConsentManualReviewFlag): Promise<void> {
-    // Deterministic idempotency key (audit_log_idempotency_uidx, 20261004001000):
-    // replayed envelopes re-run this flag at-least-once by design (#74) — the key
-    // makes those redeliveries upsert to a no-op instead of spamming duplicate
-    // MANUAL_REVIEW_REQUIRED_CONSENT review tasks.
-    const idempotencyKey = `MANUAL_REVIEW_REQUIRED_CONSENT:${flag.kind}:${flag.envelope_id}:${flag.reason}`;
-    const { error } = await this.ensureClient()
-      .from("audit_log")
-      .upsert(
-        { event: "MANUAL_REVIEW_REQUIRED_CONSENT", details: flag, idempotency_key: idempotencyKey },
-        { onConflict: "idempotency_key", ignoreDuplicates: true },
-      );
-    if (error) throw new Error(`Failed to flag consent for manual review: ${error.message}`);
+  async saveEnvelope(record: EsignEnvelopeRecord): Promise<void> {
+    const { error } = await this.ensureClient().from("esign_envelopes").insert({
+      provider: record.provider,
+      envelope_id: record.envelopeId,
+      kind: record.kind,
+      product_id: record.productId,
+      signer_id: record.signerId,
+      text_version: record.textVersion,
+      provider_mode: record.providerMode,
+    });
+    if (error) throw new Error(`Failed to record e-sign envelope ${record.envelopeId}: ${error.message}`, { cause: error });
+  }
+
+  async findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null> {
+    const { data, error } = await this.ensureClient()
+      .from("esign_envelopes")
+      .select("kind, product_id, signer_id, text_version, provider_mode")
+      .eq("provider", provider)
+      .eq("envelope_id", envelopeId)
+      .limit(1);
+    if (error) throw new Error(`Failed to read e-sign envelope ${envelopeId}: ${error.message}`, { cause: error });
+    // "Never recorded" is a final refusal, so an answer with neither rows nor an error must not be read as one.
+    if (!data) throw new Error(`Failed to read e-sign envelope ${envelopeId}: neither rows nor an error`);
+    const row = data[0];
+    if (!row) return null;
+    return {
+      provider,
+      envelopeId,
+      kind: row.kind,
+      productId: row.product_id,
+      signerId: row.signer_id,
+      textVersion: row.text_version,
+      providerMode: row.provider_mode,
+    };
   }
 
   async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {
