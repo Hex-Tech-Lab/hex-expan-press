@@ -170,7 +170,7 @@ Every agent working on code, architecture, or review MUST run the matching Core 
 2. **`explore-codebase` / `code-graph-view`**: Navigates module topology, communities, and flows before raw globbing/reading.
 3. **`detect-changes` / `review-delta`**: Mandatory pre-commit blast radius check against `origin/main`.
 4. **`refactor-safely` / `code-refactor`**: Dependency-backed refactoring preview and dead-code verification.
-5. **`qa-intel`**: Standing gate (`--mode diff` on every commit, `--mode full` at milestones).
+5. **`qa-intel`**: Standing gate (`--mode diff` on every commit, `--mode full` at milestones). Before a review, run `pnpm exec tsx scripts/review/review_context.ts` and put its block in the pull request text (ADR 0116).
 6. **`code-reviewer`**: Correctness, maintainability, null-safety, and API contract invariants.
 7. **`simplify`**: 4-pass post-edit optimization (reuse, simplification, efficiency, altitude).
 8. **`review-duplication`**: Scans for reinvented utilities, duplicated types, and redundant logic.

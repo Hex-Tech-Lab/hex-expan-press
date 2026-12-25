@@ -41,6 +41,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -150,10 +151,26 @@ def _reject_constant(name: str):
     raise ValueError(f"non-standard JSON constant {name}")
 
 
+# A real manifest nests a few levels. Python 3.14 has no fixed limit: it goes by the size of the machine's stack, so 100,000 levels can pass.
+MAX_NESTING = 64
+
+
+def _reject_deep_nesting(text: str) -> None:
+    depth = 0
+    for char in re.sub(r'"(?:[^"\\]|\\.)*"', "", text):
+        if char in "[{":
+            depth += 1
+            if depth > MAX_NESTING:
+                raise ValueError(f"nested deeper than {MAX_NESTING} levels")
+        elif char in "]}":
+            depth -= 1
+
+
 def load_manifest(path: str) -> dict:
     """Parses a manifest strictly. Raises OSError, ValueError or RecursionError on any read or parse failure."""
     with open(path, encoding="utf-8") as f_in:
         text = f_in.read()
+    _reject_deep_nesting(text)
     return json.loads(text, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_constant)
 
 
