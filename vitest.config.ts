@@ -13,6 +13,7 @@ export default defineConfig({
       "src/use_cases/**/__tests__/**/*.test.ts",
       "src/domain/**/__tests__/**/*.test.ts",
       "src/infrastructure/**/__tests__/**/*.test.ts",
+      "src/config/**/__tests__/**/*.test.ts",
       "web/__tests__/**/*.test.ts",
       "scripts/**/__tests__/**/*.test.ts",
     ],
