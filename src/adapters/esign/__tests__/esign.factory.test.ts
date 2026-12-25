@@ -32,9 +32,9 @@ describe("CompositeEsignAdapter", () => {
   const dummyCommand: CreateEnvelopeCommand = {
     agreementPath: "agreements/prod_test.pdf",
     signers: [{ name: "Alex Creator", email: "alex@example.com" }],
-    metadata: { productId: "prod_test", creatorName: "Alex Creator" },
+    title: "Agreement for Alex Creator",
     redirectUrl: "https://expanpress.com/creator/dashboard",
-    webhookUrl: "https://expanpress.com/api/esign/webhook",
+    recordBeforeSend: async () => undefined,
   };
 
   it("successfully creates envelope via primary provider", async () => {

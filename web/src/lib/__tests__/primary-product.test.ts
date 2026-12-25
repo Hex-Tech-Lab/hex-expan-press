@@ -224,6 +224,7 @@ describe("C3 binding (startPublisherAgreementAction)", () => {
         userEmail: "author@example.com",
       }),
       expect.anything(),
+      expect.objectContaining({ saveEnvelope: expect.any(Function), findEnvelope: expect.any(Function) }),
     );
   });
 

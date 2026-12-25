@@ -3,21 +3,19 @@
 //            read-back verified BEFORE any consent row is written — the
 //            previously fabricated evidencePath pointed at objects that
 //            never existed. Any evidence failure aborts with no DB write.
-//   F3 (P1): a completed envelope without a valid 64-hex document_sha256
-//            is a terminal typed validation error (400), never a retry loop.
+//   ADR 0115: book, person and wording come from my own envelope record, and
+//            the fingerprint from the signed PDF, never from the message.
 //   F5 (P1): validation failures throw the typed WebhookValidationError so
 //            route classification no longer depends on error prose.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createHash } from "node:crypto";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
+import type { EsignEnvelopeRecord } from "../../domain/esign/envelope_store.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 
 // A lowercase UUID: the Storage path rule (consent evidence) requires one as the first segment.
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 const AGREEMENT_PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]); // "%PDF-1"
-// The webhook's document_sha256 is Firma's attestation of the signed document;
-// the use case cross-checks it against the fetched bytes (sprint 12), so the
-// fixture hash MUST be the hash of the bytes the adapter mock returns.
 const VALID_HASH = createHash("sha256").update(AGREEMENT_PDF_BYTES).digest("hex");
 
 const firmaMock = vi.hoisted(() => ({
@@ -38,8 +36,6 @@ function completedEvent(overrides: Partial<WebhookEvent> = {}): WebhookEvent {
   return {
     eventType: "envelope.completed",
     envelopeId: "env_f125",
-    metadata: { productId: "prod_1", userId: USER_UUID },
-    documentHash: VALID_HASH,
     ...overrides,
   };
 }
@@ -48,10 +44,16 @@ function validParseResult(event: WebhookEvent): WebhookValidationResult {
   return { isValid: true, providerName: "firma", event };
 }
 
-function makeDatabase() {
+/** Answers every lookup with the record this envelope would have been stored with. */
+const recordFor = (signerId = USER_UUID) =>
+  vi.fn(async (provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null> => ({
+    provider, envelopeId, kind: "C3_revenue_split", productId: "prod_1", signerId, textVersion: "v1.0", providerMode: "test",
+  }));
+
+function makeDatabase(signerId?: string) {
   return {
     submitConsent: vi.fn<(command: Record<string, unknown>) => Promise<void>>(() => Promise.resolve()),
-    flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+    findEnvelope: recordFor(signerId),
     hasConsentFor: vi.fn<(kind: string, externalRef: string) => Promise<boolean>>(() => Promise.resolve(false)),
   };
 }
@@ -66,9 +68,9 @@ describe("processEsignWebhookUseCase — path gate (F-07): refused before any pa
     firmaMock.uploadConsentEvidence.mockReset();
   });
 
-  async function expectRefusedBeforeAnySideEffect(event: WebhookEvent): Promise<void> {
+  async function expectRefusedBeforeAnySideEffect(event: WebhookEvent, signerId?: string): Promise<void> {
     firmaMock.parseResult = validParseResult(event);
-    const database = makeDatabase();
+    const database = makeDatabase(signerId);
     const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
     const err = await processEsignWebhookUseCase(request, settings as never, database as never).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WebhookValidationError);
@@ -94,7 +96,7 @@ describe("processEsignWebhookUseCase — path gate (F-07): refused before any pa
     ["an uppercase UUID (the DB CHECK accepts lowercase only)", "57596C19-C550-4BDE-B17A-E87B86D005C5"],
     ["a traversal userId", "../57596c19-c550-4bde-b17a-e87b86d005c5"],
   ])("refuses %s before fetch, upload or insert", async (_label, userId) => {
-    await expectRefusedBeforeAnySideEffect(completedEvent({ metadata: { productId: "prod_1", userId } }));
+    await expectRefusedBeforeAnySideEffect(completedEvent(), userId);
   });
 });
 
@@ -119,7 +121,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
       return Promise.resolve();
     });
     const database = {
-      flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+      findEnvelope: recordFor(),
       hasConsentFor: vi.fn(() => Promise.resolve(false)),
       submitConsent: vi.fn((command: { evidencePath?: string }) => {
         callOrder.push(`insert:${command.evidencePath}`);
@@ -160,25 +162,6 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     expect(database.submitConsent).not.toHaveBeenCalled();
   });
 
-  it("attestation mismatch prevents ALL side effects (sprint-12-C): 0 uploads, 0 consent inserts, 0 audit flags", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ documentHash: "b".repeat(64) }));
-    firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES)); // hashes to VALID_HASH, not bbb…
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
-    const database = makeDatabase();
-
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).rejects.toThrow(
-      /evidence attestation mismatch/,
-    );
-
-    // ZERO side effects: no evidence upload, no consent insert, and no
-    // manual-review/audit flag (the legacy-provenance path must not fire on
-    // a rejected delivery either).
-    expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
-    expect(database.submitConsent).not.toHaveBeenCalled();
-    expect(database.flagConsentForManualReview).not.toHaveBeenCalled();
-  });
-
   it("does NOT upload or insert when the completed-document fetch fails", async () => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReturnValue(
@@ -205,7 +188,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     });
     const database = {
       submitConsent: vi.fn(() => Promise.reject(replayError)),
-      flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+      findEnvelope: recordFor(),
       hasConsentFor: vi.fn(() => Promise.resolve(false)),
     };
 
@@ -221,16 +204,16 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
     firmaMock.uploadConsentEvidence.mockReset();
   });
 
-  it("on hasConsentFor=true: skips fetch/upload/insert, still runs flagLegacyProvenance, resolves 200", async () => {
+  it("on hasConsentFor=true: skips fetch/upload/insert and resolves 200", async () => {
     firmaMock.parseResult = validParseResult(
-      completedEvent({ metadata: { productId: "prod_1", userId: USER_UUID, textVersion: "garbage" } }),
+      completedEvent(),
     );
     const database = {
       hasConsentFor: vi.fn<(kind: string, externalRef: string) => Promise<boolean>>((_kind, ref) =>
         ref === "env_f125" ? Promise.resolve(true) : Promise.resolve(false),
       ),
       submitConsent: vi.fn(() => Promise.resolve()),
-      flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+      findEnvelope: recordFor(),
     };
 
     const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
@@ -240,20 +223,16 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
     expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
     expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
     expect(database.submitConsent).not.toHaveBeenCalled();
-    // At-least-once replay flag (#74) MUST still run on the acknowledged replay.
-    expect(database.flagConsentForManualReview).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: "legacy_text_version", envelope_id: "env_f125", snapshot: "malformed" }),
-    );
   });
 
-  it("on hasConsentFor=true with a valid snapshot: no flag write (at-least-once flag is idempotent-in-spirit)", async () => {
+  it("on hasConsentFor=true: logs the acknowledged replay", async () => {
     firmaMock.parseResult = validParseResult(
-      completedEvent({ metadata: { productId: "prod_1", userId: USER_UUID, textVersion: "v1.0" } }),
+      completedEvent(),
     );
     const database = {
       hasConsentFor: vi.fn(() => Promise.resolve(true)),
       submitConsent: vi.fn(() => Promise.resolve()),
-      flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+      findEnvelope: recordFor(),
     };
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
 
@@ -263,7 +242,6 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
     expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
     expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
     expect(database.submitConsent).not.toHaveBeenCalled();
-    expect(database.flagConsentForManualReview).not.toHaveBeenCalled();
     expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("acknowledged replayed envelope envelope_id=env_f125"));
     infoSpy.mockRestore();
   });
@@ -275,7 +253,7 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
     const database = {
       hasConsentFor: vi.fn(() => Promise.reject(new Error("consents lookup failed (503)"))),
       submitConsent: vi.fn(() => Promise.resolve()),
-      flagConsentForManualReview: vi.fn(() => Promise.resolve()),
+      findEnvelope: recordFor(),
     };
 
     const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
@@ -287,63 +265,58 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
   });
 });
 
-describe("processEsignWebhookUseCase — document hash gate (F3)", () => {
+describe("processEsignWebhookUseCase — facts come from my own record (ADR 0115)", () => {
   beforeEach(() => {
-    firmaMock.parseResult = null;
-    firmaMock.fetchCompletedDocument.mockReset();
-    firmaMock.uploadConsentEvidence.mockReset();
+    firmaMock.parseResult = validParseResult(completedEvent());
+    firmaMock.fetchCompletedDocument.mockReset().mockResolvedValue(AGREEMENT_PDF_BYTES);
+    firmaMock.uploadConsentEvidence.mockReset().mockResolvedValue(undefined);
   });
 
-  it("rejects a completed envelope with a MISSING document_sha256 as a typed 400 with zero side effects", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ documentHash: "" }));
+  const run = async (database: object) => {
+    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
+    return processEsignWebhookUseCase(request, settings as never, database as never);
+  };
+
+  it("records the stored book, person and wording, and the fingerprint of the signed PDF", async () => {
     const database = makeDatabase();
-
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    const rejection = processEsignWebhookUseCase(request, settings as never, database as never);
-    await expect(rejection).rejects.toBeInstanceOf(WebhookValidationError);
-    await expect(rejection).rejects.toMatchObject({ httpStatus: 400 });
-    await expect(rejection).rejects.toThrow(/env_f125.*document_sha256/);
-    expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
-    expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
-    expect(database.submitConsent).not.toHaveBeenCalled();
+    await run(database);
+    expect(database.findEnvelope).toHaveBeenCalledWith("firma", "env_f125");
+    expect(database.submitConsent.mock.calls[0][0]).toMatchObject({
+      productId: "prod_1", userId: USER_UUID, kind: "C3_revenue_split", textVersion: "v1.0", documentSha256: VALID_HASH, authProvider: "firma",
+    });
   });
 
-  it("rejects wrong-length and non-hex document hashes as terminal 400s", async () => {
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    for (const invalidHash of ["a".repeat(63), "z".repeat(64), "abc123hash"]) {
-      firmaMock.parseResult = validParseResult(completedEvent({ documentHash: invalidHash }));
-      const database = makeDatabase();
-      await expect(processEsignWebhookUseCase(request, settings as never, database as never)).rejects.toBeInstanceOf(
-        WebhookValidationError,
-      );
-      expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
-      expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
-      expect(database.submitConsent).not.toHaveBeenCalled();
+  it("refuses an envelope that was never recorded with a final 400, before any side effect", async () => {
+    const database = { ...makeDatabase(), findEnvelope: vi.fn(async () => null) };
+    const err = await run(database).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WebhookValidationError);
+    expect(err).toMatchObject({ httpStatus: 400, message: expect.stringContaining("env_f125 was never recorded here") });
+    for (const effect of [firmaMock.fetchCompletedDocument, firmaMock.uploadConsentEvidence, database.submitConsent, database.hasConsentFor]) {
+      expect(effect).not.toHaveBeenCalled();
     }
   });
 
-  it("passes a valid 64-hex hash through to the consent command unchanged", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ documentHash: VALID_HASH }));
-    firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
-    const database = makeDatabase();
-
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await processEsignWebhookUseCase(request, settings as never, database as never);
-
-    expect(database.submitConsent.mock.calls[0][0]).toMatchObject({ documentSha256: VALID_HASH });
+  it("lets a failed lookup through as a server fault, so the provider delivers again", async () => {
+    const database = { ...makeDatabase(), findEnvelope: vi.fn(() => Promise.reject(new Error("read down"))) };
+    const err = await run(database).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(WebhookValidationError);
+    expect(err).toMatchObject({ message: "read down" });
+    expect(database.submitConsent).not.toHaveBeenCalled();
   });
 
-  it("lowercase-normalizes an uppercase 64-hex digest before persistence (DB CHECK is lowercase-only)", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ documentHash: VALID_HASH.toUpperCase() }));
-    firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
+  it("does not look up the placeholder of a message without an envelope id", async () => {
+    firmaMock.parseResult = validParseResult(completedEvent({ envelopeId: "unknown" }));
     const database = makeDatabase();
+    await expect(run(database)).rejects.toBeInstanceOf(WebhookValidationError);
+    expect(database.findEnvelope).not.toHaveBeenCalled();
+  });
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await processEsignWebhookUseCase(request, settings as never, database as never);
-
-    expect(database.submitConsent.mock.calls[0][0]).toMatchObject({ documentSha256: VALID_HASH });
+  it("does nothing for an event that is not a completed envelope", async () => {
+    firmaMock.parseResult = validParseResult(completedEvent({ eventType: "unknown" }));
+    const database = makeDatabase();
+    await run(database);
+    expect(database.findEnvelope).not.toHaveBeenCalled();
+    expect(database.submitConsent).not.toHaveBeenCalled();
   });
 });
 

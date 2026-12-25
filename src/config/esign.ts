@@ -12,12 +12,17 @@ export const ESIGN_CONFIG = {
   terminal_reject_audit_timeout_ms: 5000,
   // How often the signer's legal name is read before the agreement is held back (ADR 0108 D3). A positive integer.
   signer_name_read_attempts: 3,
-  // Firma HTTP deadlines (ms). The create-and-send deadline bounds the one call that is not idempotent. An expired deadline is a
-  // transport outage (503), and the router then tries the next route. Firma may already have created and sent the envelope, so a
-  // fallback must not be configured (ESIGN_FALLBACKS) until Firma's idempotency is confirmed. That is a deploy-time rule, not a
-  // code guard (KYC action). Phase one has no fallback (fallbacks: []).
+  // Firma HTTP deadlines (ms). An expired deadline is a transport outage (503), and the router then tries the next route. Creating
+  // makes only a draft, which reaches nobody. Sending is asked again of Firma when its answer is lost, before it counts as failed.
   create_envelope_timeout_ms: 30_000,
+  send_envelope_timeout_ms: 30_000,
   api_read_timeout_ms: 30_000,
+  // How often Firma's own record is read when the outcome of a send is open, and the pause (ms) before each further read. One read
+  // can come before Firma has marked the envelope as sent.
+  send_check_attempts: 2,
+  send_check_pause_ms: 2_000,
+  // The longest envelope name Firma accepts, in characters. The title carries the signer's typed name, which has no limit of its own.
+  envelope_name_max_chars: 255,
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
   // Oldest (or most future) Firma webhook signature timestamp accepted, in seconds. Firma documents 5 minutes and signs every
