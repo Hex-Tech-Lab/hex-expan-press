@@ -25,9 +25,20 @@ export function examCases(jsonl: string): ExamCase[] {
 /** The FINDINGS part of a report. Other parts name files too, for example those that were only read. */
 export const findingsOf = (report: string): string => /FINDINGS\b([\s\S]*?)(?=\n#*\s*\**\s*\d+\.\s*\**[A-Z_]{5,}|$)/.exec(report)?.[1] ?? "";
 
+/** File names that many folders have: on their own they do not say which file is meant. */
+const COMMON_NAME = /^(route|page|layout|index|handler)\.tsx?$/;
+/** Whether a line names this file, by its path, the end of its path, or its name alone when that is telling enough. */
+export function namesFile(line: string, file: string): boolean {
+  const name = basename(file);
+  return (line.match(/[\w.\-/[\]()]+\.\w+/g) ?? []).some((word) => {
+    const path = word.replace(/^[(./]+/, "");
+    return path === name ? !COMMON_NAME.test(name) || file === name : file === path || file.endsWith(`/${path}`);
+  });
+}
+
 /** Whether one line of the findings names both the file and the fault. */
 export const reports = (report: string, { file, expect }: Pick<ExamCase, "file" | "expect">): boolean =>
-  findingsOf(report).split("\n").some((line) => line.includes(basename(file)) && new RegExp(expect, "i").test(line));
+  findingsOf(report).split("\n").some((line) => namesFile(line, file) && new RegExp(expect, "i").test(line));
 
 export function score(cases: ExamCase[], read: (name: string) => string | undefined): Score {
   const result: Score = { found: [], missed: [], falseAlarms: [], noReport: [] };

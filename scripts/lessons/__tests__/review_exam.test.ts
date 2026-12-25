@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { examCases, findingsOf, reports, score } from "../review_exam";
+import { examCases, findingsOf, namesFile, reports, score } from "../review_exam";
 
 const jsonl = readFileSync("docs/lessons/review_cases.jsonl", "utf8");
 const rows = jsonl.trim().split("\n").map((line) => JSON.parse(line) as { id: number; class: string; commit: string; text: string; exam?: { expect: string; merged: string } });
@@ -26,6 +26,15 @@ describe("docs/lessons/review_cases.jsonl", () => {
 });
 
 describe("scoring", () => {
+  it.each([
+    ["| src/a.ts:3 |", "src/a.ts", true],
+    ["| a.ts:3 |", "src/a.ts", true],
+    ["callback/route.ts:3", "web/app/auth/callback/route.ts", true],
+    ["web/app/books/[handle]/x.ts:3", "web/app/books/[handle]/x.ts", true],
+    ["checkout/route.ts:3", "web/app/auth/callback/route.ts", false],
+    ["route.ts:3", "web/app/auth/callback/route.ts", false],
+    ["data.ts:3", "src/a.ts", false],
+  ])("%s for %s: %s", (line, file, named) => expect(namesFile(line, file)).toBe(named));
   it("reads only the findings, line by line", () => {
     expect(reports(report("a.ts:3 no signed_by filter"), one)).toBe(true);
     expect(reports(report("a.ts:3 too slow", "a.ts signed_by OK"), one)).toBe(false);

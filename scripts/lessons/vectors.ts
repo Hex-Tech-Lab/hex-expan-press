@@ -1,7 +1,7 @@
 /**
  * Defect-vector classifier for harvested bot findings. V1-V10 map to the vector headings in
  * cubic-lessons.md. V11-V14 were added on 2026-12-01 from the cubic review of PRs #165-#167
- * (docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md P24-P30). V15-V18 were added on 2026-12-24 from the reviews of PRs #199-#221 (P32-P46), V19 and V20 on 2026-12-25 (P47-P52). "new" means no keyword hit. Pure: no I/O.
+ * (docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md P24-P30). V15-V18 were added on 2026-12-24 from the reviews of PRs #199-#221 (P32-P46), V19 on 2026-12-25 (P47), V20 the same day (class credential_mode in review_cases.jsonl). "new" means no keyword hit. Pure: no I/O.
  */
 
 export type Vector = "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V7" | "V8" | "V9" | "V10" | "V11" | "V12" | "V13" | "V14" | "V15" | "V16" | "V17" | "V18" | "V19" | "V20" | "new";
@@ -29,8 +29,8 @@ const VECTOR_PATTERNS: Array<[Vector, RegExp]> = [
   ["V16", /\bconsent\b|double opt-in|opt(ed)?[- ]?(in|out)\b|per[- ]buyer|shared (by|across|between) (all |every )?buyers?|proof of (\w+ )?(consent|identity|agreement)/g],
   ["V17", /early[- ]return|short[- ]circuit|skips? (the |a )?(check|guard|validation|lookup)|bypasses the (shared|normal) (path|check)|not (checked|applied) on (the |this )?\w+ path|sibling path|only one path|(switched[- ]off|disabled|inactive|parked) (\w+ )?(rail|route|provider)s?/g],
   ["V18", /(state|env|environment|mock|stub|spy|timer)s? (leaks?|leaked|carr(y|ies|ied) over)|leaks? (between|into|across) (other )?tests?|test order|order-dependent tests?|not (reset|restored) (between|after)|\b(fake|mock|stub)\b[^.]{0,40}\b(does not|did not|ignor(es|ed)|hides?|hid)\b/g],
-  ["V19", /(another|other|wrong) (linked )?(creator )?(user|person|signer|buyer|creator)('s)?\b|\bcurrent signer\b|\bsigned_by\b|\bsigner_id\b/g],
-  ["V20", /\b(test|live|sandbox)[- ](mode|key)\b|\bkey mode\b|\bprovider_?mode\b|mode[- ]less/gi],
+  ["V19", /(another|other|wrong) (linked )?(creator )?(user|person|signer|buyer|creator)('s)?\b|\bcurrent signer\b|\bsigner's (legal )?name\b|\b(newest|latest) (\w+ ){0,3}(consent|row|envelope)\b|\b(filter|bind|scope)\w*\b[^.]{0,60}\b(signed_by|signer_id)\b/g],
+  ["V20", /\b(test|live|sandbox)[- ](mode|key)\b|\b(provider_?mode|sale_mode_\w+)\b|\bmode[- ]less (\w+ )?(credential|sale|key|webhook)|\b(stored|recorded|credential|provider) (key )?mode\b/g],
 ];
 
 /** Hit count per vector. Exposed so every classification can be audited. */

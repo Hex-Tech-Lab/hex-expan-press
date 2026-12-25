@@ -64,10 +64,12 @@ export const ErrorTextDecidesStatusRule: Rule = {
     for (const node of (ctx.ast as SourceFile).getDescendants()) {
       if (Node.isIfStatement(node)) {
         const condition = node.getExpression();
-        if ([condition, ...condition.getDescendants()].some(isMessageTest) && picksStatus(node.getThenStatement())) findings.push(finding(ctx, condition, text));
+        // An `else if` has its own condition, which is judged on its own.
+        const branches = [node.getThenStatement(), node.getElseStatement()].filter((b): b is NonNullable<typeof b> => b !== undefined && !Node.isIfStatement(b));
+        if ([condition, ...condition.getDescendants()].some(isMessageTest) && branches.some(picksStatus)) findings.push(finding(ctx, condition, text));
       } else if (Node.isConditionalExpression(node)) {
         const condition = node.getCondition();
-        const picks = [node.getWhenTrue(), node.getWhenFalse()].some((n) => HTTP_ERROR.test(n.getText()));
+        const picks = [node.getWhenTrue(), node.getWhenFalse()].some((n) => HTTP_ERROR.test(n.getText()) || picksStatus(n));
         if (picks && [condition, ...condition.getDescendants()].some(isMessageTest)) findings.push(finding(ctx, condition, text));
       }
     }
@@ -148,7 +150,7 @@ export const LatestRowWithoutActorRule: Rule = {
       const table = calls.find((c) => c.name === "from")?.first ?? "";
       const actor = Object.hasOwn(ACTOR_COLUMN, table) ? ACTOR_COLUMN[table] : undefined;
       if (actor === undefined || !calls.some((c) => c.name === "order" && TIME_COLUMN.test(c.first))) continue;
-      if (calls.some((c) => /^(eq|in|match|filter)$/.test(c.name) && c.first.includes(actor))) continue;
+      if (calls.some((c) => (/^(eq|in|filter)$/.test(c.name) ? c.first === actor : c.name === "match" && new RegExp(`\\b${actor}\\b["']?\\s*:`).test(c.first)))) continue;
       findings.push(finding(ctx, call, {
         severity: "high",
         title: `The newest row of ${table} is read without naming the person (${actor})`,
@@ -167,9 +169,11 @@ const API_TABLE_RULES_SINCE = "20261223";
  * PR #204 and again PR #232: a migration made a table the API could not see until someone reloaded its cache. PR #204: it also gave
  * the server no explicit right to the table. Flags a new public table, view or column without `notify pgrst, 'reload schema'`, and a
  * new public table without a grant to service_role.
- * Gaps: functions are not checked, because `create or replace` of a known one needs no reload; a table made inside a DO block with a
- * built name is not seen.
+ * Gaps: functions are not checked, because `create or replace` of a known one needs no reload; a table made inside a function or DO
+ * block is not seen.
  */
+/** The statements of the file itself, without the bodies of functions and DO blocks. */
+export const topLevelSql = (sql: string): string => sql.replace(/(\$\w*\$)[\s\S]*?\1/g, "$$$$");
 export const ApiTableNotReadyRule: Rule = {
   name: "lessons-20261225-api-table-not-ready",
   languages: ["sql"],
@@ -177,10 +181,11 @@ export const ApiTableNotReadyRule: Rule = {
     const date = /supabase\/migrations\/(\d{8})\d*_[^/]*\.sql$/.exec(normalizePosixPath(ctx.filePath))?.[1];
     if (date === undefined || date < API_TABLE_RULES_SINCE) return [];
     const sql = stripSqlComments((ctx.ast as SourceFile).getFullText()).toLowerCase();
+    const ddl = topLevelSql(sql);
     const file = normalizePosixPath(ctx.filePath);
-    const tables = [...sql.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?public\."?(\w+)"?/g)].map((m) => m[1]);
+    const tables = [...ddl.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?"?public"?\."?(\w+)"?/g)].map((m) => m[1]);
     const findings: Finding[] = tables
-      .filter((table) => !new RegExp(`\\bgrant\\b[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\bpublic\\."?${table}\\b[^;]*\\bto\\b[^;]*\\bservice_role\\b`).test(sql))
+      .filter((table) => !new RegExp(`\\bgrant\\b[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\bpublic"?\\."?${table}\\b[^;]*\\bto\\b[^;]*\\bservice_role\\b`).test(sql))
       .map((table) => ({
         file,
         severity: "high" as const,
@@ -188,7 +193,7 @@ export const ApiTableNotReadyRule: Rule = {
         why: "The server then depends on project defaults and can fail with 42501 (PR #204).",
         fix: `grant select, insert … on table public.${table} to service_role; only the rights the code uses.`,
       }));
-    const changesShape = tables.length > 0 || /\bcreate\s+(?:or\s+replace\s+)?view\s+public\./.test(sql) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(sql);
+    const changesShape = tables.length > 0 || /\bcreate\s+(?:or\s+replace\s+)?view\s+"?public"?\./.test(ddl) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(ddl);
     if (changesShape && !/\bnotify\s+pgrst\s*,\s*'reload schema'/.test(sql)) {
       findings.push({
         file,

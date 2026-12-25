@@ -64,6 +64,9 @@ describe("bundle", () => {
     expect(bundle(block, made.read)).toContain("===== FILE src/money.ts (unchanged in this pull request) =====\nexport const x = 1;");
   });
   it("names what it had to leave out", () => {
+    const big = bundle({ lines: ["top"], anchors: ["a.ts", "b.ts", "c.ts"] }, () => "x".repeat(300), 900);
+    expect(big.length).toBeLessThanOrEqual(900);
+    expect(big).toContain("for its size: c.ts");
     expect(bundle({ lines: ["top"], anchors: ["big.ts"] }, () => "x".repeat(500), 100)).toBe("top\n- Left out of this file for its size: big.ts");
   });
 });
@@ -97,7 +100,19 @@ describe("the readers", () => {
     expect(tables.get("orders")?.uniques).toContain("sale_id");
     expect(functions.get("book_sale")).toBe("2.sql");
   });
-  it("tie a conflict target to the query before it", () => {
+  it("read keys however the statement is laid out, and skip function bodies", () => {
+    const { tables } = readMigrations([
+      { file: "1.sql", sql: `create table "public"."a" (id uuid primary key, n numeric(5,2) not null, k text unique, constraint u unique nulls not distinct (n, k));` },
+      { file: "2.sql", sql: "/* create table public.no (id int primary key); */ create table b (\n x int,\n y int, primary\n key (x,\n y) ) ;" },
+      { file: "3.sql", sql: "create function public.f() returns void language plpgsql as $x$ begin create table public.inner_one (id int primary key); end $x$;" },
+      { file: "4.sql", sql: "create unique index concurrently if not exists i on only public.b using btree (lower(x), y) where y > 0;" },
+    ]);
+    expect([...tables.keys()]).toEqual(["a", "b"]);
+    expect(tables.get("a")?.uniques).toEqual(["id", "k", "n,k"]);
+    expect(tables.get("b")?.uniques).toEqual(["x,y", "lower(x),y (only some rows)"]);
+  });
+  it("tie a conflict target to its own query", () => {
+    expect(conflictTargets(`const q = a.from("x"); const o = b.from("z").select(); q.upsert(r, { onConflict: "p" });`)).toEqual([{ table: "?", target: "p" }]);
     expect(conflictTargets(`a.from("x").select(); a.from("y").upsert(r, { onConflict: "p, q" })`)).toEqual([{ table: "y", target: "p,q" }]);
   });
   it("refuse a flag without its value", () => {

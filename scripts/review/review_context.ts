@@ -12,6 +12,9 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Node, Project, SyntaxKind } from "ts-morph";
+import { stripSqlComments } from "../qa-intel/engine/rules/lessons-20261201";
+import { topLevelSql } from "../qa-intel/engine/rules/lessons-20261225";
 
 export interface Repo {
   /** Files changed between base and head, without deleted ones. */
@@ -31,6 +34,8 @@ const BUNDLE_MAX_CHARS = 250_000;
 
 const LEDGER = "docs/agent_ledger.jsonl";
 const CODE = /\.[cm]?tsx?$/;
+/** Files whose text can be shown. An import may also point to a style sheet, JSON or plain JavaScript. */
+const TEXT = /\.([cm]?[jt]sx?|json|css|sql)$/;
 const isTest = (file: string): boolean => /(^|\/)(__tests__|test|e2e)\/|\.(test|spec)\./.test(file);
 const MIGRATION = /^supabase\/migrations\/.*\.sql$/;
 const columns = (list: string): string => list.replace(/\s+/g, " ").split(",").map((c) => c.trim().replace(/"/g, "")).join(",");
@@ -46,36 +51,87 @@ export function resolveImport(from: string, spec: string, files: ReadonlySet<str
 }
 export const importsOf = (text: string): string[] => all(text, /(?:\bfrom|\bimport|\bimport\()\s*["']([^"']+)["']/g);
 
-/** Tables with their unique columns, and the last file that defines each function. Migrations are read in order. */
+/** The text between the bracket at `open` and its partner, or undefined when it has none. */
+function inBrackets(sql: string, open: number): string | undefined {
+  let depth = 0;
+  for (let i = open; i < sql.length; i++) {
+    if (sql[i] === "(") depth++;
+    else if (sql[i] === ")" && --depth === 0) return sql.slice(open + 1, i);
+  }
+  return undefined;
+}
+/** Split at the commas that stand in no bracket. */
+function topLevelParts(list: string): string[] {
+  const parts = [""];
+  let depth = 0;
+  for (const c of list) {
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += c;
+  }
+  return parts;
+}
+/** The columns of a `unique (…)` or `primary key (…)` in this text. */
+const keyColumns = (text: string): string | undefined => {
+  const key = /\b(?:primary\s+key|unique)\b(?:\s+nulls\s+(?:not\s+)?distinct)?\s*\(/.exec(text);
+  return key ? inBrackets(text, key.index + key[0].length - 1) : undefined;
+};
+const TABLE = String.raw`(?:"?public"?\.)?"?(\w+)"?`;
+
+/** Tables with their unique columns, and the last file that defines each function. Migrations are read in order; bodies of functions are not. */
 export function readMigrations(migrations: ReadonlyArray<{ file: string; sql: string }>): { tables: Map<string, TableFacts>; functions: Map<string, string> } {
   const tables = new Map<string, TableFacts>();
   const functions = new Map<string, string>();
-  const add = (table: string, cols: string): void => { tables.get(table)?.uniques.push(columns(cols)); };
-  for (const { file, sql: raw } of migrations) {
-    const sql = raw.replace(/--[^\n]*/g, "").toLowerCase();
-    for (const m of sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?(\w+)"?\s*\(([\s\S]*?)\n\s*\)\s*;/g)) {
-      const [, table, body] = m;
-      if (!tables.has(table)) tables.set(table, { file, uniques: [] });
-      for (const line of body.split("\n")) {
-        const whole = /(?:primary\s+key|unique)\s*\(([^)]*)\)/.exec(line);
-        const single = /^\s*"?(\w+)"?\s[^(]*.*\b(?:primary\s+key|unique)\b/.exec(line);
-        if (whole) add(table, whole[1]);
-        else if (single) add(table, single[1]);
-      }
+  for (const { file, sql } of migrations) {
+    for (const statement of topLevelSql(stripSqlComments(sql).toLowerCase()).split(";")) {
+      const table = new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?${TABLE}\s*\(`).exec(statement);
+      const index = new RegExp(String.raw`\bcreate\s+unique\s+index\b[\s\S]*?\bon\s+(?:only\s+)?${TABLE}\s*(?:using\s+\w+\s*)?\(`).exec(statement);
+      const altered = new RegExp(String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${TABLE}`).exec(statement);
+      const made = new RegExp(String.raw`\bcreate\s+(?:or\s+replace\s+)?function\s+${TABLE}\s*\(`).exec(statement);
+      if (table) {
+        const facts = tables.get(table[1]) ?? { file, uniques: [] };
+        tables.set(table[1], facts);
+        for (const part of topLevelParts(inBrackets(statement, table.index + table[0].length - 1) ?? "")) {
+          const listed = keyColumns(part);
+          const own = /^\s*"?(\w+)"?\s[\s\S]*\b(?:primary\s+key|unique)\b/.exec(part);
+          if (listed !== undefined) facts.uniques.push(columns(listed));
+          else if (own) facts.uniques.push(own[1]);
+        }
+      } else if (index) {
+        const open = index.index + index[0].length - 1;
+        const list = inBrackets(statement, open) ?? "";
+        const partial = /\bwhere\b/.test(statement.slice(open + list.length + 2));
+        tables.get(index[1])?.uniques.push(columns(list) + (partial ? " (only some rows)" : ""));
+      } else if (altered) {
+        for (const part of topLevelParts(statement)) {
+          const listed = keyColumns(part);
+          if (listed !== undefined) tables.get(altered[1])?.uniques.push(columns(listed));
+        }
+      } else if (made) functions.set(made[1], file);
     }
-    for (const m of sql.matchAll(/create\s+unique\s+index\s+[^;]*?\bon\s+(?:only\s+)?(?:public\.)?"?(\w+)"?\s*(?:using\s+\w+\s*)?\(([^;]*?)\)\s*(where\b[^;]*)?;/g)) add(m[1], m[2] + (m[3] ? " (only some rows)" : ""));
-    for (const m of sql.matchAll(/alter\s+table\s+(?:only\s+)?(?:if\s+exists\s+)?(?:public\.)?"?(\w+)"?[^;]*?\b(?:primary\s+key|unique)\s*\(([^)]*)\)/g)) add(m[1], m[2]);
-    for (const m of sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?(\w+)"?\s*\(/g)) functions.set(m[1], file);
   }
   return { tables, functions };
 }
 
-/** Every `onConflict: "a,b"` with the table of its own query, which stands before it. */
+/** Every `onConflict: "a,b"` with the table that the same query chain names, or "?" when the chain starts elsewhere. */
 export function conflictTargets(text: string): Array<{ table: string; target: string }> {
-  return [...text.matchAll(/onConflict:\s*["']([^"']+)["']/g)].map((m) => ({
-    table: all(text.slice(0, m.index), /\.from\(\s*["'](\w+)["']\s*\)/g).at(-1) ?? "?",
-    target: columns(m[1]),
-  }));
+  if (!text.includes("onConflict")) return [];
+  const source = new Project({ useInMemoryFileSystem: true }).createSourceFile("file.tsx", text);
+  return source.getDescendantsOfKind(SyntaxKind.PropertyAssignment).flatMap((property) => {
+    const value = property.getInitializer();
+    if (property.getName() !== "onConflict" || !(Node.isStringLiteral(value) || Node.isNoSubstitutionTemplateLiteral(value))) return [];
+    let table = "?";
+    let at: Node | undefined = property.getFirstAncestorByKind(SyntaxKind.CallExpression);
+    while (Node.isCallExpression(at)) {
+      const callee: Node = at.getExpression();
+      if (!Node.isPropertyAccessExpression(callee)) break;
+      const first = at.getArguments()[0];
+      if (callee.getName() === "from" && Node.isStringLiteral(first)) table = first.getLiteralValue();
+      at = callee.getExpression();
+    }
+    return [{ table, target: columns(value.getLiteralValue()) }];
+  });
 }
 
 /** What the new ledger lines get wrong. The ledger only grows, at its end, and names every changed file. */
@@ -147,18 +203,20 @@ export function reviewContext(repo: Repo, about: { base: string; head: string; a
 
 /** The block and the full text of the unchanged files. What does not fit is named at the top, never dropped without a word. */
 export function bundle({ lines, anchors }: Pick<Block, "lines" | "anchors">, read: Repo["read"], maxChars = BUNDLE_MAX_CHARS): string {
+  const notice = "- Left out of this file for its size: ";
+  // Room for the block and for a notice that names every file, so the whole never passes the limit.
+  let size = lines.join("\n").length + notice.length + anchors.join(", ").length + 2;
   const parts: string[] = [];
   const left: string[] = [];
-  let size = 0;
   for (const file of anchors) {
     const part = `\n===== FILE ${file} (unchanged in this pull request) =====\n${read(file)}`;
-    if (size + part.length > maxChars) left.push(file);
+    if (size + part.length + 1 > maxChars) left.push(file);
     else {
       parts.push(part);
-      size += part.length;
+      size += part.length + 1;
     }
   }
-  return [...lines, ...(left.length > 0 ? [`- Left out of this file for its size: ${left.join(", ")}`] : []), ...parts].join("\n");
+  return [...lines, ...(left.length > 0 ? [notice + left.join(", ")] : []), ...parts].join("\n");
 }
 
 export function parseArgs(argv: string[]): { base: string; head: string; after: string[]; bundle: string | undefined } {
@@ -180,7 +238,7 @@ export function loadRepo(baseRef: string, headRef: string): { repo: Repo; base: 
   const base = git("merge-base", baseRef, head).trim();
   const files = git("ls-tree", "-r", "--name-only", head).trim().split("\n");
   // One git call for all the text: a call per file would take minutes.
-  const wanted = files.filter((f) => (CODE.test(f) || MIGRATION.test(f)));
+  const wanted = files.filter((f) => TEXT.test(f));
   const out = execFileSync("git", ["cat-file", "--batch"], { input: wanted.map((f) => `${head}:${f}\n`).join(""), maxBuffer: 1 << 29 });
   const texts = new Map<string, string>();
   let at = 0;
