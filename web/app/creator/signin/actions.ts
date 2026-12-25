@@ -5,6 +5,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { createSsrClient } from "../../../src/lib/supabase-ssr";
 import { reportAuthFault } from "../../../src/lib/auth-faults";
 import { emailSchema } from "../../../src/lib/zod-rules";
+import { siteOrigin } from "../../../../src/config/site";
 import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry";
 
 /**
@@ -45,7 +46,7 @@ async function resolveOrigin(): Promise<string> {
     // canonical origin (the OAuth provider allow-list and every deployed asset
     // expect one domain there). Always https.
     if (host && allowedProdHosts().has(host)) return `https://${host}`;
-    return process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "https://expanpress.com";
+    return siteOrigin();
   }
 
   // Previews/local: bind the OAuth round-trip to the EXACT host the user is
@@ -70,8 +71,8 @@ async function resolveOrigin(): Promise<string> {
 
 /** Google OAuth via PKCE — the ssr client persists the verifier in a cookie. */
 export async function signInWithGoogleAction(): Promise<void> {
-  const origin = await resolveOrigin();
   try {
+    const origin = await resolveOrigin();
     const supabase = await createSsrClient();
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -108,8 +109,8 @@ export async function signInWithOtpAction(formData: FormData): Promise<void> {
   if (!parsed.success) redirect("/creator/signin?error=invalid_email");
   const email = parsed.data;
 
-  const origin = await resolveOrigin();
   try {
+    const origin = await resolveOrigin();
     const supabase = await createSsrClient();
     const { data, error } = await supabase.auth.signInWithOtp({
       email,

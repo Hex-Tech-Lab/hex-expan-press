@@ -129,6 +129,7 @@ function c2(id: string, extra: Partial<ConsentTestRow> = {}): ConsentTestRow {
 describe("startPublisherAgreementAction — complete consent prerequisite chain (P1)", () => {
   beforeEach(() => {
     createEnvelopeMock.mockClear();
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://site.example.test");
     sentryCaptureMock.mockClear();
     consentsError = null;
     productError = null;
@@ -362,6 +363,16 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     createEnvelopeMock.mockRejectedValueOnce(new Error("All configured esign providers failed", { cause: aggregate }));
 
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=credits");
+  });
+
+  it("creates no envelope and reports it when the site does not know its own address", async () => {
+    consentsData = [c1("c1_p1"), c2("c2_p1")];
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "");
+    sentryCaptureMock.mockClear();
+    createEnvelopeMock.mockClear();
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=esign");
+    expect(createEnvelopeMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "SiteOriginMissing" }), { tags: { surface: "dashboard", query: "site_origin" } });
   });
 
   it("redirects to ?error=esign when envelope creation fails with a generic error", async () => {
