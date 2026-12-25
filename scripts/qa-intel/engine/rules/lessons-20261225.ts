@@ -162,18 +162,19 @@ export const LatestRowWithoutActorRule: Rule = {
   },
 };
 
+/** The statements of the file itself, without the bodies of functions and DO blocks. */
+export const topLevelSql = (sql: string): string => sql.replace(/(\$\w*\$)[\s\S]*?\1/g, "$$$$");
+
 /** Migrations before this date are applied already; the rule is for new ones. The first one it would have caught is of this day. */
 const API_TABLE_RULES_SINCE = "20261223";
 
 /**
  * PR #204 and again PR #232: a migration made a table the API could not see until someone reloaded its cache. PR #204: it also gave
- * the server no explicit right to the table. Flags a new public table, view or column without `notify pgrst, 'reload schema'`, and a
+ * the server no explicit right to the table. Flags a new, dropped or renamed public table, view or column without `notify pgrst, 'reload schema'`, and a
  * new public table without a grant to service_role.
  * Gaps: functions are not checked, because `create or replace` of a known one needs no reload; a table made inside a function or DO
  * block is not seen.
  */
-/** The statements of the file itself, without the bodies of functions and DO blocks. */
-export const topLevelSql = (sql: string): string => sql.replace(/(\$\w*\$)[\s\S]*?\1/g, "$$$$");
 export const ApiTableNotReadyRule: Rule = {
   name: "lessons-20261225-api-table-not-ready",
   languages: ["sql"],
@@ -184,8 +185,9 @@ export const ApiTableNotReadyRule: Rule = {
     const ddl = topLevelSql(sql);
     const file = normalizePosixPath(ctx.filePath);
     const tables = [...ddl.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?"?public"?\."?(\w+)"?/g)].map((m) => m[1]);
+    const allTables = /\bgrant\b[^;]*\bon\s+all\s+tables\s+in\s+schema\s+"?public"?\s+to\b[^;]*\bservice_role\b/.test(sql);
     const findings: Finding[] = tables
-      .filter((table) => !new RegExp(`\\bgrant\\b[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\bpublic"?\\."?${table}\\b[^;]*\\bto\\b[^;]*\\bservice_role\\b`).test(sql))
+      .filter((table) => !allTables && !new RegExp(`\\bgrant\\b[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\bpublic"?\\."?${table}\\b[^;]*\\bto\\b[^;]*\\bservice_role\\b`).test(sql))
       .map((table) => ({
         file,
         severity: "high" as const,
@@ -193,13 +195,13 @@ export const ApiTableNotReadyRule: Rule = {
         why: "The server then depends on project defaults and can fail with 42501 (PR #204).",
         fix: `grant select, insert … on table public.${table} to service_role; only the rights the code uses.`,
       }));
-    const changesShape = tables.length > 0 || /\bcreate\s+(?:or\s+replace\s+)?view\s+"?public"?\./.test(ddl) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(ddl);
+    const changesShape = tables.length > 0 || /\b(drop\s+(table|view)|alter\s+(table|view)\b[^;]*\b(drop\s+column|rename))\b/.test(ddl) || /\bcreate\s+(?:or\s+replace\s+)?view\s+"?public"?\./.test(ddl) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(ddl);
     if (changesShape && !/\bnotify\s+pgrst\s*,\s*'reload schema'/.test(sql)) {
       findings.push({
         file,
         severity: "high",
-        title: "A new table, view or column without a reload of the API's schema cache",
-        why: "The API can answer that it does not exist until someone reloads the cache (PRs #204 and #232).",
+        title: "A changed table, view or column without a reload of the API's schema cache",
+        why: "The API works with the old shape until someone reloads the cache (PRs #204 and #232).",
         fix: "End the migration with: notify pgrst, 'reload schema';",
       });
     }

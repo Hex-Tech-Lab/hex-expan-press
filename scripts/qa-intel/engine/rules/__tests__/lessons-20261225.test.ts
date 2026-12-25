@@ -98,12 +98,17 @@ describe("ApiTableNotReadyRule (PRs #204, #232)", () => {
     ["a grant to someone else", `${table}grant select on public.t to authenticated;\n${reload}`, 1],
     ["a quoted schema", 'create table "public"."t" (id uuid);', 2],
     ["a new column", "alter table public.t add column note text;", 1],
+    ["a dropped column", "alter table public.t drop column note;", 1],
+    ["a renamed column", "alter table public.t rename column a to b;", 1],
+    ["a dropped table", "drop table if exists public.t;", 1],
     ["a new view", "create or replace view public.v as select 1;", 1],
   ])("flags %s", (_name, sql, count) => expect(run(rule, sql, path)).toHaveLength(count));
   it.each([
     ["both are there", table + grant + reload, path],
     ["both are there with a quoted schema", 'create table "public"."t" (id uuid);\ngrant select on table "public"."t" to service_role;\n' + reload, path],
     ["the table is only named in a function body", "create or replace function public.f() returns void language plpgsql as $x$ begin execute 'x'; create table public.t (id int); end $x$;", path],
+    ["the grant covers all tables", `${table}grant select on all tables in schema public to service_role;\n${reload}`, path],
+    ["only an index is dropped", "drop index if exists public.i;", path],
     ["only a function is replaced", "create or replace function public.f() returns int language sql as $$ select 1 $$;", path],
     ["the migration was applied before the rule", table, "supabase/migrations/20261101000000_x.sql"],
     ["it is not a migration", table, "docs/x.sql"],
