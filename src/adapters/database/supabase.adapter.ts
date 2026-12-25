@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
-import type { EsignEnvelopeRecord, EsignEnvelopeStore } from "../../domain/esign/envelope_store.ts";
+import { ESIGN_CONFIG } from "../../config/esign.ts";
+import type { EnvelopeRef, EsignEnvelopeRecord, EsignEnvelopeStore } from "../../domain/esign/envelope_store.ts";
 
 /**
  * Consent database adapter (service-role). The Supabase client is created
@@ -84,6 +85,34 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       textVersion: row.text_version,
       providerMode: row.provider_mode,
     };
+  }
+
+  async listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]> {
+    const found: EnvelopeRef[] = [];
+    const size = ESIGN_CONFIG.reconcile_page_size;
+    for (let from = 0; ; from += size) {
+      const { data: envelopes, error } = await this.ensureClient()
+        .from("esign_envelopes")
+        .select("provider, envelope_id, kind")
+        .gte("created_at", since.toISOString())
+        .order("created_at", { ascending: true })
+        .order("envelope_id", { ascending: true })
+        .range(from, from + size - 1)
+        .abortSignal(signal);
+      if (error || !envelopes) throw new Error(`Failed to list e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+      if (envelopes.length === 0) return found;
+      const { data: consents, error: consentError } = await this.ensureClient()
+        .from("consents")
+        .select("kind, external_ref")
+        .in("external_ref", envelopes.map((e) => e.envelope_id))
+        .abortSignal(signal);
+      if (consentError || !consents) throw new Error(`Failed to list consents of e-sign envelopes: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
+      const signed = new Set(consents.map((c) => `${c.kind} ${c.external_ref}`));
+      for (const e of envelopes) {
+        if (!signed.has(`${e.kind} ${e.envelope_id}`)) found.push({ provider: e.provider, envelopeId: e.envelope_id });
+      }
+      if (envelopes.length < size) return found;
+    }
   }
 
   async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {

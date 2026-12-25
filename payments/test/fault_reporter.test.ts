@@ -143,6 +143,8 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
         const full = join(dir, name);
         return statSync(full).isDirectory() ? walk(full) : [full];
       });
+    // By the path inside the repo: the folder a checkout sits in must not count.
+    const isEsign = (file: string): boolean => /esign/i.test(relative(root, file));
     // Whole-directory scope for the creator consent surface (every file, tests included), and name-based scope for the e-sign
     // surface elsewhere under web/ and src/. A Set removes a file reached by two roots.
     const esignFiles = [
@@ -150,9 +152,9 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
         ...walk(join(root, "src/adapters/esign")),
         ...walk(join(root, "web/app/api/esign")),
         ...walk(join(root, "web/app/creator/consents")),
-        ...walk(join(root, "src/use_cases")).filter((f) => /esign/i.test(f)),
-        ...walk(join(root, "web/app")).filter((f) => /esign/i.test(f)),
-        ...walk(join(root, "web/src")).filter((f) => /esign/i.test(f)),
+        ...walk(join(root, "src/use_cases")).filter((f) => isEsign(f)),
+        ...walk(join(root, "web/app")).filter((f) => isEsign(f)),
+        ...walk(join(root, "web/src")).filter((f) => isEsign(f)),
       ]),
     ].filter((f) => /\.(ts|tsx)$/.test(f));
     // Every module specifier: static import and export-from, side-effect import, dynamic import(), and require().
@@ -177,7 +179,7 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
       "src/use_cases/__tests__/process_esign_webhook.gate.test.ts -> ../../../payments/src/settings_registry.ts",
       "src/use_cases/create_esign_envelope.ts -> ../../payments/src/supabase_admin.ts",
       "src/use_cases/create_esign_envelope.ts -> ../../payments/src/settings_registry.ts",
-      "src/use_cases/process_esign_webhook.ts -> ../../payments/src/settings_registry.ts",
+      "src/use_cases/complete_esign_envelope.ts -> ../../payments/src/settings_registry.ts",
       // KYC wave W1-33: the creator consent pages and actions read GLOBAL from the B2C settings registry. Pinned here; the wave removes them.
       "web/app/creator/consents/actions.ts -> ../../../../payments/src/settings_registry.ts",
       "web/app/creator/consents/page.tsx -> ../../../../payments/src/settings_registry",
