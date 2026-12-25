@@ -2,7 +2,7 @@
 // resolveOrigin (signin actions). Contract: in production the request host
 // (x-forwarded-host/host) is trusted ONLY when it is on the allow-list
 // (expanpress.com, www.expanpress.com, + ALLOWED_AUTH_HOSTS); anything else
-// (spoofed/proxied Host header) falls back to the canonical origin. Always
+// (spoofed/proxied Host header) falls back to NEXT_PUBLIC_SITE_ORIGIN. Always
 // https in production. env hosts are read at CALL time (stubEnv-observable).
 import { describe, it, expect, vi, afterEach } from "vitest";
 
@@ -35,6 +35,7 @@ import { signInWithOtpAction } from "../actions";
 function setProduction(): void {
   headerMap.clear();
   vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://expanpress.com");
   ssrMock.mockResolvedValue({ data: { session: null }, error: null });
 }
 
