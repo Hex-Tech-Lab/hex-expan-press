@@ -129,6 +129,8 @@ export default function DashboardClient({
         : "Interactive Reader";
   const step2Done = hasC1 && hasC2;
   const step3Done = hasC3;
+  // The launch check also asks for the approval of the current release, so the agreement alone is not enough.
+  const releaseReady = step2Done && step3Done;
 
   const steps: StepCard[] = [
     {
@@ -204,11 +206,11 @@ export default function DashboardClient({
           <m.span
             aria-hidden
             className="h-2 w-2 rounded-full"
-            style={{ background: hasC3 ? "#2E7D5B" : "#E8622C" }}
+            style={{ background: releaseReady ? "#2E7D5B" : "#E8622C" }}
             animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
-          <span>{hasC3 ? "Publication Status: Agreement Signed — Ready for Release" : "Publication Status: Pending Review & Release"}</span>
+          <span>{releaseReady ? "Publication Status: Agreement Signed — Ready for Release" : "Publication Status: Pending Review & Release"}</span>
         </m.div>
 
         {/* Account card */}

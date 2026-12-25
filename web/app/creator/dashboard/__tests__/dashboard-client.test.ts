@@ -95,12 +95,14 @@ afterEach(async () => {
 
 describe("DashboardClient agreement status", () => {
   it.each([
-    ["in force", { hasC3: true }, "Agreement Signed — Ready for Release"],
-    ["signed but not in force", { hasC3: false, agreementNotInForce: true }, "Signed, not in force yet"],
-  ])("%s", async (_case, props, text) => {
+    ["in force", { hasC3: true }, "Agreement Signed — Ready for Release", true],
+    ["in force, but the current release is not approved", { hasC2: false, hasC3: true }, "Pending Review & Release", false],
+    ["in force, but the accuracy consent is missing", { hasC1: false, hasC3: true }, "Pending Review & Release", false],
+    ["signed but not in force", { hasC3: false, agreementNotInForce: true }, "Signed, not in force yet", false],
+  ])("%s", async (_case, props, text, ready) => {
     const el = await renderDashboard(props);
     expect(el.textContent).toContain(text);
-    expect(el.textContent?.includes("Ready for Release")).toBe(props.hasC3);
+    expect(el.textContent?.includes("Ready for Release")).toBe(ready);
   });
 });
 
