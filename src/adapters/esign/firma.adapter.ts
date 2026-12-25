@@ -10,6 +10,7 @@ import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
+import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
 import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
 
@@ -508,9 +509,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       headers: { ...headers, "Content-Type": "application/pdf" },
       body: Buffer.from(bytes)
     });
+    // Read in every case: an unread answer keeps its connection open.
+    const detail = await post.text().catch(() => "");
     let taken = false;
     if (!post.ok) {
-      const detail = await post.text().catch(() => "");
       if (post.status === 400 && detail.includes("Bucket not found")) {
         throw new Error(`Consent evidence upload failed: Storage bucket "consents" does not exist — provision it in the Supabase project (F1 evidence gate cannot record without it)`);
       }
@@ -702,7 +704,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
         isValid: true,
         event: {
           eventType: type === "signing_request.completed" ? "envelope.completed" : "unknown",
-          envelopeId: payload?.data?.signing_request?.id || "unknown",
+          envelopeId: payload?.data?.signing_request?.id || ADAPTER_MISSING_ENVELOPE_ID,
         },
       };
     } catch (err) {

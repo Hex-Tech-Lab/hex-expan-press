@@ -9,8 +9,9 @@ vi.mock("../../../../../src/infrastructure/fault_reporter", () => ({ reportPayme
 vi.mock("../../../../../src/adapters/database/supabase.adapter", () => ({ SupabaseAdapter: class { constructor() { return h.db; } } }));
 vi.mock("../../../../../src/adapters/esign/qstash_evidence_queue", () => ({ QstashEvidenceQueue: class { enqueue = h.enqueue; } }));
 vi.mock("../../../../../src/adapters/esign/firma.adapter", () => ({ FirmaAdapter: class { fetchCompletedDocument = h.fetchPdf; uploadConsentEvidence = h.upload; envelopeState = h.state; } }));
-vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: () => ({ insert: (row: unknown) => ({ abortSignal: () => h.audit(row) }) }) }) }));
+vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: () => ({ upsert: (row: unknown, options: unknown) => ({ abortSignal: () => h.audit(row, options) }) }) }) }));
 
+import { ESIGN_CONFIG } from "../../../../../src/config/esign";
 import { POST as complete } from "../complete/route";
 import { POST as reconcile } from "../reconcile/route";
 
@@ -70,8 +71,10 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
       if (r.Pdf === "not_ready") throw new Error("not finished");
       return new Uint8Array([1]);
     });
+    // As Storage does it: a file that is already there is kept, and every upload answers with the kept file.
+    let file: Uint8Array | undefined = { none: undefined, same: new Uint8Array([1]), other_version: new Uint8Array([2]) }[r.Stored];
     const kept = r.Stored === "other_version" ? new Uint8Array([2]) : new Uint8Array([1]);
-    h.upload.mockResolvedValue(kept);
+    h.upload.mockImplementation(async (_path: string, bytes: Uint8Array) => (file ??= bytes));
     h.db.submitConsent.mockImplementation(async () => {
       if (r.Insert === "duplicate") throw Object.assign(new Error("duplicate"), { code: "23505", constraint: "consents_kind_external_ref_uidx" });
       if (r.Insert === "fails") throw new Error("insert failed");
@@ -85,6 +88,10 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     const status = expected(r);
     expect(res.status).toBe(status);
     expect(res.headers.get("upstash-nonretryable-error")).toBe(status === 489 ? "true" : null);
+    if (status === 489 || status === 503) {
+      const key = `WEBHOOK_TERMINAL_REJECT:esign:${createHash("sha256").update(body).digest("hex")}`;
+      expect(h.audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ idempotency_key: key }), { onConflict: "idempotency_key", ignoreDuplicates: true });
+    }
     if (status === 401) expect(h.db.findEnvelope).not.toHaveBeenCalled();
     if (status === 200 && r.Consent === "absent") {
       const sender = r.Body === "from_webhook" ? { ip: WEBHOOK_JOB.ip, userAgent: WEBHOOK_JOB.userAgent } : { ip: null, userAgent: null };
@@ -152,6 +159,17 @@ describe("POST /api/esign/reconcile", () => {
     const res = await run();
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, failed: 0, complete: true });
+  });
+
+  it("answers 500 when the run ends at its time budget, so that QStash repeats it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    h.db.listEnvelopesWithoutConsent.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + ESIGN_CONFIG.reconcile_budget_ms + 1);
+      return [{ provider: "firma", envelopeId: "env_1" }];
+    });
+    const res = await run().finally(() => vi.useRealTimers());
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, failed: 0, complete: false });
   });
 
   it.each([["one envelope cannot be checked", () => { h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1" }]); h.state.mockRejectedValue(new Error("down")); }],

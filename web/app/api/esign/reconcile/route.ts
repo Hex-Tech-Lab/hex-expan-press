@@ -14,8 +14,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if ("refusal" in signed) return signed.refusal;
   try {
     const result = await reconcileEsignEnvelopesUseCase(new EnvSettingsAdapter(), new SupabaseAdapter(), new QstashEvidenceQueue());
-    // Each failed envelope is reported by the use case. The 500 makes QStash try the run again.
-    return NextResponse.json({ ok: result.failed === 0, ...result }, { status: result.failed === 0 ? 200 : 500 });
+    // The use case reports each failed envelope and an unfinished run. The 500 makes QStash try the run again.
+    const ok = result.failed === 0 && result.complete;
+    return NextResponse.json({ ok, ...result }, { status: ok ? 200 : 500 });
   } catch (err) {
     reportPaymentFault(err, { area: "esign.reconcile", level: "error", tags: { path: "run_failed" } });
     return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });

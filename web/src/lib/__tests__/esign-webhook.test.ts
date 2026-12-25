@@ -118,7 +118,7 @@ function evidenceFetchMock(): Mock {
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(AGREEMENT_PDF_BYTES.slice().buffer) });
     }
     if (method === "POST" && url.includes("/storage/v1/object/consents/")) {
-      return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{"Key":"consents/x"}') });
     }
     if (method === "GET" && url.includes("/storage/v1/object/consents/")) {
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(AGREEMENT_PDF_BYTES.slice().buffer) });
@@ -335,7 +335,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: (table: string) => ({
-          insert: (row: unknown) => {
+          upsert: (row: unknown) => {
             if (table === "audit_log") inserts.push(row as { event?: string; details?: Record<string, unknown> });
             const insertResult = Promise.resolve({ error: null });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
@@ -368,6 +368,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
         reason: "WebhookValidationError",
         payload_sha256: crypto.createHash("sha256").update(payload).digest("hex"),
       },
+      idempotency_key: `WEBHOOK_TERMINAL_REJECT:esign:${crypto.createHash("sha256").update(payload).digest("hex")}`,
     });
     // Format check on top of the exact value: 64 lowercase hex characters.
     expect(inserts[0]?.details?.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -386,7 +387,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: (table: string) => ({
-          insert: (row: unknown) => {
+          upsert: (row: unknown) => {
             if (table === "audit_log") inserts.push(row as { event?: string; details?: Record<string, unknown> });
             const insertResult = Promise.resolve({ error: null });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
@@ -423,7 +424,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: (table: string) => ({
-          insert: (row: unknown) => {
+          upsert: (row: unknown) => {
             if (table === "audit_log") inserts.push(row as { event?: string });
             const insertResult = Promise.resolve({ error: null });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
@@ -460,7 +461,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: () => ({
-          insert: () => {
+          upsert: () => {
             const insertResult = Promise.resolve({ error: null });
             return Object.assign(insertResult, { abortSignal: () => insertResult });
           },
@@ -629,7 +630,7 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: () => ({
-          insert: () => {
+          upsert: () => {
             inserts += 1;
             if (mode === "throw") throw new Error("audit client threw synchronously");
             const outcome: Promise<{ error: { message: string } | null }> =
@@ -789,7 +790,7 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
     vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         from: (table: string) => ({
-          insert: (row: unknown) => {
+          upsert: (row: unknown) => {
             if (table === "audit_log") inserts.push(row as { event?: string });
             const insertResult = Promise.resolve({ error: null });
             return Object.assign(insertResult, { abortSignal: () => insertResult });

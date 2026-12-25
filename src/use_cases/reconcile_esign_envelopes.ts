@@ -15,7 +15,7 @@ export interface ReconcileResult {
   queued: number;
   /** Envelopes that could not be checked or queued. Each is reported. */
   failed: number;
-  /** False when the run ended at its limit or time budget, so more envelopes may be waiting. */
+  /** False when the run ended at its time budget, so more envelopes are waiting. */
   complete: boolean;
 }
 
@@ -31,10 +31,14 @@ export async function reconcileEsignEnvelopesUseCase(
 ): Promise<ReconcileResult> {
   const started = now();
   const providers = createEsignAdapter((await settingsRegistry.getPortalSettings()).esign);
-  const waiting = await envelopes.listEnvelopesWithoutConsent(new Date(started - ESIGN_CONFIG.reconcile_window_days * DAY_MS), ESIGN_CONFIG.reconcile_max_envelopes);
+  const listed = await envelopes.listEnvelopesWithoutConsent(new Date(started - ESIGN_CONFIG.reconcile_window_days * DAY_MS), AbortSignal.timeout(ESIGN_CONFIG.reconcile_budget_ms));
+  // Open and closed envelopes stay on the list for the whole window. Each run starts at another place, so when the budget ends a run,
+  // they cannot hide the same signed one every time.
+  const first = listed.length === 0 ? 0 : started % listed.length;
+  const waiting = [...listed.slice(first), ...listed.slice(0, first)];
   // The day is part of the job id: QStash may remember an id for months, and a job it has already given up on must run again.
   const trigger = `daily-${new Date(started).toISOString().slice(0, 10)}`;
-  const result: ReconcileResult = { checked: 0, queued: 0, failed: 0, complete: waiting.length < ESIGN_CONFIG.reconcile_max_envelopes };
+  const result: ReconcileResult = { checked: 0, queued: 0, failed: 0, complete: true };
 
   for (const { provider, envelopeId } of waiting) {
     if (now() - started > ESIGN_CONFIG.reconcile_budget_ms) {
@@ -53,7 +57,7 @@ export async function reconcileEsignEnvelopesUseCase(
     }
   }
   if (!result.complete) {
-    reportPaymentFault(new Error(`the daily e-sign check ended after ${result.checked} of ${waiting.length} listed envelopes; more may be waiting`), { area: AREA, level: "error", tags: { path: "run_incomplete" } });
+    reportPaymentFault(new Error(`the daily e-sign check ended after ${result.checked} of ${waiting.length} listed envelopes; the others are waiting`), { area: AREA, level: "error", tags: { path: "run_incomplete" } });
   }
   return result;
 }

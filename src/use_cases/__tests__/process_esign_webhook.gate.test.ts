@@ -1,8 +1,9 @@
 // PR 136 e-sign path gate: the whole-segment contract holds even when the registry override is permissive, and the
-// adapter's "unknown" placeholder id is refused before any fetch or upload.
+// adapter's placeholder id is refused before any fetch or upload.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 import { webhookThenJob } from "../../../tests/helpers/esign-direct-queue.ts";
 
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -71,8 +72,8 @@ describe("e-sign completed-envelope path gate", () => {
     expect(db.submitConsent).not.toHaveBeenCalled();
   });
 
-  it("refuses the adapter's placeholder id 'unknown' with a terminal 400 before any fetch or upload", async () => {
-    firma.parseResult = parsed(completed("unknown"));
+  it("refuses the adapter's placeholder id with a terminal 400 before any fetch or upload", async () => {
+    firma.parseResult = parsed(completed(ADAPTER_MISSING_ENVELOPE_ID));
     const db = database();
     const err = await webhookThenJob(request, settings, db as never).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WebhookValidationError);

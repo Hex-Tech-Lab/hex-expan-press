@@ -22,8 +22,19 @@ describe("QstashEvidenceQueue", () => {
     await new QstashEvidenceQueue().enqueue({ ...JOB, envelopeId: "env:1 x" }, "webhook");
     expect(h.config).toHaveBeenCalledWith({ token: "token", baseUrl: ESIGN_CONFIG.qstash_url, devMode: false, retry: false });
     expect(h.publishJSON).toHaveBeenCalledExactlyOnceWith({
-      url: "https://site.example.test/api/esign/complete", body: { ...JOB, envelopeId: "env:1 x" }, retries: ESIGN_CONFIG.evidence_job_retries, deduplicationId: "esign-firma-env_1_x-webhook",
+      url: "https://site.example.test/api/esign/complete", body: { ...JOB, envelopeId: "env:1 x" }, retries: ESIGN_CONFIG.evidence_job_retries, deduplicationId: expect.stringMatching(/^esign-[0-9a-f]{64}$/),
     });
+  });
+
+  it("gives the same job the same id, and any other envelope or trigger another one", async () => {
+    const longest = "a".repeat(128);
+    for (const [envelopeId, trigger] of [["env_1", "webhook"], ["env_1", "webhook"], ["env_1", "a b"], ["env_1", "a_b"], ["env_1-a", "b"], ["env_1", "a-b"], [longest, "webhook"]]) {
+      await new QstashEvidenceQueue().enqueue({ ...JOB, envelopeId }, trigger);
+    }
+    const ids = h.publishJSON.mock.calls.map(([message]) => message.deduplicationId as string);
+    expect(ids[1]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(6);
+    expect(Math.max(...ids.map((id) => id.length))).toBeLessThanOrEqual(100);
   });
 
   it.each(["QSTASH_TOKEN", "NEXT_PUBLIC_SITE_ORIGIN"])("throws when %s is not set, and publishes nothing", async (name) => {

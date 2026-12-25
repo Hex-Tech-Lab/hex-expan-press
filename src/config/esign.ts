@@ -36,12 +36,12 @@ export const ESIGN_CONFIG = {
   qstash_url: "https://qstash.upstash.io",
   // Repeats after a failed evidence job. QStash waits about 12 seconds, 2.5 minutes, 30 minutes and 6 hours between them.
   evidence_job_retries: 4,
-  // Daily check for finished envelopes whose message never arrived: how far back (days), how many per run, and its time budget (ms). An
+  // Daily check for finished envelopes whose message never arrived: how far back (days), envelopes per database page, and its time budget (ms). An
   // agreement can be signed for 7 days, so the window leaves 7 more days for the check itself to succeed.
-  // The oldest come first, declined and expired ones included: with more than the limit in the window, newer ones wait and the run is
-  // reported as incomplete. Raise the limit then.
+  // The budget is checked before each envelope, so a run can pass it by one provider read and one publish. A run that ends at its budget
+  // is reported and repeated; each run starts at another envelope, so none is always left out.
   reconcile_window_days: 14,
-  reconcile_max_envelopes: 100,
+  reconcile_page_size: 100,
   reconcile_budget_ms: 120_000,
 } as const;
 
