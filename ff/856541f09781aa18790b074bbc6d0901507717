@@ -1,0 +1,31 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_5f1fb90a7198c0 1207
+web/app/creator/consents/__tests__/page.test.ts
+  s_39358bebae2990::t_2e2cc8140018dc 116
+web/app/creator/consents/page.tsx
+  s_39358bebae2990::t_d51913bcccbe0c 96
+web/app/creator/review/__tests__/page-faults.test.ts
+  s_39358bebae2990::t_040d4da66fb24c 22,36,98,104-105,108,113
+web/app/creator/review/page.tsx
+  s_39358bebae2990::t_8e27c77bd12e91 32-35,109,113
+web/src/lib/__tests__/release-file.test.ts
+  s_39358bebae2990::t_99b54f9bfc6659 16,19,35-40
+web/src/lib/release-file.ts
+  s_39358bebae2990::t_0511b87b516b25 30,33,35-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff856541f09781aa18790b074bbc6d0901507717",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
