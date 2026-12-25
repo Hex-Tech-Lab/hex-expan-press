@@ -19,7 +19,7 @@ function createMockAdapter(name: string, overrides: Partial<EsignAdapter> = {}):
     }),
     parseAndValidateWebhook: vi.fn().mockReturnValue({ isValid: true, event: { eventId: "evt_1" } }),
     fetchCompletedDocument: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
-    uploadConsentEvidence: vi.fn().mockResolvedValue(undefined),
+    uploadConsentEvidence: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
     envelopeState: vi.fn().mockResolvedValue("finished"),
     ...overrides,
   };

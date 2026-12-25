@@ -79,11 +79,10 @@ export async function completeEsignEnvelopeUseCase(
   // job route answers 500, the queue repeats the job, and NO consent row is written.
   const pdfBytes = await esignAdapter.fetchCompletedDocument(envelopeId);
 
-  // The fingerprint of what was signed is computed from the final signed PDF itself, which the adapter reads from the provider's API
-  // only after the API says the envelope is finished. The provider sends no fingerprint of its own.
-  const documentSha256 = createHash("sha256").update(pdfBytes).digest("hex");
-
-  await esignAdapter.uploadConsentEvidence(pdfPath, pdfBytes);
+  // The fingerprint is that of the stored file, which is the first signed PDF read from the provider's API after the API said the
+  // envelope is finished. The provider sends no fingerprint of its own.
+  const stored = await esignAdapter.uploadConsentEvidence(pdfPath, pdfBytes);
+  const documentSha256 = createHash("sha256").update(stored).digest("hex");
 
   // 3. Persist the legal consent (C3) using the Database Port
   try {
@@ -104,8 +103,8 @@ export async function completeEsignEnvelopeUseCase(
   } catch (caught) {
     // Replay of an already-recorded envelope: the unique (kind, external_ref)
     // index rejects the second row (audit F5). Acknowledge ONLY when the
-    // violated constraint is consents_kind_external_ref_uidx. Storage upsert
-    // semantics make the preceding re-upload idempotent, so the replay path
+    // violated constraint is consents_kind_external_ref_uidx. The
+    // stored PDF was not touched by this run, so the replay path
     // stays acknowledged-200.
     const e = caught as { code?: unknown; constraint?: unknown; message?: unknown };
     if (

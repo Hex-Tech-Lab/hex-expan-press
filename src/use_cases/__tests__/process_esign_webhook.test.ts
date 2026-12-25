@@ -119,7 +119,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     firmaMock.uploadConsentEvidence.mockImplementation((objectPath: string, bytes: Uint8Array) => {
       callOrder.push(`upload:${objectPath}`);
       uploadedBytes = bytes;
-      return Promise.resolve();
+      return Promise.resolve(bytes);
     });
     const database = {
       findEnvelope: recordFor(),
@@ -182,7 +182,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
   it("keeps the replay path acknowledged-200 with an idempotent re-upload before the insert", async () => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
+    firmaMock.uploadConsentEvidence.mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
     const replayError = Object.assign(new Error("duplicate key value violates unique constraint"), {
       code: "23505",
       constraint: "consents_kind_external_ref_uidx",
@@ -250,7 +250,7 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
   it("on hasConsentFor lookup failure: falls through to the evidence+insert flow", async () => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
+    firmaMock.uploadConsentEvidence.mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
     const database = {
       hasConsentFor: vi.fn(() => Promise.reject(new Error("consents lookup failed (503)"))),
       submitConsent: vi.fn(() => Promise.resolve()),
@@ -270,7 +270,7 @@ describe("processEsignWebhookUseCase — facts come from my own record (ADR 0115
   beforeEach(() => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReset().mockResolvedValue(AGREEMENT_PDF_BYTES);
-    firmaMock.uploadConsentEvidence.mockReset().mockResolvedValue(undefined);
+    firmaMock.uploadConsentEvidence.mockReset().mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
   });
 
   const run = async (database: object) => {

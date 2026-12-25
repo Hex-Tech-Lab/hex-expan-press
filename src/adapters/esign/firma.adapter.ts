@@ -11,6 +11,7 @@ import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
+import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
 
 /**
  * A network-level failure of a Firma call (fetch or body read rejected, aborted or timed out) is a provider outage, so it carries
@@ -24,6 +25,11 @@ function toTransportError(step: string, cause: unknown): unknown {
     return Object.assign(new Error(`Firma ${step} unreachable: ${(cause as Error).message}`), { status: 503, cause });
   }
   return cause;
+}
+
+/** Storage's refusal of an upload to a path that already holds a file: HTTP 400 with statusCode "409" in the body, or a plain 409. */
+function isObjectTaken(status: number, body: string): boolean {
+  return status === 409 || (status === 400 && /"statusCode"\s*:\s*"?409"?\s*[,}]/.test(body));
 }
 
 /** Host-resolution seam (sprint-12 closure, Cubic P2): injectable so hermetic
@@ -486,40 +492,42 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   }
 
   /**
-   * Upload the consent evidence PDF to Supabase Storage (service role) and
-   * verify the write with a read-back GET (sprint-10 audit F1). Mirrors
-   * fetchAgreementPdf's header pattern in the reversed (PUT) direction; the
-   * storage object must exist and round-trip BEFORE any consent row is
-   * persisted. `x-upsert: true` keeps re-uploads idempotent for replayed
-   * envelopes. Throws on any failure.
+   * Stores the consent evidence PDF in Supabase Storage (service role), reads it back (sprint-10 audit F1) and returns the stored
+   * bytes. A stored file is evidence and is never replaced: the first upload wins, also when two jobs run at once, and a later one
+   * gets the first one's file. Throws on any failure, so no consent row can name a file that is not there.
    */
-  async uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<void> {
+  async uploadConsentEvidence(objectPath: string, bytes: Uint8Array): Promise<Uint8Array> {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) throw new Error("SUPABASE_URL/SUPABASE_SECRET_KEY are not configured");
     const objectUrl = `${url}/storage/v1/object/consents/${objectPath}`;
     const headers = { apikey: key, Authorization: `Bearer ${key}` };
-    const put = await this.fetchWithRelease(objectUrl, {
-      method: "PUT",
-      headers: { ...headers, "Content-Type": "application/pdf", "x-upsert": "true" },
+    // POST without x-upsert creates; for a path that is taken Storage refuses (docs: storage/uploads/standard-uploads). PUT would replace.
+    const post = await this.fetchWithRelease(objectUrl, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/pdf" },
       body: Buffer.from(bytes)
     });
-    if (!put.ok) {
-      const detail = await put.text().catch(() => "");
-      if (put.status === 400 && detail.includes("Bucket not found")) {
+    let taken = false;
+    if (!post.ok) {
+      const detail = await post.text().catch(() => "");
+      if (post.status === 400 && detail.includes("Bucket not found")) {
         throw new Error(`Consent evidence upload failed: Storage bucket "consents" does not exist — provision it in the Supabase project (F1 evidence gate cannot record without it)`);
       }
-      // Include the truncated response body in the generic branch too: a 401/403/404
-      // (e.g. invalid service-role key) previously rethrew without the diagnostic
-      // detail the code had already fetched (external review PR #78).
-      throw new Error(`Consent evidence upload failed (${put.status}) for ${objectPath}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+      taken = isObjectTaken(post.status, detail);
+      if (!taken) throw new Error(`Consent evidence upload failed (${post.status}) for ${objectPath}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
     const verify = await this.fetchWithRelease(objectUrl, { headers });
     if (!verify.ok) throw new Error(`Consent evidence verification failed (${verify.status}) for ${objectPath}`);
-    const roundTrip = new Uint8Array(await verify.arrayBuffer());
-    if (roundTrip.length !== bytes.length || !Buffer.from(roundTrip).equals(Buffer.from(bytes))) {
-      throw new Error(`Consent evidence verification mismatch for ${objectPath} (uploaded ${bytes.length} bytes, read back ${roundTrip.length})`);
+    const stored = new Uint8Array(await verify.arrayBuffer());
+    if (Buffer.from(stored).equals(Buffer.from(bytes))) return stored;
+    const sizes = `(sent ${bytes.length} bytes, read back ${stored.length})`;
+    if (!taken || Buffer.from(stored.slice(0, 5)).toString("latin1") !== "%PDF-") {
+      throw new Error(`Consent evidence verification mismatch for ${objectPath} ${sizes}`);
     }
+    // Both files came from a finished request, so the first one stays the evidence. Firma serving two versions is worth knowing.
+    reportPaymentFault(new Error(`Firma served another signed PDF for ${objectPath} than the stored one ${sizes}; the stored one is kept`), { area: "esign.evidence", level: "warning", tags: { path: "second_version" } });
+    return stored;
   }
 
   private splitName(name: string): { firstName: string; lastName: string } {

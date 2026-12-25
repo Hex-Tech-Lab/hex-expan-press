@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -58,7 +59,7 @@ function expected(r: Record<string, string>): number {
 describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_evidence_job.model.txt)", () => {
   it("covers the model", () => expect(rows.length).toBeGreaterThanOrEqual(16));
 
-  it.each(rows)("$Signature signature, $Body, record $Record, consent $Consent, pdf $Pdf, insert $Insert, quarantine $Quarantine", async (r) => {
+  it.each(rows)("$Signature signature, $Body, record $Record, consent $Consent, pdf $Pdf, stored file $Stored, insert $Insert, quarantine $Quarantine", async (r) => {
     const body = BODIES[r.Body];
     h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => {
       if (r.Record === "read_fails") throw new Error("read failed");
@@ -69,6 +70,8 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
       if (r.Pdf === "not_ready") throw new Error("not finished");
       return new Uint8Array([1]);
     });
+    const kept = r.Stored === "other_version" ? new Uint8Array([2]) : new Uint8Array([1]);
+    h.upload.mockResolvedValue(kept);
     h.db.submitConsent.mockImplementation(async () => {
       if (r.Insert === "duplicate") throw Object.assign(new Error("duplicate"), { code: "23505", constraint: "consents_kind_external_ref_uidx" });
       if (r.Insert === "fails") throw new Error("insert failed");
@@ -85,7 +88,7 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     if (status === 401) expect(h.db.findEnvelope).not.toHaveBeenCalled();
     if (status === 200 && r.Consent === "absent") {
       const sender = r.Body === "from_webhook" ? { ip: WEBHOOK_JOB.ip, userAgent: WEBHOOK_JOB.userAgent } : { ip: null, userAgent: null };
-      expect(h.db.submitConsent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ externalRef: "env_1", userId: SIGNER, ...sender }));
+      expect(h.db.submitConsent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ externalRef: "env_1", userId: SIGNER, documentSha256: createHash("sha256").update(kept).digest("hex"), ...sender }));
       expect(h.upload.mock.invocationCallOrder[0]).toBeLessThan(h.db.submitConsent.mock.invocationCallOrder[0]);
     } else if (status !== 500) expect(h.db.submitConsent).not.toHaveBeenCalled();
     // Every fault of a signed job is reported. An unsigned or forged call is not: anybody can make one.
@@ -99,7 +102,11 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
   it("the webhook's job and the daily check's job for the same envelope, at the same time: one consent, both answered 200", async () => {
     h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record }));
     h.db.hasConsentFor.mockResolvedValue(false);
-    h.fetchPdf.mockResolvedValue(new Uint8Array([1]));
+    // As Storage does it: the first upload is kept, and every upload answers with the kept file. Firma serves other bytes each time.
+    let file: Uint8Array | undefined;
+    h.upload.mockImplementation(async (_path: string, bytes: Uint8Array) => (file ??= bytes));
+    let version = 0;
+    h.fetchPdf.mockImplementation(async () => new Uint8Array([++version]));
     const stored: string[] = [];
     h.db.submitConsent.mockImplementation(async ({ externalRef }: { externalRef: string }) => {
       if (stored.includes(externalRef)) throw Object.assign(new Error("duplicate"), { code: "23505", constraint: "consents_kind_external_ref_uidx" });
@@ -109,6 +116,8 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     expect(answers.map((a) => a.status)).toEqual([200, 200]);
     expect(h.db.submitConsent).toHaveBeenCalledTimes(2);
     expect(stored).toEqual(["env_1"]);
+    // Whichever job won, the recorded fingerprint is that of the kept file.
+    for (const [command] of h.db.submitConsent.mock.calls) expect(command.documentSha256).toBe(createHash("sha256").update(file!).digest("hex"));
   });
 
   it("a passing fault whose text says 'validation failed' is tried again, never ended", async () => {
