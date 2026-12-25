@@ -1,0 +1,29 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_0ff9ed0bf27f3e 1209
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_39358bebae2990::t_6cfd8bc1eef499 858-882
+src/adapters/esign/firma.adapter.ts
+  s_39358bebae2990::t_1cc740355ae68b 13,536,538-540
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_39358bebae2990::t_cf6c9c0a7fc71b 118-127
+src/use_cases/complete_esign_envelope.ts
+  s_39358bebae2990::t_7f96e5d7a5968d 33
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_885c297de1d47b 1,66,68-69,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb5a17fd0c03d6ea04a923afa4d9e2538a42f4d5",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
