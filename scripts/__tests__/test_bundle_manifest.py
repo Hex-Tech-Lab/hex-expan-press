@@ -835,6 +835,16 @@ class TestManifestParsingIsStrict(unittest.TestCase):
         self.assertEqual(res.returncode, 2, f"deep nesting exited {res.returncode}: {res.stderr[-300:]}")
         self.assertNotIn("Traceback", res.stderr)
 
+    def test_nesting_limit_is_ours_and_ignores_brackets_in_text(self):
+        spec = importlib.util.spec_from_file_location("generate_bundle_manifest", MANIFEST_SCRIPT)
+        gbm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gbm)
+        limit = gbm.MAX_NESTING
+        gbm._reject_deep_nesting("[" * limit + "]" * limit)
+        gbm._reject_deep_nesting('{"a": "' + "[" * 500 + r'\" {' + '"}')
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            gbm._reject_deep_nesting("[" * (limit + 1))
+
     def test_non_ascii_signature_is_a_tamper_verdict_not_a_crash(self):
         manifest = json.loads(self.text)
         manifest["bundle_root_signature"] = "sígnature-é"
