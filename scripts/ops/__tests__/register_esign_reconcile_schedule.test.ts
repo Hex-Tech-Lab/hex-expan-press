@@ -40,10 +40,11 @@ describe("register-esign-reconcile-schedule", () => {
     ["another site", ["--apply", "--origin", "https://other.example.test"], ORIGIN],
     ["an apply without a site", ["--apply"], ORIGIN],
     ["an unknown site address", [], ""],
+    ["a site without https", ["--apply", "--origin", "http://site.example.test"], "http://site.example.test"],
   ] as const)("refuses %s before QStash is asked", async (_name, argv, origin) => {
     vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", origin);
     expect(await runCli(argv)).toBe(1);
     expect(q.list).not.toHaveBeenCalled();
-    expect(vi.mocked(console.error).mock.calls.join()).toMatch(/not the configured site|go together|NEXT_PUBLIC_SITE_ORIGIN is not set/);
+    expect(vi.mocked(console.error).mock.calls.join()).toMatch(/not the configured site|go together|is not https|NEXT_PUBLIC_SITE_ORIGIN is not set/);
   });
 });

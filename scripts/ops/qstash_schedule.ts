@@ -40,7 +40,11 @@ async function register(name: string, { scheduleId, destination, cron, qstashUrl
     return 1;
   }
   const apply = applyTo !== undefined;
-  const { origin } = new URL(destination);
+  const { origin, protocol } = new URL(destination);
+  if (protocol !== "https:") {
+    console.error(`${name}: the configured site ${origin} is not https. Nothing was registered.`);
+    return 1;
+  }
   if (apply && applyTo !== origin) {
     console.error(`${name}: --origin ${applyTo} is not the configured site ${origin}. Nothing was registered.`);
     return 1;
