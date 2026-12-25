@@ -339,7 +339,7 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 
 ## P51. Tests that nobody ran (PR #226 and this change)
 
-- **What happened.** A new test lay outside every pattern of the runner. The check made for it then found four Python test files that no CI step had ever run. They passed, and CI runs them now.
+- **What happened.** A new test lay outside every pattern of the runner. The check made for it then found four Python test files that no CI step had ever run. They passed on our machines, and CI runs them now. The first CI run failed one: a very deeply nested manifest was refused with the wrong reason, because the script left the limit to Python, and Python 3.14 goes by the size of the machine's stack. The script has its own limit now.
 - **Origin.** The audit prompt on PR #226; `scripts/__tests__/every-test-is-run.test.ts`.
 - **Lesson or rule.** A test counts only when a runner collects it. The check fails on any test file that nothing runs. Vector V10.
 
