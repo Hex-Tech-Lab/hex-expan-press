@@ -15,9 +15,8 @@
 // Scenarios (Supabase adapter + settings mocked — never hit the live DB;
 // fetch is stubbed for the evidence-upload path — never hit the network):
 //   1. Invalid/missing `x-firma-signature` → 401, NO quarantine row.
-//   2. Payload missing productId/userId metadata → 400 (consent rejected).
-//   3. Missing/invalid document_sha256 → typed 400, zero DB writes (F3).
-//   4. Valid HMAC-signed `signing_request.completed` → 200 and the
+//   2. Completed envelope that was never recorded here → 400 (consent rejected).
+//   3. Valid HMAC-signed `signing_request.completed` → 200 and the
 //      consent port receives the exact C3 submitConsent command shape,
 //      with the evidence PDF fetched + uploaded + verified BEFORE insert (F1).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -38,6 +37,7 @@ vi.mock("undici", async (importOriginal) => {
     fetch: ((url: string | URL | Request, init?: RequestInit) => fetch(url as string, init)) as unknown as typeof actual.fetch,
   };
 });
+import type { EsignEnvelopeRecord } from "../../../../src/domain/esign/envelope_store";
 import { WebhookValidationError } from "../../../../src/domain/webhook/webhook_errors";
 import type { Mock } from "vitest";
 
@@ -58,9 +58,6 @@ vi.mock("node:dns/promises", () => ({
 
 const SECRET = "test-webhook-secret";
 const AGREEMENT_PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]); // "%PDF-1"
-// The webhook's document_sha256 is Firma's attestation of the SIGNED document;
-// the evidence flow hashes the fetched bytes and cross-checks (sprint 12), so
-// the fixture hash MUST equal the hash of the bytes the fetch mock returns.
 const DOCUMENT_HASH = crypto.createHash("sha256").update(AGREEMENT_PDF_BYTES).digest("hex");
 // Lowercase UUID: the consent evidence path rule requires one as the first segment (F-07).
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -71,18 +68,27 @@ function signedBody(payload: unknown, secret = SECRET): { body: string; headers:
   return { body, headers: { "x-firma-signature": signature, "content-type": "application/json" } };
 }
 
-function completedPayload(metadata: Record<string, string>, envelopeId = "env_123"): unknown {
+/** The completed message as Firma documents it (docs.firma.dev/guides/webhooks): no book, person, wording or fingerprint. */
+function completedPayload(envelopeId = "env_123"): unknown {
   return {
+    id: "evt_1707500000_k8f2m9x3a",
     type: "signing_request.completed",
+    created_at: "2026-12-24T14:30:00Z",
+    company_id: "comp_123",
+    workspace_id: "ws_456",
     data: {
-      signing_request: {
-        id: envelopeId,
-        document_sha256: DOCUMENT_HASH,
-        metadata,
-      },
+      signing_request: { id: envelopeId, name: "Agreement", workspace_id: "ws_456", completed_at: "2026-12-24T14:29:55Z", document_page_count: 3 },
+      recipients: [{ id: "rec_abc", email: "alice@example.test", name: "Alice Johnson", order: 1, designation: "Signer" }],
+      workspace: { id: "ws_456", name: "Legal" },
     },
   };
 }
+
+/** My own record of an envelope, as it was stored before the envelope was sent. */
+const findEnvelope = (signerId = USER_UUID) =>
+  vi.fn(async (provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null> => ({
+    provider, envelopeId, kind: "C3_revenue_split", productId: "prod_42", signerId, textVersion: "v1.0", providerMode: "test",
+  }));
 
 /** Hermetic fetch stub for the evidence flow (sprint-12 live shape):
  *  GET the signing-request RESOURCE → JSON {document_url: signed URL};
@@ -121,23 +127,13 @@ function evidenceFetchMock(): Mock {
   });
 }
 
+const storeWithoutConsent = () => ({ saveEnvelope: vi.fn(), findEnvelope: findEnvelope(), hasConsentFor: vi.fn().mockResolvedValue(false) });
+
 describe("esign webhook (Firma HMAC contract)", () => {
-  it("rejects non-object metadata on a completed envelope", async () => {
-    const { body, headers } = signedBody({
-      type: "signing_request.completed",
-      data: { signing_request: { id: "env_456", metadata: "not-an-object" } },
-    });
-    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
-    const result = await adapter.parseAndValidateWebhook(body, headers);
-    // Adapter-level: signature valid → isValid true; the USE CASE throws on
-    // non-object metadata → the webhook maps validation errors to 400.
-    expect(result.isValid).toBe(true);
-    expect(result.event?.metadata).toBe("not-an-object");
-  });
   beforeEach(() => {
     vi.stubEnv("FIRMA_WEBHOOK_SECRET", SECRET);
     vi.stubEnv("FIRMA_API_BASE", "https://api.firma.test/functions/v1/signing-request-api");
-    vi.stubEnv("FIRMA_API_KEY", "unit-test-firma-key");
+    vi.stubEnv("FIRMA_API_KEY", "firma_test_unit");
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
     vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
@@ -164,10 +160,10 @@ describe("esign webhook (Firma HMAC contract)", () => {
       }),
     };
 
-    const { body, headers } = signedBody(completedPayload({ productId: "p1", userId: USER_UUID }), "attacker-secret");
+    const { body, headers } = signedBody(completedPayload(), "attacker-secret");
     const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) })).rejects.toSatisfy((e: unknown) => {
+    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toSatisfy((e: unknown) => {
       expect(e).toBeInstanceOf(WebhookValidationError);
       expect((e as WebhookValidationError).message).toMatch(/validation failed/);
       // Signature failures are UNAUTHENTICATED (401) — the route must not
@@ -191,92 +187,26 @@ describe("esign webhook (Firma HMAC contract)", () => {
       }),
     };
 
-    const body = JSON.stringify(completedPayload({ productId: "p1", userId: USER_UUID }));
+    const body = JSON.stringify(completedPayload());
     const request = { body, headers: { "content-type": "application/json" }, ip: "10.0.0.1", userAgent: "" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) })).rejects.toThrow("validation failed");
+    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toThrow("validation failed");
     expect(submitConsent).not.toHaveBeenCalled();
   });
 
-  it("rejects a completed payload whose metadata lacks productId/userId (no consent written)", async () => {
+  it("refuses an envelope that was never recorded with a final 400, and writes no consent", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
-        esign: {
-          strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
-        },
-        payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
+        esign: { strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "legal-docs/agreement.pdf" },
       }),
     };
-
-    // Valid signature, valid event type — but metadata is missing required ids.
-    const { body, headers } = signedBody(completedPayload({}));
-    const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
-
-    await expect(processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) })).rejects.toThrow(
-      /missing productId\/userId/,
-    );
-    // Missing metadata must never produce a partial/garbage consent record.
-    expect(submitConsent).not.toHaveBeenCalled();
-  });
-
-  it("rejects a completed payload MISSING document_sha256 as a typed 400 with zero DB writes (F3)", async () => {
-    const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
-    const settings = {
-      getPortalSettings: vi.fn().mockResolvedValue({
-        esign: {
-          strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
-        },
-        payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
-      }),
-    };
-
-    // Valid signature, valid metadata — but the completion payload omits the
-    // document hash, which the consents_document_sha256_check constraint
-    // requires. Terminal typed 400: Firma stops retrying, nothing is written.
-    const { body, headers } = signedBody({
-      type: "signing_request.completed",
-      data: { signing_request: { id: "env_no_hash", metadata: { productId: "p1", userId: USER_UUID } } },
-    });
-    const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
-
-    const rejection = processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) });
+    const { body, headers } = signedBody(completedPayload("env_foreign"));
+    const database = { ...storeWithoutConsent(), submitConsent, findEnvelope: vi.fn(async () => null) };
+    const rejection = processEsignWebhookUseCase({ body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" }, settings, database);
     await expect(rejection).rejects.toBeInstanceOf(WebhookValidationError);
-    await expect(rejection).rejects.toMatchObject({ httpStatus: 400 });
-    await expect(rejection).rejects.toThrow(/env_no_hash.*document_sha256/);
-    expect(submitConsent).not.toHaveBeenCalled();
-  });
-
-  it("rejects a NON-STRING document_sha256 (one-element JSON array) as a typed 400 with zero DB writes", async () => {
-    const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
-    const settings = {
-      getPortalSettings: vi.fn().mockResolvedValue({
-        esign: {
-          strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
-        },
-        payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
-      }),
-    };
-
-    // A one-element JSON array stringifies through the regex gate (String(["<64hex>"])
-    // === "<64hex>"), then previously exploded on .toLowerCase() with an unhandled
-    // 500 retry loop. Adapter type-guard + use-case string guard → typed 400.
-    const hex = crypto.createHash("sha256").update("array-hash-case").digest("hex");
-    const { body, headers } = signedBody({
-      type: "signing_request.completed",
-      data: { signing_request: { id: "env_array_hash", metadata: { productId: "p1", userId: USER_UUID }, document_sha256: [hex] } },
-    });
-    const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
-
-    const rejection = processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) });
-    await expect(rejection).rejects.toBeInstanceOf(WebhookValidationError);
-    await expect(rejection).rejects.toMatchObject({ httpStatus: 400 });
+    await expect(rejection).rejects.toMatchObject({ httpStatus: 400, message: expect.stringContaining("env_foreign was never recorded here") });
     expect(submitConsent).not.toHaveBeenCalled();
   });
 
@@ -295,21 +225,18 @@ describe("esign webhook (Firma HMAC contract)", () => {
       }),
     };
 
-    const { body, headers } = signedBody(completedPayload({ productId: "prod_42", userId: USER_UUID }));
+    const { body, headers } = signedBody(completedPayload());
     const request = { body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" };
 
-    const flagConsentForManualReview = vi.fn().mockResolvedValue(undefined);
-    await processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview, hasConsentFor: vi.fn().mockResolvedValue(false) });
+    await processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent });
 
     expect(submitConsent).toHaveBeenCalledTimes(1);
-    // No snapshot on the envelope: never stamped with the current registry version; routed for manual review.
-    expect(flagConsentForManualReview).toHaveBeenCalledWith(expect.objectContaining({ reason: "legacy_text_version", envelope_id: "env_123", snapshot: "missing" }));
     expect(submitConsent).toHaveBeenCalledWith({
       productId: "prod_42",
       userId: USER_UUID,
       kind: "C3_revenue_split",
       decision: "given",
-      textVersion: "legacy/unknown",
+      textVersion: "v1.0",
       documentSha256: DOCUMENT_HASH,
       typedName: "Signed via firma",
       ip: "203.0.113.9",
@@ -359,10 +286,8 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const USER = "31b87bf4-71a1-40f1-9257-44c22f2a3814";
     const ENVELOPE = "3cf4ac71-92a7-47a4-b254-151eebde31d0";
 
-    const { body, headers } = signedBody(completedPayload({ productId: "prod_42", userId: USER, textVersion: "v1.0" }, ENVELOPE));
-    const flagConsentForManualReview = vi.fn().mockResolvedValue(undefined);
-    await processEsignWebhookUseCase({ body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" }, settings, { submitConsent, flagConsentForManualReview, hasConsentFor: vi.fn().mockResolvedValue(false) });
-    expect(flagConsentForManualReview).not.toHaveBeenCalled(); // valid snapshot: no review needed
+    const { body, headers } = signedBody(completedPayload(ENVELOPE));
+    await processEsignWebhookUseCase({ body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" }, settings, { ...storeWithoutConsent(), submitConsent, findEnvelope: findEnvelope(USER) });
 
     expect(submitConsent).toHaveBeenCalledTimes(1);
     const cmd = submitConsent.mock.calls[0][0];
@@ -373,30 +298,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
     expect(cmd.evidencePath).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,128}\.pdf$/);
     // The version snapshotted at envelope creation wins over the current registry value.
     expect(cmd.textVersion).toBe("v1.0");
-  });
-
-  it("a malformed textVersion snapshot is recorded as legacy/unknown and flagged; a failed flag write 500s", async () => {
-    const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { processEsignWebhookUseCase } = await import("../../../../src/use_cases/process_esign_webhook");
-    const settings = {
-      getPortalSettings: vi.fn().mockResolvedValue({
-        esign: {
-          strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
-        },
-        payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
-      }),
-    };
-    const { body, headers } = signedBody(completedPayload({ productId: "prod_42", userId: USER_UUID, textVersion: "garbage" }));
-    const request = { body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" };
-    const flagConsentForManualReview = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("fetch", evidenceFetchMock());
-    await processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview, hasConsentFor: vi.fn().mockResolvedValue(false) });
-    expect(submitConsent.mock.calls[0][0].textVersion).toBe("legacy/unknown");
-    expect(flagConsentForManualReview).toHaveBeenCalledWith(expect.objectContaining({ snapshot: "malformed" }));
-
-    const failing = vi.fn().mockRejectedValue(new Error("audit_log down"));
-    await expect(processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: failing, hasConsentFor: vi.fn().mockResolvedValue(false) })).rejects.toThrow("audit_log down");
   });
 
   it("ignores non-completed event types (no consent written)", async () => {
@@ -415,15 +316,10 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const { body, headers } = signedBody({ type: "signing_request.viewed", data: { signing_request: { id: "env_9" } } });
     const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
 
-    await expect(processEsignWebhookUseCase(request, settings, { submitConsent, flagConsentForManualReview: vi.fn(), hasConsentFor: vi.fn().mockResolvedValue(false) })).resolves.toBeUndefined();
+    await expect(processEsignWebhookUseCase(request, settings, { ...storeWithoutConsent(), submitConsent })).resolves.toBeUndefined();
     expect(submitConsent).not.toHaveBeenCalled();
   });
 });
-
-// Type-level guard: the mock matches the ConsentDatabasePort shape.
-type ConsentPortShape = { submitConsent: Mock; flagConsentForManualReview: Mock; hasConsentFor: Mock };
-const _shapeCheck: ConsentPortShape | null = null;
-void _shapeCheck;
 
 describe("esign webhook route — terminal-reject quarantine (compiled sweep)", () => {
   it("a validation-failed delivery returns 400 and quarantines the event (sha256, no raw body)", async () => {
@@ -598,7 +494,7 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
 describe("FirmaAdapter.fetchCompletedDocument — live-shape contract", () => {
   beforeEach(() => {
     vi.stubEnv("FIRMA_API_BASE", "https://api.firma.test/functions/v1/signing-request-api");
-    vi.stubEnv("FIRMA_API_KEY", "unit-test-firma-key");
+    vi.stubEnv("FIRMA_API_KEY", "firma_test_unit");
     vi.unstubAllGlobals();
   });
   afterEach(() => {

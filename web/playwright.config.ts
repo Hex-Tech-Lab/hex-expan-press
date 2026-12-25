@@ -19,7 +19,7 @@ const appEnv: Record<string, string> = {
   SENTRY_PROJECT: "",
   SENTRY_AUTH_TOKEN: "",
   FIRMA_API_BASE: `${MOCK_URL}/firma`,
-  FIRMA_API_KEY: "e2e-firma",
+  FIRMA_API_KEY: "firma_test_not-a-real-key",
   ESIGN_PRIMARY_PROVIDER: "firma",
   NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "",
   NEXT_PUBLIC_PADDLE_ENVIRONMENT: "sandbox",

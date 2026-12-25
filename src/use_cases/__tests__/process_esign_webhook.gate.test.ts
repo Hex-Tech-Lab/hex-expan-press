@@ -1,14 +1,11 @@
 // PR 136 e-sign path gate: the whole-segment contract holds even when the registry override is permissive, and the
 // adapter's "unknown" placeholder id is refused before any fetch or upload.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createHash } from "node:crypto";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import { processEsignWebhookUseCase } from "../process_esign_webhook.ts";
 
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
-const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
-const HASH = createHash("sha256").update(PDF).digest("hex");
 
 const firma = vi.hoisted(() => ({
   parseResult: null as unknown,
@@ -34,8 +31,6 @@ function completed(envelopeId: string): WebhookEvent {
   return {
     eventType: "envelope.completed",
     envelopeId,
-    metadata: { productId: "prod_1", userId: USER_UUID },
-    documentHash: HASH,
   } as WebhookEvent;
 }
 
@@ -46,7 +41,9 @@ function parsed(event: WebhookEvent): WebhookValidationResult {
 function database() {
   return {
     submitConsent: vi.fn(async () => undefined),
-    flagConsentForManualReview: vi.fn(async () => undefined),
+    findEnvelope: vi.fn(async (provider: string, envelopeId: string) => ({
+      provider, envelopeId, kind: "C3_revenue_split", productId: "prod_1", signerId: USER_UUID, textVersion: "v1.0", providerMode: "test",
+    })),
     hasConsentFor: vi.fn(async () => false),
   };
 }

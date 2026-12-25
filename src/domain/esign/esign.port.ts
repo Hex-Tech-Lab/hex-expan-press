@@ -1,3 +1,5 @@
+import type { EsignProviderMode } from "./envelope_store.ts";
+
 export interface Signer {
   name: string;
   email: string;
@@ -10,9 +12,20 @@ export interface CreateEnvelopeCommand {
    */
   agreementPath: string;
   signers: Signer[];
-  metadata: Record<string, string>;
+  /** Name of the request, as the signer and the provider's dashboard show it. */
+  title: string;
   redirectUrl: string;
-  webhookUrl: string;
+  /**
+   * Stores my own record of the envelope. Adapters call it after the provider made the envelope and before anything is sent to the
+   * signer. When it throws, nothing is sent.
+   */
+  recordBeforeSend(envelope: DraftEnvelope): Promise<void>;
+}
+
+export interface DraftEnvelope {
+  provider: string;
+  envelopeId: string;
+  providerMode: EsignProviderMode;
 }
 
 export interface CreateEnvelopeResult {
@@ -22,8 +35,8 @@ export interface CreateEnvelopeResult {
 
 export interface EsignProviderPort {
   /**
-   * Creates a new e-signature envelope using a pre-defined template.
-   * Returns the embedded signing URL and the provider's envelope ID.
+   * Creates an envelope, records it (recordBeforeSend) and sends it to the signer.
+   * Returns the signing URL and the provider's envelope ID.
    */
   createEnvelope(command: CreateEnvelopeCommand): Promise<CreateEnvelopeResult>;
 }
@@ -31,10 +44,6 @@ export interface EsignProviderPort {
 export interface WebhookEvent {
   eventType: 'envelope.completed' | 'unknown';
   envelopeId: string;
-  metadata: Record<string, string>;
-  documentHash: string;
-  /** Raw signed document / certificate download reference, when the provider supplies one. */
-  documentUrl?: string;
 }
 
 export interface WebhookValidationResult {
