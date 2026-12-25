@@ -7,7 +7,7 @@ import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
-import { reviewPdfLink } from "../../../src/lib/review-pdf-link";
+import { releaseFileLink } from "../../../src/lib/release-file";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import ReviewClient from "./review-client";
 
@@ -109,7 +109,7 @@ export default async function ReviewPage() {
     // Short-lived signed URL for the private review PDF (server-side, RLS).
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
-      const { url, error } = await reviewPdfLink(supabase, product.release_path);
+      const { url, error } = await releaseFileLink(product.release_path);
       if (error) reportReadFault("review_pdf_link", error);
       return url;
     })(),

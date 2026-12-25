@@ -8,6 +8,9 @@ vi.mock("@sentry/nextjs", () => ({ captureException }));
 vi.mock("../../../../src/lib/supabase-server", () => ({ getPortalSession }));
 vi.mock("../review-client", () => ({ default: () => null }));
 
+const createSignedUrl = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ storage: { from: () => ({ createSignedUrl }) } }) }));
+
 import ReviewPage from "../page";
 
 type Answer = { data: unknown; error: { message: string } | null };
@@ -29,7 +32,8 @@ async function open(changed: Record<string, Answer | Error> = {}): Promise<React
     });
     return chain;
   };
-  getPortalSession.mockResolvedValue({ supabase: { from, storage: { from: () => ({ createSignedUrl: () => settle("review_pdf_link") }) } } });
+  getPortalSession.mockResolvedValue({ supabase: { from } });
+  createSignedUrl.mockImplementation(() => settle("review_pdf_link"));
   return (await ReviewPage()) as ReactElement<Record<string, unknown>>;
 }
 

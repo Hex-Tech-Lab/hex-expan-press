@@ -7,7 +7,7 @@ import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
-import { reviewPdfLink } from "../../../src/lib/review-pdf-link";
+import { releaseFileLink } from "../../../src/lib/release-file";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import ConsentCards, { type ConsentCardsProps } from "./consent-cards";
@@ -90,7 +90,7 @@ export default async function ConsentsPage() {
   let release: ConsentCardsProps["release"] = null;
   if (releaseSha256 && product.release_path) {
     // Without the link the file can still be read on the review page, so the consent stays open.
-    const { url, error } = await reviewPdfLink(supabase, product.release_path);
+    const { url, error } = await releaseFileLink(product.release_path);
     if (error) {
       console.error("[consents] release file link failed:", error.message);
       Sentry.captureException(error, { tags: { surface: "consents", query: "review_pdf_link" } });

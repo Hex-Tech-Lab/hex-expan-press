@@ -8,13 +8,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const sentryCaptureMock = vi.hoisted(() => vi.fn());
 vi.mock("@sentry/nextjs", () => ({ captureException: sentryCaptureMock }));
 
+const releaseFileSha256 = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/release-file", () => ({ releaseFileSha256 }));
+
 const rpcMock = vi.fn();
+const PATH = "release/p1_book.pdf";
+let releasePath: string | null = PATH;
 let releaseSha: string | null = "a".repeat(64);
 let productQueryResult: { data: Array<{ id: string; release_sha256: string | null }> | null; error?: { message: string } | null } | null = null;
 const productSelect = {
   select: vi.fn(() => ({
     order: vi.fn(() => ({
-      limit: vi.fn(async () => productQueryResult ?? { data: [{ id: "p1", release_sha256: releaseSha }], error: null }),
+      limit: vi.fn(async () => productQueryResult ?? { data: [{ id: "p1", release_sha256: releaseSha, release_path: releasePath }], error: null }),
     })),
   })),
 };
@@ -64,6 +69,8 @@ describe("signConsentAction (Wave 6.1)", () => {
     sentryCaptureMock.mockReset();
     rpcMock.mockResolvedValue({ error: null });
     releaseSha = "a".repeat(64);
+    releasePath = PATH;
+    releaseFileSha256.mockReset().mockResolvedValue({ sha256: "a".repeat(64), error: null });
     productQueryResult = null;
   });
 
@@ -141,6 +148,36 @@ describe("signConsentAction (Wave 6.1)", () => {
       warn.mockRestore();
     },
   );
+
+  it("checks the stored file of the product itself, and only for C2", async () => {
+    await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
+    expect(releaseFileSha256).not.toHaveBeenCalled();
+    await signConsentAction({}, fd("C2_release_approval", "Jane Example"));
+    expect(releaseFileSha256).toHaveBeenCalledExactlyOnceWith(PATH);
+  });
+
+  it.each([
+    ["has other bytes", { sha256: "b".repeat(64), error: null }, "does not have the recorded SHA-256"],
+    ["cannot be read", { sha256: null, error: new Error("storage down") }, "storage down"],
+  ])("signs nothing when the stored file %s, and reports it once", async (_case, answer, message) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    releaseFileSha256.mockResolvedValue(answer);
+    const res = await signConsentAction({}, fd("C2_release_approval", "Jane Example"));
+    expect(res.error).toMatch(/nothing was signed/);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(message) }), {
+      tags: { surface: "consents", query: "release_file_check" },
+      extra: { productId: "p1" },
+    });
+    log.mockRestore();
+  });
+
+  it("refuses C2 when the product has a hash but no file", async () => {
+    releasePath = null;
+    const res = await signConsentAction({}, fd("C2_release_approval", "Jane Example"));
+    expect(res.error).toMatch(/isn't ready to approve/);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
 
   it("refuses C2 when the release hash is missing or the zero placeholder — never writes", async () => {
     for (const bad of [null, "0".repeat(64), "not-a-hash"]) {

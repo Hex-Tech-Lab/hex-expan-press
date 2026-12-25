@@ -37,8 +37,8 @@ vi.mock("../consent-cards", () => ({
 }));
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
-const reviewPdfLinkMock = vi.hoisted(() => vi.fn());
-vi.mock("../../../../src/lib/review-pdf-link", () => ({ reviewPdfLink: reviewPdfLinkMock }));
+const releaseFileLinkMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/release-file", () => ({ releaseFileLink: releaseFileLinkMock }));
 
 import ConsentsPage from "../page";
 
@@ -52,7 +52,7 @@ describe("ConsentsPage query failures", () => {
     resolvePrimaryProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
     getPortalSessionMock.mockResolvedValue({ supabase: {} });
-    reviewPdfLinkMock.mockReset().mockResolvedValue({ url: "https://files.example.test/x", error: null });
+    releaseFileLinkMock.mockReset().mockResolvedValue({ url: "https://files.example.test/x", error: null });
   });
 
   afterEach(() => {
@@ -110,7 +110,7 @@ describe("ConsentsPage query failures", () => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
     const error = new Error("storage down");
-    reviewPdfLinkMock.mockResolvedValueOnce({ url: null, error });
+    releaseFileLinkMock.mockResolvedValueOnce({ url: null, error });
     renderToStaticMarkup(await ConsentsPage());
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release: { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: null } }));
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "review_pdf_link" } });

@@ -9,6 +9,7 @@
  * In-memory state, throwaway creator + "E2E Test Book" only. Consents are seeded
  * only for the test-only control and no-rail products. GET /__calls lists recorded RPC calls; POST /__reset clears state.
  */
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFileSync } from "node:fs";
@@ -27,7 +28,9 @@ const USER = {
   created_at: "2026-10-01T00:00:00Z",
 };
 
-const RELEASE_SHA = "ab".repeat(32);
+// The bytes of every stored file, so that the approval finds the release it recorded.
+const FILE_BYTES = "%PDF-1.4\n%e2e\n";
+const RELEASE_SHA = createHash("sha256").update(FILE_BYTES).digest("hex");
 
 function seed(): Record<string, Row[]> {
   return {
@@ -357,10 +360,10 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     if (path.startsWith("/storage/v1/object/sign/")) {
       return send(res, 200, { signedURL: `/storage/v1/object/public/e2e-review.pdf` });
     }
-    // Agreement PDF bytes for the e-sign envelope.
+    // The release file and the agreement PDF.
     if (path.startsWith("/storage/v1/object/")) {
       res.writeHead(200, { "content-type": "application/pdf" });
-      return res.end("%PDF-1.4\n%e2e\n");
+      return res.end(FILE_BYTES);
     }
 
     // Firma: create a draft, then send it.

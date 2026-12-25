@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { releaseFileSha256 } from "../../../src/lib/release-file";
 import { clientIp } from "../../../src/lib/client-ip";
 import { normalizeSha256 } from "../../../src/lib/consent-chain";
 import { toError } from "../../../src/lib/error-reporting";
@@ -45,9 +46,9 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: "Please type your full legal name — first and last name, as in your passport." };
   }
 
-  const { product, error: productError } = await resolvePrimaryProduct<{ id: string; release_sha256: string | null }>(
+  const { product, error: productError } = await resolvePrimaryProduct<{ id: string; release_sha256: string | null; release_path: string | null }>(
     session.supabase,
-    "id, release_sha256",
+    "id, release_sha256, release_path",
   );
   if (productError) {
     console.error("[consents] products query failed:", productError.message);
@@ -66,7 +67,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   let documentSha256 = ZEROS_HASH;
   if (rawKind === SIGNABLE_KINDS.C2) {
     const sha = normalizeSha256(product.release_sha256);
-    if (!sha) {
+    if (!sha || !product.release_path) {
       return { error: "Your final release file isn't ready to approve yet — check back here when it is ready." };
     }
     // The creator approves the file the page showed. When another file took its place since, nothing is signed.
@@ -74,6 +75,14 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
       console.warn("[consents] C2 refused: the release file changed after the page was opened");
       revalidatePath("/creator/consents");
       return { error: "Your release file changed after you opened this page. Please read the new file, then sign again." };
+    }
+    // The fingerprint on record must be that of the stored file, which is the file the page linked to.
+    const stored = await releaseFileSha256(product.release_path);
+    if (stored.error || stored.sha256 !== sha) {
+      const fault = stored.error ?? new Error("C2 refused: the stored release file does not have the recorded SHA-256");
+      console.error("[consents] release file check failed:", fault.message);
+      Sentry.captureException(fault, { tags: { surface: "consents", query: "release_file_check" }, extra: { productId: product.id } });
+      return { error: `Could not check your release file, so nothing was signed. Please try again later or contact ${GLOBAL.email.support}.` };
     }
     documentSha256 = sha;
   }
