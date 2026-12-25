@@ -130,9 +130,9 @@ export function assertDialIsSafe(
  * (NOT /v1 — the old base 404'd on every path, which the previous mock
  * fallback silently converted into a fake signing URL. Fails loud now.)
  *
- * Flow used: signing-requests/create-and-send (atomic) with the agreement
- * PDF + anchor tags ({{CREATOR_SIGN}} etc. are auto-located and converted
- * into positioned fields), then the embedded signing URL is
+ * Flow used: create a draft (the agreement PDF + anchor tags, {{CREATOR_SIGN}} etc.,
+ * which Firma locates and converts into positioned fields), store my own record of it,
+ * then send it. A draft without a record is never sent. The embedded signing URL is
  * https://app.firma.dev/signing/<recipient_id>.
  */
 export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignEvidencePort {
