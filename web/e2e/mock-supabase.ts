@@ -336,6 +336,11 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     }
 
     const tableMatch = path.match(/^\/rest\/v1\/([a-z_]+)$/);
+    // My own record of an e-sign envelope, stored before the envelope is sent.
+    if (tableMatch?.[1] === "esign_envelopes" && req.method === "POST") {
+      calls.push({ fn: "insert.esign_envelopes", args: JSON.parse((await readBody(req)) || "{}") as Row });
+      return send(res, 201, null);
+    }
     if (tableMatch && req.method === "GET") {
       const rows = query(tableMatch[1], url.searchParams);
       // PostgREST `Prefer: count=exact` answers with the total in Content-Range (`0-N/TOTAL`, or `*/0` when empty).
@@ -358,10 +363,14 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
       return res.end("%PDF-1.4\n%e2e\n");
     }
 
-    // Firma create-and-send.
-    if (path.endsWith("/signing-requests/create-and-send")) {
-      calls.push({ fn: "firma.create-and-send", args: {} });
-      return send(res, 200, { id: "env_e2e", recipients: [{ id: E2E.firmaRecipientId }] });
+    // Firma: create a draft, then send it.
+    if (req.method === "POST" && path.endsWith("/signing-requests")) {
+      calls.push({ fn: "firma.create", args: {} });
+      return send(res, 201, { id: "env_e2e", recipients: [{ id: E2E.firmaRecipientId }] });
+    }
+    if (req.method === "POST" && path.endsWith("/signing-requests/env_e2e/send")) {
+      calls.push({ fn: "firma.send", args: {} });
+      return send(res, 200, { success: true });
     }
 
     send(res, 404, { message: `mock: no route for ${req.method} ${path}` });

@@ -13,6 +13,7 @@ import type { AddressInfo } from "node:net";
 import { Agent as UndiciAgent } from "undici";
 import { FirmaAdapter, assertDialIsSafe, pinnedDispatcherFactory, pinnedDownloadFetch, pinnedLookupFor, type PinnedDispatcherFactory, type Pin } from "../firma.adapter";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
+import type { DraftEnvelope } from "../../../domain/esign/esign.port";
 import { firmaSignature } from "../../../../tests/helpers/firma-signature";
 import { ESIGN_CONFIG } from "../../../config/esign";
 
@@ -26,7 +27,7 @@ function signedBody(payload: unknown, secret = SECRET): { body: string; headers:
 function completedPayload(metadata: Record<string, string>): unknown {
   return {
     type: "signing_request.completed",
-    data: { signing_request: { id: "env_123", document_sha256: "abc123hash", metadata } },
+    data: { signing_request: { id: "env_123", metadata } },
   };
 }
 
@@ -77,8 +78,8 @@ describe("FirmaAdapter.parseAndValidateWebhook (fail-closed HMAC gate)", () => {
     const { body, headers } = signedBody(completedPayload({ productId: "p1", userId: "u1" }));
     const result = await adapter.parseAndValidateWebhook(body, headers);
     expect(result.isValid).toBe(true);
-    expect(result.event?.eventType).toBe("envelope.completed");
-    expect(result.event?.metadata).toEqual({ productId: "p1", userId: "u1" });
+    // Nothing but the event and the envelope is taken from the message, whatever else it holds.
+    expect(result.event).toEqual({ eventType: "envelope.completed", envelopeId: "env_123" });
   });
 
   it("accepts a delivery whose old-secret header matches the configured secret (7 days after a rotation)", async () => {
@@ -810,9 +811,9 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   const command = {
     agreementPath: "agreements/ann.pdf",
     signers: [{ name: "Ann Lee", email: "ann@example.com" }],
-    metadata: {},
+    title: "Agreement for Ann Lee",
     redirectUrl: "https://example.com/done",
-    webhookUrl: "https://example.com/webhook",
+    recordBeforeSend: async () => undefined,
   };
 
   afterEach(() => {
@@ -821,7 +822,7 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   });
 
   it("sends the return address under the name Firma documents, completion_redirect_url", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(201, { id: "env_1", recipients: [{ id: "rec_1" }] }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
@@ -833,17 +834,17 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   });
 
   it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
     vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
     const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain("Firma create-and-send unreachable");
+    expect(err.message).toContain("Firma create unreachable");
     expect(err.status).toBe(503);
   });
 
   it("reports a timed-out Firma call (AbortError or TimeoutError) as status 503", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     for (const name of ["AbortError", "TimeoutError"]) {
       const abort = new Error("the request timed out");
       abort.name = name;
@@ -857,7 +858,7 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   });
 
   it("rethrows a non-network error from the Firma call unchanged, with no status (a disallowed protocol is a configuration fault)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     process.env.FIRMA_API_BASE = "http://insecure.example.com/api";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -874,7 +875,7 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   });
 
   it("a malformed base URL is a configuration fault that throws before any request, with no status", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     process.env.FIRMA_API_BASE = "not a url";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -891,7 +892,7 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
   });
 
   it("does not give a storage failure a status: the router must not mark Firma down for it", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
@@ -908,9 +909,9 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
   const command = {
     agreementPath: "agreements/ann.pdf",
     signers: [{ name: "Ann Lee", email: "ann@example.com" }],
-    metadata: {},
+    title: "Agreement for Ann Lee",
     redirectUrl: "https://example.com/done",
-    webhookUrl: "https://example.com/webhook",
+    recordBeforeSend: async () => undefined,
   };
   const pdfBytes = new Uint8Array([1, 2, 3]);
 
@@ -927,16 +928,16 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     return adapter;
   }
 
-  it.each([503, 401])("carries the HTTP status %i from create-and-send on the error (the router reads it)", async (status) => {
-    process.env.FIRMA_API_KEY = "test_key";
+  it.each([503, 401])("carries the HTTP status %i from the create call on the error (the router reads it)", async (status) => {
+    process.env.FIRMA_API_KEY = "firma_test_key";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("provider says no", { status })));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain(`Firma create-and-send failed (${status})`);
+    expect(err.message).toContain(`Firma create failed (${status})`);
     expect(err.status).toBe(status);
   });
 
   it("keeps the signer's name and email out of a refused call's error, and names the code and the missing fields", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const body = {
       error: "Ann Lee <ann@example.com> is missing required information",
       code: "VALIDATION_ERROR",
@@ -945,14 +946,14 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 400 })));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
-    expect(err.message).toBe("Firma create-and-send failed (400): VALIDATION_ERROR; phase send_validation; missing phone_number, company");
+    expect(err.message).toBe("Firma create failed (400): VALIDATION_ERROR; phase send_validation; missing phone_number, company");
   });
 
   it.each([
     ["a refused call", 400, { validation_errors: [{ missing_fields: Array.from({ length: 5000 }, (_, i) => `field_${i}`) }] }],
     ["an answer without an id", 200, Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`field_${i}`, 1]))],
   ])("keeps the error of %s short, however large the answer is", async (_case, status, body) => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
     expect(err.message).toContain("field_1");
@@ -960,18 +961,18 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
   });
 
   it("names only the shape of an answer without an id or a recipient", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name: "Ann Lee", recipients: [{ email: "ann@example.com" }] }))));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error;
     expect(err.message).toBe("Firma response missing id/recipients: it has name, recipients");
   });
 
   it("keeps status 503 when reading the error body fails (the body is detail only)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const broken = { ok: false, status: 503, text: () => Promise.reject(new Error("body stream reset")) };
     vi.stubGlobal("fetch", vi.fn(async () => broken));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
-    expect(err.message).toContain("Firma create-and-send failed (503)");
+    expect(err.message).toContain("Firma create failed (503)");
     expect(err.status).toBe(503);
   });
 
@@ -1013,8 +1014,8 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends the create-and-send with a deadline signal from ESIGN_CONFIG, and a transport failure on it is a 503 outage", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+  it("creates with a deadline signal from ESIGN_CONFIG, and a transport failure on it is a 503 outage", async () => {
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const fetchMock = vi.fn((_input: unknown, _init?: RequestInit) => Promise.reject(new TypeError("fetch failed")));
     vi.stubGlobal("fetch", fetchMock);
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
@@ -1042,7 +1043,7 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
   });
 
   it("does not wrap an undici UND_ERR_INVALID_ARG TypeError as an outage (a request the client refused to build)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const invalidArg = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("invalid header"), { code: "UND_ERR_INVALID_ARG" }) });
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(invalidArg)));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
@@ -1051,12 +1052,12 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
   });
 
   it("gives a storage HTTP failure while fetching the agreement PDF no status (storage is not the provider)", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     process.env.SUPABASE_URL = "https://project.supabase.co";
     process.env.SUPABASE_SECRET_KEY = "storage_secret";
     const fetchMock = vi.fn(async (input: unknown) => {
       const url = String(input);
-      if (url.includes("create-and-send")) throw new Error("create-and-send must not be reached");
+      if (url.includes("signing-requests")) throw new Error("Firma must not be reached");
       return new Response("storage down", { status: 500 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -1064,21 +1065,146 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     const err = await adapter.createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
     expect(err.message).toContain("Agreement PDF fetch failed (500)");
     expect(err.status).toBeUndefined();
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("create-and-send"))).toBe(false);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("signing-requests"))).toBe(false);
   });
 
   it("maps a TimeoutError during res.json() body read to a 503 outage, while keeping SyntaxError un-wrapped", async () => {
-    process.env.FIRMA_API_KEY = "test_key";
+    process.env.FIRMA_API_KEY = "firma_test_key";
     const timeoutErr = Object.assign(new Error("body read timed out"), { name: "TimeoutError" });
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(timeoutErr) })));
     const err = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
     expect(err.status).toBe(503);
-    expect(err.message).toContain("Firma create-and-send unreachable");
+    expect(err.message).toContain("Firma create unreachable");
 
     const syntaxErr = new SyntaxError("Unexpected token");
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.reject(syntaxErr) })));
     const rawErr = await adapterWithPdf().createEnvelope(command).catch((e: unknown) => e) as Error & { status?: number };
     expect(rawErr).toBe(syntaxErr);
     expect(rawErr.status).toBeUndefined();
+  });
+});
+
+describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
+  const steps: string[] = [];
+  const recordBeforeSend = vi.fn(async (_draft: DraftEnvelope) => {
+    steps.push("record");
+  });
+  const command = { agreementPath: "agreements/ann.pdf", signers: [{ name: "Ann Lee", email: "ann@example.com" }], title: "Agreement for Ann Lee", redirectUrl: "", recordBeforeSend };
+  const DRAFT = { id: "env_1", recipients: [{ id: "rec_1" }] };
+  type Answer = () => Promise<Response> | Response;
+  const answer = (status: number, body: unknown = {}): Answer => () => jsonResponse(status, body);
+  const lost: Answer = () => Promise.reject(new TypeError("fetch failed"));
+  const unreadable: Answer = () => new Response("<html>", { status: 200 });
+
+  function create(send: Answer, check: Answer = answer(200, { status: { sent: false } }), title = command.title) {
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      const path = String(input).split("/signing-request-api")[1];
+      const step = `${init?.method} ${path}`;
+      steps.push(step);
+      if (step === "POST /signing-requests") return jsonResponse(201, DRAFT);
+      if (step === "POST /signing-requests/env_1/send") return send();
+      if (step === "GET /signing-requests/env_1") return check();
+      throw new Error(`unexpected call ${step}`);
+    }));
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    return adapter.createEnvelope({ ...command, title });
+  }
+
+  const pauses: number[] = [];
+  beforeEach(() => {
+    steps.length = 0;
+    recordBeforeSend.mockClear();
+    vi.stubEnv("FIRMA_API_KEY", "firma_test_key");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    pauses.length = 0;
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+      if (ms !== ESIGN_CONFIG.send_check_pause_ms) return realSetTimeout(run, ms);
+      pauses.push(ms);
+      return realSetTimeout(run, 0);
+    }) as typeof setTimeout);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const CREATED = ["POST /signing-requests", "record", "POST /signing-requests/env_1/send"];
+  const CHECKED = [...CREATED, "GET /signing-requests/env_1"];
+  const CHECKED_TWICE = [...CHECKED, "GET /signing-requests/env_1"];
+
+  it("records the draft before it is sent, and returns the signer's link", async () => {
+    await expect(create(answer(200, { success: true }))).resolves.toEqual({ envelopeId: "env_1", signUrl: "https://app.firma.dev/signing/rec_1" });
+    expect(steps).toEqual(CREATED);
+    expect(recordBeforeSend).toHaveBeenCalledWith({ provider: "firma", envelopeId: "env_1", providerMode: "test" });
+  });
+
+  it("records a live key as live", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "firma_live_key");
+    await create(answer(200));
+    expect(recordBeforeSend).toHaveBeenCalledWith(expect.objectContaining({ providerMode: "live" }));
+  });
+
+  it("sends nothing when the record cannot be stored, and does not call it an outage", async () => {
+    recordBeforeSend.mockRejectedValueOnce(new Error("insert refused"));
+    const err = await create(answer(200)).catch((e: unknown) => e);
+    expect(err).toMatchObject({ message: "insert refused" });
+    expect(err).not.toHaveProperty("status");
+    expect(steps).toEqual(["POST /signing-requests"]);
+  });
+
+  it("refuses a key that names no mode, before any request, without quoting it", async () => {
+    vi.stubEnv("FIRMA_API_KEY", "legacy_key");
+    const err = (await create(answer(200)).catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe("FIRMA_API_KEY starts with neither firma_live_ nor firma_test_ (configuration fault)");
+    expect(steps).toEqual([]);
+  });
+
+  it("counts ALREADY_SENT as sent, without a check", async () => {
+    await expect(create(answer(409, { code: "ALREADY_SENT" }))).resolves.toMatchObject({ envelopeId: "env_1" });
+    expect(steps).toEqual(CREATED);
+  });
+
+  it.each([400, 401, 404, 429])("a refusal with %i sent nothing: it fails with that status and is not checked", async (status) => {
+    await expect(create(answer(status))).rejects.toMatchObject({ status });
+    expect(steps).toEqual(CREATED);
+  });
+
+  // Every send whose outcome is open, with every answer of the check.
+  const open: [string, Answer, number | undefined][] = [
+    ["409 SEND_IN_PROGRESS", answer(409, { code: "SEND_IN_PROGRESS" }), 409],
+    ["408", answer(408), 408],
+    ["500", answer(500), 500],
+    ["a lost answer", lost, 503],
+    ["an unreadable answer", unreadable, undefined],
+  ];
+  it.each(open)("after %s, Firma's own record says it was sent: success", async (_name, send) => {
+    await expect(create(send, answer(200, { status: { sent: true } }))).resolves.toMatchObject({ envelopeId: "env_1" });
+    expect(steps).toEqual(CHECKED);
+  });
+  it.each(open.flatMap(([name, send, status]) => [
+    [name, "not sent", send, answer(200, { status: { sent: false } }), status] as const,
+    [name, "a record without a status", send, answer(200, {}), status] as const,
+    [name, "a refused check", send, answer(500), status] as const,
+    [name, "a lost check", send, lost, status] as const,
+  ]))("after %s and %s, the send error is thrown", async (_send, _check, send, check, status) => {
+    const err = await create(send, check).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as { status?: number }).status).toBe(status);
+    expect(steps).toEqual(CHECKED_TWICE);
+    expect(pauses).toEqual([ESIGN_CONFIG.send_check_pause_ms]);
+  });
+  it.each([["not sent yet", answer(200, { status: { sent: false } })], ["a lost check", lost]])("after %s, the second check still finds it sent: success", async (_name, first) => {
+    const checks = [first, answer(200, { status: { sent: true } })];
+    await expect(create(lost, () => checks.shift()!())).resolves.toMatchObject({ envelopeId: "env_1" });
+    expect(steps).toEqual(CHECKED_TWICE);
+  });
+  it.each([[255, "x".repeat(255)], [256, `${"x".repeat(252)}...`]])("a title of %i characters reaches Firma within its limit", async (length, sent) => {
+    await create(answer(200), undefined, "x".repeat(length));
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)) as { name: string };
+    expect(body.name).toBe(sent);
   });
 });
