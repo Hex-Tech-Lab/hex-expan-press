@@ -59,6 +59,37 @@ describe("review page: a failed read is reported, not only shown", () => {
     expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: `${query} down` }), { tags: { surface: "review", query } });
   });
 
+  it.each([
+    ["review_items", "We couldn't load your review items."],
+    ["review_answers", "We couldn't load your saved answers."],
+  ])("an empty %s reply without an error is a fault, never 'nothing there'", async (query, title) => {
+    const page = await open({ [query]: { data: null, error: null } });
+    expect(page.props.title).toBe(title);
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "the database returned neither rows nor an error" }),
+      { tags: { surface: "review", query } },
+    );
+  });
+
+  it("a review without questions yet is not a fault", async () => {
+    const page = await open({ review_items: { data: [], error: null } });
+    expect(page.props.title).toBe("No review items yet.");
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  const question = (code: string, anchor: unknown) => ({ id: code, code, kind: "choice", question: "?", options: [], anchor, product_id: "p1" });
+  it.each([
+    ["some", [question("Q1", { page: 3 }), question("Q2", null)], "1 of 2 questions withheld, no page in the book: Q2"],
+    ["all", [question("Q2", {}), question("Q1", { page: 0 })], "2 of 2 questions withheld, no page in the book: Q1, Q2"],
+  ])("when %s questions have no page, the withheld ones are named in one report", async (which, data, message) => {
+    const page = await open({ review_items: { data, error: null } });
+    if (which === "all") expect(page.props.title).toBe("Your review questions are being checked.");
+    else expect(page.props.items).toEqual([expect.objectContaining({ code: "Q1", anchorPage: 3 })]);
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message }), { tags: { surface: "review", query: "review_items_page" } });
+  });
+
   it("a product without a PDF is not a fault", async () => {
     const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null }], error: null }, review_pdf_link: down("review_pdf_link") });
     expect(page.props).toMatchObject({ pdfUrl: null, pdfFailed: false });
