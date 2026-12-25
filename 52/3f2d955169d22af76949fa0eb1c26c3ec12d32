@@ -1,0 +1,23 @@
+web/src/lib/__tests__/creator-product.test.ts
+  s_39358bebae2990::t_52239341d83467 148-157
+web/src/lib/__tests__/supabase-server.test.ts
+  s_39358bebae2990::t_cc6030ada081e3 509-519
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_78ca92a614bcdf 1214-1215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "523f2d955169d22af76949fa0eb1c26c3ec12d32",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
