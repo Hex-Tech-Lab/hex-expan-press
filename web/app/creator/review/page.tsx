@@ -29,10 +29,10 @@ export interface ReviewItemView {
 /**
  * Manuscript review (Wave 6.1, RSC — replaces the orphaned legacy static
  * page whose localStorage-token auth broke in Wave 5). The session is the
- * ssr HttpOnly cookie (fail-closed server redirect); every read runs under
- * the caller's RLS identity: their product, its review items, their own
- * saved answers. The private review PDF is exposed only as a short-lived
- * signed URL created server-side from product.release_path.
+ * ssr HttpOnly cookie (fail-closed server redirect); every table read runs
+ * under the caller's RLS identity: their product, its review items, their own
+ * saved answers. The release file is exposed only as a short-lived link that
+ * the server role makes from the release_path of that product.
  */
 export default async function ReviewPage() {
   const session = await getPortalSession();
@@ -106,11 +106,11 @@ export default async function ReviewPage() {
       .in("item_id", itemIds)
       .order("answered_at", { ascending: false })
       .limit(500),
-    // Short-lived signed URL for the private review PDF (server-side, RLS).
+    // Short-lived link to the release file. Row level security decided the product read above; the server role makes the link.
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
       const { url, error } = await releaseFileLink(product.release_path);
-      if (error) reportReadFault("review_pdf_link", error);
+      if (error) reportReadFault("release_file_link", error);
       return url;
     })(),
   ]);

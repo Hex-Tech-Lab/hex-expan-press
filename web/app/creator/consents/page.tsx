@@ -93,7 +93,7 @@ export default async function ConsentsPage() {
     const { url, error } = await releaseFileLink(product.release_path);
     if (error) {
       console.error("[consents] release file link failed:", error.message);
-      Sentry.captureException(error, { tags: { surface: "consents", query: "review_pdf_link" } });
+      Sentry.captureException(error, { tags: { surface: "consents", query: "release_file_link" } });
     }
     release = { sha256: releaseSha256, fileName: product.release_path.split("/").pop() ?? "", url };
   }

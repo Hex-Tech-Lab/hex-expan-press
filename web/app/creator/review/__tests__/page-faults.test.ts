@@ -19,7 +19,7 @@ const good: Record<string, Answer> = {
   products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: "p1/book.pdf" }], error: null },
   review_items: { data: [{ id: "i1", code: "Q1", kind: "choice", question: "?", options: [], anchor: { page: 3 }, product_id: "p1" }], error: null },
   review_answers: { data: [], error: null },
-  review_pdf_link: { data: { signedUrl: "https://files.example/book.pdf" }, error: null },
+  release_file_link: { data: { signedUrl: "https://files.example/book.pdf" }, error: null },
 };
 
 /** Opens the page with one answer changed. Every query step returns the same chain, which resolves to the table's answer. */
@@ -33,7 +33,7 @@ async function open(changed: Record<string, Answer | Error> = {}): Promise<React
     return chain;
   };
   getPortalSession.mockResolvedValue({ supabase: { from } });
-  createSignedUrl.mockImplementation(() => settle("review_pdf_link"));
+  createSignedUrl.mockImplementation(() => settle("release_file_link"));
   return (await ReviewPage()) as ReactElement<Record<string, unknown>>;
 }
 
@@ -95,21 +95,21 @@ describe("review page: a failed read is reported, not only shown", () => {
   });
 
   it("a product without a PDF is not a fault", async () => {
-    const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null }], error: null }, review_pdf_link: down("review_pdf_link") });
+    const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null }], error: null }, release_file_link: down("release_file_link") });
     expect(page.props).toMatchObject({ pdfUrl: null, pdfFailed: false });
     expect(captureException).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["refused", down("review_pdf_link"), "review_pdf_link down"],
-    ["broken", new Error("review_pdf_link down"), "review_pdf_link down"],
+    ["refused", down("release_file_link"), "release_file_link down"],
+    ["broken", new Error("release_file_link down"), "release_file_link down"],
     ["missing", { data: null, error: null }, "storage returned neither a link nor an error"],
   ])("a %s PDF link is reported once, and the questions still open", async (_case, answer, message) => {
-    const page = await open({ review_pdf_link: answer });
+    const page = await open({ release_file_link: answer });
     expect(page.props.pdfUrl).toBeNull();
     expect(page.props.pdfFailed).toBe(true);
     expect(page.props.items).toHaveLength(1);
     expect(captureException).toHaveBeenCalledTimes(1);
-    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message }), { tags: { surface: "review", query: "review_pdf_link" } });
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message }), { tags: { surface: "review", query: "release_file_link" } });
   });
 });

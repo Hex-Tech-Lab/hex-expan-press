@@ -113,7 +113,7 @@ describe("ConsentsPage query failures", () => {
     releaseFileLinkMock.mockResolvedValueOnce({ url: null, error });
     renderToStaticMarkup(await ConsentsPage());
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release: { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: null } }));
-    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "review_pdf_link" } });
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "release_file_link" } });
   });
 
   it("shows a notice and reports it when the agreement check fails", async () => {

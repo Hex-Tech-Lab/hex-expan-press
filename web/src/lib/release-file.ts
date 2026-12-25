@@ -27,12 +27,14 @@ export async function releaseFileLink(releasePath: string): Promise<{ url: strin
   }
 }
 
-/** The SHA-256 of the stored bytes. Never throws. */
+/** The SHA-256 of the stored bytes, read as a stream so that a large file does not fill the memory. Never throws. */
 export async function releaseFileSha256(releasePath: string): Promise<{ sha256: string; error: null } | { sha256: null; error: Error }> {
   try {
-    const { data, error } = await (await releaseBucket()).download(releasePath);
+    const { data, error } = await (await releaseBucket()).download(releasePath).asStream();
     if (!data) return { sha256: null, error: error ? toError(error) : new Error("storage returned neither a file nor an error") };
-    return { sha256: createHash("sha256").update(new Uint8Array(await data.arrayBuffer())).digest("hex"), error: null };
+    const hash = createHash("sha256");
+    for await (const chunk of data as AsyncIterable<Uint8Array>) hash.update(chunk);
+    return { sha256: hash.digest("hex"), error: null };
   } catch (thrown) {
     return { sha256: null, error: toError(thrown) };
   }

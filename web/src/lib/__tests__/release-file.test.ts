@@ -13,10 +13,10 @@ const BYTES = "%PDF-1.7 book";
 
 beforeEach(() => {
   vi.resetAllMocks();
-  m.from.mockReturnValue({ createSignedUrl: m.sign, download: m.download });
+  m.from.mockReturnValue({ createSignedUrl: m.sign, download: (path: string) => ({ asStream: () => m.download(path) }) });
   m.admin.mockResolvedValue({ storage: { from: m.from } });
   m.sign.mockResolvedValue({ data: { signedUrl: "https://files.example.test/x" }, error: null });
-  m.download.mockResolvedValue({ data: new Blob([BYTES]), error: null });
+  m.download.mockResolvedValue({ data: new Blob([BYTES]).stream(), error: null });
 });
 
 describe("release file", () => {
@@ -30,6 +30,12 @@ describe("release file", () => {
     expect(await releaseFileSha256(PATH)).toEqual({ sha256: createHash("sha256").update(BYTES).digest("hex"), error: null });
     expect(m.from).toHaveBeenCalledExactlyOnceWith(GLOBAL.delivery.bucket);
     expect(m.download).toHaveBeenCalledExactlyOnceWith(PATH);
+  });
+
+  it("a file that breaks off halfway has no hash", async () => {
+    const broken = new ReadableStream({ start: (c) => c.enqueue(new Uint8Array([1])), pull: (c) => c.error(new Error("connection reset")) });
+    m.download.mockResolvedValue({ data: broken, error: null });
+    expect(await releaseFileSha256(PATH)).toEqual({ sha256: null, error: expect.objectContaining({ message: "connection reset" }) });
   });
 
   it.each([
