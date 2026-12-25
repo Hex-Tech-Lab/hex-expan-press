@@ -198,7 +198,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
 }
 
 /** Remove SQL line comments and block comments while preserving string literals. */
-function stripSqlComments(sql: string): string {
+export function stripSqlComments(sql: string): string {
   return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
 }
 

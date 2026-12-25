@@ -64,3 +64,4 @@ export { UnguardedInOperatorRule, SqlSecurityDefinerCurrentUserRule, DotenvWitho
 export { RegExpCtorUnguardedRule, HttpSchemeAcceptRule, CatchReturnsEmptyRule } from "./lessons-20261130";
 export { ShellSubstitutionFailOpenRule, GeneratedShellSingleQuotedInterpolationRule, CommonDirParentAsCheckoutRule, PiiColumnWithoutRetentionRule } from "./lessons-20261201";
 export { AmountOrderedWithoutCurrencyRule, WriteFailureHiddenBeforeRethrowRule, WallClockCacheAgeRule, UnreadablePrivacySwitchStaysOnRule } from "./lessons-20261224";
+export { ErrorTextDecidesStatusRule, StoredFileOverwriteRule, LatestRowWithoutActorRule, ApiTableNotReadyRule } from "./lessons-20261225";

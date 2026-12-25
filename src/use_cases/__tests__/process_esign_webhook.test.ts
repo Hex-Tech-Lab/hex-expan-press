@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
 import type { EsignEnvelopeRecord } from "../../domain/esign/envelope_store.ts";
 import type { WebhookEvent, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 
 // A lowercase UUID: the Storage path rule (consent evidence) requires one as the first segment.
 const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
@@ -26,6 +27,7 @@ const firmaMock = vi.hoisted(() => ({
 
 vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
+    forProvider() { return this; },
     parseAndValidateWebhook: () => firmaMock.parseResult,
     fetchCompletedDocument: (envelopeId: string) => firmaMock.fetchCompletedDocument(envelopeId),
     uploadConsentEvidence: (objectPath: string, bytes: Uint8Array) => firmaMock.uploadConsentEvidence(objectPath, bytes),
@@ -71,8 +73,8 @@ describe("processEsignWebhookUseCase — path gate (F-07): refused before any pa
   async function expectRefusedBeforeAnySideEffect(event: WebhookEvent, signerId?: string): Promise<void> {
     firmaMock.parseResult = validParseResult(event);
     const database = makeDatabase(signerId);
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    const err = await processEsignWebhookUseCase(request, settings as never, database as never).catch((e: unknown) => e);
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    const err = await webhookThenJob(request, settings as never, database as never).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WebhookValidationError);
     expect((err as WebhookValidationError).httpStatus).toBe(400);
     expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
@@ -118,7 +120,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     firmaMock.uploadConsentEvidence.mockImplementation((objectPath: string, bytes: Uint8Array) => {
       callOrder.push(`upload:${objectPath}`);
       uploadedBytes = bytes;
-      return Promise.resolve();
+      return Promise.resolve(bytes);
     });
     const database = {
       findEnvelope: recordFor(),
@@ -129,8 +131,8 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
       }),
     };
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await processEsignWebhookUseCase(request, settings as never, database as never);
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await webhookThenJob(request, settings as never, database as never);
 
     expect(callOrder).toEqual([
       "fetch:env_f125",
@@ -152,8 +154,8 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     firmaMock.uploadConsentEvidence.mockReturnValue(Promise.reject(new Error("Consent evidence upload failed (502)")));
     const database = makeDatabase();
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).rejects.toThrow(
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).rejects.toThrow(
       /Consent evidence upload failed/,
     );
 
@@ -169,8 +171,8 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
     );
     const database = makeDatabase();
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).rejects.toThrow(
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).rejects.toThrow(
       /completed-document fetch failed/,
     );
 
@@ -181,7 +183,7 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
   it("keeps the replay path acknowledged-200 with an idempotent re-upload before the insert", async () => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
+    firmaMock.uploadConsentEvidence.mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
     const replayError = Object.assign(new Error("duplicate key value violates unique constraint"), {
       code: "23505",
       constraint: "consents_kind_external_ref_uidx",
@@ -192,8 +194,8 @@ describe("processEsignWebhookUseCase — evidence-before-insert (F1)", () => {
       hasConsentFor: vi.fn(() => Promise.resolve(false)),
     };
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).resolves.toBeUndefined();
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).resolves.toBeUndefined();
   });
 });
 
@@ -216,8 +218,8 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
       findEnvelope: recordFor(),
     };
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).resolves.toBeUndefined();
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).resolves.toBeUndefined();
 
     expect(database.hasConsentFor).toHaveBeenCalledWith("C3_revenue_split", "env_f125");
     expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
@@ -236,8 +238,8 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
     };
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).resolves.toBeUndefined();
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).resolves.toBeUndefined();
 
     expect(firmaMock.fetchCompletedDocument).not.toHaveBeenCalled();
     expect(firmaMock.uploadConsentEvidence).not.toHaveBeenCalled();
@@ -249,15 +251,15 @@ describe("processEsignWebhookUseCase — replay pre-check (P2, PR #78)", () => {
   it("on hasConsentFor lookup failure: falls through to the evidence+insert flow", async () => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReturnValue(Promise.resolve(AGREEMENT_PDF_BYTES));
-    firmaMock.uploadConsentEvidence.mockReturnValue(Promise.resolve());
+    firmaMock.uploadConsentEvidence.mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
     const database = {
       hasConsentFor: vi.fn(() => Promise.reject(new Error("consents lookup failed (503)"))),
       submitConsent: vi.fn(() => Promise.resolve()),
       findEnvelope: recordFor(),
     };
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).resolves.toBeUndefined();
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).resolves.toBeUndefined();
 
     expect(firmaMock.fetchCompletedDocument).toHaveBeenCalledTimes(1);
     expect(firmaMock.uploadConsentEvidence).toHaveBeenCalledTimes(1);
@@ -269,12 +271,12 @@ describe("processEsignWebhookUseCase — facts come from my own record (ADR 0115
   beforeEach(() => {
     firmaMock.parseResult = validParseResult(completedEvent());
     firmaMock.fetchCompletedDocument.mockReset().mockResolvedValue(AGREEMENT_PDF_BYTES);
-    firmaMock.uploadConsentEvidence.mockReset().mockResolvedValue(undefined);
+    firmaMock.uploadConsentEvidence.mockReset().mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
   });
 
   const run = async (database: object) => {
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    return processEsignWebhookUseCase(request, settings as never, database as never);
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    return webhookThenJob(request, settings as never, database as never);
   };
 
   it("records the stored book, person and wording, and the fingerprint of the signed PDF", async () => {
@@ -305,7 +307,7 @@ describe("processEsignWebhookUseCase — facts come from my own record (ADR 0115
   });
 
   it("does not look up the placeholder of a message without an envelope id", async () => {
-    firmaMock.parseResult = validParseResult(completedEvent({ envelopeId: "unknown" }));
+    firmaMock.parseResult = validParseResult(completedEvent({ envelopeId: ADAPTER_MISSING_ENVELOPE_ID }));
     const database = makeDatabase();
     await expect(run(database)).rejects.toBeInstanceOf(WebhookValidationError);
     expect(database.findEnvelope).not.toHaveBeenCalled();
@@ -331,8 +333,8 @@ describe("processEsignWebhookUseCase — typed validation errors (F5)", () => {
     firmaMock.parseResult = { isValid: false, error: "Invalid signature" } as WebhookValidationResult;
     const database = makeDatabase();
 
-    const { processEsignWebhookUseCase } = await import("../process_esign_webhook.ts");
-    await expect(processEsignWebhookUseCase(request, settings as never, database as never)).rejects.toMatchObject({
+    const { webhookThenJob } = await import("../../../tests/helpers/esign-direct-queue.ts");
+    await expect(webhookThenJob(request, settings as never, database as never)).rejects.toMatchObject({
       name: "WebhookValidationError",
       httpStatus: 400,
     });

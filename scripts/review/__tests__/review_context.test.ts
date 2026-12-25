@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { bundle, conflictTargets, importsOf, ledgerProblems, parseArgs, readMigrations, resolveImport, reviewContext, type Repo } from "../review_context";
+
+const SQL = `create table if not exists public.orders (
+  id uuid primary key,
+  provider text not null,
+  sale_id text not null, -- unique (nothing)
+  unique (provider, sale_id)
+);
+create unique index orders_mail on public.orders (email_hash) where email_hash is not null;
+create or replace function public.book_sale(p uuid) returns void language sql as $$ select 1 $$;`;
+const entry = (...files: string[]) => JSON.stringify({ files });
+
+function repo(over: Partial<Repo> & { texts?: Record<string, string> } = {}): Repo {
+  const texts: Record<string, string> = {
+    "supabase/migrations/20260101000000_a.sql": SQL,
+    "src/ledger.ts": `import { x } from "./money.ts"; import z from "zod"; sb.from("orders").upsert(r, { onConflict: "provider,sale_id" }); sb.rpc("book_sale"); process.env.SUPABASE_URL;`,
+    "src/money.ts": "export const x = 1;",
+    "web/app/page.tsx": `import { l } from "../../src/ledger";`,
+    ...over.texts,
+  };
+  return { changed: ["src/ledger.ts"], files: Object.keys(texts), read: (f) => texts[f] ?? "", ledger: { base: ["{}"], head: ["{}", entry("src/ledger.ts")] }, ...over };
+}
+const about = { base: "b", head: "h", after: ["234"] };
+
+describe("reviewContext", () => {
+  it("names what the diff does not show", () => {
+    const { lines, problems } = reviewContext(repo(), about);
+    const text = lines.join("\n");
+    expect(problems).toBe(0);
+    expect(text).toContain("Merge order: after #234");
+    expect(text).toMatch(/Unchanged callers.*web\/app\/page\.tsx/);
+    expect(text).toMatch(/Unchanged files the changed code uses.*src\/money\.ts/);
+    expect(text).toContain("orders (20260101000000_a.sql; unique: id | provider,sale_id | email_hash (only some rows))");
+    expect(text).toContain("book_sale (20260101000000_a.sql)");
+    expect(text).toContain("SUPABASE_URL");
+    expect(text).toContain("No test file changed");
+  });
+  it.each([
+    ["a conflict target without a key", `sb.from("orders").upsert(r, { onConflict: "sale_id" })`, /onConflict "sale_id" on orders has no matching/],
+    ["a key that covers only some rows", `sb.from("orders").upsert(r, { onConflict: "email_hash" })`, /onConflict "email_hash" on orders has no matching/],
+    ["a function that no migration defines", `sb.rpc("gone")`, /calls gone\(\)/],
+  ])("warns about %s", (_name, code, message) => {
+    const { lines, problems } = reviewContext(repo({ texts: { "src/ledger.ts": code } }), about);
+    expect(problems).toBe(1);
+    expect(lines.join("\n")).toMatch(message);
+  });
+  it("says how many items it left out", () => {
+    const callers = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`src/c${i}.ts`, `import "./ledger";`]));
+    expect(reviewContext(repo({ texts: callers }), about).lines.join("\n")).toContain("… and 4 more");
+  });
+});
+
+describe("bundle", () => {
+  it("holds the text of the unchanged files, the migration and the path of a report included", () => {
+    const made = repo({ texts: {
+      "src/ledger.ts": `import { x } from "./money.ts"; sb.from("orders"); reportPaymentFault(e);`,
+      "web/sentry.server.config.ts": `import { scrub } from "./src/lib/scrub";`,
+      "web/src/lib/scrub.ts": "export const scrub = 1;",
+    } });
+    const block = reviewContext(made, about);
+    expect(block.anchors).toEqual(["web/app/page.tsx", "src/money.ts", "supabase/migrations/20260101000000_a.sql", "web/sentry.server.config.ts", "web/src/lib/scrub.ts"]);
+    expect(block.lines.join("\n")).toMatch(/Reports go out through: web\/sentry\.server\.config\.ts, web\/src\/lib\/scrub\.ts/);
+    expect(bundle(block, made.read)).toContain("===== FILE src/money.ts (unchanged in this pull request) =====\nexport const x = 1;");
+  });
+  it("names what it had to leave out", () => {
+    const big = bundle({ lines: ["top"], anchors: ["a.ts", "b.ts", "c.ts"] }, () => "x".repeat(300), 900);
+    expect(big.length).toBeLessThanOrEqual(900);
+    expect(big).toContain("for its size: c.ts");
+    expect(bundle({ lines: ["top"], anchors: ["big.ts"] }, () => "x".repeat(500), 100)).toBe("top\n- Left out of this file for its size: big.ts");
+  });
+});
+
+describe("ledgerProblems", () => {
+  const changed = ["a.ts", "docs/agent_ledger.jsonl"];
+  it.each([
+    ["nothing", { base: ["1"], head: ["1", entry("a.ts"), entry("docs/agent_ledger.jsonl")] }, 0],
+    ["a file no entry names (PRs #209, #219, #220, #225, #226)", { base: ["1"], head: ["1", entry("a.ts")] }, 1],
+    ["an entry between old lines (PR #225)", { base: ["1", "2"], head: ["1", entry(...changed), "2"] }, 1],
+    ["no entry", { base: ["1"], head: ["1"] }, 1],
+    ["a broken line", { base: ["1"], head: ["1", "{"] }, 1],
+    ["an entry without a list", { base: ["1"], head: ["1", "{}"] }, 1],
+  ])("reports %s", (_name, ledger, count) => expect(ledgerProblems({ changed, ledger })).toHaveLength(count));
+});
+
+describe("the readers", () => {
+  it("resolve imports of this repo only", () => {
+    const files = new Set(["src/a.ts", "web/src/lib/b.tsx", "src/dir/index.ts"]);
+    expect(resolveImport("src/x.ts", "./a.js", files)).toBe("src/a.ts");
+    expect(resolveImport("web/app/x.ts", "@/src/lib/b", files)).toBe("web/src/lib/b.tsx");
+    expect(resolveImport("src/x.ts", "./dir", files)).toBe("src/dir/index.ts");
+    expect(resolveImport("src/x.ts", "zod", files)).toBeUndefined();
+    expect(importsOf(`import a from "x"; import "y"; const z = await import("z");`)).toEqual(["x", "y", "z"]);
+  });
+  it("find keys added by a later migration, and the last definition of a function", () => {
+    const { tables, functions } = readMigrations([
+      { file: "1.sql", sql: SQL },
+      { file: "2.sql", sql: "alter table public.orders add constraint k unique (sale_id);\ncreate function public.book_sale(q int) returns void language sql as $$ $$;" },
+    ]);
+    expect(tables.get("orders")?.uniques).toContain("sale_id");
+    expect(functions.get("book_sale")).toBe("2.sql");
+  });
+  it("read keys however the statement is laid out, and skip function bodies", () => {
+    const { tables } = readMigrations([
+      { file: "1.sql", sql: `create table "public"."a" (id uuid primary key, n numeric(5,2) not null, k text unique, constraint u unique nulls not distinct (n, k));` },
+      { file: "2.sql", sql: "/* create table public.no (id int primary key); */ create table b (\n x int,\n y int, primary\n key (x,\n y) ) ;" },
+      { file: "3.sql", sql: "create function public.f() returns void language plpgsql as $x$ begin create table public.inner_one (id int primary key); end $x$;" },
+      { file: "4.sql", sql: "create unique index concurrently if not exists i on only public.b using btree (lower(x), y) where y > 0;" },
+    ]);
+    expect([...tables.keys()]).toEqual(["a", "b"]);
+    expect(tables.get("a")?.uniques).toEqual(["id", "k", "n,k"]);
+    expect(tables.get("b")?.uniques).toEqual(["x,y", "lower(x),y (only some rows)"]);
+  });
+  it("tie a conflict target to its own query", () => {
+    expect(conflictTargets(`const q = a.from("x"); const o = b.from("z").select(); q.upsert(r, { onConflict: "p" });`)).toEqual([{ table: "?", target: "p" }]);
+    expect(conflictTargets(`a.from("x").select(); a.from("y").upsert(r, { onConflict: "p, q" })`)).toEqual([{ table: "y", target: "p,q" }]);
+  });
+  it("refuse a flag without its value", () => {
+    expect(parseArgs(["--after", "1,2"])).toEqual({ base: "origin/main", head: "HEAD", after: ["1", "2"], bundle: undefined });
+    expect(() => parseArgs(["--base", "--head", "x"])).toThrow("--base needs a value");
+  });
+});
