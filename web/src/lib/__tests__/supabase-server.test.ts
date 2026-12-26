@@ -506,6 +506,17 @@ describe("getVerifiedPortalSession (Argon F-08 revocation-safe)", () => {
     expect(getUserMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a locally valid session while the auth service is down, and reports the outage once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    captureException.mockReset();
+    resetDownloadReportThrottle();
+    locallyValidSession();
+    getUserMock.mockResolvedValue({ data: { user: null }, error: { name: "AuthRetryableFetchError", status: 503, message: "down" } });
+    const { getVerifiedPortalSession } = await import("../supabase-server");
+    expect(await getVerifiedPortalSession()).toBeNull();
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
   it("returns the server-confirmed user when the auth server accepts the session", async () => {
     const accessToken = locallyValidSession();
     getUserMock.mockResolvedValue({ data: { user: { id: "server-user", email: "ok@expanpress.com" } }, error: null });

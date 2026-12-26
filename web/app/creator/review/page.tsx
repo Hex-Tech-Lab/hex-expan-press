@@ -5,8 +5,9 @@ import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
-import { getPortalSession } from "../../../src/lib/supabase-server";
+import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { releaseFileLink } from "../../../src/lib/release-file";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import ReviewClient from "./review-client";
 
@@ -28,13 +29,14 @@ export interface ReviewItemView {
 /**
  * Manuscript review (Wave 6.1, RSC — replaces the orphaned legacy static
  * page whose localStorage-token auth broke in Wave 5). The session is the
- * ssr HttpOnly cookie (fail-closed server redirect); every read runs under
- * the caller's RLS identity: their product, its review items, their own
- * saved answers. The private review PDF is exposed only as a short-lived
- * signed URL created server-side from product.release_path.
+ * ssr HttpOnly cookie (fail-closed server redirect); every table read runs
+ * under the caller's RLS identity: their product, its review items, their own
+ * saved answers. The release file is exposed only as a short-lived link that
+ * the server role makes from the release_path of that product.
  */
 export default async function ReviewPage() {
-  const session = await getPortalSession();
+  // This page hands out a link to an unpublished book, so a revoked session is refused at once.
+  const session = await getVerifiedPortalSession();
   if (!session) {
     redirect("/creator/signin");
   }
@@ -105,16 +107,12 @@ export default async function ReviewPage() {
       .in("item_id", itemIds)
       .order("answered_at", { ascending: false })
       .limit(500),
-    // Short-lived signed URL for the private review PDF (server-side, RLS).
+    // Short-lived link to the release file. Row level security decided the product read above; the server role makes the link.
     (async (): Promise<string | null> => {
       if (!product.release_path) return null;
-      const { data, error } = await supabase.storage
-        .from("review-pdfs")
-        .createSignedUrl(product.release_path, 3600)
-        .catch((thrown: unknown) => ({ data: null, error: toError(thrown) }));
-      if (data?.signedUrl) return data.signedUrl;
-      reportReadFault("review_pdf_link", error ?? new Error("storage returned neither a link nor an error"));
-      return null;
+      const { url, error } = await releaseFileLink(product.release_path);
+      if (error) reportReadFault("release_file_link", error);
+      return url;
     })(),
   ]);
 

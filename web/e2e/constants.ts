@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,6 +32,10 @@ export const E2E = {
   testTimeoutMs: 180_000,
   expectTimeoutMs: 30_000,
 } as const;
+
+/** The bytes of every stored file, and the fingerprint the release records, so that the approval finds the file it names. */
+export const FILE_BYTES = "%PDF-1.4\n%e2e\n";
+export const RELEASE_SHA = createHash("sha256").update(FILE_BYTES).digest("hex");
 
 /** The mock as the app sees it: HTTPS, because the app's fetchWithRelease refuses http (sealed contract). */
 export const MOCK_URL = `https://127.0.0.1:${E2E.firmaTlsPort}`;
