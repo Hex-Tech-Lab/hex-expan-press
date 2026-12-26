@@ -13,10 +13,12 @@ export function pageAddress(path: string): string | undefined {
   } catch (caught) {
     const err = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
     if (process.env.VERCEL_ENV === "production") {
-      console.error("[page-address] this site does not know its own address:", err);
       if (process.env.NEXT_PHASE === "phase-production-build") throw err;
       const slot = takeReportSlot("page_address");
-      if (slot.report) Sentry.captureException(err, { tags: { surface: "page_address" }, extra: { held_back_since_last_report: slot.suppressed } });
+      if (slot.report) {
+        console.error("[page-address] this site does not know its own address:", err);
+        Sentry.captureException(err, { tags: { surface: "page_address" }, extra: { held_back_since_last_report: slot.suppressed } });
+      }
     }
     return undefined;
   }

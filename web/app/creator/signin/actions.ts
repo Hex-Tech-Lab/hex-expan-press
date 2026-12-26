@@ -15,21 +15,26 @@ import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry"
  * /auth/callback code exchange.
  */
 
+/** A host as it is compared: trimmed, lowercased and without the final dot it may have. */
+const hostName = (raw: string): string => raw.trim().toLowerCase().replace(/\.$/, "");
+
 /**
  * In production the request host is trusted only when it is this site's own host, with or without www, or named in ALLOWED_AUTH_HOSTS
  * (comma-separated). Any other host, for example a spoofed Host header, gives the site's own address, so the sign-in round trip can never
- * be steered to another domain. Both forms are needed: the verifier cookie belongs to the host the creator is on.
+ * be steered to another domain. Both forms are needed: the verifier cookie belongs to the host the creator is on. A listed host signs in
+ * also when the setting is missing.
  */
 function productionOrigin(host: string): string {
+  const listed = String(process.env.ALLOWED_AUTH_HOSTS ?? "").split(",").map(hostName);
+  if (host && listed.includes(host)) return `https://${host}`;
   const own = siteOrigin();
   const bare = new URL(own).host.replace(/^www\./, "");
-  const extra = String(process.env.ALLOWED_AUTH_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  return host && [bare, `www.${bare}`, ...extra].includes(host) ? `https://${host}` : own;
+  return [bare, `www.${bare}`].includes(host) ? `https://${host}` : own;
 }
 
-/** First value of a comma-separated proxy header, trimmed, lowercased and without the final dot a host may have ("" when absent). */
+/** The host in the first value of a comma-separated proxy header ("" when absent). */
 function firstHeaderValue(raw: string | null): string {
-  return (raw ?? "").split(",")[0].trim().toLowerCase().replace(/\.$/, "");
+  return hostName((raw ?? "").split(",")[0]);
 }
 
 async function resolveOrigin(): Promise<string> {

@@ -43,6 +43,6 @@ Payment providers retry aggressively and serverless invocations run concurrently
 
 Decision 5 named `expanpress.com` and `www.expanpress.com` in the code, and fell back to the live address. Both are gone. In production the
 request host is trusted only when it is the host of `NEXT_PUBLIC_SITE_ORIGIN`, with or without `www`, or listed in `ALLOWED_AUTH_HOSTS`. Any other
-host gives the address in the setting, and without a valid https setting sign-in stops with a reported fault. A sandbox site therefore no
+host gives the address in the setting, and without a valid https setting sign-in stops with a reported fault, except on a listed host. A sandbox site therefore no
 longer trusts, or sends anyone to, the live site. The same setting now gives the canonical address of the shop pages
 (`web/src/lib/page-address.ts`); a production build without it fails. Cases: `docs/testing/pairwise/site_address.model.txt`.

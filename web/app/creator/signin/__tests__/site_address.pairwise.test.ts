@@ -31,6 +31,7 @@ const HOST: Record<string, string | undefined> = {
   www: "www.shop.example.test",
   listed: "inside.example.test",
   live: "expanpress.com",
+  live_www: "www.expanpress.com",
   spoofed: "evil.example.test",
   absent: undefined,
 };
@@ -51,7 +52,7 @@ describe("a site's own address (pairwise, docs/testing/pairwise/site_address.mod
   const stub = (r: Row) => {
     vi.stubEnv("VERCEL_ENV", r.Place);
     vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", SETTING[r.Setting]);
-    vi.stubEnv("ALLOWED_AUTH_HOSTS", "inside.example.test");
+    vi.stubEnv("ALLOWED_AUTH_HOSTS", "other.example.test, Inside.example.test.");
     const host = HOST[r.Host];
     if (host) h.headers.set("x-forwarded-host", host);
   };
@@ -67,23 +68,29 @@ describe("a site's own address (pairwise, docs/testing/pairwise/site_address.mod
     expect(h.capture).toHaveBeenCalledTimes(!knowsItself(r) && r.Place === "production" ? 1 : 0);
   });
 
-  it.each(rows.filter((r) => r.Place === "production"))("sign-in return address: setting $Setting, host $Host", async (r) => {
+  const signsIn = async (r: Row) => {
     stub(r);
     const form = new FormData();
     form.set("email", "ada@example.test");
     await signInWithOtpAction(form).catch(() => undefined);
-    expect(h.capture.mock.calls.map(([error]) => (error as Error).message)).toEqual(knowsItself(r) ? [] : ["auth email_send failed: SiteOriginMissing"]);
-    if (!knowsItself(r)) return expect(h.otp).not.toHaveBeenCalled();
+    const works = knowsItself(r) || r.Host === "listed";
+    expect(h.capture.mock.calls.map(([error]) => (error as Error).message)).toEqual(works ? [] : ["auth email_send failed: SiteOriginMissing"]);
+    if (!works) return expect(h.otp).not.toHaveBeenCalled();
     const trusted = ["own", "own_dot", "www", "listed"].includes(r.Host);
     const site = trusted ? `https://${HOST[r.Host]?.replace(/\.$/, "")}` : SETTING[r.Setting];
     expect(h.otp.mock.calls[0][0].options.emailRedirectTo).toBe(`${site}/auth/callback`);
-  });
+  };
+  it.each(rows.filter((r) => r.Place === "production"))("sign-in return address: setting $Setting, host $Host", signsIn);
+  // Pairs do not hold every setting with every host, and a listed host is the one that signs in without a setting.
+  it.each(Object.keys(SETTING).flatMap((Setting) => ["listed", "live_www"].map((Host) => ({ Place: "production", Setting, Host }))))(
+    "sign-in return address, all settings: $Setting, host $Host", signsIn);
 
   it("a production build without the address fails, and a running site reports it once a minute", () => {
     stub({ Place: "production", Setting: "missing", Host: "own" });
     pageAddress("/books/ada");
     pageAddress("/books/eve");
     expect(h.capture).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
     vi.stubEnv("NEXT_PHASE", "phase-production-build");
     expect(() => pageAddress("/")).toThrow("does not know its own address");
   });

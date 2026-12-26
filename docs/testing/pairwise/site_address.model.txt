@@ -3,10 +3,10 @@
 #   Place   : VERCEL_ENV of the deployment
 #   Setting : NEXT_PUBLIC_SITE_ORIGIN. http counts as an address only outside production.
 #             www_https is an https address that starts with www.
-#   Host    : host the creator is on. own and www belong to the setting, own_dot is own with a final dot; listed is in ALLOWED_AUTH_HOSTS; live is expanpress.com seen by a
-#             site with another address; spoofed is any other.
+#   Host    : host the creator is on. own and www belong to the setting, own_dot is own with a final dot; listed is in ALLOWED_AUTH_HOSTS (written there with a
+#             final dot); live and live_www are expanpress.com and www.expanpress.com seen by a site with another address; spoofed is any other.
 # Run: /usr/local/bin/pict docs/testing/pairwise/site_address.model.txt > docs/testing/pairwise/site_address.rows.tsv
 
 Place: production, preview
 Setting: https, www_https, http, missing, no_scheme
-Host: own, own_dot, www, listed, live, spoofed, absent
+Host: own, own_dot, www, listed, live, live_www, spoofed, absent
