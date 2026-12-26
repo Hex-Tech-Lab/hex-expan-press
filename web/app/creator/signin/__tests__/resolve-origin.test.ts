@@ -1,7 +1,7 @@
 // Sibling regression tests for the Wave 6.2 production origin allow-list in
 // resolveOrigin (signin actions). Contract: in production the request host
 // (x-forwarded-host/host) is trusted ONLY when it is on the allow-list
-// (expanpress.com, www.expanpress.com, + ALLOWED_AUTH_HOSTS); anything else
+// (the host of NEXT_PUBLIC_SITE_ORIGIN, its www form, + ALLOWED_AUTH_HOSTS); anything else
 // (spoofed/proxied Host header) falls back to NEXT_PUBLIC_SITE_ORIGIN. Always
 // https in production. env hosts are read at CALL time (stubEnv-observable).
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -67,6 +67,19 @@ describe("resolveOrigin production allow-list (Wave 6.2)", () => {
     headerMap.set("x-forwarded-host", "expanpress.com");
     headerMap.set("x-forwarded-proto", "http"); // must NOT leak into the production origin
     expect(await resolvedRedirectTo()).toBe("https://expanpress.com/auth/callback");
+  });
+
+  it("keeps a creator on the www host, where the verifier cookie is", async () => {
+    setProduction();
+    headerMap.set("x-forwarded-host", "www.expanpress.com");
+    expect(await resolvedRedirectTo()).toBe("https://www.expanpress.com/auth/callback");
+  });
+
+  it("does not trust the live site's host on a site with another address", async () => {
+    setProduction();
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://sandbox.example.test");
+    headerMap.set("x-forwarded-host", "expanpress.com");
+    expect(await resolvedRedirectTo()).toBe("https://sandbox.example.test/auth/callback");
   });
 
   it("falls back to the canonical origin on a spoofed host", async () => {

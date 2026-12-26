@@ -9,7 +9,7 @@ const { fetchB2cLanding, fetchCreatorHub, fetchStoreProduct } = await import("..
 const HOUSE_SAMPLE_PRODUCT_ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
 const UNRELATED_PRODUCT_ID = "00000000-0000-4000-8000-0000000000ff";
 
-/** Records the columns passed to the creators select, and answers the creators and system_config reads. */
+/** Records the columns passed to the creators select, and answers the creators read. */
 function recordingClient(creatorData: unknown) {
   const creatorSelects: string[] = [];
   const result = (data: unknown) => {
@@ -23,11 +23,9 @@ function recordingClient(creatorData: unknown) {
   supa.client = {
     from: (table: string) => ({
       select: (cols: string) => {
-        if (table === "creators") {
-          creatorSelects.push(cols);
-          return result(creatorData);
-        }
-        return result({ value: "https://expanpress.com" });
+        if (table !== "creators") throw new Error(`unexpected read of ${table}`);
+        creatorSelects.push(cols);
+        return result(creatorData);
       },
     }),
   };

@@ -159,21 +159,24 @@ test("read-aloud controls fit one row with uniform 44x44px targets at 390px", as
   await page.getByTestId("book-preview-accessible-card").screenshot({ path: "test-results/mobile-read-aloud-controls.png" });
 });
 
-test("reset stays reachable after rotating a zoomed preview to phone width", async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto(PRODUCT_URL);
-  await page.getByTestId("book-preview-section").scrollIntoViewIfNeeded();
-  await expect(page.getByTestId("book-preview-stage")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("book-preview-zoom-in").click();
-  await expect(page.getByTestId("book-preview-zoom-label")).toHaveText("135%");
-  await page.setViewportSize({ width: 390, height: 844 });
-  const reset = page.getByTestId("book-preview-zoom-reset");
-  await expect(reset).toBeVisible();
-  await expect(reset).toBeEnabled();
-  await reset.click();
-  await expect(page.getByTestId("book-preview-zoom-label")).toHaveText("100%");
-  await expect(reset).toBeVisible();
-  await expect(reset).toBeDisabled();
+test.describe("a phone held sideways", () => {
+  // Set with the page: in Firefox a resize before the first page load once hung until the test's time ran out.
+  test.use({ viewport: { width: 844, height: 390 } });
+  test("reset stays reachable after rotating a zoomed preview to phone width", async ({ page }) => {
+    await page.goto(PRODUCT_URL);
+    await page.getByTestId("book-preview-section").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("book-preview-stage")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("book-preview-zoom-in").click();
+    await expect(page.getByTestId("book-preview-zoom-label")).toHaveText("135%");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const reset = page.getByTestId("book-preview-zoom-reset");
+    await expect(reset).toBeVisible();
+    await expect(reset).toBeEnabled();
+    await reset.click();
+    await expect(page.getByTestId("book-preview-zoom-label")).toHaveText("100%");
+    await expect(reset).toBeVisible();
+    await expect(reset).toBeDisabled();
+  });
 });
 
 test.describe("desktop keeps text labels", () => {
