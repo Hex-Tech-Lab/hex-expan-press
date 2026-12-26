@@ -344,8 +344,9 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     }
     if (tableMatch && req.method === "GET") {
       // Row level security (products_read, consents): a signed-in creator reads only their own rows; the server's own key reads all.
+      // Added to the request's own filter, never in its place: another creator's rows are then none, as on the real database.
       const signedIn = req.headers.authorization === `Bearer ${E2E.accessToken}`;
-      if (signedIn && ["products", "consents"].includes(tableMatch[1])) url.searchParams.set("creator_id", `eq.${E2E.creatorId}`);
+      if (signedIn && ["products", "consents"].includes(tableMatch[1])) url.searchParams.append("creator_id", `eq.${E2E.creatorId}`);
       const rows = query(tableMatch[1], url.searchParams);
       // PostgREST `Prefer: count=exact` answers with the total in Content-Range (`0-N/TOTAL`, or `*/0` when empty).
       if ((req.headers.prefer ?? "").includes("count=exact")) {
