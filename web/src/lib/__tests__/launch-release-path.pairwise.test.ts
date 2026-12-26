@@ -7,23 +7,15 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseKeyFingerprint } from "../../../../payments/src/release_key";
 import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
+import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 const file = (path: string) => fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
 const pairwise = (kind: string) => file(`docs/testing/pairwise/launch_release_path.${kind}`);
 const rowsText = readFileSync(pairwise("rows.tsv"), "utf8");
 const rows = rowsText.trim().split("\n").slice(1).map((line) => line.trim().split("\t") as [string, string, string]);
 
-const MIGRATIONS = [
-  "20261009000000_launch_trigger_and_audit.sql",
-  "20261011000000_launch_gate_rechecks_live_changes.sql",
-  "20261116142329_consents_supersedes_set.sql",
-  "20261119130000_house_title_exemption.sql",
-  "20261223200000_creator_split_launch_check.sql",
-  "20261224191500_esign_envelopes.sql",
-  "20261224210000_live_agreement_gate.sql",
-  "20261226140000_launch_gate_release_path.sql",
-  "20261226140000_launch_gate_release_path.sql", // safe to apply twice
-].map((name) => readFileSync(file(`supabase/migrations/${name}`), "utf8"));
+const MIGRATIONS = launchGateMigrations().map((m) => m.sql);
+const OWN = file("supabase/migrations/20261226140000_launch_gate_release_path.sql");
 
 const SCHEMA = `
   create role anon; create role authenticated; create role service_role bypassrls;
@@ -90,6 +82,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
   for (const sql of MIGRATIONS) await db.exec(sql);
+  await db.exec(readFileSync(OWN, "utf8")); // safe to apply twice
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator', 'Creator', false), ($2, 'house', 'House', true)", [OWNER.creator, OWNER.house]);
   await db.query("insert into auth.users values ($1)", [SIGNER]);
 });

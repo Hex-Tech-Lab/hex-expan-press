@@ -30,20 +30,7 @@ import {
   TERMS_VALUES,
   type CreatorTermsFixtureRow,
 } from "./support/creator_terms";
-
-const migration = (name: string) => readFileSync(join(__dirname, "../../../../supabase/migrations", name), "utf8");
-// Applied in order: 20261011 replaces the trigger with the live-change re-check;
-// 20261116142329 adds set supersession (supersedes_ids) to both SQL readers;
-// 20261119130000 adds the house exemption (creators.is_house, house_release_pins). Non-house behavior is unchanged.
-const MIGRATIONS = [
-  "20261009000000_launch_trigger_and_audit.sql",
-  "20261011000000_launch_gate_rechecks_live_changes.sql",
-  "20261116142329_consents_supersedes_set.sql",
-  "20261119130000_house_title_exemption.sql",
-  "20261223200000_creator_split_launch_check.sql",
-  "20261224191500_esign_envelopes.sql",
-  "20261224210000_live_agreement_gate.sql",
-].map(migration);
+import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 // Minimal stand-ins for the tables/types the migration depends on.
 const SCHEMA = `
@@ -51,7 +38,7 @@ const SCHEMA = `
   create type public.consent_kind as enum ('C1_data_accuracy', 'C2_release_approval', 'C3_revenue_split');
   create table public.creators (id uuid primary key, handle text not null unique, display_name text not null);
   create table public.products (
-    id uuid primary key, creator_id uuid, release_sha256 text,
+    id uuid primary key, creator_id uuid, release_sha256 text, release_path text,
     checkout_mode text check (checkout_mode in ('gated','live','sandbox','paddle'))
   );
   create table public.consents (
@@ -71,6 +58,7 @@ const OTHER_CREATOR = u(901);
 const P1 = u(100);
 const P2 = u(200);
 const SHA = "c".repeat(64);
+const addressOf = (sha: string) => `release/${sha.toLowerCase()}/Book.pdf`;
 const SIGNER = u(700);
 const OTHER_SIGNER = u(701);
 const KINDS = ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"];
@@ -148,7 +136,7 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated", e
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator_main', 'Creator Main', false)", [CREATOR]);
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator_other', 'Creator Other', false)", [OTHER_CREATOR]);
   for (const p of [P1, P2]) {
-    await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, $4)", [p, CREATOR, release, mode]);
+    await db.query("insert into public.products (id, creator_id, release_sha256, release_path, checkout_mode) values ($1, $2, $3, $4, $5)", [p, CREATOR, release, addressOf(release ?? SHA), mode]);
     await insertCreatorTerms(db, { creatorId: CREATOR, productId: p, value: TERM_BY_OWNER.creator });
   }
   for (const x of rows) {
@@ -163,7 +151,7 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated", e
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
-  for (const m of MIGRATIONS) await db.exec(m);
+  for (const { sql } of launchGateMigrations()) await db.exec(sql);
   await db.query("insert into auth.users values ($1), ($2)", [SIGNER, OTHER_SIGNER]);
 });
 
@@ -179,6 +167,18 @@ describe("SQL strict_active_consent_kinds ≡ TS strictActiveConsentKinds", () =
       });
     }
   }
+});
+
+describe("the migrations under test", () => {
+  it("include the first and the current version of the gate, and the envelope table", () => {
+    const names = launchGateMigrations().map((m) => m.name);
+    expect(names).toEqual(expect.arrayContaining(["20261009000000_launch_trigger_and_audit.sql", "20261224191500_esign_envelopes.sql", "20261226140000_launch_gate_release_path.sql"]));
+  });
+
+  it.each(["anon", "authenticated"])("do not let %s run the gate function directly", async (role) => {
+    const { rows } = await db.query<{ may: boolean }>("select has_function_privilege($1, 'public.enforce_launch_gate()', 'execute') as may", [role]);
+    expect(rows[0].may).toBe(false);
+  });
 });
 
 describe("products_launch_gate trigger", () => {
@@ -291,7 +291,7 @@ describe("live-product changes are re-verified (AGY finding 1)", () => {
 
   it("allows a live hash change the C2 head approved, and audits the re-verified release", async () => {
     await db.query("insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, supersedes) values ($1, 'C2_release_approval', $2, $3, 'given', $4, $5)", [u(4), P1, CREATOR, OTHER, u(2)]);
-    await db.query("update public.products set release_sha256 = $2 where id = $1", [P1, OTHER]);
+    await db.query("update public.products set release_sha256 = $2, release_path = $3 where id = $1", [P1, OTHER, addressOf(OTHER)]);
     const { rows } = await db.query<{ release_sha256: string }>("select release_sha256 from public.audit_launch_events order by id");
     expect(rows.map((x) => x.release_sha256)).toEqual([SHA, OTHER]);
   });
