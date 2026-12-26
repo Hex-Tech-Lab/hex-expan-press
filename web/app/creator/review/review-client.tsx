@@ -18,6 +18,7 @@ import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../sr
 import { submitReviewAnswerAction } from "./actions";
 import type { ReviewItemView } from "./page";
 import { viewerPageFor } from "../../../src/lib/review-anchor";
+import { useHydrated } from "../../../src/lib/use-hydrated";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -60,6 +61,7 @@ const KIND_LABEL: Record<string, string> = {
 
 export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
+  const hydrated = useHydrated();
 
   const firstOpen = items.findIndex((it) => !saved[it.id]);
   const [index, setIndex] = useState(firstOpen === -1 ? items.length - 1 : firstOpen);
@@ -442,77 +444,80 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               </p>
             )}
 
-            {item.options.length > 0 && (
-              <div
-                className="mt-4 flex flex-col gap-2"
-                role="radiogroup"
-                aria-labelledby="review-question-text"
-              >
-                {item.options.map((opt) => (
-                  <label
-                    key={opt.key}
-                    className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#dcc7b4] bg-white p-3 text-sm text-gray-900 transition-colors has-[:checked]:border-[#E8622C] has-[:checked]:bg-[#fff2e4]/60"
-                  >
-                    <input
-                      type="radio"
-                      name={`opt-${item.id}`}
-                      value={opt.key}
-                      checked={choice === opt.key}
-                      onChange={() => setChoice(opt.key)}
-                      className="mt-0.5 accent-[#E8622C]"
-                    />
-                    <span>{opt.label}</span>
-                  </label>
-                ))}
+            {/* An answer given before the scripts run would be lost, so nothing here can be used until then. */}
+            <fieldset disabled={!hydrated} className="min-w-0" aria-labelledby="review-question-text">
+              {item.options.length > 0 && (
+                <div
+                  className="mt-4 flex flex-col gap-2"
+                  role="radiogroup"
+                  aria-labelledby="review-question-text"
+                >
+                  {item.options.map((opt) => (
+                    <label
+                      key={opt.key}
+                      className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#dcc7b4] bg-white p-3 text-sm text-gray-900 transition-colors has-[:checked]:border-[#E8622C] has-[:checked]:bg-[#fff2e4]/60"
+                    >
+                      <input
+                        type="radio"
+                        name={`opt-${item.id}`}
+                        value={opt.key}
+                        checked={choice === opt.key}
+                        onChange={() => setChoice(opt.key)}
+                        className="mt-0.5 accent-[#E8622C]"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              <label htmlFor="freetext" className="mt-4 block text-sm font-semibold text-gray-900">
+                Other / the correct fact
+              </label>
+              <p className="mt-1 text-xs text-gray-600">
+                Use this box for anything the choices don&apos;t cover — especially blanks: write the dollar figure and the reason in full.
+              </p>
+              <textarea
+                id="freetext"
+                value={freeText}
+                onChange={(e) => setFreeText(e.target.value)}
+                rows={3}
+                aria-describedby="review-question-text"
+                className="mt-2 w-full rounded-2xl border border-[#dcc7b4] bg-white px-4 py-3 text-base text-gray-900 placeholder:text-gray-500 hover:border-[#bfa48b] transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#E8622C]"
+                placeholder="Write the correct fact here…"
+              />
+
+              {error && (
+                <p className="mt-3 text-sm font-medium text-[#b3401e]" role="alert">
+                  {error}
+                </p>
+              )}
+              {justSaved && !error && (
+                <p className="mt-3 text-sm text-[#296E50]" aria-live="polite">
+                  Saved — you can safely stop here and continue later; your answer is already recorded.
+                </p>
+              )}
+
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <BrandButton
+                  variant="secondary"
+                  type="button"
+                  onClick={() => index > 0 && showItem(index - 1)}
+                  disabled={index === 0 || busy}
+                  className="min-h-11 px-5"
+                >
+                  ← Back
+                </BrandButton>
+                <BrandButton
+                  type="button"
+                  onClick={() => void saveAndNext()}
+                  disabled={busy}
+                  className="min-h-11 self-auto px-6"
+                >
+                  {busy ? "Saving…" : "Save & next"}
+                </BrandButton>
               </div>
-            )}
-
-            <label htmlFor="freetext" className="mt-4 block text-sm font-semibold text-gray-900">
-              Other / the correct fact
-            </label>
-            <p className="mt-1 text-xs text-gray-600">
-              Use this box for anything the choices don&apos;t cover — especially blanks: write the dollar figure and the reason in full.
-            </p>
-            <textarea
-              id="freetext"
-              value={freeText}
-              onChange={(e) => setFreeText(e.target.value)}
-              rows={3}
-              aria-describedby="review-question-text"
-              className="mt-2 w-full rounded-2xl border border-[#dcc7b4] bg-white px-4 py-3 text-base text-gray-900 placeholder:text-gray-500 hover:border-[#bfa48b] transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#E8622C]"
-              placeholder="Write the correct fact here…"
-            />
-
-            {error && (
-              <p className="mt-3 text-sm font-medium text-[#b3401e]" role="alert">
-                {error}
-              </p>
-            )}
-            {justSaved && !error && (
-              <p className="mt-3 text-sm text-[#296E50]" aria-live="polite">
-                Saved — you can safely stop here and continue later; your answer is already recorded.
-              </p>
-            )}
-
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <BrandButton
-                variant="secondary"
-                type="button"
-                onClick={() => index > 0 && showItem(index - 1)}
-                disabled={index === 0 || busy}
-                className="min-h-11 px-5"
-              >
-                ← Back
-              </BrandButton>
-              <BrandButton
-                type="button"
-                onClick={() => void saveAndNext()}
-                disabled={busy}
-                className="min-h-11 self-auto px-6"
-              >
-                {busy ? "Saving…" : "Save & next"}
-              </BrandButton>
-            </div>
+            </fieldset>
           </m.section>
 
           {/* PDF reader */}
