@@ -1,0 +1,23 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_362be354efdf86 1228
+scripts/review/__tests__/review_context.test.ts
+  s_39358bebae2990::t_af30e41a8a8468 2,86,88,90-91,94-95,97-99,102,107,109-127
+scripts/review/review_context.ts
+  s_39358bebae2990::t_85fb0a394bf60a 158-170,172-173,175,177-178,181-183,185-189,236-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ead3925682b80c47d9214a56d6db2fbb8db67c06",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
