@@ -106,7 +106,6 @@ vi.mock("../src/components/storefront/storefront", async (importOriginal) => {
           },
         ],
       },
-      origin: "https://expanpress.com",
     })),
   };
 });
@@ -191,7 +190,6 @@ function makeDeliveryFakes(title: string, billingEmail?: string): { deps: Delive
     },
     sendEmail,
     createShortLink: vi.fn(async () => "https://go.expanpress.com/pw123"),
-    origin: "https://expanpress.com",
     replyTo: GLOBAL.email.support,
     billingEmail,
     now: () => new Date("2026-11-20T12:00:00Z"),

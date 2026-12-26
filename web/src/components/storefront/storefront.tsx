@@ -166,13 +166,6 @@ export function commercialProducts<T extends { store_product_id: string | null }
   return (products ?? []).filter((storeProduct) => typeof storeProduct.store_product_id === "string" && storeProduct.store_product_id !== "");
 }
 
-async function fetchSiteOrigin(supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>): Promise<string> {
-  const { data, error } = await supabase.from("system_config").select("value").eq("key", "site.origin").maybeSingle();
-  if (error) throw new Error(`storefront: site.origin lookup failed: ${error.message}`);
-  const origin = String((data as { value?: unknown } | null)?.value ?? "https://expanpress.com").replace(/\/$/, "");
-  return origin;
-}
-
 function withResolvedAssets<T extends { id?: string | null; slug: string | null; title: string | null; book_registry?: string | null }>(
   storeProduct: T,
   creatorIsHouse: boolean | null | undefined,
@@ -232,7 +225,7 @@ export function isPublishedCreatorHub(hub: { creator: Pick<HubCreator, "is_house
 }
 
 // cache(): generateMetadata and the page share one query set per request.
-export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: string): Promise<{ creator: HubCreator; origin: string } | null> {
+export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: string): Promise<{ creator: HubCreator } | null> {
   if (!handle) return null;
   const supabase = await getSupabaseAdmin();
   if (!supabase) {
@@ -249,13 +242,12 @@ export const fetchCreatorHub = cache(async function fetchCreatorHub(handle: stri
   const creator = data as HubCreator | null;
   const commercial = commercialProducts(creator?.products);
   if (!creator || commercial.length === 0) return null;
-  const origin = await fetchSiteOrigin(supabase);
   // Keep creator hubs consistent with /books: live products plus allowed non-live SAMPLE products only.
   // storefrontRobots depends only on whether a live product exists, so its result stays NOINDEX for sample-only hubs.
   const products = commercial
     .map((storeProduct) => withResolvedAssets(withRailCount(storeProduct), creator.is_house))
     .filter((storeProduct) => isVisibleStorefrontProduct(storeProduct));
-  return { creator: { ...creator, products }, origin };
+  return { creator: { ...creator, products } };
 });
 
 /** The fields /books renders (price, title, link, cover). No heavy detail columns are transferred for the landing. */
@@ -306,7 +298,7 @@ export const fetchB2cLanding = cache(async function fetchB2cLanding(): Promise<L
 export const fetchStoreProduct = cache(async function fetchStoreProduct(
   handle: string,
   productSlug: string,
-): Promise<{ creator: HubCreator; product: StoreProduct; origin: string } | null> {
+): Promise<{ creator: HubCreator; product: StoreProduct } | null> {
   if (!handle || !productSlugSchema.safeParse(productSlug).success) return null;
   const supabase = await getSupabaseAdmin();
   if (!supabase) {
@@ -324,8 +316,7 @@ export const fetchStoreProduct = cache(async function fetchStoreProduct(
   if (!creator) return null;
   const product = commercialProducts(creator.products).find((storeProduct) => productSlugOf(storeProduct) === productSlug);
   if (!product) return null;
-  const origin = await fetchSiteOrigin(supabase);
-  return { creator, product: withResolvedAssets(withRailCount(product), creator.is_house), origin };
+  return { creator, product: withResolvedAssets(withRailCount(product), creator.is_house) };
 });
 
 /** The single provider-agnostic checkout origin (ADR 0061). Buy links and the checkout page live here. */
