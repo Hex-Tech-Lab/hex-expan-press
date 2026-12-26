@@ -155,21 +155,38 @@ export function ledgerProblems({ changed, ledger }: Pick<Repo, "changed" | "ledg
   return missing.length > 0 ? [`changed files that no new entry names: ${missing.join(", ")}`] : [];
 }
 
+/** Settings that nearly every suite imports. One value changed there would name them all, so it gets a plain question instead. */
+const SETTINGS = "payments/src/settings_registry.ts";
+/** The written reason, in the note of a new ledger entry. A file name or a test result that holds the word "pairwise" is not one. */
+const NO_FACTOR = /no pairwise factor changed: *\S/i;
+
+function pairwiseReason(line: string): boolean {
+  try {
+    return NO_FACTOR.test(String((JSON.parse(line) as { note?: unknown } | null)?.note ?? ""));
+  } catch {
+    return false; // ledgerProblems reports a broken line
+  }
+}
+
 /**
- * Changed code that a pairwise suite imports, while neither the suite nor its model or rows changed (founder rule: extend the model
- * whenever a factor changes). A new ledger entry that says "pairwise" is the written reason, and then nothing is reported.
+ * The pairwise suites that import the changed code. `gaps` are those where neither the suite nor its model or rows changed (founder rule:
+ * extend the model whenever a factor changes); it is empty when a new ledger entry gives the reason.
  */
-export function pairwiseGaps({ changed, files, read, ledger }: Repo): string[] {
-  if (ledger.head.slice(ledger.base.length).some((line) => /pairwise/i.test(line))) return [];
+export function pairwiseSuites({ changed, files, read, ledger }: Repo): { suites: string[]; gaps: string[] } {
   const known = new Set(files);
-  const live = changed.filter((f) => CODE.test(f) && !isTest(f));
-  return files.filter((f) => /pairwise\.test\.[cm]?tsx?$/.test(f)).flatMap((suite) => {
+  const live = changed.filter((f) => CODE.test(f) && !isTest(f) && f !== SETTINGS);
+  const found = files.filter((f) => /pairwise\.test\.[cm]?tsx?$/.test(f)).flatMap((suite) => {
     const text = read(suite);
-    const parts = [posix.basename(suite), ...all(text, /([\w.-]+\.(?:model\.txt|rows\.tsv|rows\.txt|seed\.tsv))/g)];
-    if (changed.some((f) => parts.includes(posix.basename(f)))) return [];
     const covered = unique(importsOf(text).map((spec) => resolveImport(suite, spec, known) ?? "").filter((f) => live.includes(f)));
-    return covered.length > 0 ? [`${suite} covers ${covered.join(", ")}`] : [];
+    if (covered.length === 0) return [];
+    const parts = [posix.basename(suite), ...all(text, /([\w.-]+\.(?:model\.txt|rows\.tsv|rows\.txt|seed\.tsv))/g)];
+    return [{ suite, covered, updated: changed.some((f) => parts.includes(posix.basename(f))) }];
   });
+  const reason = ledger.head.slice(ledger.base.length).some(pairwiseReason);
+  return {
+    suites: found.map(({ suite }) => suite),
+    gaps: reason ? [] : found.filter(({ updated }) => !updated).map(({ suite, covered }) => `${suite} covers ${covered.join(", ")}`),
+  };
 }
 
 /** At most `max` items, then how many more there are: a cut list must never look complete. */
@@ -216,8 +233,10 @@ export function reviewContext(repo: Repo, about: { base: string; head: string; a
   say("Changed tests", code.filter(isTest));
   if (live.length > 0 && !code.some(isTest)) lines.push("- No test file changed with this code.");
   for (const problem of ledgerProblems(repo)) warn(`ledger: ${problem}`);
-  const gaps = pairwiseGaps(repo);
-  if (gaps.length > 0) warn(`pairwise: code changed without its suite or model: ${short(gaps, 6)} (extend the model, or say in the ledger entry why no pairwise factor changed)`);
+  const { suites, gaps } = pairwiseSuites(repo);
+  if (live.some((f) => f !== SETTINGS)) lines.push(`- Pairwise suites for this code: ${short(suites, 8) || "none (does it branch on several states? Then it needs a model)"}`);
+  if (changed.has(SETTINGS)) lines.push("- Settings changed: is one of them a pairwise factor?");
+  if (gaps.length > 0) warn(`pairwise: code changed without its suite or model: ${short(gaps, 6)} (extend the model, or write "No pairwise factor changed: <reason>" in the note of the ledger entry)`);
   const sql = [...used.map((t) => tables.get(t)?.file), ...called.map((f) => functions.get(f))].filter((f): f is string => f !== undefined && !changed.has(f));
   const cleaners = reporting.flatMap((f) => importsOf(repo.read(f)).map((spec) => resolveImport(f, spec, files))).filter((f): f is string => f !== undefined && !changed.has(f));
   return { lines, problems, anchors: [...new Set([...callers, ...usedFiles, ...sql, ...reporting, ...cleaners])] };
