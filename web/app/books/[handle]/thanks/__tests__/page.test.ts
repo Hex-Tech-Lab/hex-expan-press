@@ -5,7 +5,6 @@ vi.mock("server-only", () => ({}));
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => null) }));
 const hubMock = vi.hoisted(() => ({
   creator: { handle: "e2e_live_creator", display_name: "E2E Live Creator", is_house: false, products: [] },
-  origin: "https://expanpress.com",
 }));
 vi.mock("../../../../../src/components/storefront/storefront", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../../src/components/storefront/storefront")>()),
