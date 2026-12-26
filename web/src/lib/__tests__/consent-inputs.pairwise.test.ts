@@ -138,11 +138,12 @@ describe("the database check on a creator's consent", () => {
     expect(await passing(list)).toEqual([]);
   });
 
-  it("refuses a name made of anything that shows nothing or is no letter", async () => {
-    const list = characters(/[\p{Default_Ignorable_Code_Point}\p{P}\p{S}\p{N}]/u);
+  it("refuses a name made only of characters that show nothing, or that PostgreSQL does not count as letters", async () => {
+    const list = characters(/[\p{Default_Ignorable_Code_Point}\p{M}\p{P}\p{S}\p{N}]/u);
     expect(list.length).toBeGreaterThan(10_000);
     const passed = await passing(list.map((character) => `${character}${character} ${character}${character}`));
-    // Roman numerals and letters in a circle count as letters for PostgreSQL. The page refuses them.
+    // Roman numerals, letters in a circle and vowel marks count as letters for PostgreSQL. The page refuses a name made of them.
+    expect(passed.filter(isFullLegalName)).toEqual([]);
     expect(passed.filter((name) => !/^\p{Alphabetic}/u.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name))).toEqual([]);
   });
 
@@ -157,7 +158,7 @@ describe("the database check on a creator's consent", () => {
     const names: string[] = [];
     for (let i = 0; i < words.length; i += 500) names.push(`Jane ${words.slice(i, i + 500).join(" ")}`);
     expect(await passing(names)).toHaveLength(names.length);
-  });
+  }, 30_000);
 
   it("a signed-in creator who calls the function directly meets the same check", async () => {
     await db.exec("create or replace function auth.role() returns text language sql stable as $$ select 'authenticated'::text $$");

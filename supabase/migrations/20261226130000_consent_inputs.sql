@@ -10,7 +10,8 @@
 --      is refused here;
 --   2. the wording version is one that was released, in public.consent_wordings;
 --   3. C1 has no document, so its fingerprint is all zeros.
--- A refusal is always recorded. C3 is not touched: esign_envelopes binds its wording. Stored rows are not read or changed.
+-- This trigger does not check a refusal; the older input rules of submit_consent still apply to it. C3 is not touched: esign_envelopes binds
+-- its wording. Stored rows are not read or changed.
 --
 -- A new wording: add its version here in a migration BEFORE consent.text_version changes, or signing stops with an error.
 -- Safe to apply twice, and before or after a deploy, as long as the version in use is listed.
