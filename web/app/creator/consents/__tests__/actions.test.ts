@@ -175,13 +175,14 @@ describe("signConsentAction (Wave 6.1)", () => {
   });
 
   it.each([
-    ["has other bytes", { sha256: "b".repeat(64), error: null }, "does not have the recorded SHA-256"],
-    ["cannot be read", { sha256: null, error: new Error("storage down") }, "storage down"],
-  ])("signs nothing when the stored file %s, and reports it once", async (_case, answer, message) => {
+    ["has other bytes", { sha256: "b".repeat(64), error: null }, "does not have the recorded SHA-256", false],
+    ["cannot be read", { sha256: null, error: new Error("storage down") }, "storage down", true],
+  ])("signs nothing when the stored file %s, and reports it once", async (_case, answer, message, canPass) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     releaseFileSha256.mockResolvedValue(answer);
     const res = await signConsentAction({}, fd("C2_release_approval", "Jane Example"));
     expect(res.error).toMatch(/nothing was signed/);
+    expect(/try again/i.test(res.error ?? "")).toBe(canPass);
     expect(rpcMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(message) }), {
       tags: { surface: "consents", query: "release_file_check" },
