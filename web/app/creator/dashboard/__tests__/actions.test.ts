@@ -34,6 +34,9 @@ vi.mock("../../../../../src/use_cases/create_esign_envelope", () => ({
   createEsignEnvelopeUseCase: vi.fn((...args) => createEnvelopeMock(...args)),
 }));
 
+const readAgreementMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+
 vi.mock("../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: vi.fn(async () => ({
     user: { id: "u1", email: "creator@expanpress.com" },
@@ -135,6 +138,35 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     productError = null;
     consentsData = [];
     productRow = { id: "p1", creator_id: "cr1", release_sha256: RELEASE_SHA };
+    readAgreementMock.mockReset();
+    readAgreementMock.mockResolvedValue({ agreement: "none", error: null });
+  });
+
+  const c3 = (): ConsentTestRow => ({ id: "c3_1", product_id: "p1", kind: "C3_revenue_split", decision: "given", signed_at: "2026-10-01T00:00:00Z", supersedes: null });
+
+  it("creates no second envelope while a revenue agreement is in force", async () => {
+    consentsData = [c1("c1_1"), c2("c2_1"), c3()];
+    readAgreementMock.mockResolvedValueOnce({ agreement: "signed", error: null });
+    await expect(startPublisherAgreementAction()).rejects.toThrow(/^NEXT_REDIRECT:\/creator\/dashboard$/);
+    expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
+    expect(createEnvelopeMock).not.toHaveBeenCalled();
+  });
+
+  it("creates no envelope when the agreement check fails, and reports it once", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    consentsData = [c1("c1_1"), c2("c2_1"), c3()];
+    const error = new Error("rule unavailable");
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
+    await expect(startPublisherAgreementAction()).rejects.toThrow(LOAD_FAILED);
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "dashboard", query: "agreement" } });
+    expect(createEnvelopeMock).not.toHaveBeenCalled();
+  });
+
+  it("still opens a new agreement when the signed one is not in force", async () => {
+    consentsData = [c1("c1_1"), c2("c2_1"), c3()];
+    readAgreementMock.mockResolvedValueOnce({ agreement: "not_in_force", error: null });
+    await expect(startPublisherAgreementAction()).rejects.toThrow(ENVELOPE);
+    expect(createEnvelopeMock).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed and redirects to signin when the session is revoked (getVerifiedPortalSession refuses)", async () => {

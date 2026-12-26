@@ -4,9 +4,11 @@ const h = vi.hoisted(() => ({ admin: vi.fn(), rpc: vi.fn(), report: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: h.report }));
 vi.mock("../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: h.admin }));
 import { readAgreement } from "../agreement-in-force";
+import { resetDownloadReportThrottle } from "../download-faults";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetDownloadReportThrottle();
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.admin.mockResolvedValue({ rpc: h.rpc });
 });
@@ -26,7 +28,13 @@ describe("readAgreement", () => {
     await expect(readAgreement(true, "cr1", "p1")).resolves.toEqual({ agreement, error: null });
     expect(h.rpc).toHaveBeenCalledExactlyOnceWith("revenue_agreement_state", { p_creator_id: "cr1", p_product_id: "p1" });
     expect(h.report).toHaveBeenCalledTimes(reports);
-    if (reports) expect(h.report).toHaveBeenCalledWith(data, expect.objectContaining({ level: "error", extra: { creatorId: "cr1", productId: "p1" } }));
+    if (reports) expect(h.report).toHaveBeenCalledWith(data, expect.objectContaining({ level: "error", extra: { creatorId: "cr1", productId: "p1", suppressed: 0 } }));
+  });
+
+  it("reports a broken record once for each book, not on every page load", async () => {
+    h.rpc.mockResolvedValue({ data: "revenue agreement (C3) has no recorded envelope", error: null });
+    for (const book of ["p1", "p1", "p2"]) expect((await readAgreement(true, "cr1", book)).agreement).toBe("not_in_force");
+    expect(h.report.mock.calls.map(([, context]) => context.extra.productId)).toEqual(["p1", "p2"]);
   });
 
   it.each([

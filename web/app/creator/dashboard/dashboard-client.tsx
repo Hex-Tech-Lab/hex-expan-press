@@ -156,12 +156,14 @@ export default function DashboardClient({
     {
       num: "Step 3",
       title: "Publisher Agreement (C3)",
-      desc: "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
+      desc: agreementNotInForce
+        ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
+        : "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
       href: "/creator/consents/",
       status: step3Done ? "Executed" : agreementNotInForce ? "Signed, not in force yet" : "Publishing Terms",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",
-      cta: step3Done ? "Agreement Executed ✓" : "Review & sign agreement →",
+      cta: step3Done ? "Agreement Executed ✓" : agreementNotInForce ? "See what to do →" : "Review & sign agreement →",
     },
   ];
 
@@ -294,7 +296,8 @@ export default function DashboardClient({
               </>
             );
 
-            if (idx === 2 && !step.done) {
+            // One click here sends a new contract. After a signature that is not in force, the consents page explains first.
+            if (idx === 2 && !step.done && !agreementNotInForce) {
               return (
                 <m.form
                   key={step.num}

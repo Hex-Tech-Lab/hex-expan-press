@@ -8,6 +8,7 @@ import { EnvSettingsAdapter } from "../../../../src/adapters/settings/env_settin
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
 import { siteOrigin } from "../../../../src/config/site";
 import { toError } from "../../../src/lib/error-reporting";
@@ -44,7 +45,8 @@ export async function signOutAction(): Promise<void> {
  * and C2 both signed on the primary product, using the same rule as the
  * dashboard and the checkout gate (portalConsentState): one strict head per
  * kind, supersession resolved across the creator's complete history, and C2
- * approving the product's CURRENT release hash. Firma errors surface as
+ * approving the product's CURRENT release hash. No envelope is created while
+ * a revenue agreement is in force. Firma errors surface as
  * dashboard error params, never as raw exceptions.
  */
 export async function startPublisherAgreementAction(): Promise<void> {
@@ -81,6 +83,16 @@ export async function startPublisherAgreementAction(): Promise<void> {
   if (!state.hasC1 || !state.hasC2) {
     redirect("/creator/dashboard?error=c2_required");
   }
+
+  // A page opened before signing, or a repeated request, must not mail a second contract while one is in force. A signature that is
+  // not in force may be replaced: the consents page offers that after its explanation.
+  const { agreement, error: agreementError } = await readAgreement(state.hasC3, primary.creator_id, primary.id);
+  if (agreementError) {
+    console.error("[dashboard] agreement check failed:", agreementError.message);
+    Sentry.captureException(agreementError, { tags: { surface: "dashboard", query: "agreement" } });
+    redirect("/creator/dashboard?error=load_failed");
+  }
+  if (agreement === "signed") redirect("/creator/dashboard");
 
   const productId = primary.id;
   let hostUrl: string;
