@@ -1,0 +1,21 @@
+web/app/creator/review/__tests__/answers-wait-for-scripts.test.ts
+  s_39358bebae2990::t_9d1268ccc43946 19-20,24-29,31
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_70773a19f2b296 1226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "937839f504c007354cc65653a036343ab22c3592",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
