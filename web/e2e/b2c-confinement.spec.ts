@@ -89,25 +89,19 @@ test("(b) crawl: links from /books, the first creator page, the first product pa
   await expect(page.locator('[data-checkout-slot="primary"]')).toHaveAttribute("href", PAY_BUY_HREF);
 });
 
-test("(b3) checkout page renders single-hop BuyerEmailStep POST form with MoR disclosure", async ({ page }) => {
+// Live selling is locked in code until the provider's identity check has passed (kyc_passed in payments/config/routing.ts), and trial selling
+// needs a real sandbox database, so no buy form can show here. The form itself is covered by the unit tests of BuyerEmailStep and the page.
+// When live selling opens, this test fails: assert the form then (its earlier version is in this file's history).
+test("(b3) checkout page of a live book shows price, legal links and no buy form while live selling is locked", async ({ page }) => {
   const res = await page.goto(`/checkout/${E2E.liveProductId}?src=ig`);
   expect(res?.status(), "checkout page status").toBe(200);
-  await expect(page.getByText(/Merchant of Record|Sold by ExpanPress/)).toBeVisible();
-  const form = page.locator('form:has([data-checkout-slot="primary"])');
-  await expect(form).toHaveAttribute("action", "/api/billing/checkout");
-  await expect(form).toHaveAttribute("method", "post");
-  await expect(form.locator('input[name="product"]')).toHaveValue(E2E.liveProductId);
-  await expect(form.locator('input[name="buyer_email"]')).toBeVisible();
-  await expect(form.locator('input[name="buyer_email_confirm"]')).toBeVisible();
-  // Updates consent is opt-in (audit H3): unticked by default, and the buyer can tick it.
-  await expect(form.locator('input[name="buyer_consent"]')).not.toBeChecked();
-  await form.locator('input[name="buyer_consent"]').check();
-  await expect(form.locator('input[name="buyer_consent"]')).toBeChecked();
-  await expect(form.locator('input[name="src"]')).toHaveValue("ig");
-  await expect(form.locator('[data-checkout-slot="primary"]')).toBeDisabled();
-  await form.locator('input[name="buyer_email"]').fill("buyer@example.com");
-  await form.locator('input[name="buyer_email_confirm"]').fill("buyer@example.com");
-  await expect(form.locator('[data-checkout-slot="primary"]')).toBeEnabled();
+  await expect(page.getByText("$29.00", { exact: false })).toBeVisible();
+  await expect(page.locator('[data-checkout-slot="primary"]')).toHaveText(/Coming soon/);
+  await expect(page.locator('[data-checkout-slot="primary"]')).toHaveAttribute("data-checkout-mode", "no_rail");
+  await expect(page.locator('form[action="/api/billing/checkout"]')).toHaveCount(0);
+  // Nobody is named as seller or processor before a sale is possible.
+  await expect(page.getByText(/Merchant of Record|Sold by/)).toHaveCount(0);
+  for (const name of ["Privacy Policy", "Terms of Sale", "Refund Policy"]) await expect(page.getByRole("link", { name })).toBeVisible();
 });
 
 test("(b2) thank-you page links stay in B2C", async ({ page }) => {
