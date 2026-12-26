@@ -423,7 +423,9 @@ product_slug: { min_length: number; max_length: number; separator: string };
   email: EmailRolesSettings;
   /** Versioned MoR checkout branding tokens (PROVIDER_CHECKOUT_BRANDING.md). */
   branding: BrandCheckoutSettings;
-  portal: { jwt_clock_skew_retry_delay_ms: number };
+  /** Creator portal. release_link_seconds: how long a link to the release file works. release_file_timeout_ms: the longest wait for that
+   *  link, and for reading the whole file before an approval is signed. */
+  portal: { jwt_clock_skew_retry_delay_ms: number; release_link_seconds: number; release_file_timeout_ms: number };
   consent: { text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
@@ -997,7 +999,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     },
     button_border_radius_px: 24,
   },
-  portal: { jwt_clock_skew_retry_delay_ms: 350 },
+  portal: { jwt_clock_skew_retry_delay_ms: 350, release_link_seconds: 3600, release_file_timeout_ms: 30_000 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
     text_version: "v1.1",

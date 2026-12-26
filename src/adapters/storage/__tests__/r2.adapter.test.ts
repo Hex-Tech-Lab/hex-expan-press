@@ -9,6 +9,9 @@ import {
   SupabaseStorageAdapter,
   getDeliveryStorageAdapter,
 } from "../r2.adapter";
+import { reportPaymentFault } from "../../../infrastructure/fault_reporter";
+
+vi.mock("../../../infrastructure/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 
 describe("generateR2PresignedUrl (AWS SigV4 for Cloudflare R2)", () => {
   const fixedDate = new Date("2026-10-19T12:00:00Z");
@@ -251,22 +254,26 @@ describe("SupabaseStorageAdapter", () => {
     expect(fakeSb.storage.from).toHaveBeenCalledWith("release-files");
     expect(createSignedUrlMock).toHaveBeenCalledWith("file.pdf", 300);
     expect(result).toBe("https://supabase.co/storage/v1/object/sign/file.pdf?token=abc");
+    expect(reportPaymentFault).not.toHaveBeenCalled();
   });
 
-  it("returns null on storage error", async () => {
-    const createSignedUrlMock = vi.fn().mockResolvedValue({
-      data: null,
-      error: { message: "Object not found" },
-    });
-    const fakeSb = {
-      storage: {
-        from: vi.fn(() => ({ createSignedUrl: createSignedUrlMock })),
-      },
-    };
+  const refused = { message: "Object not found" };
+  const thrown = new Error("socket closed");
+  it.each([
+    ["storage refuses", () => Promise.resolve({ data: null, error: refused }), "Object not found", refused],
+    ["storage answers with neither a link nor an error", () => Promise.resolve({ data: null, error: null }), "storage returned neither a link nor an error", null],
+    ["the call throws", () => Promise.reject(thrown), "socket closed", thrown],
+    ["the call throws something that is not an Error", () => Promise.reject("offline"), "offline", "offline"],
+  ])("returns null and reports the reason once when %s", async (_case, answer, why, cause) => {
+    vi.mocked(reportPaymentFault).mockClear();
+    const adapter = new SupabaseStorageAdapter({ storage: { from: () => ({ createSignedUrl: answer }) } } as never, "release-files");
 
-    const adapter = new SupabaseStorageAdapter(fakeSb as never, "release-files");
-    const result = await adapter.createSignedDownloadUrl("missing.pdf", 300);
-    expect(result).toBeNull();
+    expect(await adapter.createSignedDownloadUrl("missing.pdf", 300)).toBeNull();
+
+    expect(reportPaymentFault).toHaveBeenCalledTimes(1);
+    const [err, context] = vi.mocked(reportPaymentFault).mock.calls[0];
+    expect(err).toMatchObject({ message: `The Supabase copy could not be linked: ${why}`, cause });
+    expect(context).toEqual({ area: "delivery-storage", level: "error", tags: { path: "supabase_link_failed" }, extra: { file: "missing.pdf" } });
   });
 });
 

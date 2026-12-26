@@ -136,7 +136,7 @@ async function readPortalSession(): Promise<ReadPortalSession | null> {
 }
 
 /**
- * Read-only portal session (dashboard, review and consent pages). Local JWT
+ * Read-only portal session (dashboard and signing-result pages). Local JWT
  * hydration is allowed here; see getVerifiedPortalSession for anything that writes
  * or grants access. Returns null when unauthenticated — callers redirect to /creator/signin.
  */
@@ -146,8 +146,8 @@ export async function getPortalSession(): Promise<PortalSession | null> {
 }
 
 /**
- * Revocation-safe portal session for mutations (consent signing, review answers)
- * and admin access. The session is verified against the auth server on every
+ * Revocation-safe portal session for mutations (consent signing, review answers),
+ * admin access, and the review and consent pages, which link to the release file. The session is verified against the auth server on every
  * call (auth.getUser with the explicit access token), so a session revoked
  * server-side is refused immediately instead of for up to the JWT lifetime.
  * Returns null when the cookie is absent, malformed, or rejected by the auth server.

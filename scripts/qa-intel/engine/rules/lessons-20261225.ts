@@ -10,7 +10,7 @@ import type { Finding } from "../domain/Finding";
 import type { Rule, RuleContext } from "../domain/Rule";
 import { matchOf } from "../domain/match";
 import { normalizePosixPath } from "../infra/PosixPath";
-import { stripSqlComments } from "./lessons-20261201";
+import { executedSql } from "./lessons-20261201";
 
 type Text = Pick<Finding, "severity" | "title" | "why" | "fix">;
 
@@ -26,7 +26,7 @@ const isMessageTest = (node: Node): boolean => {
   if (!Node.isCallExpression(node)) return false;
   const callee = node.getExpression();
   if (!Node.isPropertyAccessExpression(callee)) return false;
-  const isMessage = (n: Node | undefined): boolean => n !== undefined && /(^|\.)(message|msg)$/i.test(n.getText().replace(/[?!()]/g, ""));
+  const isMessage = (n: Node | undefined): boolean => n !== undefined && /(^|\.)(message|msg)(\.(toLowerCase|toUpperCase|trim))*$/i.test(n.getText().replace(/[?!()]/g, ""));
   if (/^(includes|startsWith|endsWith|match)$/.test(callee.getName())) return isMessage(callee.getExpression());
   return callee.getName() === "test" && isMessage(node.getArguments()[0]);
 };
@@ -89,7 +89,7 @@ export const StoredFileOverwriteRule: Rule = {
     if (isTestFile(ctx.filePath)) return [];
     return (ctx.ast as SourceFile).getDescendantsOfKind(SyntaxKind.PropertyAssignment)
       .filter((p) => {
-        if (!/^["']?true["']?$/.test(p.getInitializer()?.getText() ?? "")) return false;
+        if (!/^["']?true["']?$/i.test(p.getInitializer()?.getText() ?? "")) return false;
         const name = p.getName().replace(/["']/g, "").toLowerCase();
         if (name === "x-upsert") return true;
         const call = p.getParent().getParent();
@@ -108,16 +108,17 @@ export const StoredFileOverwriteRule: Rule = {
 const ACTOR_COLUMN: Record<string, string> = { consents: "signed_by", esign_envelopes: "signer_id" };
 /** Ordered by one of these, the first row is the newest or the oldest one. Ordered by an id, it is only a steady pick. */
 const TIME_COLUMN = /_at$|date|time|version/;
+const textOfArgument = (node: Node | undefined): string => (Node.isStringLiteral(node) ? node.getLiteralValue() : node?.getText() ?? "");
 /** The part of a query chain below this call, without the text of its arguments' own chains. */
-const chainCalls = (node: Node): Array<{ name: string; first: string }> => {
-  const calls: Array<{ name: string; first: string }> = [];
+const chainCalls = (node: Node): Array<{ name: string; first: string; second: string }> => {
+  const calls: Array<{ name: string; first: string; second: string }> = [];
   let at: Node | undefined = node;
   while (at !== undefined) {
     if (Node.isCallExpression(at)) {
       const callee: Node = at.getExpression();
       const first = at.getArguments()[0];
       if (Node.isPropertyAccessExpression(callee)) {
-        calls.push({ name: callee.getName(), first: Node.isStringLiteral(first) ? first.getLiteralValue() : first?.getText() ?? "" });
+        calls.push({ name: callee.getName(), first: textOfArgument(first), second: textOfArgument(at.getArguments()[1]) });
         at = callee.getExpression();
         continue;
       }
@@ -150,7 +151,9 @@ export const LatestRowWithoutActorRule: Rule = {
       const table = calls.find((c) => c.name === "from")?.first ?? "";
       const actor = Object.hasOwn(ACTOR_COLUMN, table) ? ACTOR_COLUMN[table] : undefined;
       if (actor === undefined || !calls.some((c) => c.name === "order" && TIME_COLUMN.test(c.first))) continue;
-      if (calls.some((c) => (/^(eq|in|filter)$/.test(c.name) ? c.first === actor : c.name === "match" && new RegExp(`\\b${actor}\\b["']?\\s*:`).test(c.first)))) continue;
+      // Only an equal test names one person: `in` allows several, and `neq` everybody else.
+      const isEqual = (c: { name: string; second: string }): boolean => c.name === "eq" || (c.name === "filter" && c.second === "eq");
+      if (calls.some((c) => (isEqual(c) ? c.first === actor : c.name === "match" && new RegExp(`\\b${actor}\\b["']?\\s*:`).test(c.first)))) continue;
       findings.push(finding(ctx, call, {
         severity: "high",
         title: `The newest row of ${table} is read without naming the person (${actor})`,
@@ -162,8 +165,13 @@ export const LatestRowWithoutActorRule: Rule = {
   },
 };
 
-/** The statements of the file itself, without the bodies of functions and DO blocks. */
-export const topLevelSql = (sql: string): string => sql.replace(/(\$\w*\$)[\s\S]*?\1/g, "$$$$");
+/** A name in the public schema, with or without `public.` and quotes. A name in another schema does not match. */
+const PUBLIC_NAME = String.raw`(?:"?public"?\s*\.\s*)?"?(\w+)\b(?!"?\s*\.)`;
+/** Whether the migration gives service_role a right on this table, by name or on all tables. */
+const grantsTo = (sql: string, table: string): boolean =>
+  [...sql.matchAll(/\bgrant\b[^;]*?\bon\s+(?:table\s+)?([^;]*?)\s+to\b([^;]*)/g)].some(([, on, to]) =>
+    /\bservice_role\b/.test(to)
+    && (/^all\s+tables\s+in\s+schema\s+"?public"?$/.test(on.trim()) || on.split(",").some((name) => name.replace(/["\s]/g, "").replace(/^public\./, "") === table)));
 
 /** Migrations before this date are applied already; the rule is for new ones. The first one it would have caught is of this day. */
 const API_TABLE_RULES_SINCE = "20261223";
@@ -172,8 +180,8 @@ const API_TABLE_RULES_SINCE = "20261223";
  * PR #204 and again PR #232: a migration made a table the API could not see until someone reloaded its cache. PR #204: it also gave
  * the server no explicit right to the table. Flags a new, dropped or renamed public table, view or column without `notify pgrst, 'reload schema'`, and a
  * new public table without a grant to service_role.
- * Gaps: functions are not checked, because `create or replace` of a known one needs no reload; a table made inside a function or DO
- * block is not seen.
+ * Gaps: functions are not checked, because `create or replace` of a known one needs no reload; a table made inside a function, or by
+ * `execute` with a string, is not seen.
  */
 export const ApiTableNotReadyRule: Rule = {
   name: "lessons-20261225-api-table-not-ready",
@@ -181,13 +189,11 @@ export const ApiTableNotReadyRule: Rule = {
   check: (ctx) => {
     const date = /supabase\/migrations\/(\d{8})\d*_[^/]*\.sql$/.exec(normalizePosixPath(ctx.filePath))?.[1];
     if (date === undefined || date < API_TABLE_RULES_SINCE) return [];
-    const sql = stripSqlComments((ctx.ast as SourceFile).getFullText()).toLowerCase();
-    const ddl = topLevelSql(sql);
+    const sql = executedSql((ctx.ast as SourceFile).getFullText()).toLowerCase();
     const file = normalizePosixPath(ctx.filePath);
-    const tables = [...ddl.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?"?public"?\."?(\w+)"?/g)].map((m) => m[1]);
-    const allTables = /\bgrant\b[^;]*\bon\s+all\s+tables\s+in\s+schema\s+"?public"?\s+to\b[^;]*\bservice_role\b/.test(sql);
+    const tables = [...sql.matchAll(new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+|(?!if\s+not\s))${PUBLIC_NAME}`, "g"))].map((m) => m[1]);
     const findings: Finding[] = tables
-      .filter((table) => !allTables && !new RegExp(`\\bgrant\\b[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\bpublic"?\\."?${table}\\b[^;]*\\bto\\b[^;]*\\bservice_role\\b`).test(sql))
+      .filter((table) => !grantsTo(sql, table))
       .map((table) => ({
         file,
         severity: "high" as const,
@@ -195,7 +201,7 @@ export const ApiTableNotReadyRule: Rule = {
         why: "The server then depends on project defaults and can fail with 42501 (PR #204).",
         fix: `grant select, insert … on table public.${table} to service_role; only the rights the code uses.`,
       }));
-    const changesShape = tables.length > 0 || /\b(drop\s+(table|view)|alter\s+(table|view)\b[^;]*\b(drop\s+column|rename))\b/.test(ddl) || /\bcreate\s+(?:or\s+replace\s+)?view\s+"?public"?\./.test(ddl) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(ddl);
+    const changesShape = tables.length > 0 || /\b(drop\s+(table|view)|alter\s+(table|view)\b[^;]*\b(drop\s+column|rename))\b/.test(sql) || new RegExp(String.raw`\bcreate\s+(?:or\s+replace\s+)?view\s+${PUBLIC_NAME}`).test(sql) || /\balter\s+table\b[^;]*\badd\s+column\b/.test(sql);
     if (changesShape && !/\bnotify\s+pgrst\s*,\s*'reload schema'/.test(sql)) {
       findings.push({
         file,
