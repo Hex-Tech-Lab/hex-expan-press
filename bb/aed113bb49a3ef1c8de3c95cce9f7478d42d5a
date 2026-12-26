@@ -1,0 +1,23 @@
+docs/adr/0060-universal-consent-enforcement.md
+  s_39358bebae2990::t_843abfa22dccdc 56-57
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_ba682cff63dd66 1274
+supabase/migrations/20261226130000_consent_inputs.sql
+  s_39358bebae2990::t_ab4cc81d848303 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bbaed113bb49a3ef1c8de3c95cce9f7478d42d5a",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
