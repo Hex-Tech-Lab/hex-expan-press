@@ -1,0 +1,28 @@
+docs/adr/0063-r2-sync-freshness-contract.md
+  h_e6b68dcbbd0983 40-54
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1272-1273
+payments/src/release_key.ts
+  h_e6b68dcbbd0983 1-10
+payments/test/release_key.test.ts
+  h_e6b68dcbbd0983 1-14
+scripts/__tests__/sync-supabase-to-r2.test.ts
+  h_e6b68dcbbd0983 1,337-358,596-612
+scripts/ops/__tests__/launch_product.test.ts
+  h_e6b68dcbbd0983 15,50,101,124-125,140,150
+scripts/ops/launch_product.ts
+  h_e6b68dcbbd0983 3-5,19,70-73,81
+scripts/sync-supabase-to-r2.ts
+  h_e6b68dcbbd0983 4,7,209-214,330-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f4ca5e6ed8384a8aa581abf1dc0cbe699f3a5b3",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
