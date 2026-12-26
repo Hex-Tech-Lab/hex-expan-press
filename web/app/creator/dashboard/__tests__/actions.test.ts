@@ -47,6 +47,7 @@ vi.mock("../../../../src/lib/supabase-server", () => ({
           return {
             select: () => ({
               order: () => ({
+                order() { return this; },
                 limit: async () => ({
                   data: productError ? null : productRow ? [productRow] : [],
                   error: productError,

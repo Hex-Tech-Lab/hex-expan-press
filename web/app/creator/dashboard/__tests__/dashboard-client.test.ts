@@ -74,6 +74,8 @@ async function renderDashboard(overrides: Partial<DashboardClientProps> = {}): P
     hasC2: true,
     hasC3: false,
     journeyActive: 1,
+        productId: "p1",
+        scope: "",
     ...overrides,
   };
   await act(async () => {

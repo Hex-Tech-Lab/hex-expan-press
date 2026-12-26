@@ -34,7 +34,7 @@ async function open(changed: Record<string, Answer | Error> = {}): Promise<React
   };
   getPortalSession.mockResolvedValue({ supabase: { from } });
   createSignedUrl.mockImplementation(() => settle("release_file_link"));
-  return (await ReviewPage()) as ReactElement<Record<string, unknown>>;
+  return (await ReviewPage({ searchParams: Promise.resolve({}) })) as ReactElement<Record<string, unknown>>;
 }
 
 describe("review page: a failed read is reported, not only shown", () => {
@@ -47,7 +47,7 @@ describe("review page: a failed read is reported, not only shown", () => {
 
   it("a revoked session goes to sign-in, and no link is made", async () => {
     getPortalSession.mockResolvedValue(null);
-    await expect(ReviewPage()).rejects.toMatchObject({ digest: expect.stringContaining("/creator/signin") });
+    await expect(ReviewPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/creator/signin") });
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
