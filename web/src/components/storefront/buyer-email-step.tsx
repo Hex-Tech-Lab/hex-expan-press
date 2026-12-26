@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowIcon, BrandButton, BrandField } from "../brand/brand";
 import { ATTRIBUTION_KEYS } from "../../lib/attribution";
 import { buyerEmailState, storedAttributionParams } from "../../lib/buyer-email";
+import { useHydrated } from "../../lib/use-hydrated";
 import { openPaddleOverlay, type PaddleOverlayClient, type PaddleOverlayPayload } from "../../lib/paddle-overlay";
 import { AttributionCapture } from "./buy-link";
 
@@ -85,7 +86,7 @@ export function BuyerEmailStep({
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const hydrated = useHydrated();
   const serverAttribution = useMemo(() => JSON.stringify(initialAttribution), [initialAttribution]);
   const attributionSnapshot = useSyncExternalStore(subscribeNever, readAttributionSnapshot, () => serverAttribution);
   const attribution = useMemo(() => {
