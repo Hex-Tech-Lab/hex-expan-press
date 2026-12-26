@@ -10,7 +10,7 @@ import ConsentCards, { type ConsentCardsProps } from "../consent-cards";
 
 const SHA = "a".repeat(64);
 const render = (change: Partial<ConsentCardsProps>) =>
-  renderToStaticMarkup(createElement(ConsentCards, { bookTitle: "Book", release: { sha256: SHA, fileName: "My_Book.pdf", url: "https://files.example.test/x" }, hasC1: true, hasC2: false, hasC3: false, ...change }));
+  renderToStaticMarkup(createElement(ConsentCards, { productId: "p1", scope: "", bookTitle: "Book", release: { sha256: SHA, fileName: "My_Book.pdf", url: "https://files.example.test/x" }, hasC1: true, hasC2: false, hasC3: false, ...change }));
 
 describe("release approval card", () => {
   it("names the file with its fingerprint and sends that fingerprint", () => {

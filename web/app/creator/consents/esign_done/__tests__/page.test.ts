@@ -17,9 +17,9 @@ vi.mock("../../../../../src/lib/supabase-server", () => ({
   getPortalSession: getPortalSessionMock,
 }));
 
-const resolvePrimaryProductMock = vi.hoisted(() => vi.fn());
-vi.mock("../../../../../src/lib/primary-product", () => ({
-  resolvePrimaryProduct: resolvePrimaryProductMock,
+const resolveProductMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../src/lib/creator-product", () => ({
+  resolveCreatorProduct: async (...args: unknown[]) => ({ choices: null, scope: "", ...(await resolveProductMock(...args)) }),
 }));
 
 const loadCreatorConsentRowsMock = vi.hoisted(() => vi.fn());
@@ -38,10 +38,10 @@ describe("EsignDonePage", () => {
   beforeEach(() => {
     sentryCaptureMock.mockReset();
     getPortalSessionMock.mockReset();
-    resolvePrimaryProductMock.mockReset();
+    resolveProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
     getPortalSessionMock.mockResolvedValue({ supabase: {} });
-    resolvePrimaryProductMock.mockResolvedValue({
+    resolveProductMock.mockResolvedValue({
       product: { id: "p1", creator_id: "cr1", release_sha256: RELEASE_SHA },
       error: null,
     });
@@ -50,9 +50,23 @@ describe("EsignDonePage", () => {
     readAgreementMock.mockImplementation(async (hasC3: boolean) => ({ agreement: hasC3 ? "signed" : "none", error: null }));
   });
 
+  it.each([
+    ["one book: that book is read", [{ id: "p1", title: "A" }], 2, "Revenue-split agreement signed"],
+    ["several books: none is guessed", [{ id: "p1", title: "A" }, { id: "p2", title: "B" }], 1, "Finalising your signature"],
+  ])("an id that did not come back intact, %s", async (_name, choices, reads, text) => {
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices });
+    loadCreatorConsentRowsMock.mockResolvedValue({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
+    readAgreementMock.mockResolvedValue({ agreement: "signed", error: null });
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({ product: "p1?status=done" }) }));
+    expect(html).toContain(text);
+    expect(resolveProductMock).toHaveBeenCalledTimes(reads);
+    expect(resolveProductMock.mock.calls[0]![2]).toBe("p1?status=done");
+    if (reads === 2) expect(resolveProductMock.mock.calls[1]![2]).toBeUndefined();
+  });
+
   it("a signature that is not in force is not shown as a signed agreement", async () => {
     readAgreementMock.mockResolvedValueOnce({ agreement: "not_in_force", error: null });
-    const html = renderToStaticMarkup(await EsignDonePage());
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("not in force yet");
     expect(html).not.toContain("Revenue-split agreement signed");
     expect(html).not.toContain("✓");
@@ -64,13 +78,13 @@ describe("EsignDonePage", () => {
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     const error = new Error("rule unavailable");
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
-    expect(renderToStaticMarkup(await EsignDonePage())).toContain('role="alert"');
+    expect(renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }))).toContain('role="alert"');
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "esign_done", query: "agreement" } });
   });
 
   it("renders the pending state when no session exists without reporting an error", async () => {
     getPortalSessionMock.mockResolvedValueOnce(null);
-    const html = renderToStaticMarkup(await EsignDonePage());
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Finalising your signature");
     expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
@@ -78,8 +92,8 @@ describe("EsignDonePage", () => {
   });
 
   it("renders the pending state when no primary product exists without reporting an error", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: null });
-    const html = renderToStaticMarkup(await EsignDonePage());
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null });
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Finalising your signature");
     expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
@@ -88,7 +102,7 @@ describe("EsignDonePage", () => {
 
   it("renders the pending state when C3 consent has not landed yet", async () => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
-    const html = renderToStaticMarkup(await EsignDonePage());
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Finalising your signature");
     expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
@@ -110,17 +124,17 @@ describe("EsignDonePage", () => {
       ],
       error: null,
     });
-    const html = renderToStaticMarkup(await EsignDonePage());
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Revenue-split agreement signed");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 
   it("renders a read-failed state with reload hint and reports an Error with cause when the products query fails", async () => {
     const productError = { message: "products read timeout", code: "57014" };
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: productError });
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: productError });
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const html = renderToStaticMarkup(await EsignDonePage());
+      const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
       expect(html).not.toContain("Finalising your signature");
       expect(html).toContain('role="alert"');
       expect(html.toLowerCase()).toContain("reload");
@@ -140,7 +154,7 @@ describe("EsignDonePage", () => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: consentsError });
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const html = renderToStaticMarkup(await EsignDonePage());
+      const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
       expect(html).not.toContain("Finalising your signature");
       expect(html).toContain('role="alert"');
       expect(html.toLowerCase()).toContain("reload");
@@ -160,7 +174,7 @@ describe("EsignDonePage", () => {
     getPortalSessionMock.mockRejectedValueOnce(thrown);
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const html = renderToStaticMarkup(await EsignDonePage());
+      const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
       expect(html).not.toContain("Finalising your signature");
       expect(html).toContain('role="alert"');
       expect(html.toLowerCase()).toContain("reload");

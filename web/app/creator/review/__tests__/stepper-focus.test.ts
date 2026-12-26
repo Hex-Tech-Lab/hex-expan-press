@@ -31,7 +31,7 @@ async function renderReviewClient(): Promise<void> {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved: SAVED, pdfUrl: null, pdfFailed: false, bookTitle: "T" }));
+    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved: SAVED, pdfUrl: null, pdfFailed: false, bookTitle: "T", scope: "" }));
   });
 }
 

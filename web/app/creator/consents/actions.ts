@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileSha256 } from "../../../src/lib/release-file";
 import { clientIp } from "../../../src/lib/client-ip";
 import { normalizeSha256 } from "../../../src/lib/consent-chain";
@@ -46,15 +46,17 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: "Please type your full legal name — first and last name, as in your passport." };
   }
 
-  const { product, error: productError } = await resolvePrimaryProduct<{ id: string; release_sha256: string | null; release_path: string | null }>(
+  const { product, choices, error: productError } = await resolveCreatorProduct<{ id: string; release_sha256: string | null; release_path: string | null }>(
     session.supabase,
     "id, release_sha256, release_path",
+    formData.get("productId"),
   );
   if (productError) {
     console.error("[consents] products query failed:", productError.message);
     Sentry.captureException(toError(productError), { tags: { surface: "consents", query: "products" } });
     return { error: "Could not record your consent — please try again." };
   }
+  if (choices) return { error: "Please go back to your dashboard, choose the book you are signing for, then sign again." };
   if (!product) {
     // The consents page shows no form without a product, so it was unlinked after the page was opened.
     console.warn("[consents] consent refused: no product is linked to the account");
@@ -67,7 +69,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   let documentSha256 = ZEROS_HASH;
   if (rawKind === SIGNABLE_KINDS.C2) {
     const sha = normalizeSha256(product.release_sha256);
-    if (!sha || !product.release_path) {
+    if (!sha || !product.release_path?.trim()) {
       return { error: "Your final release file isn't ready to approve yet — check back here when it is ready." };
     }
     // The creator approves the file the page showed. When another file took its place since, nothing is signed.
