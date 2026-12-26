@@ -87,6 +87,17 @@ export interface EsignEvidencePort {
    * the provider cannot be asked.
    */
   envelopeState(envelopeId: string): Promise<EnvelopeState>;
+  /** Whether reopen can find this envelope: it was made with a key of the mode in use now. Asks nobody. */
+  canReopen(draft: Pick<DraftEnvelope, "providerMode">): boolean;
+  /**
+   * Whether an envelope made earlier still stands for this signer: "open" with the signing address when it was sent and waits for exactly
+   * this name and email, "finished" when it is signed, or "none" (never sent, ended, unknown to the provider, made with a key of the
+   * other mode, or for another name or email). Throws when the provider's state cannot be read. When only the signing address cannot be
+   * read, that is reported and the answer is "unreadable".
+   */
+  reopen(draft: DraftEnvelope, signer: Signer): Promise<ReopenedEnvelope>;
 }
+
+export type ReopenedEnvelope = { state: "open"; signUrl: string } | { state: "finished" | "none" | "unreadable" };
 
 export type EnvelopeState = "finished" | "closed" | "open";
