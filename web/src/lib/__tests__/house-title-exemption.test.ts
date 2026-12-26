@@ -1,20 +1,10 @@
 // House title exemption (founder decision, 2026-11-19), run against the real migrations in an in-process Postgres (pglite).
 // A house product (creators.is_house) launches without creator consents C1-C3, but only while its release hash equals the
 // pinned digest in house_release_pins. Creator products keep the consent gate. Only the operator can set is_house.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
-
-const migration = (name: string) => readFileSync(join(__dirname, "../../../../supabase/migrations", name), "utf8");
-const MIGRATIONS = [
-  "20261009000000_launch_trigger_and_audit.sql",
-  "20261011000000_launch_gate_rechecks_live_changes.sql",
-  "20261116142329_consents_supersedes_set.sql",
-  "20261119130000_house_title_exemption.sql",
-  "20261223200000_creator_split_launch_check.sql",
-].map(migration);
+import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 // Stand-ins for the tables the migrations depend on. The client roles mirror Supabase's anon/authenticated/service_role.
 const SCHEMA = `
@@ -22,13 +12,17 @@ const SCHEMA = `
   create type public.consent_kind as enum ('C1_data_accuracy', 'C2_release_approval', 'C3_revenue_split');
   create table public.creators (id uuid primary key, handle text not null unique, display_name text not null);
   create table public.products (
-    id uuid primary key, creator_id uuid, release_sha256 text,
+    id uuid primary key, creator_id uuid, release_sha256 text, release_path text,
     checkout_mode text check (checkout_mode in ('gated','live','sandbox','paddle'))
   );
   create table public.consents (
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
   );
+  create schema auth; create schema private;
+  create table auth.users (id uuid primary key);
+  create function private.forbid_mutation() returns trigger language plpgsql set search_path = '' as
+    $$ begin raise exception '% is append-only', tg_table_name; end $$;
   ${CREATOR_TERMS_TABLE_SQL}
 `;
 
@@ -37,6 +31,7 @@ const HOUSE = u(1); // ExpanPress, operator-flagged house creator
 const CREATOR = u(2); // an ordinary creator
 const PH = u(10); // house product
 const PC = u(20); // creator product
+const SIGNER = u(30);
 const SHA = "c".repeat(64); // the release digest the operator pinned
 const OTHER = "d".repeat(64);
 const ZERO = "0".repeat(64);
@@ -51,6 +46,9 @@ async function reset(): Promise<void> {
     alter table public.audit_launch_events disable trigger user;
     truncate public.audit_launch_events;
     alter table public.audit_launch_events enable trigger user;
+    alter table public.esign_envelopes disable trigger user;
+    truncate public.esign_envelopes;
+    alter table public.esign_envelopes enable trigger user;
     delete from public.creator_terms;
     delete from public.house_release_pins;
     delete from public.consents;
@@ -59,8 +57,8 @@ async function reset(): Promise<void> {
   `);
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'expanpress_house', 'ExpanPress', true)", [HOUSE]);
   await db.query("insert into public.creators (id, handle, display_name) values ($1, 'creator_c', 'Creator C')", [CREATOR]);
-  await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, 'gated')", [PH, HOUSE, SHA]);
-  await db.query("insert into public.products (id, creator_id, release_sha256, checkout_mode) values ($1, $2, $3, 'gated')", [PC, CREATOR, SHA]);
+  await db.query("insert into public.products (id, creator_id, release_sha256, release_path, checkout_mode) values ($1, $2, $3, $4, 'gated')", [PH, HOUSE, SHA, `release/${SHA}/Book.pdf`]);
+  await db.query("insert into public.products (id, creator_id, release_sha256, release_path, checkout_mode) values ($1, $2, $3, $4, 'gated')", [PC, CREATOR, SHA, `release/${SHA}/Book.pdf`]);
   await db.query("insert into public.house_release_pins (product_id, sha256) values ($1, $2)", [PH, SHA]);
   await insertCreatorTerms(db, { creatorId: HOUSE, productId: PH, value: TERM_BY_OWNER.house });
   await insertCreatorTerms(db, { creatorId: CREATOR, productId: PC, value: TERM_BY_OWNER.creator });
@@ -74,10 +72,14 @@ async function giveAllConsents(creator: string, product: string, c2Sha: string):
   ];
   for (const [i, [kind, decision, doc]] of rows.entries()) {
     await db.query(
-      "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256) values ($1, $2, $3, $4, $5, $6)",
-      [u(500 + i + (product === PC ? 10 : 0)), kind, product, creator, decision, doc || null],
+      "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, external_ref, signed_by) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+      [u(500 + i + (product === PC ? 10 : 0)), kind, product, creator, decision, doc || null, kind === "C3_revenue_split" ? "env_1" : null, SIGNER],
     );
   }
+  await db.query(
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live')",
+    [product, SIGNER],
+  );
 }
 
 const goLive = (product: string) => db.query("update public.products set checkout_mode = 'live' where id = $1", [product]);
@@ -87,7 +89,8 @@ const consentCount = async () => (await db.query<{ n: number }>("select count(*)
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
-  for (const m of MIGRATIONS) await db.exec(m);
+  for (const { sql } of launchGateMigrations()) await db.exec(sql);
+  await db.query("insert into auth.users values ($1)", [SIGNER]);
 });
 
 describe("house title launch: consents skipped, pinned release required", () => {
