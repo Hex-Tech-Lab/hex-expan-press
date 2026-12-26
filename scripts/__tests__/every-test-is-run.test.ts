@@ -30,7 +30,10 @@ function runCommands(yaml: string): string[] {
   }
   return commands;
 }
-const words = runCommands(workflows).flatMap((command) => command.split(/\s+/));
+/** The words of the commands that run something. A name that is only printed or listed is not a run. */
+const runWords = (commands: string[]): string[] =>
+  commands.flatMap((command) => command.split(/&&|\|\||[;|]/)).filter((part) => !/^\s*(echo|printf|cat|ls|test|\[)\s/.test(part)).flatMap((part) => part.trim().split(/\s+/));
+const words = runWords(runCommands(workflows));
 /** A CI command that names this file, or a pattern with one * for its name. */
 const namedInCi = (file: string): boolean => words.some((word) => word === file || (word.includes("*") && matchesGlob(file, word)));
 const isRun = (file: string): boolean =>
@@ -46,6 +49,10 @@ describe("every test file is run", () => {
   it("reads the commands of a workflow, not its triggers", () => {
     const yaml = "on:\n  push:\n    paths:\n      - scripts/a.py\njobs:\n  x:\n    steps:\n      - run: python3 b.py\n      - name: c\n        run: |\n          # python3 no.py\n          python3 c.py\n      - uses: d.py\n";
     expect(runCommands(yaml)).toEqual(["python3 b.py", "python3 c.py"]);
+  });
+
+  it("does not take a printed name for a run", () => {
+    expect(runWords(['echo "skipping a.test.py" && python3 b.py', "ls c.py | wc -l"])).toEqual(["python3", "b.py", "wc", "-l"]);
   });
 
   it("would have caught the file of PR #226, and a .test.tsx that the patterns do not cover", () => {

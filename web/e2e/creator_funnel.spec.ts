@@ -6,7 +6,7 @@
  * Browser-side external hops (the Firma signing page) use page.route().
  */
 import { test, expect } from "@playwright/test";
-import { E2E, MOCK_HTTP_URL } from "./constants";
+import { E2E, MOCK_HTTP_URL, RELEASE_SHA } from "./constants";
 
 async function rpcCalls(): Promise<{ fn: string; args: Record<string, unknown> }[]> {
   return (await fetch(`${MOCK_HTTP_URL}/__calls`)).json();
@@ -56,7 +56,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   }
   const consentCalls = (await rpcCalls()).filter((c) => c.fn === "submit_consent");
   expect(consentCalls.map((c) => c.args.p_kind)).toEqual(["C1_data_accuracy", "C2_release_approval"]);
-  expect(consentCalls[1].args.p_document_sha256).toBe("ab".repeat(32)); // C2 binds to the release hash
+  expect(consentCalls[1].args.p_document_sha256).toBe(RELEASE_SHA); // C2 binds to the release hash
 
   // 5. E-sign: the dashboard action creates an envelope (mock Firma API) and
   //    redirects the browser to Firma's signing page — intercepted here.

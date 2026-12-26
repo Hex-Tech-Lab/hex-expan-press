@@ -91,6 +91,15 @@ function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Ma
   return { at, positions };
 }
 
+/** The text ends where the body of a DO block must follow. */
+const DO_BODY_NEXT = /\bdo\s*(?:language\s*(?:\w+|'')\s*)?$/i;
+/** The last words written, with a run of white space as one space. */
+function tail(out: string[]): string {
+  let text = "";
+  for (let i = out.length - 1; i >= 0 && text.length < 60; i--) text = /^\s*$/.test(out[i]) ? (text.startsWith(" ") ? text : ` ${text}`) : out[i] + text;
+  return text;
+}
+
 /**
  * Lex PostgreSQL text so comments, dollar-quoted literals, and ordinary single-quoted strings do not
  * disguise each other. A dollar-quoted body ($$...$$ or $tag$...$tag$) is scanned as SQL of its own: no
@@ -98,7 +107,7 @@ function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Ma
  * An opener with no closer is plain text. Open bodies are kept on a stack, not in recursion, so deep
  * nesting cannot overflow.
  */
-function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean }): string {
+function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean; executedOnly?: boolean }): string {
   const out: string[] = [];
   const { at, positions } = dollarDelimiters(sql);
   const open: Array<{ delim: string; outerLimit: number }> = [];
@@ -170,7 +179,15 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
         }
       }
       j = Math.min(j, limit);
-      out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
+      const literal = sql.slice(i, j);
+      if (opts.executedOnly && DO_BODY_NEXT.test(tail(out))) {
+        // `do '…'`: the string is the block, with its quotes doubled.
+        const body = literal.slice(isEscape ? 2 : 1, -1).replace(/''/g, "'");
+        out.push("$$", scanSql(isEscape ? body.replace(/\\n/g, "\n").replace(/\\(.)/g, "$1") : body, opts), "$$");
+      } else if (opts.executedOnly && /^e?'reload schema'$/i.test(literal)) out.push("'reload schema'");
+      // The name of a JSON key is part of an index: `details->>'sale_id'`.
+      else if (opts.executedOnly && /->>?\s*$/.test(tail(out))) out.push(literal);
+      else out.push(opts.stripOrdinaryStrings ? "''" : literal);
       i = j;
     } else if (c === "$" && (i === fresh || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
       const delim = at.get(i);
@@ -182,6 +199,10 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       if (delim === undefined || close === undefined || close + delim.length > limit) {
         out.push(c);
         i++;
+      } else if (opts.executedOnly && !DO_BODY_NEXT.test(tail(out))) {
+        out.push(delim, delim);
+        i = close + delim.length;
+        fresh = i;
       } else {
         out.push(delim);
         open.push({ delim, outerLimit: limit });
@@ -200,6 +221,14 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
 /** Remove SQL line comments and block comments while preserving string literals. */
 export function stripSqlComments(sql: string): string {
   return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
+}
+
+/**
+ * What a migration runs when it is applied: comments and the bodies of functions are gone, the bodies of DO blocks stay, and strings
+ * are empty (the reload message and JSON key names excepted), so that no word, `;` or `$$` inside one is read as SQL. SQL that a DO block builds as a string (`execute '…'`) is not seen.
+ */
+export function executedSql(sql: string): string {
+  return scanSql(sql, { stripComments: true, stripOrdinaryStrings: true, executedOnly: true });
 }
 
 export const ShellSubstitutionFailOpenRule: Rule = {
