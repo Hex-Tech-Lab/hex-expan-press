@@ -1,7 +1,8 @@
 // launch_product.ts: the only supported way to put a book on live sale.
 //   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
-//   2. Downloads the release file from R2 the way a buyer does (not the Supabase fallback) and checks that its SHA-256 is the approved one.
-//   3. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
+//   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
+//   3. Downloads the release file from R2 the way a buyer does (not the Supabase fallback) and checks that its SHA-256 is the approved one.
+//   4. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
 //      the consents, the release and the terms again in the database.
 //
 // Dry run by default. --apply also needs --database <project ref>, so a launch cannot reach another database than the one meant.
@@ -15,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { getR2StorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
+import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { isDirectRun } from "./stuck_report.ts";
@@ -65,6 +67,10 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
 /** The R2 adapter signs an address only when its copy matches the source file. The bytes behind it must be the approved release. */
 async function assertServedFromR2(sb: Admin, { release_path: path, release_sha256 }: Product): Promise<void> {
   if (!path) throw new Error("product has no release_path");
+  const approved = release_sha256?.trim().toLowerCase();
+  if (releaseKeyFingerprint(path) !== approved) {
+    throw new Error("the address of the release file does not hold its approved SHA-256; upload the file to release/<sha256>/<file name> and set release_path to that");
+  }
   const r2 = getR2StorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket);
   if (!r2) throw new Error("the R2 settings are missing (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME)");
   const url = await r2.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
@@ -72,7 +78,7 @@ async function assertServedFromR2(sb: Admin, { release_path: path, release_sha25
     throw new Error("R2 gave no current copy of the release file; the lines above say why (to copy it, run scripts/sync-supabase-to-r2.ts for it first)");
   }
   const served = await servedSha256(url);
-  if (served !== release_sha256?.trim().toLowerCase()) throw new Error(`the file buyers would get is not the approved release (its SHA-256 is ${served})`);
+  if (served !== approved) throw new Error(`the file buyers would get is not the approved release (its SHA-256 is ${served})`);
 }
 
 /** Downloads the file and returns its SHA-256. The signed address is a secret, so no error names it. */

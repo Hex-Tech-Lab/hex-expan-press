@@ -12,6 +12,7 @@ const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
 const REF = "abcdefghij";
 const FILE = "%PDF-1.7 the approved release";
 const SHA = createHash("sha256").update(FILE).digest("hex");
+const PATH = `release/${SHA}/x.pdf`;
 const SIGNED = "https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s";
 const APPLY = { productId: ID, apply: true, database: REF };
 type Row = Record<string, unknown>;
@@ -46,7 +47,7 @@ function client() {
 }
 
 beforeEach(() => {
-  row = { id: ID, creator_id: "creator-1", release_path: "release/x.pdf", release_sha256: SHA, checkout_mode: "gated" };
+  row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated" };
   updates = [];
   duringChecks = () => {};
   updateError = null;
@@ -97,7 +98,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: "release/x.pdf", checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -120,6 +121,8 @@ describe("launchProduct", () => {
     ["R2 is not configured", () => m.r2Configured.mockReturnValue(false), "the R2 settings are missing"],
     ["R2 has no current copy", () => m.sign.mockResolvedValue(null), "R2 gave no current copy"],
     ["the product has no file", () => (row!.release_path = null), "no release_path"],
+    ["the address holds no fingerprint", () => (row!.release_path = "release/x.pdf"), "does not hold its approved SHA-256"],
+    ["the address names another file", () => (row!.release_path = `release/${"a".repeat(64)}/x.pdf`), "does not hold its approved SHA-256"],
     ["the product does not exist", () => (row = null), "product not found"],
     ["the key is missing", () => m.admin.mockResolvedValue(null), "SUPABASE_SECRET_KEY"],
     ["the URL is not a project", () => vi.stubEnv("SUPABASE_URL", "http://localhost:54321"), "not a Supabase project"],
@@ -134,6 +137,7 @@ describe("launchProduct", () => {
     ["the consent gate refuses", () => m.gate.mockRejectedValue(new Error("launch blocked: creator terms missing")), "creator terms missing"],
     ["R2 is not configured", () => m.r2Configured.mockReturnValue(false), "the R2 settings are missing"],
     ["R2 has no current copy", () => m.sign.mockResolvedValue(null), "R2 gave no current copy"],
+    ["the address holds no fingerprint", () => (row!.release_path = "release/x.pdf"), "does not hold its approved SHA-256"],
   ])("a dry run and a live book are refused too when %s", async (_case, arrange, reason) => {
     arrange();
     await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(reason);
@@ -143,7 +147,7 @@ describe("launchProduct", () => {
 
   it("asks R2 for the product's own release file", async () => {
     await launchProduct({ productId: ID, apply: false });
-    expect(m.sign).toHaveBeenCalledExactlyOnceWith("release/x.pdf", expect.any(Number));
+    expect(m.sign).toHaveBeenCalledExactlyOnceWith(PATH, expect.any(Number));
   });
 
   it.each<[string, () => void, string]>([

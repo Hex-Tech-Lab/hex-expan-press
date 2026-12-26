@@ -37,3 +37,18 @@ The Supabase-to-R2 sync skipped any object that already existed in R2, with no c
 - `scripts/sync-supabase-to-r2.ts` (freshness loop, counters) and `src/adapters/storage/r2.adapter.ts` (`statR2Object`, `putR2ObjectIf`, signed headers).
 - Cloudflare R2 documentation, "Consistency" (conditional writes) and "S3 API extensions" (conditional operations in `PutObject`), checked 2026-10-27.
 - PR 105 review, items on stale skip, concurrency, counters, and missing marker. Verdicts recorded in `docs/agent_ledger.jsonl`.
+
+## Amendment 1 (26 December 2026): a release file on sale never changes
+
+The address of a release file holds the file's SHA-256 as a folder: `release/<sha256>/<file name>` (`payments/src/release_key.ts`). A
+changed file gets a new address, so what a creator approved and a buyer paid for stays what it was.
+
+- **Launch:** `scripts/ops/launch_product.ts` refuses a book, also one already live, whose address does not hold its approved SHA-256. It still
+  downloads the R2 copy and compares it.
+- **Copy:** `scripts/sync-supabase-to-r2.ts` refuses bytes that are not those the address names. An address without a fingerprint is
+  copied as before. A copy that already carries the marker of the source is skipped (item 2) and its bytes are not compared again.
+- **Trust boundary:** someone with the R2 write key can replace the copy and keep its marker. Only the launch compares the R2 bytes.
+- **Books uploaded before this** (the sandbox sample) keep their address. They need a new upload before a launch through the command.
+- **Known limit:** someone with the service key can still replace the file in Supabase Storage behind its address. The copy to R2 is then
+  refused, but the download route falls back to the Supabase file (item 9) and does not compare bytes. The database also does not
+  recheck a live book when only its `release_path` changes. Both are the next step.
