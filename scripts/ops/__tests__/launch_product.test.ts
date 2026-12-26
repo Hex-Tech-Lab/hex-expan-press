@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), admin: vi.fn(), fetch: vi.fn() }));
+const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), signFallback: vi.fn(), admin: vi.fn(), fetch: vi.fn() }));
 vi.mock("../../../payments/src/launch_gate.ts", () => ({ assertLaunchConsents: m.gate }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
-vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({ getR2StorageAdapter: () => (m.r2Configured() ? { createSignedDownloadUrl: m.sign } : null) }));
+vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
+  getR2StorageAdapter: () => (m.r2Configured() ? { createSignedDownloadUrl: m.sign } : null),
+  SupabaseStorageAdapter: class { createSignedDownloadUrl = m.signFallback; },
+}));
 
 import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
@@ -14,6 +17,7 @@ const FILE = "%PDF-1.7 the approved release";
 const SHA = createHash("sha256").update(FILE).digest("hex");
 const PATH = `release/${SHA}/x.pdf`;
 const SIGNED = "https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s";
+const FALLBACK = "https://abcdefghij.supabase.co/storage/v1/object/sign/release-files/x.pdf?token=t";
 const APPLY = { productId: ID, apply: true, database: REF };
 type Row = Record<string, unknown>;
 let row: Row | null;
@@ -54,6 +58,7 @@ beforeEach(() => {
   m.gate.mockReset().mockImplementation(async () => duringChecks());
   m.r2Configured.mockReset().mockReturnValue(true);
   m.sign.mockReset().mockResolvedValue(SIGNED);
+  m.signFallback.mockReset().mockResolvedValue(FALLBACK);
   m.fetch.mockReset().mockImplementation(async () => new Response(FILE));
   vi.stubGlobal("fetch", m.fetch);
   m.admin.mockReset().mockImplementation(async () => client());
@@ -145,9 +150,22 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).rejects.toThrow(reason);
   });
 
-  it("asks R2 for the product's own release file", async () => {
+  it("asks both stores for the product's own release file", async () => {
     await launchProduct({ productId: ID, apply: false });
     expect(m.sign).toHaveBeenCalledExactlyOnceWith(PATH, expect.any(Number));
+    expect(m.signFallback).toHaveBeenCalledExactlyOnceWith(PATH, expect.any(Number));
+  });
+
+  it.each<[string, () => void, string]>([
+    ["was replaced", () => m.fetch.mockImplementation(async (url: string) => new Response(url === FALLBACK ? "another file" : FILE)), "would get from Supabase Storage is not the approved release"],
+    ["has no link", () => m.signFallback.mockResolvedValue(null), "Supabase Storage gave no link"],
+    ["cannot be read", () => m.fetch.mockImplementation(async (url: string) => (url === FALLBACK ? Promise.reject(new Error(`no answer from ${FALLBACK}`)) : new Response(FILE))), "could not be downloaded from Supabase Storage: no answer from [address]"],
+  ])("refuses when the R2 copy is right but the Supabase file %s", async (_case, arrange, reason) => {
+    arrange();
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+    expect(updates).toEqual([]);
   });
 
   it.each<[string, () => void, string]>([
@@ -168,10 +186,10 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).rejects.toThrow(reason);
   });
 
-  it("follows no redirect, and reads the fingerprint in any letter case", async () => {
+  it("follows no redirect to either store, and reads the fingerprint in any letter case", async () => {
     row!.release_sha256 = SHA.toUpperCase();
     await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain("can go live");
-    expect(m.fetch).toHaveBeenCalledExactlyOnceWith(SIGNED, expect.objectContaining({ redirect: "error", signal: expect.any(AbortSignal) }));
+    expect(m.fetch.mock.calls).toEqual([SIGNED, FALLBACK].map((url) => [url, expect.objectContaining({ redirect: "error", signal: expect.any(AbortSignal) })]));
   });
 
   it("launches a product that has no checkout mode yet", async () => {

@@ -4,7 +4,12 @@
  */
 const FINGERPRINT_FOLDER = /(?:^|\/)([0-9a-f]{64})\/[^/]+$/;
 
+/** "." or ".." as a part, an empty part (a slash at the start or two together), a part that starts or ends with a space, or a character such
+ *  as "%", "?" or "#": the two stores can read these differently, so they could be asked for another file. */
+const UNSAFE = /(?:^|\/)\.\.?(?:\/|$)|^\/|\/\/|(?:^|\/) | (?:\/|$)|[^A-Za-z0-9_./ -]/;
+
 /** The SHA-256 the address names, or null for an address without one. */
 export function releaseKeyFingerprint(path: string): string | null {
+  if (UNSAFE.test(path)) return null;
   return FINGERPRINT_FOLDER.exec(path)?.[1] ?? null;
 }
