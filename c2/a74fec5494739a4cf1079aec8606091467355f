@@ -1,0 +1,27 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_519f14ecef1384 1210
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_4cd40d75652295 437-439
+web/sentry.server.config.ts
+  s_39358bebae2990::t_b403f09dd570d1 3,16-17
+web/src/lib/__tests__/public-report-limit.test.ts
+  s_39358bebae2990::t_83e4fca8770367 2,12,17-19,30,35-51,57-58
+web/src/lib/public-report-limit.ts
+  s_39358bebae2990::t_ad20abf285d379 6-12,19-22,24,26-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2a74fec5494739a4cf1079aec8606091467355f",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
