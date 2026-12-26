@@ -52,7 +52,7 @@ function seed(): Record<string, Row[]> {
       // Test-only: live, priced at 19.00, no product_rails row, creator set so the route reaches the consent gate.
       {
         id: "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a12",
-        creator_id: E2E.creatorId,
+        creator_id: E2E.probeCreatorId,
         release_sha256: RELEASE_SHA,
         slug: "e2e_norail_book",
         title: "E2E No-Rail Book",
@@ -63,7 +63,7 @@ function seed(): Record<string, Row[]> {
       // Test-only: live, priced at 29.00, active paddle rail, consents seeded. Probes the 302 routable path.
       {
         id: "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a13",
-        creator_id: E2E.creatorId,
+        creator_id: E2E.probeCreatorId,
         release_sha256: RELEASE_SHA,
         slug: "e2e_control_book",
         title: "E2E Control Book",
@@ -77,12 +77,12 @@ function seed(): Record<string, Row[]> {
       { id: "11111111-0000-4000-8000-000000000002", code: "Q2", kind: "choice", question: "Is the savings figure on p.30 correct?", options: [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }], anchor: { page: 30 }, product_id: E2E.productId },
     ],
     review_answers: [],
-    // Test-only: C1/C2/C3 "given" for the no-rail and control products under E2E.creatorId. C2 hash = release hash.
+    // Test-only: C1/C2/C3 "given" for the no-rail and control products under E2E.probeCreatorId. C2 hash = release hash.
     consents: [
       ...["7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a12", "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a13"].flatMap((productId, i) =>
         (["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"] as const).map((kind, j) => ({
           id: `22222222-0000-4000-8000-00000000000${i * 3 + j + 1}`,
-          creator_id: E2E.creatorId,
+          creator_id: E2E.probeCreatorId,
           product_id: productId,
           kind,
           decision: "given",
@@ -320,7 +320,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
       if (body.token_hash !== E2E.magicLinkTokenHash) return send(res, 403, { code: "otp_expired", message: "invalid token" });
       const now = Math.floor(Date.now() / 1000);
       return send(res, 200, {
-        access_token: "e2e-access-token",
+        access_token: E2E.accessToken,
         refresh_token: "e2e-refresh-token",
         token_type: "bearer",
         expires_in: 3600,
@@ -343,6 +343,9 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
       return send(res, 201, null);
     }
     if (tableMatch && req.method === "GET") {
+      // Row level security (products_read, consents): a signed-in creator reads only their own rows; the server's own key reads all.
+      const signedIn = req.headers.authorization === `Bearer ${E2E.accessToken}`;
+      if (signedIn && ["products", "consents"].includes(tableMatch[1])) url.searchParams.set("creator_id", `eq.${E2E.creatorId}`);
       const rows = query(tableMatch[1], url.searchParams);
       // PostgREST `Prefer: count=exact` answers with the total in Content-Range (`0-N/TOTAL`, or `*/0` when empty).
       if ((req.headers.prefer ?? "").includes("count=exact")) {
