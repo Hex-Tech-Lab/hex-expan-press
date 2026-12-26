@@ -75,7 +75,6 @@ export default async function DashboardPage({
     ),
   ]);
 
-  if (productRes.choices) return <BookPicker path="/creator/dashboard" books={productRes.choices} />;
   const product = productRes.product;
 
   // Review items scoped to that book; consents are read creator-wide so supersession
@@ -152,6 +151,9 @@ export default async function DashboardPage({
       </BrandFrame>
     );
   }
+
+  // After the faults above: without a chosen book only the profile was read, and its fault must not pass unseen.
+  if (productRes.choices) return <BookPicker path="/creator/dashboard" books={productRes.choices} />;
 
   const name = profileRes.data?.full_name || user.email || "";
   const email = profileRes.data?.email || user.email || "";

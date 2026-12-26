@@ -162,6 +162,19 @@ describe("DashboardPage", () => {
     expect(props.answersCount).toBe(1);
   });
 
+  it("offers the books of a creator with several, but reports a failed profiles read first", async () => {
+    const choices = { product: null, error: null, choices: [{ id: "p1", title: "One", slug: "one" }, { id: "p2", title: "Two", slug: "two" }] };
+    resolveProductMock.mockResolvedValue(choices);
+    expect(await renderDashboard()).toContain('href="/creator/dashboard?product=p2"');
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+    getPortalSessionMock.mockResolvedValueOnce({
+      user: { id: "u1", email: "creator@creator.test" },
+      supabase: supabaseWith({ profiles: { data: null, error: { message: "profiles down" } } }),
+    });
+    expect(await renderDashboard()).toContain("load your dashboard");
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "dashboard", query: "profiles" } });
+  });
+
   it("renders the failure UI, never the dashboard, when the profiles read fails", async () => {
     getPortalSessionMock.mockResolvedValueOnce({
       user: { id: "u1", email: "creator@creator.test" },
