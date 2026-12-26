@@ -17,4 +17,12 @@ describe("siteOrigin", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", value);
     expect(siteOrigin).toThrow(expect.objectContaining({ name: "SiteOriginMissing" }));
   });
+
+  it("takes only https in production", () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "http://site.example.test");
+    expect(siteOrigin).toThrow(expect.objectContaining({ name: "SiteOriginMissing" }));
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://site.example.test");
+    expect(siteOrigin()).toBe("https://site.example.test");
+  });
 });

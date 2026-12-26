@@ -61,13 +61,13 @@ describe("BookCard and formatProductPrice currency formatting (B-10)", () => {
 });
 
 /** A Supabase stand-in answering the hub's two reads: the creator (with products) and system_config. */
-function hubClient(creator: unknown) {
+function hubClient(creator: unknown, config: unknown = { value: "https://expanpress.com" }) {
   return {
     from: (table: string) => ({
       select: () => ({
         eq: () => ({
           maybeSingle: async () =>
-            table === "creators" ? { data: creator, error: null } : { data: { value: "https://expanpress.com" }, error: null },
+            table === "creators" ? { data: creator, error: null } : { data: config, error: null },
         }),
       }),
     }),
@@ -86,6 +86,28 @@ const product = (id: string, checkout_mode: string) => ({
   disclaimers: null,
   checkout_mode,
   inside: null,
+});
+
+describe("the site address on a hub", () => {
+  const creator = { handle: "hubaddress", display_name: "Duane", platform_handles: null, bio: null, photo: null, products: [product("live", "live")] };
+
+  it.each([
+    ["the stored one", { value: "https://stored.example.test/" }, "https://stored.example.test"],
+    ["this site's own when none is stored", null, "https://site.example.test"],
+    ["this site's own when the stored one is empty", { value: null }, "https://site.example.test"],
+  ])("is %s", async (_name, config, origin) => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "https://site.example.test");
+    supa.client = hubClient(creator, config);
+    expect((await fetchCreatorHub("hubaddress"))?.origin).toBe(origin);
+    vi.unstubAllEnvs();
+  });
+
+  it("is never the live site's by default", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", "");
+    supa.client = hubClient(creator, null);
+    await expect(fetchCreatorHub("hubaddress")).rejects.toMatchObject({ name: "SiteOriginMissing" });
+    vi.unstubAllEnvs();
+  });
 });
 
 describe("fetchCreatorHub lists published (live) products + allowed non-live samples only", () => {

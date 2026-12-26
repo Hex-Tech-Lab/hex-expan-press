@@ -3,6 +3,7 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { notFound } from "next/navigation";
 import "server-only";
+import { siteOrigin } from "../../../../src/config/site";
 import { getSupabaseAdmin } from "../../../../payments/src/supabase_admin";
 import { GLOBAL, isEnabledPaymentProvider, productFormatLabel } from "../../../../payments/src/settings_registry";
 import { guidSchema, productSlugSchema } from "../../lib/zod-rules";
@@ -169,8 +170,8 @@ export function commercialProducts<T extends { store_product_id: string | null }
 async function fetchSiteOrigin(supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>): Promise<string> {
   const { data, error } = await supabase.from("system_config").select("value").eq("key", "site.origin").maybeSingle();
   if (error) throw new Error(`storefront: site.origin lookup failed: ${error.message}`);
-  const origin = String((data as { value?: unknown } | null)?.value ?? "https://expanpress.com").replace(/\/$/, "");
-  return origin;
+  const stored = (data as { value?: unknown } | null)?.value;
+  return stored === null || stored === undefined ? siteOrigin() : String(stored).replace(/\/$/, "");
 }
 
 function withResolvedAssets<T extends { id?: string | null; slug: string | null; title: string | null; book_registry?: string | null }>(

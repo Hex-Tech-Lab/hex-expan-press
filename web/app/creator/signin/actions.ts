@@ -18,13 +18,14 @@ import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry"
 // Production origin allow-list: the request host is trusted ONLY when it is on
 // this list — anything else (spoofed/proxied Host header) falls back to the
 // canonical origin so the OAuth round-trip can never be steered to an
-// attacker-controlled domain. Extra internal hosts can be added via
-// ALLOWED_AUTH_HOSTS (comma-separated).
-const CANONICAL_PROD_HOSTS = ["expanpress.com", "www.expanpress.com"];
-
-function allowedProdHosts(): Set<string> {
+// attacker-controlled domain. The list is this site's own address, with and
+// without www, so a sandbox built as production never trusts the live names.
+// Extra internal hosts can be added via ALLOWED_AUTH_HOSTS (comma-separated).
+function allowedProdHosts(canonical: string): Set<string> {
+  const bare = new URL(canonical).host.replace(/^www\./, "");
   return new Set([
-    ...CANONICAL_PROD_HOSTS,
+    bare,
+    `www.${bare}`,
     ...String(process.env.ALLOWED_AUTH_HOSTS ?? "")
       .split(",")
       .map((h) => h.trim().toLowerCase())
@@ -45,8 +46,8 @@ async function resolveOrigin(): Promise<string> {
     // Production: use the request host only when allow-listed; otherwise pin the
     // canonical origin (the OAuth provider allow-list and every deployed asset
     // expect one domain there). Always https.
-    if (host && allowedProdHosts().has(host)) return `https://${host}`;
-    return siteOrigin();
+    const canonical = siteOrigin();
+    return host && allowedProdHosts(canonical).has(host) ? `https://${host}` : canonical;
   }
 
   // Previews/local: bind the OAuth round-trip to the EXACT host the user is
