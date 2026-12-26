@@ -98,6 +98,8 @@ for (const viewport of [
 
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         expect(overflow, `${route} overflow`).toBe(false);
+        // Leave only a page that has finished loading: WebKit reports a request cut off by the next page as a page error.
+        await page.waitForLoadState("networkidle");
       }
 
       await page.goto("/creator/consents");
