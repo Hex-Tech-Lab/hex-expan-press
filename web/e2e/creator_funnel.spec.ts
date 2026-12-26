@@ -37,6 +37,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
     await expect(page.getByText(code, { exact: true })).toBeVisible();
     const yesRadio = page.getByRole("radio", { name: "Yes" });
     await expect(yesRadio).toBeVisible();
+    // The page keeps its fields off until its scripts run; the click waits for that.
     await yesRadio.click();
     await expect(yesRadio).toBeChecked();
     await page.getByRole("button", { name: "Save & next" }).click();
@@ -54,6 +55,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
     await page.locator(`form:has(#typedName-${kind}) button[type=submit]`).click();
     await expect(page.locator(`#typedName-${kind}`)).toHaveCount(0); // card flips to "Signed ✓"
   }
+  await expect(page.getByRole("button", { name: "Open the agreement →" })).toBeVisible();
   const consentCalls = (await rpcCalls()).filter((c) => c.fn === "submit_consent");
   expect(consentCalls.map((c) => c.args.p_kind)).toEqual(["C1_data_accuracy", "C2_release_approval"]);
   expect(consentCalls[1].args.p_document_sha256).toBe(RELEASE_SHA); // C2 binds to the release hash
@@ -63,7 +65,8 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   await page.route("https://app.firma.dev/**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Firma signing (mock)</h1>" }),
   );
-  await page.goto("/creator/dashboard");
+  // By its link, at once, as a creator would.
+  await page.getByRole("link", { name: "← Back to dashboard" }).click();
   await page.getByText("Review & sign agreement →").click();
   await expect(page).toHaveURL(`https://app.firma.dev/signing/${E2E.firmaRecipientId}`);
   const signing = (await rpcCalls()).filter((c) => c.fn.startsWith("firma.") || c.fn === "insert.esign_envelopes");

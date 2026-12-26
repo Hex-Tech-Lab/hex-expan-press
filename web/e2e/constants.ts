@@ -18,7 +18,10 @@ export const E2E = {
   userId: "00000000-0000-4000-8000-0000000000e2",
   /** Creator that owns the E2E test product (products.creator_id, consents.creator_id). */
   creatorId: "00000000-0000-4000-8000-0000000000c1",
+  /** Another creator, who owns the products that only the checkout probes read. The signed-in creator must not see them. */
+  probeCreatorId: "00000000-0000-4000-8000-0000000000c2",
   productId: "00000000-0000-4000-8000-0000000000b1",
+  accessToken: "e2e-access-token",
   /** Fixture creator with one LIVE product, so the B2C landing (/books) lists something to crawl. */
   // Underscore separators: the handle and product slug rules (settings registry, ADR 0065) allow only [a-z0-9] joined by "_".
   liveCreatorHandle: "e2e_live_creator",
