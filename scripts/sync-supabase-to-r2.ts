@@ -206,10 +206,12 @@ export async function syncSupabaseToR2(options: SyncOptions = {}): Promise<SyncR
     (r2AccountId ? `https://${r2AccountId}.r2.cloudflarestorage.com` : "");
 
   const dryRun = options.dryRun ?? process.argv.includes("--dry-run");
-  const prefix = options.prefix ?? parsePrefixArg(process.argv) ?? "";
-  // An empty programmatic prefix would list the whole bucket. Reject it before any listing call.
-  if (options.prefix === "") {
-    throw new Error('Empty prefix: options.prefix must name a folder such as "releases/v1"; omit it to sync the whole bucket');
+  const wanted = options.prefix ?? parsePrefixArg(process.argv);
+  // Slashes at the ends would end up in every file's address ("folder//book.pdf"), which then names no SHA-256 to check.
+  const prefix = wanted?.replace(/^\/+|\/+$/g, "") ?? "";
+  // An empty prefix would list the whole bucket. Reject it before any listing call.
+  if (wanted !== undefined && prefix === "") {
+    throw new Error('Empty prefix: it must name a folder such as "releases/v1"; omit it to sync the whole bucket');
   }
   const fetchImpl = options.fetchImpl || fetch;
   const sourceFetchImpl = options.sourceFetchImpl || fetchImpl;

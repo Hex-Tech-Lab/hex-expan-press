@@ -46,7 +46,8 @@ changed file gets a new address, so what a creator approved and a buyer paid for
 - **Launch:** `scripts/ops/launch_product.ts` refuses a book, also one already live, whose address does not hold its approved SHA-256. It still
   downloads the R2 copy and compares it.
 - **Copy:** `scripts/sync-supabase-to-r2.ts` refuses bytes that are not those the address names. An address without a fingerprint is
-  copied as before.
+  copied as before. A copy that already carries the marker of the source is skipped (item 2) and its bytes are not compared again.
+- **Trust boundary:** someone with the R2 write key can replace the copy and keep its marker. Only the launch compares the R2 bytes.
 - **Books uploaded before this** (the sandbox sample) keep their address. They need a new upload before a launch through the command.
 - **Known limit:** someone with the service key can still replace the file in Supabase Storage behind its address. The copy to R2 is then
   refused, but the download route falls back to the Supabase file (item 9) and does not compare bytes. The database also does not
