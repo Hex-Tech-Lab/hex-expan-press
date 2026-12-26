@@ -58,6 +58,7 @@ const address = (kind: string, sha: string): string | null => ({
   hash_in_name: `release/${sha}.pdf`,
   folder_only: `release/${sha}/`,
   dot_part: `release/${sha}/..`,
+  other_character: `release/${sha}/Book%2e.pdf`,
   null: null,
 })[kind] ?? null;
 

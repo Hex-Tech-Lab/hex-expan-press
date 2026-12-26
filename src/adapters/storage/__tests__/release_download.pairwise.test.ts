@@ -27,8 +27,10 @@ const LISTING: Record<string, () => Promise<string | null>> = {
   unlisted: async () => null,
   listing_fails: async () => { throw new Error("listing down"); },
 };
-/** The reason in the report, by the R2 state, where R2 cannot serve any address. */
-const NO_R2: Record<string, string> = { missing: "R2 has no copy", down: "HEAD object returned status 500", hung: "R2 did not answer" };
+/** The reason in the report, by the R2 state, where the R2 copy is not served at any address. */
+const NO_R2: Record<string, string> = { unmarked: "no source ETag marker", missing: "R2 has no copy", down: "HEAD object returned status 500", hung: "R2 did not answer" };
+/** The reason for a marked copy at an address without a SHA-256, by the state of the source. */
+const STALE: Record<string, string> = { listed: "R2 copy is stale", unlisted: "source ETag unknown", listing_fails: "listing down" };
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -64,9 +66,9 @@ describe("the copy of a release file a buyer gets", () => {
       expect(reported).toBe("");
     } else {
       expect(url).toBe(`${SUPABASE}/${path}`);
-      expect(reported).toContain(NO_R2[r2] ?? "serving the Supabase copy");
+      expect(reported).toContain(NO_R2[r2] ?? STALE[source]);
     }
-    if (trusted) expect(resolveSourceEtag).not.toHaveBeenCalled();
+    if (trusted || r2 in NO_R2) expect(resolveSourceEtag).not.toHaveBeenCalled();
   });
 
   it("has the rows PICT makes from the model", () => {

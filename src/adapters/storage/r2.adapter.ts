@@ -15,8 +15,9 @@ export interface R2Config {
   publicDomain?: string;
   fetchImpl?: typeof fetch;
   /**
-   * Returns the current Supabase source ETag for the path, or null if unknown. Not asked for a marked copy at an
-   * address with a SHA-256. Any other R2 copy is served only when its stored source-ETag marker equals this value; otherwise the adapter returns null.
+   * Returns the current Supabase source ETag for the path, or null if unknown. Not asked for a copy without a marker, which is
+   * never served, nor for an address with a SHA-256. Any other R2 copy is served only when its stored source-ETag marker equals
+   * this value; otherwise the adapter returns null.
    */
   resolveSourceEtag: (path: string) => Promise<string | null>;
 }
@@ -501,18 +502,20 @@ export class R2StorageAdapter implements StoragePort {
 
       // The address names the file's SHA-256, and the sync writes only bytes with that SHA-256 there and marks them. A marked copy is
       // therefore the approved file whatever the source holds now. Falling back because the source differs would serve the replaced file.
-      // Something else wrote a copy without a marker, so it is not served.
-      if (stat.sourceEtag && releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
+      // Something else wrote a copy without a marker, so it is never served.
+      if (!stat.sourceEtag) {
+        reportPaymentFault(new Error("R2 object has no source ETag marker (legacy write); serving the Supabase copy"), r2Skipped("r2_copy_unmarked", path));
+        return null;
+      }
+      if (releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
 
       // Read the source only after the HEAD completes. A listing started before the HEAD could match a marker that was
       // written from an older source, and sign a stale copy. Read afterwards, a source change always shows as a mismatch.
       const sourceEtag = await this.resolveSourceEtag(path);
       if (signal?.aborted) return null;
-      if (!sourceEtag || !stat.sourceEtag || stat.sourceEtag !== sourceEtag) {
+      if (!sourceEtag || stat.sourceEtag !== sourceEtag) {
         if (!sourceEtag) {
           reportPaymentFault(new Error("source ETag unknown; serving the Supabase copy"), r2Skipped("source_etag_unknown", path));
-        } else if (!stat.sourceEtag) {
-          reportPaymentFault(new Error("R2 object has no source ETag marker (legacy write); serving the Supabase copy"), r2Skipped("r2_copy_unmarked", path));
         } else {
           reportPaymentFault(new Error("R2 copy is stale: stored marker differs from the source; serving the Supabase copy"), r2Skipped("r2_copy_stale", path));
         }
