@@ -1,0 +1,75 @@
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_1205aae8e7b0d3 427-429,1003,1807,2008-2027
+payments/test/portal_settings.test.ts
+  s_39358bebae2990::t_9325e614cb886b 1-35
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_3379f2fb760cff 94
+web/app/creator/book-picker.tsx
+  s_39358bebae2990::t_a6e31ce93c3ff5 1-35
+web/app/creator/consents/__tests__/actions.test.ts
+  s_39358bebae2990::t_58f030305d48be 22,153-168
+web/app/creator/consents/__tests__/consent-cards.test.ts
+  s_39358bebae2990::t_9c6187a9f41d5e 13
+web/app/creator/consents/__tests__/page.test.ts
+  s_39358bebae2990::t_7db47b6464b8ec 21-23,52,64-65,69-77,79-80,90-91,104,107,116,118,121,125-126,131,137,141,146,151
+web/app/creator/consents/actions.ts
+  s_39358bebae2990::t_824755af46565d 8,49,52,59,72
+web/app/creator/consents/consent-cards.tsx
+  s_39358bebae2990::t_beacb1de9eada9 20-23,72,84,111,136,177,207,251,261
+web/app/creator/consents/esign_done/__tests__/page.test.ts
+  s_39358bebae2990::t_17b2909571ad7b 20-22,41,44,55,67,73,81-82,91,113,120,123,143,163
+web/app/creator/consents/esign_done/page.tsx
+  s_39358bebae2990::t_4a1501a490f6d2 5,35,39,42,78-79
+web/app/creator/consents/page.tsx
+  s_39358bebae2990::t_90e9af2bc60031 6,13,30,39,42,56-57,96,108-109
+web/app/creator/dashboard/__tests__/actions.test.ts
+  s_39358bebae2990::t_838434c56e35b9 50
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  s_39358bebae2990::t_93fdc8383dd0fa 77-78
+web/app/creator/dashboard/__tests__/page.test.ts
+  s_39358bebae2990::t_ae14e45430b205 23-25,83,89,182
+web/app/creator/dashboard/actions.ts
+  s_39358bebae2990::t_177c5b70557654 8,40,45,52,57,61,67-68,71,75,79,83,85,90,94,96,98,105,121,132
+web/app/creator/dashboard/dashboard-client.tsx
+  s_39358bebae2990::t_9192a6c9e9143a 56-59,109-110,146,156,168,317
+web/app/creator/dashboard/page.tsx
+  s_39358bebae2990::t_e14b4fe6395731 5,11,51,68,71,73-74,78,81,158,180-181
+web/app/creator/review/__tests__/client-optimizations.test.ts
+  s_39358bebae2990::t_7fcd963a3efaac 31
+web/app/creator/review/__tests__/page-faults.test.ts
+  s_39358bebae2990::t_3bac7f28f49a5e 37,50
+web/app/creator/review/__tests__/pdf-notice.test.ts
+  s_39358bebae2990::t_6abc1b04e534f9 22
+web/app/creator/review/__tests__/stepper-focus.test.ts
+  s_39358bebae2990::t_feea5e00a70416 34
+web/app/creator/review/__tests__/viewer-page-fallback.test.ts
+  s_39358bebae2990::t_0ca2b16a449f77 48
+web/app/creator/review/page.tsx
+  s_39358bebae2990::t_cf726a82693f15 9,12,38,46,49,52,115,157,159
+web/app/creator/review/review-client.tsx
+  s_39358bebae2990::t_329cc8beafe0f8 36-37,61,361
+web/src/lib/__tests__/creator-product.test.ts
+  s_39358bebae2990::t_de71e5c2567675 3-4,36-37,49,55,59-60,77,81-82,92,110,114-115,120-163
+web/src/lib/__tests__/release-file.test.ts
+  s_39358bebae2990::t_c7131e5b931cee 45-50
+web/src/lib/creator-product.ts
+  s_39358bebae2990::t_30822aaabd2928 2,4-10,13-16,20-22,25,28-32,35-37,39-43,45-48
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_1bd76d065838c8 1223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d998337eb0775f2a3a64dade45adda180e1d107",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
