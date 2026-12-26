@@ -23,7 +23,6 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
-import { GLOBAL } from "../../payments/src/settings_registry.ts";
 
 export type Env = Record<string, string | undefined>;
 export type HttpFetch = typeof fetch;
@@ -74,7 +73,9 @@ export interface StuckReport {
 
 export class StuckCheckError extends Error {}
 
-export function settingsFromGlobal(): StuckSettings {
+/** Call it after .env is loaded: the registry takes EXPAN_SETTINGS_GLOBAL when it is imported. */
+async function settingsFromGlobal(): Promise<StuckSettings> {
+  const { GLOBAL } = await import("../../payments/src/settings_registry.ts");
   return {
     stuck_claim_after_seconds: GLOBAL.delivery.stuck_claim_after_seconds,
     stuck_claim_list_limit: GLOBAL.delivery.stuck_claim_list_limit,
@@ -265,17 +266,17 @@ export function isDirectRun(argv1: string | undefined, moduleUrl: string): boole
   }
 }
 
-const isEntry = isDirectRun(process.argv[1], import.meta.url);
-if (isEntry) {
+async function main(): Promise<void> {
   dotenv.config({ quiet: true, override: true });
-  const settings = settingsFromGlobal();
-  collectStuck(process.env, fetch, Date.now(), settings)
-    .then((report) => {
-      process.stdout.write(renderStuck(report, settings.stuck_claim_after_seconds));
-      process.exitCode = exitCodeForStuck(report);
-    })
-    .catch((err: unknown) => {
-      process.stderr.write(`stuck_report could not decide: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exitCode = 2;
-    });
+  const settings = await settingsFromGlobal();
+  const report = await collectStuck(process.env, fetch, Date.now(), settings);
+  process.stdout.write(renderStuck(report, settings.stuck_claim_after_seconds));
+  process.exitCode = exitCodeForStuck(report);
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) {
+  main().catch((err: unknown) => {
+    process.stderr.write(`stuck_report could not decide: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 2;
+  });
 }

@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import dotenv from "dotenv";
-import { GLOBAL, type UsageWatchSettings } from "../../payments/src/settings_registry.ts";
+import type { UsageWatchSettings } from "../../payments/src/settings_registry.ts";
 
 export type Status = "OK" | "WARN" | "UNKNOWN";
 export type Unit = "count" | "bytes" | "hours";
@@ -324,6 +324,8 @@ function vercelCli(bin: string, timeoutMs: number): CliRunner {
 
 async function main(): Promise<void> {
   dotenv.config({ quiet: true, override: true });
+  // Read after .env: the registry takes EXPAN_SETTINGS_GLOBAL when it is imported.
+  const { GLOBAL } = await import("../../payments/src/settings_registry.ts");
   const settings = GLOBAL.usage_watch;
   const json = process.argv.includes("--json");
   const rows = await collect(settings, process.env, {
