@@ -14,8 +14,9 @@ const pairwise = (kind: string) => file(`docs/testing/pairwise/launch_release_pa
 const rowsText = readFileSync(pairwise("rows.tsv"), "utf8");
 const rows = rowsText.trim().split("\n").slice(1).map((line) => line.trim().split("\t") as [string, string, string]);
 
-const MIGRATIONS = launchGateMigrations().map((m) => m.sql);
-const OWN = file("supabase/migrations/20261226140000_launch_gate_release_path.sql");
+const OWN = "20261226140000_launch_gate_release_path.sql";
+// The address rule is applied twice in its own place: it is safe to run again, and a later gate migration still comes last.
+const MIGRATIONS = launchGateMigrations().flatMap(({ name, sql }) => (name === OWN ? [sql, sql] : [sql]));
 
 const SCHEMA = `
   create role anon; create role authenticated; create role service_role bypassrls;
@@ -82,7 +83,6 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
   for (const sql of MIGRATIONS) await db.exec(sql);
-  await db.exec(readFileSync(OWN, "utf8")); // safe to apply twice
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator', 'Creator', false), ($2, 'house', 'House', true)", [OWNER.creator, OWNER.house]);
   await db.query("insert into auth.users values ($1)", [SIGNER]);
 });
@@ -138,6 +138,10 @@ describe("the address of a release file on sale holds its approved SHA-256", () 
     await run();
     await approve("creator", NEXT);
     await expect(db.query("update public.products set release_sha256 = $1", [NEXT])).rejects.toThrow(/does not hold its approved SHA-256/);
+  });
+
+  it("applies the address rule twice", () => {
+    expect(MIGRATIONS).toHaveLength(launchGateMigrations().length + 1);
   });
 
   it("has the rows PICT makes from the model", () => {
