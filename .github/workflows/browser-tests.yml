@@ -44,6 +44,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir web run e2e:type-check
       - run: pnpm --dir web exec playwright install --with-deps "$BROWSER"
+      # Firefox reports a playback error on a machine without a sound device, and the reader then falls back to the browser voice.
+      - name: Virtual sound device
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get update && sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink
       - run: pnpm --dir web exec playwright test --project="$BROWSER" --trace off
 
       - name: Keep the pages of failed tests
