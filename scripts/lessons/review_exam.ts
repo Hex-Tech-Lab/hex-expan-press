@@ -23,7 +23,18 @@ export function examCases(jsonl: string): ExamCase[] {
 }
 
 /** The FINDINGS part of a report. Other parts name files too, for example those that were only read. */
-export const findingsOf = (report: string): string => /FINDINGS\b([\s\S]*?)(?=\n#*\s*\**\s*\d+\.\s*\**[A-Z_]{5,}|$)/.exec(report)?.[1] ?? "";
+export function findingsOf(report: string): string {
+  const start = /FINDINGS\b/.exec(report);
+  if (!start) return "";
+  const [first, ...lines] = report.slice(start.index + start[0].length).split("\n");
+  const end = lines.findIndex(isNextTitle);
+  return [first, ...(end === -1 ? lines : lines.slice(0, end))].join("\n");
+}
+/** `2. CONTRACTS`, or the same title in other letters when nothing but a mark follows it: "2. Deploy order is wrong" is a finding. */
+const isNextTitle = (line: string): boolean => {
+  const title = /^#*\s*\**\s*\d+\.\s*\**\s*(.*)$/.exec(line)?.[1] ?? "";
+  return /^[A-Z_]{5,}\b/.test(title) || /^(contracts|tangents|blind[ _]spots(?:[ _]outside)?|deploy(?:[ _]disk)?|not[ _]checked|manifest|learn)\s*(?:[:*(]|$)/i.test(title);
+};
 
 /** File names that many folders have: on their own they do not say which file is meant. */
 const COMMON_NAME = /^(route|page|layout|index|handler)\.tsx?$/;
