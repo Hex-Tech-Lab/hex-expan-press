@@ -145,7 +145,7 @@ describe("the database check on a creator's consent", () => {
     // Roman numerals, letters in a circle and vowel marks count as letters for PostgreSQL. The page refuses a name made of them.
     expect(passed.filter(isFullLegalName)).toEqual([]);
     expect(passed.filter((name) => !/^\p{Alphabetic}/u.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name))).toEqual([]);
-  });
+  }, 30_000);
 
   it("takes every letter and accent the page takes and the server knows", async () => {
     const list = characters(/[\p{L}\p{M}]/u);

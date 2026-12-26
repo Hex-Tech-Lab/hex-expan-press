@@ -356,6 +356,26 @@ describe("sync-supabase-to-r2", () => {
       expect(result.errors).toEqual(want.failed ? [{ path: `${folder}/book.pdf`, error: "file does not match the SHA-256 in its address" }] : []);
     });
 
+    it("refuses a file whose SHA-256 folder cannot be used, without contacting R2, and still copies the next one", async () => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(r2Head(404))
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+        .mockResolvedValueOnce(r2Head(200, { etag: '"r2-1"', [SOURCE_HDR]: SRC_ETAG }));
+      const harness = makeSyncTestHarness({ downloadBlob: new Blob(["bytes"]), fetchImpl: fetchImpl as never });
+      const folder = createHash("sha256").update("bytes").digest("hex");
+      harness.listMock
+        .mockResolvedValueOnce({ data: [{ name: folder, id: null }], error: null })
+        .mockResolvedValueOnce({ data: [syncFile("100%.pdf"), syncFile("book.pdf")], error: null });
+
+      const result = await runSync(harness);
+
+      expect(result).toMatchObject({ uploaded: 1, verified: 1, failed: 1 });
+      expect(result.errors).toEqual([{ path: `${folder}/100%.pdf`, error: expect.stringContaining("SHA-256 folder that cannot be used") }]);
+      expect(harness.sourceFetch).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    });
+
     it("refuses to write bytes when the download carries no ETag", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(r2Head(404));
       const harness = makeSyncTestHarness({

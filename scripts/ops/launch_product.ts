@@ -78,13 +78,17 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
   if (!url) {
     throw new Error("R2 gave no current copy of the release file; the lines above say why (to copy it, run scripts/sync-supabase-to-r2.ts for it first)");
   }
+  await assertApprovedBytes("R2", url, approved);
+  // Signed only now: a link made before the first download can expire while a large file is read.
   const fallbackUrl = await new SupabaseStorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket)
     .createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
   if (!fallbackUrl) throw new Error("Supabase Storage gave no link to the release file; the lines above say why");
-  for (const [store, link] of [["R2", url], ["Supabase Storage", fallbackUrl]] as const) {
-    const served = await servedSha256(store, link);
-    if (served !== approved) throw new Error(`the file buyers would get from ${store} is not the approved release (its SHA-256 is ${served})`);
-  }
+  await assertApprovedBytes("Supabase Storage", fallbackUrl, approved);
+}
+
+async function assertApprovedBytes(store: string, url: string, approved: string | undefined): Promise<void> {
+  const served = await servedSha256(store, url);
+  if (served !== approved) throw new Error(`the file buyers would get from ${store} is not the approved release (its SHA-256 is ${served})`);
 }
 
 /** Downloads the file and returns its SHA-256. The signed address is a secret, so no error names it. */

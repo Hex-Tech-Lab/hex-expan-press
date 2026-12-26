@@ -156,6 +156,18 @@ describe("launchProduct", () => {
     expect(m.signFallback).toHaveBeenCalledExactlyOnceWith(PATH, expect.any(Number));
   });
 
+  it("signs the Supabase link only after the R2 file is read in full, so a slow download cannot outlast it", async () => {
+    let r2Read = false;
+    m.fetch.mockImplementation(async (url: string) =>
+      url === FALLBACK
+        ? new Response(FILE)
+        : new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(FILE)), pull: (c) => { r2Read = true; c.close(); } }, { highWaterMark: 0 })));
+    let readWhenSigned: boolean | undefined;
+    m.signFallback.mockImplementation(async () => ((readWhenSigned = r2Read), FALLBACK));
+    await launchProduct({ productId: ID, apply: false });
+    expect(readWhenSigned).toBe(true);
+  });
+
   it.each<[string, () => void, string]>([
     ["was replaced", () => m.fetch.mockImplementation(async (url: string) => new Response(url === FALLBACK ? "another file" : FILE)), "would get from Supabase Storage is not the approved release"],
     ["has no link", () => m.signFallback.mockResolvedValue(null), "Supabase Storage gave no link"],
