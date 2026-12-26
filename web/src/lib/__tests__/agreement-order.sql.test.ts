@@ -145,6 +145,9 @@ describe("which of a creator's agreements is in force", () => {
     await record("x");
     await record("early");
     expect(await inForce()).toBe("x");
+    await db.query("insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, created_at) values ('firma', 'later', $1, $2, $3, 'v0.4', 'live', clock_timestamp())", [C3, P, USER]);
+    await record("later");
+    expect(await inForce()).toBe("later");
   });
 
   it("the late one names only itself, and the audit log says so", async () => {
