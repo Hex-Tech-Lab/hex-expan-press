@@ -5,14 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ headers: new Map<string, string>(), otp: vi.fn(), capture: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => h.headers }));
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => {
-    throw Object.assign(new Error(url), { digest: `NEXT_REDIRECT;${url}` });
-  },
-}));
 vi.mock("../../../../src/lib/supabase-ssr", () => ({ createSsrClient: async () => ({ auth: { signInWithOtp: h.otp } }) }));
 vi.mock("@sentry/nextjs", async (original) => ({ ...(await original<object>()), captureException: h.capture }));
 
+import { resetDownloadReportThrottle } from "../../../../src/lib/download-faults";
 import { pageAddress } from "../../../../src/lib/page-address";
 import { signInWithOtpAction } from "../actions";
 
@@ -24,23 +20,26 @@ const rows = lines.map((values) => Object.fromEntries(values.map((value, i) => [
 
 const SETTING: Record<string, string | undefined> = {
   https: "https://shop.example.test",
+  www_https: "https://www.shop.example.test",
   http: "http://shop.example.test",
   missing: undefined,
   no_scheme: "shop.example.test",
 };
 const HOST: Record<string, string | undefined> = {
   own: "shop.example.test",
+  own_dot: "shop.example.test.",
   www: "www.shop.example.test",
   listed: "inside.example.test",
   live: "expanpress.com",
   spoofed: "evil.example.test",
   absent: undefined,
 };
-const knowsItself = (r: Row) => r.Setting === "https" || (r.Setting === "http" && r.Place !== "production");
+const knowsItself = (r: Row) => r.Setting === "https" || r.Setting === "www_https" || (r.Setting === "http" && r.Place !== "production");
 
 describe("a site's own address (pairwise, docs/testing/pairwise/site_address.model.txt)", () => {
   beforeEach(() => {
     h.headers.clear();
+    resetDownloadReportThrottle();
     h.capture.mockReset();
     h.otp.mockReset().mockResolvedValue({ data: { session: null }, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -73,8 +72,19 @@ describe("a site's own address (pairwise, docs/testing/pairwise/site_address.mod
     const form = new FormData();
     form.set("email", "ada@example.test");
     await signInWithOtpAction(form).catch(() => undefined);
+    expect(h.capture.mock.calls.map(([error]) => (error as Error).message)).toEqual(knowsItself(r) ? [] : ["auth email_send failed: SiteOriginMissing"]);
     if (!knowsItself(r)) return expect(h.otp).not.toHaveBeenCalled();
-    const trusted = ["own", "www", "listed"].includes(r.Host);
-    expect(h.otp.mock.calls[0][0].options.emailRedirectTo).toBe(`${trusted ? `https://${HOST[r.Host]}` : SETTING.https}/auth/callback`);
+    const trusted = ["own", "own_dot", "www", "listed"].includes(r.Host);
+    const site = trusted ? `https://${HOST[r.Host]?.replace(/\.$/, "")}` : SETTING[r.Setting];
+    expect(h.otp.mock.calls[0][0].options.emailRedirectTo).toBe(`${site}/auth/callback`);
+  });
+
+  it("a production build without the address fails, and a running site reports it once a minute", () => {
+    stub({ Place: "production", Setting: "missing", Host: "own" });
+    pageAddress("/books/ada");
+    pageAddress("/books/eve");
+    expect(h.capture).toHaveBeenCalledTimes(1);
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    expect(() => pageAddress("/")).toThrow("does not know its own address");
   });
 });

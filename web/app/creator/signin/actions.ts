@@ -16,20 +16,20 @@ import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry"
  */
 
 /**
- * In production the request host is trusted only when it is this site's own host, its www form, or named in ALLOWED_AUTH_HOSTS
+ * In production the request host is trusted only when it is this site's own host, with or without www, or named in ALLOWED_AUTH_HOSTS
  * (comma-separated). Any other host, for example a spoofed Host header, gives the site's own address, so the sign-in round trip can never
- * be steered to another domain. The www form is needed: the verifier cookie belongs to the host the creator is on.
+ * be steered to another domain. Both forms are needed: the verifier cookie belongs to the host the creator is on.
  */
 function productionOrigin(host: string): string {
   const own = siteOrigin();
-  const ownHost = new URL(own).host;
+  const bare = new URL(own).host.replace(/^www\./, "");
   const extra = String(process.env.ALLOWED_AUTH_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  return host && [ownHost, `www.${ownHost}`, ...extra].includes(host) ? `https://${host}` : own;
+  return host && [bare, `www.${bare}`, ...extra].includes(host) ? `https://${host}` : own;
 }
 
-/** First value of a comma-separated proxy header, trimmed and lowercased ("" when absent). */
+/** First value of a comma-separated proxy header, trimmed, lowercased and without the final dot a host may have ("" when absent). */
 function firstHeaderValue(raw: string | null): string {
-  return (raw ?? "").split(",")[0].trim().toLowerCase();
+  return (raw ?? "").split(",")[0].trim().toLowerCase().replace(/\.$/, "");
 }
 
 async function resolveOrigin(): Promise<string> {
