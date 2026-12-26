@@ -15,8 +15,8 @@ const INPUTS = migration(FIRST);
 // Later migrations that release a wording run too, so a new version in the settings without its migration fails here.
 const LATER = readdirSync(join(root, "supabase/migrations")).filter((name) => name > FIRST && name.endsWith(".sql")).sort()
   .map(migration).filter((sql) => /insert\s+into\s+public\.consent_wordings/i.test(sql));
-const model = (kind: string) => join(root, `docs/testing/pairwise/consent_inputs.${kind}`);
-const rowsText = readFileSync(model("rows.tsv"), "utf8");
+const MODEL = join(root, "docs/testing/pairwise/consent_inputs.model.txt");
+const rowsText = readFileSync(join(root, "docs/testing/pairwise/consent_inputs.rows.tsv"), "utf8");
 const [header, ...lines] = rowsText.trim().split("\n").map((line) => line.trim().split("\t"));
 type Row = Record<"Kind" | "Decision" | "Name" | "Wording" | "Hash", string>;
 const rows = lines.map((values) => Object.fromEntries(values.map((value, i) => [header[i], value])) as Row);
@@ -57,7 +57,8 @@ const plausible = async (name: string) =>
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SCHEMA);
-  await db.exec(migration("20261116142329_consents_supersedes_set.sql"));
+  // The newest submit_consent (20261225040000) and what it needs.
+  for (const name of ["20261116142329_consents_supersedes_set.sql", "20261224191500_esign_envelopes.sql", "20261225040000_agreement_order.sql"]) await db.exec(migration(name));
   await db.exec(INPUTS);
   await db.exec(INPUTS); // safe to apply twice
   for (const sql of LATER) await db.exec(sql);
@@ -80,7 +81,7 @@ function refusal(r: Row): RegExp | null {
 
 describe("the database check on a creator's consent", () => {
   it("the rows are what PICT makes from the model", () => {
-    expect(execFileSync("/usr/local/bin/pict", [model("model.txt")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
+    expect(execFileSync("/usr/local/bin/pict", [MODEL], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
   });
 
   it.each(rows)("$Kind $Decision, name $Name, wording $Wording, hash $Hash", async (r) => {
@@ -112,7 +113,7 @@ describe("the database check on a creator's consent", () => {
     expect(await plausible(name)).toBe(true);
   });
 
-  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’"])("refuses %j", async (name) => {
+  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u0001\u0002 \u0003\u0004", "\u001b\u001b \u007f\u007f"])("refuses %j", async (name) => {
     expect(await plausible(name)).toBe(false);
   });
 

@@ -40,7 +40,7 @@ create policy deny_client_consent_wordings on public.consent_wordings as restric
 create or replace function private.is_plausible_full_name(p_name text) returns boolean
 language sql immutable set search_path = '' as $$
   select count(*) >= 2 and bool_and(
-           w !~ '[0-9!-&(-,./:-@\[-`{-~]'
+           w !~ '[\u0001-\u001f0-9!-&(-,./:-@\[-`{-\u007f]'
            and w !~ '^[''’-]'
            and length(regexp_replace(w, '[''’-]', '', 'g')) >= 2)
   from regexp_split_to_table(p_name, '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+') as w
