@@ -1,0 +1,33 @@
+docs/adr/0057-webhook-idempotency-and-fail-closed.md
+  s_39358bebae2990::t_4a3411c4f8c2a2 45,48
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_d235e5cc5bb8d7 1238
+docs/testing/pairwise/site_address.model.txt
+  s_39358bebae2990::t_c05b447e5b2a70 5-6,11-12
+docs/testing/pairwise/site_address.rows.tsv
+  s_39358bebae2990::t_1e2912b3ff7975 2-4,6-10,12-28,30-36
+web/__tests__/page-address-metadata.test.ts
+  s_39358bebae2990::t_49747ea1978d39 1-18
+web/app/creator/signin/__tests__/site_address.pairwise.test.ts
+  s_39358bebae2990::t_87fd3fce4e9b5a 11,23,30,37,42,75,77-88
+web/app/creator/signin/actions.ts
+  s_39358bebae2990::t_9538a723136aac 19,21,25,27,30,32
+web/src/lib/page-address.ts
+  s_39358bebae2990::t_0db253c61b9746 3,7-8,16-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "089f67cfd2dc389487ccf37be194137b4e160481",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
