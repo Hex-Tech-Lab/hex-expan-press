@@ -825,6 +825,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=constructor"));
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_slug_ambiguous" });
+    expect(nodeSentry.captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("product_slug_ambiguous") }), expect.objectContaining({ level: "warning" }));
     expect(res.headers.get("location")).toBeNull();
     expect(eqCalls).toEqual([["slug", "constructor"]]);
   });
@@ -842,6 +843,7 @@ describe("billing/checkout consent gate fails closed (CR remediation)", () => {
     const res = await GET(new NextRequest("http://localhost:3000/api/billing/checkout?product=some_new_book"));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ ok: false, code: "product_ref_requires_handle" });
+    expect(nodeSentry.captureException).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("product_ref_requires_handle") }), expect.objectContaining({ level: "warning" }));
     expect(res.headers.get("location")).toBeNull();
   });
 
