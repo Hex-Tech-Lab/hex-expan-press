@@ -19,7 +19,7 @@ it.each([
   const container = document.createElement("div");
   const root = createRoot(container);
   const items = [{ id: "q1", code: "Q1", kind: "confirm", question: "Question?", options: [], anchorPage: 1 }];
-  await act(async () => root.render(React.createElement(ReviewClient, { items, saved: {}, pdfUrl: null, pdfFailed, bookTitle: "Book" })));
+  await act(async () => root.render(React.createElement(ReviewClient, { items, saved: {}, pdfUrl: null, pdfFailed, bookTitle: "Book", scope: "" })));
   expect(container.textContent).toContain(shown);
   expect(container.textContent).not.toContain(hidden);
   await act(async () => root.unmount());

@@ -19,6 +19,7 @@ let productQueryResult: { data: Array<{ id: string; release_sha256: string | nul
 const productSelect = {
   select: vi.fn(() => ({
     order: vi.fn(() => ({
+      order() { return this; },
       limit: vi.fn(async () => productQueryResult ?? { data: [{ id: "p1", release_sha256: releaseSha, release_path: releasePath }], error: null }),
     })),
   })),
@@ -146,6 +147,22 @@ describe("signConsentAction (Wave 6.1)", () => {
       expect(rpcMock).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledOnce();
       warn.mockRestore();
+    },
+  );
+
+  it.each([["the second book", "p2", "p2"], ["no book", null, null], ["another creator's book", "x", null]])(
+    "with several books, a form for %s signs that book or nothing",
+    async (_case, productId, signed) => {
+      const book = (id: string) => ({ id, release_sha256: releaseSha, release_path: PATH });
+      productQueryResult = { data: [book("p1"), book("p2")], error: null };
+      const form = fd("C2_release_approval", "Jane Example");
+      if (productId) form.set("productId", productId);
+      const res = await signConsentAction({}, form);
+      if (signed) expect(rpcMock).toHaveBeenCalledExactlyOnceWith("submit_consent", expect.objectContaining({ p_product_id: signed }));
+      else {
+        expect(res.error).toMatch(/choose the book/);
+        expect(rpcMock).not.toHaveBeenCalled();
+      }
     },
   );
 

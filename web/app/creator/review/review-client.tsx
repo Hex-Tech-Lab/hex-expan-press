@@ -33,6 +33,8 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
+  /** Keeps a creator with several books on this one. */
+  scope: string;
   supportEmail?: string;
 }
 
@@ -56,7 +58,7 @@ const KIND_LABEL: Record<string, string> = {
   premise: "Premise",
 };
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, supportEmail }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
 
   const firstOpen = items.findIndex((it) => !saved[it.id]);
@@ -356,7 +358,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
             <p className="mt-3 text-base text-gray-700">
               Thank you — your manuscript review is done. Continue to the legal consents to move your book toward release.
             </p>
-            <BrandButton href="/creator/consents" className="mt-6 mx-auto">
+            <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
               Continue to consents →
             </BrandButton>
           </m.div>

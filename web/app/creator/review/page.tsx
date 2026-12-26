@@ -6,9 +6,10 @@ import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileLink } from "../../../src/lib/release-file";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import BookPicker from "../book-picker";
 import ReviewClient from "./review-client";
 
 export const metadata: Metadata = {
@@ -34,7 +35,7 @@ export interface ReviewItemView {
  * saved answers. The release file is exposed only as a short-lived link that
  * the server role makes from the release_path of that product.
  */
-export default async function ReviewPage() {
+export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
   // This page hands out a link to an unpublished book, so a revoked session is refused at once.
   const session = await getVerifiedPortalSession();
   if (!session) {
@@ -42,11 +43,13 @@ export default async function ReviewPage() {
   }
   const { supabase } = session;
 
-  const productRes = await resolvePrimaryProduct<{ id: string; slug: string; title: string; release_path: string | null }>(
+  const productRes = await resolveCreatorProduct<{ id: string; slug: string; title: string; release_path: string | null }>(
     supabase,
     "id, slug, title, release_path",
+    (await searchParams).product,
   );
 
+  if (productRes.choices) return <BookPicker path="/creator/review" books={productRes.choices} />;
   const product = productRes.product;
   if (productRes.error) reportReadFault("products", productRes.error);
   if (productRes.error || !product) {
@@ -109,7 +112,7 @@ export default async function ReviewPage() {
       .limit(500),
     // Short-lived link to the release file. Row level security decided the product read above; the server role makes the link.
     (async (): Promise<string | null> => {
-      if (!product.release_path) return null;
+      if (!product.release_path?.trim()) return null;
       const { url, error } = await releaseFileLink(product.release_path);
       if (error) reportReadFault("release_file_link", error);
       return url;
@@ -151,8 +154,9 @@ export default async function ReviewPage() {
       items={items}
       saved={Object.fromEntries(saved)}
       pdfUrl={pdfUrl}
-      pdfFailed={pdfUrl === null && product.release_path !== null && product.release_path !== ""}
+      pdfFailed={pdfUrl === null && !!product.release_path?.trim()}
       bookTitle={product.title}
+      scope={productRes.scope}
       supportEmail={GLOBAL.email.support}
     />
   );
