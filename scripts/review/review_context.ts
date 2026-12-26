@@ -13,8 +13,7 @@ import { writeFileSync } from "node:fs";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Node, Project, SyntaxKind } from "ts-morph";
-import { stripSqlComments } from "../qa-intel/engine/rules/lessons-20261201";
-import { topLevelSql } from "../qa-intel/engine/rules/lessons-20261225";
+import { executedSql } from "../qa-intel/engine/rules/lessons-20261201";
 
 export interface Repo {
   /** Files changed between base and head, without deleted ones. */
@@ -39,6 +38,7 @@ const TEXT = /\.([cm]?[jt]sx?|json|css|sql)$/;
 const isTest = (file: string): boolean => /(^|\/)(__tests__|test|e2e)\/|\.(test|spec)\./.test(file);
 const MIGRATION = /^supabase\/migrations\/.*\.sql$/;
 const columns = (list: string): string => list.replace(/\s+/g, " ").split(",").map((c) => c.trim().replace(/"/g, "")).join(",");
+const sorted = (list: string): string => list.split(",").sort().join(",");
 const unique = (values: Iterable<string>): string[] => [...new Set(values)].sort();
 const all = (text: string, pattern: RegExp): string[] => [...text.matchAll(pattern)].map((m) => m[1]);
 
@@ -79,12 +79,12 @@ const keyColumns = (text: string): string | undefined => {
 };
 const TABLE = String.raw`(?:"?public"?\.)?"?(\w+)"?`;
 
-/** Tables with their unique columns, and the last file that defines each function. Migrations are read in order; bodies of functions are not. */
+/** Tables with their unique columns, and the last file that defines each function. Migrations are read in order, DO blocks included; bodies of functions are not. */
 export function readMigrations(migrations: ReadonlyArray<{ file: string; sql: string }>): { tables: Map<string, TableFacts>; functions: Map<string, string> } {
   const tables = new Map<string, TableFacts>();
   const functions = new Map<string, string>();
   for (const { file, sql } of migrations) {
-    for (const statement of topLevelSql(stripSqlComments(sql).toLowerCase()).split(";")) {
+    for (const statement of executedSql(sql).toLowerCase().split(";")) {
       const table = new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?${TABLE}\s*\(`).exec(statement);
       const index = new RegExp(String.raw`\bcreate\s+unique\s+index\b[\s\S]*?\bon\s+(?:only\s+)?${TABLE}\s*(?:using\s+\w+\s*)?\(`).exec(statement);
       const altered = new RegExp(String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${TABLE}`).exec(statement);
@@ -106,7 +106,9 @@ export function readMigrations(migrations: ReadonlyArray<{ file: string; sql: st
       } else if (altered) {
         for (const part of topLevelParts(statement)) {
           const listed = keyColumns(part);
-          if (listed !== undefined) tables.get(altered[1])?.uniques.push(columns(listed));
+          const added = /\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?(?!constraint\b)"?(\w+)"?\s[\s\S]*\b(?:primary\s+key|unique)\b/.exec(part)?.[1];
+          const key = listed ?? added;
+          if (key !== undefined) tables.get(altered[1])?.uniques.push(columns(key));
         }
       } else if (made) functions.set(made[1], file);
     }
@@ -189,7 +191,8 @@ export function reviewContext(repo: Repo, about: { base: string; head: string; a
   for (const name of called) if (!functions.has(name)) warn(`the code calls ${name}(), which no migration defines`);
   for (const f of live) for (const { table, target } of conflictTargets(text.get(f) ?? "")) {
     const facts = tables.get(table);
-    if (facts && !facts.uniques.includes(target)) warn(`${f}: onConflict "${target}" on ${table} has no matching unique key over all rows (found: ${facts.uniques.join(" | ") || "none"})`);
+    // PostgreSQL takes the columns of a conflict target in any order.
+    if (facts && !facts.uniques.some((key) => sorted(key) === sorted(target))) warn(`${f}: onConflict "${target}" on ${table} has no matching unique key over all rows (found: ${facts.uniques.join(" | ") || "none"})`);
   }
 
   say("Environment names read", unique(live.flatMap((f) => all(text.get(f) ?? "", /process\.env\.(\w+)/g))), 20);
@@ -220,23 +223,29 @@ export function bundle({ lines, anchors }: Pick<Block, "lines" | "anchors">, rea
 }
 
 export function parseArgs(argv: string[]): { base: string; head: string; after: string[]; bundle: string | undefined } {
-  const value = (flag: string): string | undefined => {
-    const at = argv.indexOf(flag);
-    if (at === -1) return undefined;
-    const next = argv[at + 1];
-    if (next === undefined || next.startsWith("--")) throw new Error(`${flag} needs a value`);
-    return next;
-  };
+  const given = new Map<string, string>();
+  for (let i = 0; i < argv.length; i++) {
+    const [, flag, inline] = /^(--\w+)(?:=([\s\S]*))?$/.exec(argv[i]) ?? [];
+    // A word that is ignored would let the block describe another pair of commits than the one asked for.
+    if (flag === undefined || !["--base", "--head", "--after", "--bundle"].includes(flag)) throw new Error(`unknown argument: ${argv[i]}`);
+    const next = inline ?? argv[++i];
+    if (next === undefined || next === "" || next.startsWith("--")) throw new Error(`${flag} needs a value`);
+    given.set(flag, next);
+  }
+  const value = (flag: string): string | undefined => given.get(flag);
   return { base: value("--base") ?? "origin/main", head: value("--head") ?? "HEAD", after: (value("--after") ?? "").split(",").filter((n) => n !== ""), bundle: value("--bundle") };
 }
 
 const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
 
+/** File names, with -z: without it git writes a name with an accent or a space in quotes, and the file is not found. */
+const names = (...args: string[]): string[] => git(...args).split("\0").filter((f) => f !== "");
+
 /** Reads the repository at `head`, compared with where it left `base`. */
 export function loadRepo(baseRef: string, headRef: string): { repo: Repo; base: string; head: string } {
   const head = git("rev-parse", `${headRef}^{commit}`).trim();
   const base = git("merge-base", baseRef, head).trim();
-  const files = git("ls-tree", "-r", "--name-only", head).trim().split("\n");
+  const files = names("ls-tree", "-r", "-z", "--name-only", head);
   // One git call for all the text: a call per file would take minutes.
   const wanted = files.filter((f) => TEXT.test(f));
   const out = execFileSync("git", ["cat-file", "--batch"], { input: wanted.map((f) => `${head}:${f}\n`).join(""), maxBuffer: 1 << 29 });
@@ -253,7 +262,7 @@ export function loadRepo(baseRef: string, headRef: string): { repo: Repo; base: 
     base,
     head,
     repo: {
-      changed: git("diff", "--name-only", "--diff-filter=d", base, head).trim().split("\n").filter((f) => f !== ""),
+      changed: names("diff", "-z", "--name-only", "--diff-filter=d", base, head),
       files,
       read: (f) => texts.get(f) ?? "",
       ledger: { base: ledgerAt(base), head: ledgerAt(head) },

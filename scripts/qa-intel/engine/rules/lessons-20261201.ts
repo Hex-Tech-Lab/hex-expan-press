@@ -98,7 +98,7 @@ function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Ma
  * An opener with no closer is plain text. Open bodies are kept on a stack, not in recursion, so deep
  * nesting cannot overflow.
  */
-function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean }): string {
+function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean; executedOnly?: boolean }): string {
   const out: string[] = [];
   const { at, positions } = dollarDelimiters(sql);
   const open: Array<{ delim: string; outerLimit: number }> = [];
@@ -170,7 +170,9 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
         }
       }
       j = Math.min(j, limit);
-      out.push(opts.stripOrdinaryStrings ? "''" : sql.slice(i, j));
+      // Two strings are part of what the migration rules read: the reload message, and the name of a JSON key (`details->>'sale_id'`).
+      const kept = opts.executedOnly && (sql.slice(i, j).toLowerCase() === "'reload schema'" || /->>?\s*$/.test(out.slice(-4).join("")));
+      out.push(opts.stripOrdinaryStrings && !kept ? "''" : sql.slice(i, j));
       i = j;
     } else if (c === "$" && (i === fresh || !/[A-Za-z0-9_$]/.test(sql[i - 1]))) {
       const delim = at.get(i);
@@ -182,6 +184,10 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       if (delim === undefined || close === undefined || close + delim.length > limit) {
         out.push(c);
         i++;
+      } else if (opts.executedOnly && (open.length > 0 || !/\bdo\s+(?:language\s+\w+\s+)?$/i.test(out.slice(-80).join("")))) {
+        out.push(delim, delim);
+        i = close + delim.length;
+        fresh = i;
       } else {
         out.push(delim);
         open.push({ delim, outerLimit: limit });
@@ -200,6 +206,14 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
 /** Remove SQL line comments and block comments while preserving string literals. */
 export function stripSqlComments(sql: string): string {
   return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
+}
+
+/**
+ * What a migration runs when it is applied: comments and the bodies of functions are gone, the bodies of DO blocks stay, and strings
+ * are empty (two kinds excepted, see scanSql), so that no word, `;` or `$$` inside one is read as SQL. SQL that a DO block builds as a string (`execute '…'`) is not seen.
+ */
+export function executedSql(sql: string): string {
+  return scanSql(sql, { stripComments: true, stripOrdinaryStrings: true, executedOnly: true });
 }
 
 export const ShellSubstitutionFailOpenRule: Rule = {

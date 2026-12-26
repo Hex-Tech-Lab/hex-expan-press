@@ -27,6 +27,7 @@ describe("ErrorTextDecidesStatusRule (PR #235)", () => {
     ["a conditional", 'const status = err.message.includes("x") ? 400 : 500;'],
     ["an answer object in a conditional", 'return e.message.includes("x") ? Response.json({}, { status: 400 }) : next();'],
     ["the else branch", 'if (e.message.includes("x")) { retry(); } else { status = 400; }'],
+    ["a message in lower case", 'if (e.message.toLowerCase().includes("x")) { status = 400; }'],
     ["an optional message", 'if (e?.message?.includes("x")) { status = 400; }'],
   ])("flags %s", (_name, code) => expect(run(rule, code)).toHaveLength(1));
   it.each([
@@ -46,6 +47,7 @@ describe("StoredFileOverwriteRule (PR #235)", () => {
   const rule = lessons.StoredFileOverwriteRule;
   it.each([
     ["the header", 'await fetch(url, { headers: { ...headers, "x-upsert": "true" } });'],
+    ["the header in capitals", 'await fetch(url, { headers: { "X-Upsert": "TRUE" } });'],
     ["the client option", 'await sb.storage.from("b").upload(path, bytes, { contentType: "x", upsert: true });'],
   ])("flags %s", (_name, code) => expect(run(rule, code)).toHaveLength(1));
   it.each([
@@ -67,11 +69,15 @@ describe("LatestRowWithoutActorRule (PR #226)", () => {
   });
   it.each([
     ["a column with a similar name", query('.eq("signed_by_admin", a)')],
+    ["everybody but one person", query('.neq("signed_by", user)')],
+    ["several persons", query('.in("signed_by", users)')],
+    ["a filter that excludes the person", query('.filter("signed_by", "neq", user)')],
     ["match() on a column with a similar name", query(".match({ signed_by_admin: a })")],
   ])("is not misled by %s", (_name, code) => expect(run(rule, code)).toHaveLength(1));
   it.each([
     ["the person is named", query('.eq("product_id", p).eq("signed_by", user)')],
     ["the person is named after limit()", query("", '.eq("signed_by", user)')],
+    ["filter() names the person", query('.filter("signed_by", "eq", user)')],
     ["match() names the person", query(".match({ signed_by: user })")],
     ["the table is not about a person", 'sb.from("orders").select("x").order("signed_at").limit(1);'],
     ["the table name is a built-in word", 'sb.from("constructor").select("x").order("signed_at").limit(1);'],
@@ -101,6 +107,12 @@ describe("ApiTableNotReadyRule (PRs #204, #232)", () => {
     ["a dropped column", "alter table public.t drop column note;", 1],
     ["a renamed column", "alter table public.t rename column a to b;", 1],
     ["a dropped table", "drop table if exists public.t;", 1],
+    ["a table without its schema", "create table if not exists t (id uuid);", 2],
+    ["a table made in a DO block", "do $$ begin create table public.t (id uuid); end $$;", 2],
+    ["a grant and a reload only inside a function", `${table}create function public.f() returns void language plpgsql as $x$ begin ${grant}${reload} end $x$;`, 2],
+    ["a grant and a reload only inside a string", `${table}comment on table public.t is 'later: ${grant.trim()} notify pgrst, ''reload schema''';`, 2],
+    ["a table after a string with $$", `comment on schema public is 'costs $$';\n${table}comment on schema public is 'more $$';`, 2],
+    ["a grant on a table with a longer name", `${table}grant select on public.t_old to service_role;\n${reload}`, 1],
     ["a new view", "create or replace view public.v as select 1;", 1],
   ])("flags %s", (_name, sql, count) => expect(run(rule, sql, path)).toHaveLength(count));
   it.each([
@@ -108,6 +120,9 @@ describe("ApiTableNotReadyRule (PRs #204, #232)", () => {
     ["both are there with a quoted schema", 'create table "public"."t" (id uuid);\ngrant select on table "public"."t" to service_role;\n' + reload, path],
     ["the table is only named in a function body", "create or replace function public.f() returns void language plpgsql as $x$ begin execute 'x'; create table public.t (id int); end $x$;", path],
     ["the grant covers all tables", `${table}grant select on all tables in schema public to service_role;\n${reload}`, path],
+    ["a grant names several tables without a schema", `${table}grant select on other, t to service_role;\n${reload}`, path],
+    ["the grant and the reload are in a DO block", `${table}do $$ begin ${grant}${reload} end $$;`, path],
+    ["the table is in another schema", 'create table private.t (id uuid); create table "private"."u" (id uuid);', path],
     ["only an index is dropped", "drop index if exists public.i;", path],
     ["only a function is replaced", "create or replace function public.f() returns int language sql as $$ select 1 $$;", path],
     ["the migration was applied before the rule", table, "supabase/migrations/20261101000000_x.sql"],
