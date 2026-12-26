@@ -11,7 +11,6 @@ vi.mock("../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: h
 import { SupabaseAdapter } from "../../adapters/database/supabase.adapter.ts";
 import { CompositeEsignAdapter } from "../../adapters/esign/esign.factory.ts";
 import { ESIGN_CONFIG } from "../../config/esign.ts";
-import { consentTextVersion } from "../../../payments/src/settings_registry.ts";
 import { createEsignEnvelopeUseCase } from "../create_esign_envelope.ts";
 
 type Row = Record<"Records" | "Consent" | "Wording" | "Key" | "Firma" | "Signer", string>;
@@ -24,6 +23,7 @@ const NEW = "https://app.firma.dev/signing/new";
 const OPEN = "https://app.firma.dev/signing/rec_1";
 const DONE = "https://site.example.test/creator/consents/esign_done?product=p1";
 const FAULT = "fault";
+const OLD_WORDING = "v0.1";
 
 /** The recipients could not be read: a new agreement goes out, and that is reported. */
 const UNREADABLE = ["no_results", "no_id", "not_found", "down"];
@@ -65,7 +65,8 @@ function database(r: Row) {
   const answer = (table: string, columns: string) => {
     if (table === "esign_envelopes") {
       if (r.Records === "read_fails") return { data: null, error: { message: "read down" } };
-      const row = { provider: "firma", envelope_id: "env_1", text_version: r.Wording === "same" ? consentTextVersion() : "v0.1", provider_mode: r.Key === "same_mode" ? "test" : "live" };
+      // The wording now shown comes from the request itself: these tests are B2B and import nothing from payments/.
+      const row = { provider: "firma", envelope_id: "env_1", wording: r.Wording, provider_mode: r.Key === "same_mode" ? "test" : "live" };
       return { data: r.Records === "one" ? [row] : [], error: null };
     }
     if (columns.includes("typed_name")) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
@@ -81,7 +82,7 @@ function database(r: Row) {
           filters.push(["limit", most]);
           const found = answer(table, columns);
           const wording = filters.find(([, column]) => column === "text_version")?.[2];
-          return { ...found, data: found.data?.filter((row) => !("text_version" in row) || row.text_version === wording) ?? null };
+          return { ...found, data: found.data?.filter((row) => !("wording" in row) || wording === undefined || row.wording === (wording === OLD_WORDING ? "other" : "same")) ?? null };
         },
       };
       for (const step of ["eq", "gte", "order"]) {
@@ -165,7 +166,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
       ["eq", "product_id", "p1"],
       ["eq", "signer_id", "u1"],
       ["eq", "kind", "C3_revenue_split"],
-      ["eq", "text_version", consentTextVersion()],
+      ["eq", "text_version", expect.stringMatching(/^v(?!0\.1$)\d+\.\d+/)],
       ["gte", "created_at", "2026-12-19T10:00:00.000Z"],
       ["order", "created_at", { ascending: false }],
       ["order", "envelope_id", { ascending: true }],

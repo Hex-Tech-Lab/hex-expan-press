@@ -1285,3 +1285,38 @@ describe("FirmaAdapter.envelopeState", () => {
     await expect(state(answer)).rejects.toThrow(/Firma state/);
   });
 });
+
+describe("FirmaAdapter.reopen", () => {
+  const signer = { email: "ada@example.test", name: "Ada Creator" };
+  const waiting = { status: { sent: true, finished: false } };
+  const people = { results: [{ id: "rec_1", email: signer.email, first_name: "Ada", last_name: "Creator" }] };
+  const reopen = (providerMode: DraftEnvelope["providerMode"], state: Response, recipients = new Response(JSON.stringify(people))) => {
+    vi.stubEnv("FIRMA_API_KEY", "firma_test_key");
+    const read = vi.fn(async (url: string) => (url.endsWith("/users") ? recipients : state));
+    vi.stubGlobal("fetch", read);
+    return { read, answer: new FirmaAdapter().reopen({ provider: "firma", envelopeId: "env_1", providerMode }, signer) };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("gives the signing address of the waiting agreement to the person it waits for", async () => {
+    await expect(reopen("test", new Response(JSON.stringify(waiting))).answer).resolves.toEqual({ state: "open", signUrl: "https://app.firma.dev/signing/rec_1" });
+  });
+
+  it("never gives another person's signing address", async () => {
+    const other = new Response(JSON.stringify({ results: [{ ...people.results[0], email: "eve@example.test" }] }));
+    await expect(reopen("test", new Response(JSON.stringify(waiting)), other).answer).resolves.toEqual({ state: "none" });
+  });
+
+  it("asks nothing about an agreement of the other key mode", async () => {
+    const { read, answer } = reopen("live", new Response(JSON.stringify(waiting)));
+    await expect(answer).resolves.toEqual({ state: "none" });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("stops the request when the state cannot be read", async () => {
+    await expect(reopen("test", new Response("{}", { status: 503 })).answer).rejects.toThrow(/Firma state/);
+  });
+});
