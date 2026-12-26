@@ -70,7 +70,7 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
   if (!path) throw new Error("product has no release_path");
   const approved = release_sha256?.trim().toLowerCase();
   if (releaseKeyFingerprint(path) !== approved) {
-    throw new Error("the address of the release file does not hold its approved SHA-256; upload the file to release/<sha256>/<file name> and set release_path to that");
+    throw new Error("the address of the release file does not hold its approved SHA-256, or has a part or character that is not allowed; upload the file to release/<sha256>/<file name> and set release_path to that");
   }
   const r2 = getR2StorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket);
   if (!r2) throw new Error("the R2 settings are missing (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME)");

@@ -46,8 +46,8 @@ begin
     -- ADR 0063 amendment 2: the address holds the approved SHA-256 as the folder of the file, as releaseKeyFingerprint
     -- (payments/src/release_key.ts) reads it. launch_block_reason has checked that release_sha256 is 64 hex digits.
     if coalesce(new.release_path, '') !~ ('(^|/)' || lower(btrim(new.release_sha256)) || '/[^/]+$')
-       or new.release_path ~ '(^|/)\.\.?(/|$)|[^A-Za-z0-9_./ -]' then
-      raise exception 'launch blocked for product %: the address of the release file does not hold its approved SHA-256', new.id
+       or new.release_path ~ '(^|/)\.\.?(/|$)|^/|//|(^|/) | (/|$)|[^A-Za-z0-9_./ -]' then
+      raise exception 'launch blocked for product %: the address of the release file does not hold its approved SHA-256, or has a part or character that is not allowed', new.id
         using errcode = 'check_violation';
     end if;
     -- Actor: inside SECURITY DEFINER current_user is the function owner, so

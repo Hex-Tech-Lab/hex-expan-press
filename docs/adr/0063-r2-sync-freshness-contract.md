@@ -59,7 +59,7 @@ changed file gets a new address, so what a creator approved and a buyer paid for
   those is reported. An address without a SHA-256 follows item 9 as before.
 - **Launch gate:** `enforce_launch_gate` also runs when only `release_path` of a live book changes, and refuses a live book whose address does
   not hold its `release_sha256`, or has `.` or `..` as a part or a
-  character other than letters, digits, space and `_ . / -` (`supabase/migrations/20261226140000_launch_gate_release_path.sql`). A new file for a live book needs the
+  slash at the start, two slashes together, a part that starts or ends with a space, or a character other than letters, digits, space and `_ . / -` (`supabase/migrations/20261226140000_launch_gate_release_path.sql`). A new file for a live book needs the
   new hash and the new address in one write.
 - **Trust boundary:** as in amendment 1, someone with the R2 write key can replace a copy and keep its marker.
 - **Still open:** while R2 has no copy or is down, a file replaced in Supabase Storage behind its address is served, and only the report of
