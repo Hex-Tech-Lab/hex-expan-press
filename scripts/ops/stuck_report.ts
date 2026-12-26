@@ -145,12 +145,8 @@ function requireHttpsBase(env: Env): { base: string; key: string } {
   const url = env.SUPABASE_URL;
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) throw new StuckCheckError("SUPABASE_URL or SUPABASE_SECRET_KEY is not set; cannot read the live database");
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new StuckCheckError("SUPABASE_URL is not a valid URL");
-  }
+  const parsed = URL.parse(url);
+  if (!parsed) throw new StuckCheckError("SUPABASE_URL is not a valid URL");
   // The secret key travels in the Authorization header, so it never goes over plain HTTP.
   if (parsed.protocol !== "https:") throw new StuckCheckError("SUPABASE_URL must be HTTPS");
   return { base: url.replace(/\/+$/, ""), key };

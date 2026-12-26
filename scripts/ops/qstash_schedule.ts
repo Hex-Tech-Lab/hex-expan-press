@@ -86,5 +86,5 @@ export async function runScheduleCli(name: string, schedule: () => JobSchedule, 
     console.error(`${name}: ${err instanceof Error ? err.message : "wrong arguments"}. Nothing was registered.`);
     return 1;
   }
-  return registerSchedule(schedule, name, process.env.QSTASH_TOKEN, applyTo);
+  return await registerSchedule(schedule, name, process.env.QSTASH_TOKEN, applyTo);
 }
