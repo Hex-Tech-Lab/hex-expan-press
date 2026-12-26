@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+const report = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: report }));
 import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 import {
   noActiveRailResponse,
@@ -37,21 +39,20 @@ describe("billing/checkout HTTP response helpers", () => {
     });
   });
 
-  it("productNotFound logs error and returns 404 product_not_found", async () => {
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const lookup = productNotFound("creator/missing-book");
-      expect("response" in lookup).toBe(true);
-      if (!("response" in lookup)) throw new Error("expected response");
-      expect(lookup.response.status).toBe(404);
-      expect(await lookup.response.json()).toEqual({
-        ok: false,
-        error: "Product not found",
-        code: "product_not_found",
-      });
-      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("creator/missing-book"));
-    } finally {
-      errSpy.mockRestore();
-    }
+  it("productNotFound reports a warning once and returns 404 product_not_found", async () => {
+    report.mockClear();
+    const lookup = productNotFound("creator/missing-book");
+    expect("response" in lookup).toBe(true);
+    if (!("response" in lookup)) throw new Error("expected response");
+    expect(lookup.response.status).toBe(404);
+    expect(await lookup.response.json()).toEqual({
+      ok: false,
+      error: "Product not found",
+      code: "product_not_found",
+    });
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining("creator/missing-book") }),
+      { area: "billing.checkout", level: "warning", tags: { path: "product_not_found" } },
+    );
   });
 });
