@@ -1,0 +1,58 @@
+docs/adr/0060-universal-consent-enforcement.md
+  h_e6b68dcbbd0983 51-72
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1267-1271
+docs/testing/pairwise/consent_inputs.model.txt
+  h_e6b68dcbbd0983 1-13
+docs/testing/pairwise/consent_inputs.rows.tsv
+  h_e6b68dcbbd0983 1-29
+src/domain/esign/__tests__/legal_name.test.ts
+  h_e6b68dcbbd0983 8
+src/domain/esign/legal_name.ts
+  h_e6b68dcbbd0983 1-3,7,10
+src/domain/esign/signer_email_unavailable.ts
+  h_e6b68dcbbd0983 1-4
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  h_e6b68dcbbd0983 21,124-125
+src/use_cases/create_esign_envelope.ts
+  h_e6b68dcbbd0983 9,71
+supabase/migrations/20261226130000_consent_inputs.sql
+  h_e6b68dcbbd0983 1-85
+web/app/creator/consents/__tests__/page.test.ts
+  h_e6b68dcbbd0983 107,110
+web/app/creator/consents/esign_done/__tests__/page.test.ts
+  h_e6b68dcbbd0983 68,71
+web/app/creator/dashboard/__tests__/actions.test.ts
+  h_e6b68dcbbd0983 98,419-423,426
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  h_e6b68dcbbd0983 139-144
+web/app/creator/dashboard/__tests__/page.test.ts
+  h_e6b68dcbbd0983 102,105,126
+web/app/creator/dashboard/actions.ts
+  h_e6b68dcbbd0983 15,122
+web/app/creator/dashboard/dashboard-client.tsx
+  h_e6b68dcbbd0983 61,80-81
+web/app/creator/dashboard/page.tsx
+  h_e6b68dcbbd0983 45
+web/app/creator/review/__tests__/answers-wait-for-scripts.test.ts
+  h_e6b68dcbbd0983 28
+web/src/lib/__tests__/agreement-in-force.test.ts
+  h_e6b68dcbbd0983 43-45
+web/src/lib/__tests__/consent-inputs.pairwise.test.ts
+  h_e6b68dcbbd0983 1-186
+web/src/lib/__tests__/launch-gate-sql-parity.test.ts
+  h_e6b68dcbbd0983 23,477
+web/src/lib/agreement-in-force.ts
+  h_e6b68dcbbd0983 6-10,20,31-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "923cbac15fc9afb8b377d26a36a0087f45961faa",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
