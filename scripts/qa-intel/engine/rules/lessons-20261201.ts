@@ -199,7 +199,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       if (delim === undefined || close === undefined || close + delim.length > limit) {
         out.push(c);
         i++;
-      } else if (opts.executedOnly && (open.length > 0 || !DO_BODY_NEXT.test(tail(out)))) {
+      } else if (opts.executedOnly && !DO_BODY_NEXT.test(tail(out))) {
         out.push(delim, delim);
         i = close + delim.length;
         fresh = i;

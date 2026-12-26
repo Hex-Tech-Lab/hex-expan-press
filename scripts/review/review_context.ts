@@ -77,7 +77,7 @@ const keyColumns = (text: string): string | undefined => {
   const key = /\b(?:primary\s+key|unique)\b(?:\s+nulls\s+(?:not\s+)?distinct)?\s*\(/.exec(text);
   return key ? inBrackets(text, key.index + key[0].length - 1) : undefined;
 };
-const TABLE = String.raw`(?:"?public"?\.)?"?(\w+)"?`;
+const TABLE = String.raw`(?:"?public"?\s*\.\s*)?"?(\w+)"?`;
 
 /** Tables with their unique columns, and the last file that defines each function. Migrations are read in order, DO blocks included; bodies of functions are not. */
 export function readMigrations(migrations: ReadonlyArray<{ file: string; sql: string }>): { tables: Map<string, TableFacts>; functions: Map<string, string> } {

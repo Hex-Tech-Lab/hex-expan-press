@@ -166,7 +166,7 @@ export const LatestRowWithoutActorRule: Rule = {
 };
 
 /** A name in the public schema, with or without `public.` and quotes. A name in another schema does not match. */
-const PUBLIC_NAME = String.raw`(?:"?public"?\.)?"?(\w+)\b(?!"?\s*\.)`;
+const PUBLIC_NAME = String.raw`(?:"?public"?\s*\.\s*)?"?(\w+)\b(?!"?\s*\.)`;
 /** Whether the migration gives service_role a right on this table, by name or on all tables. */
 const grantsTo = (sql: string, table: string): boolean =>
   [...sql.matchAll(/\bgrant\b[^;]*?\bon\s+(?:table\s+)?([^;]*?)\s+to\b([^;]*)/g)].some(([, on, to]) =>
@@ -191,7 +191,7 @@ export const ApiTableNotReadyRule: Rule = {
     if (date === undefined || date < API_TABLE_RULES_SINCE) return [];
     const sql = executedSql((ctx.ast as SourceFile).getFullText()).toLowerCase();
     const file = normalizePosixPath(ctx.filePath);
-    const tables = [...sql.matchAll(new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?${PUBLIC_NAME}`, "g"))].map((m) => m[1]);
+    const tables = [...sql.matchAll(new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+|(?!if\s+not\s))${PUBLIC_NAME}`, "g"))].map((m) => m[1]);
     const findings: Finding[] = tables
       .filter((table) => !grantsTo(sql, table))
       .map((table) => ({
