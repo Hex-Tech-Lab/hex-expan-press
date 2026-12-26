@@ -149,6 +149,8 @@ describe("launchProduct", () => {
   it.each<[string, () => void, string]>([
     ["other bytes", () => m.fetch.mockResolvedValue(new Response("another file")), "is not the approved release"],
     ["an empty file", () => m.fetch.mockResolvedValue(new Response("")), "is not the approved release"],
+    ["an answer without a body", () => m.fetch.mockResolvedValue(new Response(null)), "the answer holds no file"],
+    ["a download that breaks off", () => m.fetch.mockResolvedValue(new Response(new ReadableStream({ pull: (c) => c.error(new Error("socket closed")) }))), "could not be downloaded from R2: socket closed"],
     ["an error page", () => m.fetch.mockResolvedValue(new Response("denied", { status: 403, statusText: "Forbidden" })), "HTTP 403 Forbidden"],
     ["no answer", () => m.fetch.mockRejectedValue(new Error(`fetch failed for ${SIGNED}`)), "could not be downloaded from R2: fetch failed for [address]"],
   ])("launches nothing when the buyer's address gives %s, and a live book is refused too", async (_case, arrange, reason) => {

@@ -111,6 +111,8 @@ describe("ApiTableNotReadyRule (PRs #204, #232)", () => {
     ["a table with spaces around the dot", "create table if not exists public . t (id uuid);", 2],
     ["a table made in a DO block inside another", "do $a$ begin do $b$ begin create table public.t (id uuid); end $b$; end $a$;", 2],
     ["a table made in a DO block", "do $$ begin create table public.t (id uuid); end $$;", 2],
+    ["a table made in a DO block that names its language", "do language plpgsql $$ begin create table public.t (id uuid); end $$;", 2],
+    ["a table made in a DO block that names its language in double quotes", 'do language "plpgsql" $$ begin create table public.t (id uuid); end $$;', 2],
     ["a grant and a reload only inside a function", `${table}create function public.f() returns void language plpgsql as $x$ begin ${grant}${reload} end $x$;`, 2],
     ["a grant and a reload only inside a string", `${table}comment on table public.t is 'later: ${grant.trim()} notify pgrst, ''reload schema''';`, 2],
     ["a table after a string with $$", `comment on schema public is 'costs $$';\n${table}comment on schema public is 'more $$';`, 2],

@@ -20,8 +20,10 @@ describe("full-mode TypeScript scope", () => {
     expect(scanned.some((f) => f.startsWith("web/"))).toBe(true);
   });
 
-  test("never pulls in scripts/, the scanner's own sources", () => {
-    expect(scanned.some((f) => f.startsWith("scripts/"))).toBe(false);
+  test("covers scripts/ops, which acts on live products, and nothing else under scripts/", () => {
+    const scripts = scanned.filter((f) => f.startsWith("scripts/"));
+    expect(scripts).toContain("scripts/ops/launch_product.ts");
+    expect(scripts.filter((f) => !f.startsWith("scripts/ops/"))).toEqual([]);
   });
 });
 
@@ -30,7 +32,7 @@ describe("codeFileInFullScope (diff mode uses the full-mode file set)", () => {
     for (const f of scanned) expect(codeFileInFullScope(f), f).toBe(true);
   });
 
-  test("keeps root pipeline scripts and scripts/ out, as the full scan does", () => {
+  test("keeps root pipeline scripts and the rest of scripts/ out, as the full scan does", () => {
     for (const f of ["harvest.ts", "creator_scan.ts", "scripts/verify_freeze.ts", "scripts/qa-intel.ts"]) {
       expect(codeFileInFullScope(f), f).toBe(false);
     }

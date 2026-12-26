@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import dotenv from "dotenv";
-import { GLOBAL, type UsageWatchSettings } from "../../payments/src/settings_registry.ts";
+import type { UsageWatchSettings } from "../../payments/src/settings_registry.ts";
 
 export type Status = "OK" | "WARN" | "UNKNOWN";
 export type Unit = "count" | "bytes" | "hours";
@@ -66,12 +66,8 @@ export function asRecord(value: unknown): Record<string, unknown> {
 }
 
 export function parseNumber(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+  const n = typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? Number(value) : Number.NaN;
+  return Number.isFinite(n) ? n : null;
 }
 
 /** `vercel api` prints a plugin hint line before the JSON body. Parse from the first brace to the last. */
@@ -320,14 +316,16 @@ function vercelCli(bin: string, timeoutMs: number): CliRunner {
   return (args) =>
     new Promise((resolve, reject) => {
       execFile(bin, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
-        if (err) reject(new Error(`vercel CLI failed: ${err.message.split("\n")[0]}`));
+        if (err) reject(new Error(`vercel CLI failed: ${err.message.split(/\r?\n/)[0]}`));
         else resolve(stdout);
       });
     });
 }
 
 async function main(): Promise<void> {
-  dotenv.config({ quiet: true });
+  dotenv.config({ quiet: true, override: true });
+  // Read after .env: the registry takes EXPAN_SETTINGS_GLOBAL when it is imported.
+  const { GLOBAL } = await import("../../payments/src/settings_registry.ts");
   const settings = GLOBAL.usage_watch;
   const json = process.argv.includes("--json");
   const rows = await collect(settings, process.env, {
