@@ -72,6 +72,13 @@ jobs:
           fi
           echo "qa-intel base: $base"
           pnpm exec tsx scripts/qa-intel.ts --mode diff --base "$base" --compare
+      # The facts a reviewer needs (pasted into the audit prompt). A line marked "!!" fails here: among them, changed code that a pairwise
+      # model covers without a change to its suite or model, and without the written reason in the ledger entry.
+      - name: Review context and pairwise reminder
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: pnpm exec tsx scripts/review/review_context.ts --base "origin/$BASE_REF"
       # Unit tests with coverage. vitest.coverage-ci.config.ts keeps the 70% floor and ratchets the money-path files
       # (target 100% in vitest.config.ts) at their measured whole-point floor, so coverage cannot fall below it.
       - run: pnpm exec vitest run --config vitest.coverage-ci.config.ts --coverage
