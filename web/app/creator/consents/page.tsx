@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
-import { getPortalSession } from "../../../src/lib/supabase-server";
+import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
-import { portalConsentState } from "../../../src/lib/consent-chain";
+import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
+import { releaseFileLink } from "../../../src/lib/release-file";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
-import ConsentCards from "./consent-cards";
+import ConsentCards, { type ConsentCardsProps } from "./consent-cards";
 
 export const metadata: Metadata = {
   title: "Legal Consents · ExpanPress",
@@ -26,16 +27,17 @@ export const metadata: Metadata = {
  * the release needs signing again.
  */
 export default async function ConsentsPage() {
-  const session = await getPortalSession();
+  // This page hands out a link to an unpublished book, so a revoked session is refused at once.
+  const session = await getVerifiedPortalSession();
   if (!session) {
     redirect("/creator/signin");
   }
   const { supabase } = session;
 
   // Product first (its owner scopes the consent chain), then the owner's complete chain.
-  const productRes = await resolvePrimaryProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null }>(
+  const productRes = await resolvePrimaryProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null; release_path: string | null }>(
     supabase,
-    "id, title, creator_id, release_sha256",
+    "id, title, creator_id, release_sha256, release_path",
   );
   const product = productRes.product;
   if (productRes.error) {
@@ -85,9 +87,22 @@ export default async function ConsentsPage() {
     );
   }
 
+  const releaseSha256 = normalizeSha256(product.release_sha256);
+  let release: ConsentCardsProps["release"] = null;
+  if (releaseSha256 && product.release_path) {
+    // Without the link nobody can read what they approve, so the card then offers nothing to sign.
+    const { url, error } = await releaseFileLink(product.release_path);
+    if (error) {
+      console.error("[consents] release file link failed:", error.message);
+      Sentry.captureException(error, { tags: { surface: "consents", query: "release_file_link" } });
+    }
+    release = { sha256: releaseSha256, fileName: product.release_path.split("/").pop() ?? "", url };
+  }
+
   return (
     <ConsentCards
       bookTitle={product.title}
+      release={release}
       hasC1={state.hasC1}
       hasC2={state.hasC2}
       hasC3={agreement === "signed"}
