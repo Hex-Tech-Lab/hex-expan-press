@@ -1,0 +1,101 @@
+.github/workflows/browser-tests.yml
+  s_39358bebae2990::t_ee2255d675e244 47-53
+docs/adr/0057-webhook-idempotency-and-fail-closed.md
+  s_39358bebae2990::t_b2824666d048b4 41-48
+docs/adr/0060-universal-consent-enforcement.md
+  s_39358bebae2990::t_c43196adca1dad 51-72
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_cd478c3d0fb547 1260-1271
+docs/testing/pairwise/consent_inputs.model.txt
+  s_39358bebae2990::t_91ac71ea162315 1-13
+docs/testing/pairwise/consent_inputs.rows.tsv
+  s_39358bebae2990::t_eeb390b4edfbb3 1-29
+docs/testing/pairwise/site_address.model.txt
+  s_39358bebae2990::t_3fb830fdf2a14c 1-12
+docs/testing/pairwise/site_address.rows.tsv
+  s_39358bebae2990::t_80e4f77036f3f3 1-41
+src/config/__tests__/site.test.ts
+  s_39358bebae2990::t_f0211895821bea 16-23
+src/config/site.ts
+  s_39358bebae2990::t_8f25a790c579cd 3,7-9
+src/domain/esign/__tests__/legal_name.test.ts
+  s_39358bebae2990::t_012c785d02ef3a 8
+src/domain/esign/legal_name.ts
+  s_39358bebae2990::t_d66d8b0e6b1a92 1-3,7,10
+src/domain/esign/signer_email_unavailable.ts
+  s_39358bebae2990::t_2ea4ff9a34b661 1-4
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_39358bebae2990::t_2a7c9ba71036aa 21,124-125
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_616a9c8ce0f0c4 9,71
+supabase/migrations/20261226130000_consent_inputs.sql
+  s_39358bebae2990::t_510914a81c6bc7 1-85
+web/__tests__/page-address-metadata.test.ts
+  s_39358bebae2990::t_e93ff8da3ad01c 1-18
+web/__tests__/storefront-house-wiring.test.ts
+  s_39358bebae2990::t_afa9a276d2511f 12,26-28
+web/__tests__/storefront.test.ts
+  s_39358bebae2990::t_d2349812337c51 63,66,69
+web/app/books/[handle]/[product]/page.tsx
+  s_39358bebae2990::t_fd918fe7d96304 25,48,54,59-60
+web/app/books/[handle]/page.tsx
+  s_39358bebae2990::t_7e4679361e3ed3 17,34,39,44-45
+web/app/creator/consents/__tests__/page.test.ts
+  s_39358bebae2990::t_1f6dc10a0290eb 107,110
+web/app/creator/consents/esign_done/__tests__/page.test.ts
+  s_39358bebae2990::t_39b5b8092c7bb3 68,71
+web/app/creator/dashboard/__tests__/actions.test.ts
+  s_39358bebae2990::t_b201a5f6c8f201 98,419-423,426
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  s_39358bebae2990::t_a1d7d0e51db08e 139-144
+web/app/creator/dashboard/__tests__/page.test.ts
+  s_39358bebae2990::t_c18984a43c68d9 102,105,126
+web/app/creator/dashboard/actions.ts
+  s_39358bebae2990::t_1c26d6c26c38d1 15,122
+web/app/creator/dashboard/dashboard-client.tsx
+  s_39358bebae2990::t_d271812cc40b98 61,80-81
+web/app/creator/dashboard/page.tsx
+  s_39358bebae2990::t_a8a648b044ec16 45
+web/app/creator/review/__tests__/answers-wait-for-scripts.test.ts
+  s_39358bebae2990::t_73a223e8718a65 28
+web/app/creator/signin/__tests__/resolve-origin.test.ts
+  s_39358bebae2990::t_b0a822dbbeda6a 4,72-84
+web/app/creator/signin/__tests__/site_address.pairwise.test.ts
+  s_39358bebae2990::t_36a4d7c949f7fb 1-97
+web/app/creator/signin/actions.ts
+  s_39358bebae2990::t_6961130baa115e 18-19,21-32,35,37,44
+web/app/page.tsx
+  s_39358bebae2990::t_8dd31861fbbba8 4,7-8,13,20
+web/e2e/book-preview-mobile-controls.spec.ts
+  s_39358bebae2990::t_0753fba22280d1 162-179
+web/e2e/consistency-high.spec.ts
+  s_39358bebae2990::t_f01a1050d3d3a0 78-82,92,96,108,111
+web/src/components/storefront/storefront.tsx
+  s_39358bebae2990::t_4a43313f42912f 228,250,301,319
+web/src/lib/__tests__/agreement-in-force.test.ts
+  s_39358bebae2990::t_113b6f8741aecf 43-45
+web/src/lib/__tests__/consent-inputs.pairwise.test.ts
+  s_39358bebae2990::t_ab3944841b15d4 1-186
+web/src/lib/__tests__/launch-gate-sql-parity.test.ts
+  s_39358bebae2990::t_3463fda17cc93d 23,477
+web/src/lib/agreement-in-force.ts
+  s_39358bebae2990::t_eb6cf17caa87a6 6-10,20,31-35
+web/src/lib/page-address.ts
+  s_39358bebae2990::t_1c4a828afcb2e7 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "831105336362d178c5fe4ab2cf3c79a2416da7c0",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
