@@ -41,7 +41,6 @@ const productMock = vi.hoisted(() => ({
     preview_pdf: null as string | null,
     overview: null,
   },
-  origin: "https://expanpress.com",
 }));
 
 vi.mock("../src/components/storefront/storefront", async (importOriginal) => ({

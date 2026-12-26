@@ -54,7 +54,6 @@ vi.mock("../src/components/storefront/storefront", async (importOriginal) => {
         preview_pdf: null,
         overview: null,
       },
-      origin: "https://expanpress.com",
     })),
     fetchCheckoutProduct: vi.fn(async () => ({
       creator: { handle: "expanpress_house", display_name: "ExpanPress" },

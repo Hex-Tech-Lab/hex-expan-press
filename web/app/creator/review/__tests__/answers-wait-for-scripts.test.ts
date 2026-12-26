@@ -25,7 +25,7 @@ it("keeps every answer field and Save off until the scripts run", async () => {
   const off = () =>
     [...container.querySelectorAll("input[type=radio], #freetext, button")]
       .filter((field) => field.id === "freetext" || field.matches("input") || field.textContent === "Save & next")
-      .map((field) => field.closest("fieldset")?.disabled);
+      .map((field) => field.matches(":disabled")); // its own, or that of the fieldset around it
   expect(off()).toEqual([true, true, true]);
   const root = await act(async () => hydrateRoot(container, page));
   expect(off()).toEqual([false, false, false]);

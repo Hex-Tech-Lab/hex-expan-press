@@ -60,14 +60,13 @@ describe("BookCard and formatProductPrice currency formatting (B-10)", () => {
   });
 });
 
-/** A Supabase stand-in answering the hub's two reads: the creator (with products) and system_config. */
+/** A Supabase stand-in answering the hub's read: the creator (with products). */
 function hubClient(creator: unknown) {
   return {
-    from: (table: string) => ({
+    from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () =>
-            table === "creators" ? { data: creator, error: null } : { data: { value: "https://expanpress.com" }, error: null },
+          maybeSingle: async () => ({ data: creator, error: null }),
         }),
       }),
     }),

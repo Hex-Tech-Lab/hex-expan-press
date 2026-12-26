@@ -18,6 +18,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
 const reportFault = vi.hoisted(() => vi.fn());
 vi.mock("../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: reportFault }));
 
+import { SignerEmailUnavailableError } from "../../domain/esign/signer_email_unavailable.ts";
 import { SignerNameUnavailableError } from "../../domain/esign/signer_name_unavailable.ts";
 import { createEsignEnvelopeUseCase } from "../create_esign_envelope.ts";
 
@@ -120,8 +121,8 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
       { productId: "prod_1", userId: "user_1", userEmail, hostUrl: "https://expanpress.com" },
       settingsRegistry,
       envelopes,
-    )).rejects.toThrow("the signer's account has no usable email address");
-    expect(mockCreateEnvelope).not.toHaveBeenCalled();
+    )).rejects.toBeInstanceOf(SignerEmailUnavailableError);
+    for (const step of [settingsRegistry.getPortalSettings, mockGetSupabaseAdmin, mockCreateEnvelope]) expect(step).not.toHaveBeenCalled();
     expect(reportFault.mock.calls).toEqual([[expect.any(Error), { area: "esign.prepare", level: "error" }]]);
   });
 

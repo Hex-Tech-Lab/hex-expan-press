@@ -75,6 +75,11 @@ for (const viewport of [
     test("Creator portal pages have non-zero card padding, unified chrome, and review back-to-dashboard link", async ({ page }) => {
       const consoleErrors: string[] = [];
       page.on("pageerror", (err) => consoleErrors.push(err.message));
+      // Leaves a page only when it has finished loading: WebKit reports a request that the next page cuts off as a page error.
+      const next = async (url: string) => {
+        await page.waitForLoadState("networkidle");
+        return page.goto(url);
+      };
 
       // Sign-in
       const signRes = await page.goto("/creator/signin");
@@ -84,11 +89,11 @@ for (const viewport of [
       await expect(page.getByRole("button", { name: /Continue with Apple/i })).toBeDisabled();
 
       // Authenticate via mock callback
-      await page.goto(`/auth/callback?token_hash=${E2E.magicLinkTokenHash}&type=magiclink`);
+      await next(`/auth/callback?token_hash=${E2E.magicLinkTokenHash}&type=magiclink`);
       await expect(page).toHaveURL(/\/creator\/dashboard/);
 
       for (const route of ["/creator/dashboard", "/creator/consents", "/creator/consents/esign_done", "/creator/review"]) {
-        const res = await page.goto(route);
+        const res = await next(route);
         expect(res?.status(), `${route} status`).toBe(200);
         await expect(page.getByRole("link", { name: /ExpanPress home|Creator dashboard/ })).toBeVisible();
         await expect(page.locator("footer")).toContainText("© 2026 ExpanPress");
@@ -100,10 +105,10 @@ for (const viewport of [
         expect(overflow, `${route} overflow`).toBe(false);
       }
 
-      await page.goto("/creator/consents");
+      await next("/creator/consents");
       await expect(page.locator("#typedName-C1_data_accuracy")).toHaveAttribute("placeholder", "Full legal name");
 
-      await page.goto("/creator/review");
+      await next("/creator/review");
       await expect(page.getByTestId("review-back-to-dashboard")).toBeVisible();
       await expect(page.getByTestId("review-back-to-dashboard")).toHaveAttribute("href", "/creator/dashboard");
 
