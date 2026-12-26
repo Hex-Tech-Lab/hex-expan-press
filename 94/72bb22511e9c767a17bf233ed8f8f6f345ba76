@@ -1,0 +1,31 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_df8ec6f34347a4 1231-1233
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_2d49992907d5e4 437-439
+supabase/migrations/20261225040000_agreement_order.sql
+  s_39358bebae2990::t_428df6882add64 2,8-9,45,179-183,185,193-219
+web/sentry.server.config.ts
+  s_39358bebae2990::t_3eaa8c41d2dd0a 3,16-17
+web/src/lib/__tests__/agreement-order.sql.test.ts
+  s_39358bebae2990::t_bd504c31026829 3,120-150
+web/src/lib/__tests__/public-report-limit.test.ts
+  s_39358bebae2990::t_cf9d74a7d6e45f 2,12,17-19,30,35-51,57-58
+web/src/lib/public-report-limit.ts
+  s_39358bebae2990::t_44c67e913c872d 6-12,19-22,24,26-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9472bb22511e9c767a17bf233ed8f8f6f345ba76",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
