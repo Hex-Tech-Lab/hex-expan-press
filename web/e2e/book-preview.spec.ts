@@ -3,9 +3,8 @@ import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { MOCK_HTTP_URL } from "./constants";
 
-const SCREENSHOTS_DIR =
-  process.env.BOOK_PREVIEW_SHOTS_DIR ??
-  "/home/kellyb_dev/projects/hex-expan/docs/handover/book-card-preview-2026-11-19";
+/** Override with BOOK_PREVIEW_SHOTS_DIR; the default is test-results/ (gitignored). */
+const SCREENSHOTS_DIR = process.env.BOOK_PREVIEW_SHOTS_DIR ?? path.resolve(process.cwd(), "test-results", "book-card-preview");
 
 test.beforeAll(async () => {
   await fetch(`${MOCK_HTTP_URL}/__reset`, { method: "POST" });
