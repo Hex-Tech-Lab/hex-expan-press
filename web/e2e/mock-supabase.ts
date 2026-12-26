@@ -60,7 +60,7 @@ function seed(): Record<string, Row[]> {
         price_usd: "19.00",
         checkout_mode: "live",
       },
-      // Test-only: live, priced at 29.00, active paddle rail, consents seeded. Probes the 302 routable path.
+      // Test-only: live, priced at 29.00, active whop rail (a provider that is switched on), consents seeded. Probes the 302 routable path.
       {
         id: "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a13",
         creator_id: E2E.probeCreatorId,
@@ -166,9 +166,9 @@ function seed(): Record<string, Row[]> {
       },
     ],
     product_rails: [
-      { product_id: E2E.liveProductId, provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/e2e-live", active: true },
+      { product_id: E2E.liveProductId, provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan_e2elive", active: true },
       // Test-only: the control product's only rail. The no-rail product (0a12) deliberately has none.
-      { product_id: "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a13", provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/e2e-control", active: true },
+      { product_id: "7d1f3c2a-9b4e-4f6a-8c1d-2e5b7a9f0a13", provider: "whop", weight: 100, checkout_url: "https://whop.com/checkout/plan_e2econtrol", active: true },
     ],
   };
 }

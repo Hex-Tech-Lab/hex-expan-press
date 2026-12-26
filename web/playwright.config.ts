@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { E2E, MOCK_URL, MOCK_HTTP_URL, APP_URL } from "./e2e/constants";
+
+/** The settings the unit tests use. Without them the app reads the private data/settings folder, or, where that is absent, switches every provider off. */
+const settingsFixture = (name: "providers" | "global"): string => readFileSync(join(__dirname, "../tests/fixtures", `${name}.fixture.json`), "utf8");
 
 // Every env var in web/.env.local, plus every var the app reads, is set here
 // (process env beats .env files in Next), so the dev server never reaches a
@@ -13,6 +17,8 @@ const appEnv: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "e2e-publishable",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-publishable",
   NEXT_PUBLIC_SITE_ORIGIN: APP_URL,
+  EXPAN_SETTINGS_PROVIDERS: settingsFixture("providers"),
+  EXPAN_SETTINGS_GLOBAL: settingsFixture("global"),
   SENTRY_DSN: "",
   NEXT_PUBLIC_SENTRY_DSN: "",
   SENTRY_ORG: "",
