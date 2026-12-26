@@ -1,5 +1,7 @@
 Entry	Session	Books	C1	C2	Agreement
 action	valid	one	given	current	none
+action	valid	one	given	current	not_in_force
+action	valid	one	given	current	in_force
 action	valid	several_named	given	current	not_in_force
 action	valid	one	missing	current	none
 action	valid	one	refused	current	none
