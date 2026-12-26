@@ -16,17 +16,19 @@ import ReviewClient from "../review-client";
 import { STEPPER_FOCUS_ITEMS } from "./test-helpers";
 
 it("keeps every answer field and Save off until the scripts run", async () => {
-  const page = React.createElement(ReviewClient, { items: STEPPER_FOCUS_ITEMS, saved: {}, pdfUrl: null, pdfFailed: false, bookTitle: "T" });
+  const items = STEPPER_FOCUS_ITEMS.map((item) => ({ ...item, options: [{ key: "A", label: "Yes" }] }));
+  const page = React.createElement(ReviewClient, { items, saved: {}, pdfUrl: null, pdfFailed: false, bookTitle: "T" });
   const container = document.createElement("div");
   container.innerHTML = renderToString(page);
   document.body.appendChild(container);
-  const save = [...container.querySelectorAll("button")].find((b) => b.textContent === "Save & next");
-  const fields = [...container.querySelectorAll("input[type=radio], #freetext"), save];
-  expect(fields.length).toBeGreaterThan(2);
-  const off = () => fields.map((field) => field?.matches(":disabled"));
-  expect(off()).toEqual(fields.map(() => true));
+  // Read again each time: the motion stand-in makes new elements on every render.
+  const off = () =>
+    [...container.querySelectorAll("input[type=radio], #freetext, button")]
+      .filter((field) => field.id === "freetext" || field.matches("input") || field.textContent === "Save & next")
+      .map((field) => field.closest("fieldset")?.disabled);
+  expect(off()).toEqual([true, true, true]);
   const root = await act(async () => hydrateRoot(container, page));
-  expect(off()).toEqual(fields.map(() => false));
+  expect(off()).toEqual([false, false, false]);
   await act(async () => root.unmount());
   container.remove();
 });
