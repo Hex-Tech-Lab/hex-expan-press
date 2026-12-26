@@ -423,7 +423,10 @@ product_slug: { min_length: number; max_length: number; separator: string };
   email: EmailRolesSettings;
   /** Versioned MoR checkout branding tokens (PROVIDER_CHECKOUT_BRANDING.md). */
   branding: BrandCheckoutSettings;
-  portal: { jwt_clock_skew_retry_delay_ms: number };
+  /** Creator portal. release_link_seconds: how long a link to the release file works. release_file_timeout_ms: the longest wait for that
+   *  link, and for reading the whole file before an approval is signed. A creator with more books than
+   *  max_products_per_creator gets an error page, never a shortened list. */
+  portal: { jwt_clock_skew_retry_delay_ms: number; release_link_seconds: number; release_file_timeout_ms: number; max_products_per_creator: number };
   consent: { text_version: string; evidence_path: { user_id_pattern: string; envelope_id_pattern: string } };
   /** Daily usage watch (scripts/ops/usage_watch.ts). Limits are the plan limits we are on (Vercel Hobby, Supabase Free org,
    *  Upstash pay-as-you-go); warn_ratio is the fraction of a limit at which the watch reports WARN and exits non-zero. */
@@ -997,7 +1000,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     },
     button_border_radius_px: 24,
   },
-  portal: { jwt_clock_skew_retry_delay_ms: 350 },
+  portal: { jwt_clock_skew_retry_delay_ms: 350, release_link_seconds: 3600, release_file_timeout_ms: 30_000, max_products_per_creator: 50 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
     text_version: "v1.1",
@@ -1801,7 +1804,7 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     email_address: loadEmailAddressSection(g.email_address as Record<string, unknown> | undefined),
     email: loadEmailSection(g.email as Record<string, unknown> | undefined),
     branding: loadBrandingSection(g.branding as Record<string, unknown> | undefined),
-    portal: { ...DEFAULT_GLOBAL.portal, ...sectionOverlay("portal", g.portal) },
+    portal: loadPortalSection(g.portal),
     admin: loadAdminSection(g.admin as Record<string, unknown> | undefined),
     consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
@@ -2000,6 +2003,26 @@ export function loadAdminSection(raw: Record<string, unknown> | undefined): Glob
   if (fallbacks.length > 0) faultFallback("global.json", `invalid admin values for ${fallbacks.join(", ")}`);
   if (envFallbacks.length > 0) faultFallback(`env ${envFallbacks.join(", ")}`, "invalid admin values");
   return { admin_user_ids: userIds, audit_log_page_size: pageSize };
+}
+
+/** The book list is read with one row more than the limit, and Supabase answers at most 1000 rows. */
+const PORTAL_LIMITS = {
+  release_link_seconds: { min: 60, max: 86_400 },
+  release_file_timeout_ms: { min: 1_000, max: 60_000 },
+  max_products_per_creator: { min: 1, max: 500 },
+} as const;
+
+/** portal: whole numbers within PORTAL_LIMITS; a refused value is reported and falls back. The clock-skew delay is clamped where it is read. */
+export function loadPortalSection(raw: unknown): GlobalSettings["portal"] {
+  const section = { ...DEFAULT_GLOBAL.portal, ...sectionOverlay("portal", raw) } as GlobalSettings["portal"];
+  const refused: string[] = [];
+  for (const key of Object.keys(PORTAL_LIMITS) as Array<keyof typeof PORTAL_LIMITS>) {
+    if (intInRange(section[key], PORTAL_LIMITS[key].min, PORTAL_LIMITS[key].max)) continue;
+    refused.push(key);
+    section[key] = DEFAULT_GLOBAL.portal[key];
+  }
+  if (refused.length > 0) faultFallback("global.json", `invalid portal values for ${refused.join(", ")}`);
+  return section;
 }
 
 /** Clamp a raw jwt_clock_skew_retry_delay_ms into [250,500]; non-finite/missing -> 350. */

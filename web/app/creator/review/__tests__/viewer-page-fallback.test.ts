@@ -45,7 +45,7 @@ async function renderWith(anchorPage: number | null): Promise<void> {
         saved: {},
         pdfUrl: "https://example.test/book.pdf",
         pdfFailed: false,
-        bookTitle: "Test Book",
+        bookTitle: "Test Book", scope: "",
       }),
     );
   });

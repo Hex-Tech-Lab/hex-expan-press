@@ -349,6 +349,12 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **Origin.** The founder's review chats of 2026-12-25.
 - **Lesson or rule.** Give the reviewer the text, not only the names. `scripts/review/review_context.ts --bundle` writes both.
 
+## P53. A check that read SQL as text missed what the migration runs (PR #237)
+
+- **What happened.** The context script and the API table rule removed every text between two `$$`, so a key added in a DO block was invisible and correct code got a false `!!`. A grant inside a function body counted as given. The keys of `delivery_sends`, and three of `products`, were not seen.
+- **Origin.** An independent review of PR #237 with the version 3 prompt, on 2026-12-26. The author's own review had passed it.
+- **Lesson or rule.** Use `executedSql()` for every check that reads a migration: DO blocks count, function bodies and strings do not. After a change to such a reader, compare its result over all migrations with the old one.
+
 ## How the review learns (2026-12-25)
 
 1. Every serious finding goes into `review_cases.jsonl` with the commit that had it and a class. Of the 86 from PRs #200 to #234, 21 fit the five classes "fencing, idempotency, credential mode, test harness, bounded work". The largest classes are others: money, the shape of input, and faults in our own checks. One reader sorted them, so read the numbers as an estimate.

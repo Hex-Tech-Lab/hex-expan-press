@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), admin: vi.fn() }));
+const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), admin: vi.fn(), fetch: vi.fn() }));
 vi.mock("../../../payments/src/launch_gate.ts", () => ({ assertLaunchConsents: m.gate }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
 vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({ getR2StorageAdapter: () => (m.r2Configured() ? { createSignedDownloadUrl: m.sign } : null) }));
@@ -9,6 +10,9 @@ import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_p
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
 const REF = "abcdefghij";
+const FILE = "%PDF-1.7 the approved release";
+const SHA = createHash("sha256").update(FILE).digest("hex");
+const SIGNED = "https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s";
 const APPLY = { productId: ID, apply: true, database: REF };
 type Row = Record<string, unknown>;
 let row: Row | null;
@@ -42,17 +46,22 @@ function client() {
 }
 
 beforeEach(() => {
-  row = { id: ID, creator_id: "creator-1", release_path: "release/x.pdf", release_sha256: "a".repeat(64), checkout_mode: "gated" };
+  row = { id: ID, creator_id: "creator-1", release_path: "release/x.pdf", release_sha256: SHA, checkout_mode: "gated" };
   updates = [];
   duringChecks = () => {};
   updateError = null;
   m.gate.mockReset().mockImplementation(async () => duringChecks());
   m.r2Configured.mockReset().mockReturnValue(true);
-  m.sign.mockReset().mockResolvedValue("https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s");
+  m.sign.mockReset().mockResolvedValue(SIGNED);
+  m.fetch.mockReset().mockImplementation(async () => new Response(FILE));
+  vi.stubGlobal("fetch", m.fetch);
   m.admin.mockReset().mockImplementation(async () => client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("launch_product arguments", () => {
   it.each([
@@ -88,7 +97,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: "a".repeat(64), release_path: "release/x.pdf", checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: "release/x.pdf", checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -135,6 +144,28 @@ describe("launchProduct", () => {
   it("asks R2 for the product's own release file", async () => {
     await launchProduct({ productId: ID, apply: false });
     expect(m.sign).toHaveBeenCalledExactlyOnceWith("release/x.pdf", expect.any(Number));
+  });
+
+  it.each<[string, () => void, string]>([
+    ["other bytes", () => m.fetch.mockResolvedValue(new Response("another file")), "is not the approved release"],
+    ["an empty file", () => m.fetch.mockResolvedValue(new Response("")), "is not the approved release"],
+    ["an error page", () => m.fetch.mockResolvedValue(new Response("denied", { status: 403, statusText: "Forbidden" })), "HTTP 403 Forbidden"],
+    ["no answer", () => m.fetch.mockRejectedValue(new Error(`fetch failed for ${SIGNED}`)), "could not be downloaded from R2: fetch failed for [address]"],
+  ])("launches nothing when the buyer's address gives %s, and a live book is refused too", async (_case, arrange, reason) => {
+    arrange();
+    const refused = await launchProduct(APPLY).then(() => "", (err: Error) => err.message);
+    expect(refused).toContain(reason);
+    expect(refused).not.toContain("X-Amz-Signature");
+    expect(updates).toEqual([]);
+    arrange();
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+  });
+
+  it("follows no redirect, and reads the fingerprint in any letter case", async () => {
+    row!.release_sha256 = SHA.toUpperCase();
+    await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain("can go live");
+    expect(m.fetch).toHaveBeenCalledExactlyOnceWith(SIGNED, expect.objectContaining({ redirect: "error", signal: expect.any(AbortSignal) }));
   });
 
   it("launches a product that has no checkout mode yet", async () => {

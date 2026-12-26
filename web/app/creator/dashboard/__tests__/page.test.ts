@@ -20,9 +20,9 @@ vi.mock("../../../../src/lib/supabase-server", () => ({
   getPortalSession: getPortalSessionMock,
 }));
 
-const resolvePrimaryProductMock = vi.hoisted(() => vi.fn());
-vi.mock("../../../../src/lib/primary-product", () => ({
-  resolvePrimaryProduct: resolvePrimaryProductMock,
+const resolveProductMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/creator-product", () => ({
+  resolveCreatorProduct: async (...args: unknown[]) => ({ choices: null, scope: "", ...(await resolveProductMock(...args)) }),
 }));
 
 const loadCreatorConsentRowsMock = vi.hoisted(() => vi.fn());
@@ -80,13 +80,13 @@ describe("DashboardPage", () => {
     dashboardClientMock.mockClear();
     redirectMock.mockClear();
     getPortalSessionMock.mockReset();
-    resolvePrimaryProductMock.mockReset();
+    resolveProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
     getPortalSessionMock.mockResolvedValue({
       user: { id: "u1", email: "creator@creator.test" },
       supabase: supabaseWith(),
     });
-    resolvePrimaryProductMock.mockResolvedValue({
+    resolveProductMock.mockResolvedValue({
       product: { id: "p1", creator_id: "cr1", release_sha256: RELEASE_SHA },
       error: null,
     });
@@ -179,7 +179,7 @@ describe("DashboardPage", () => {
   });
 
   it("renders the failure UI and reports the products read when the primary product lookup fails", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: { message: "products unavailable" } });
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: { message: "products unavailable" } });
     const html = await renderDashboard();
     expect(html).toContain('role="alert"');
     expect(dashboardClientMock).not.toHaveBeenCalled();

@@ -39,6 +39,7 @@ import {
   parseBuyerQuery,
   parsePostBody,
   productNotFound,
+  refuseProductRef,
   resolvePaddleOverlay,
   retryAfterUnavailable,
   transientLookupUnavailable,
@@ -91,11 +92,10 @@ async function lookupProduct(supabase: SupabaseAdmin, product: string): Promise<
   if (error) return lookupFailed(product, error.message);
   const count = (matches ?? []).length;
   if (count > 1) {
-    console.error(`[billing/checkout] bare slug '${product}' matches ${count} creators' products — refusing to guess`);
-    return { response: jsonError(409, "Product slug is shared by more than one creator. Use <handle>/<product_slug>.", "product_slug_ambiguous") };
+    return refuseProductRef(product, 409, "Product slug is shared by more than one creator. Use <handle>/<product_slug>.", "product_slug_ambiguous");
   }
   if (count === 1) {
-    return { response: jsonError(400, "A product slug alone does not identify a product. Use <handle>/<product_slug> or the product id.", "product_ref_requires_handle") };
+    return refuseProductRef(product, 400, "A product slug alone does not identify a product. Use <handle>/<product_slug> or the product id.", "product_ref_requires_handle");
   }
   return productNotFound(product);
 }
@@ -220,8 +220,8 @@ async function handleCheckout(
   probe = false,
 ): Promise<NextResponse> {
   // Reporting policy for refusals (CLAUDE rule 11: nothing fails silently). The consent, launch, price and rail gates are reported
-  // to Sentry. The geo 403 (country_not_supported) and the malformed 400s are client errors and are not reported. The 404
-  // (product_not_found) is not reported yet; it is scheduled to be reported (plan W1-28).
+  // to Sentry, and so is a product reference that names no single product (refuseProductRef). The geo 403 (country_not_supported)
+  // and the malformed 400s are client errors and are not reported.
   const geoErr = buyerCountryError(request);
   if (geoErr) return geoErr;
 

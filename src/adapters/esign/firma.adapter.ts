@@ -10,6 +10,7 @@ import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_
 import { ESIGN_CONFIG } from "../../config/esign";
 import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
+import { isFullLegalName } from "../../domain/esign/legal_name.ts";
 import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
 import { verifyFirmaSignature } from "./firma_signature.ts";
 import { reportPaymentFault } from "../../infrastructure/fault_reporter.ts";
@@ -532,12 +533,11 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     return stored;
   }
 
+  /** Firma wants two name fields. A name without both parts is refused: nobody signs an agreement under an invented one. */
   private splitName(name: string): { firstName: string; lastName: string } {
-    const parts = (name || "").trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return { firstName: "Creator", lastName: "Signer" };
-    if (parts.length === 1) return { firstName: parts[0], lastName: parts[0] };
-    const lastName = parts.pop() as string;
-    return { firstName: parts.join(" "), lastName };
+    if (!isFullLegalName(name)) throw new Error("a signer has no full legal name; nothing was sent to Firma");
+    const parts = name.trim().split(/\s+/);
+    return { firstName: parts.slice(0, -1).join(" "), lastName: parts[parts.length - 1] };
   }
 
   /** The key's own prefix says its mode (docs.firma.dev/guides/creating-workspaces). A key that names no mode is refused, never guessed. */
