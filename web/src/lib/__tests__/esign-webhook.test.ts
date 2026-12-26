@@ -22,7 +22,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import crypto from "node:crypto";
 import { FirmaAdapter } from "../../../../src/adapters/esign/firma.adapter";
-// Loaded with the file: inside the first test this load counted toward its 5 s limit, which a busy machine passed.
 import { webhookThenJob } from "../../../../tests/helpers/esign-direct-queue";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
 import { firmaSignature } from "../../../../tests/helpers/firma-signature";
