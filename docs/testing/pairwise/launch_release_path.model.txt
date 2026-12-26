@@ -1,0 +1,10 @@
+# The address rule of the launch gate (public.enforce_launch_gate, supabase/migrations/20261226140000_launch_gate_release_path.sql).
+#   write : what the write does. go_live = gated to live, insert_live = a new row that is live (always refused), path_on_live = a live book gets a new
+#           address, hash_on_live = a live book gets another approved hash, path_on_gated = the address of a book not on sale
+#   path  : the address after the write, against the hash after the write
+#   owner : a creator with consents, or the house with a pinned file
+# Run: /usr/local/bin/pict docs/testing/pairwise/launch_release_path.model.txt > docs/testing/pairwise/launch_release_path.rows.tsv
+
+write: go_live, insert_live, path_on_live, hash_on_live, path_on_gated
+path: holds, holds_other, plain, hash_in_name, folder_only, null
+owner: creator, house

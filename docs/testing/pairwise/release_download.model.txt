@@ -1,0 +1,10 @@
+# Which copy of a release file a buyer gets (src/adapters/storage/r2.adapter.ts, ADR 0063 amendments 1 and 2).
+#   address : does release_path hold the file's SHA-256 as a folder
+#   r2      : the R2 copy. marked = stored source ETag present, other = marker differs from the source, unmarked = no marker,
+#             missing = 404, down = R2 answers 500, hung = R2 does not answer in time
+#   source  : the file in Supabase. unlisted = the listing does not name it
+# Run: /usr/local/bin/pict docs/testing/pairwise/release_download.model.txt > docs/testing/pairwise/release_download.rows.tsv
+
+address: fingerprint, plain
+r2: marked, other, unmarked, missing, down, hung
+source: listed, unlisted, listing_fails

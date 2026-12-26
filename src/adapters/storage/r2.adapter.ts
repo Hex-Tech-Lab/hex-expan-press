@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import type { StoragePort } from "../../domain/storage/storage.port";
 import { GLOBAL, isMoneyPath } from "../../../payments/src/settings_registry";
+import { releaseKeyFingerprint } from "../../../payments/src/release_key";
 import { reportPaymentFault, type PaymentFaultContext } from "../../infrastructure/fault_reporter";
 
 export interface R2Config {
@@ -14,8 +15,8 @@ export interface R2Config {
   publicDomain?: string;
   fetchImpl?: typeof fetch;
   /**
-   * Returns the current Supabase source ETag for the path, or null if unknown. The R2 copy is served
-   * only when its stored source-ETag marker equals this value; otherwise the adapter returns null.
+   * Returns the current Supabase source ETag for the path, or null if unknown. Asked only for an address without a SHA-256: that
+   * R2 copy is served only when its stored source-ETag marker equals this value; otherwise the adapter returns null.
    */
   resolveSourceEtag: (path: string) => Promise<string | null>;
 }
@@ -498,6 +499,10 @@ export class R2StorageAdapter implements StoragePort {
         return null;
       }
 
+      // The address names the file's SHA-256, and the sync writes only bytes with that SHA-256 there, so the R2 copy is the approved
+      // file whatever the source holds now. Falling back because the source differs would serve the replaced file.
+      if (releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
+
       // Read the source only after the HEAD completes. A listing started before the HEAD could match a marker that was
       // written from an older source, and sign a stale copy. Read afterwards, a source change always shows as a mismatch.
       const sourceEtag = await this.resolveSourceEtag(path);
@@ -513,22 +518,26 @@ export class R2StorageAdapter implements StoragePort {
         return null;
       }
 
-      return generateR2PresignedUrl({
-        endpoint: this.endpoint,
-        bucket: this.bucket,
-        key: path,
-        accessKeyId: this.accessKeyId,
-        secretAccessKey: this.secretAccessKey,
-        region: this.region,
-        expiresInSeconds,
-        date: new Date(),
-      });
+      return this.presign(path, expiresInSeconds);
     } catch (err) {
       if (signal?.aborted) return null;
       const message = err instanceof Error ? err.message : String(err);
       reportPaymentFault(new Error(`Checking or signing the R2 copy failed: ${message}; serving the Supabase copy`, { cause: err }), r2Skipped("r2_unavailable", path));
       return null;
     }
+  }
+
+  private presign(path: string, expiresInSeconds: number): string {
+    return generateR2PresignedUrl({
+      endpoint: this.endpoint,
+      bucket: this.bucket,
+      key: path,
+      accessKeyId: this.accessKeyId,
+      secretAccessKey: this.secretAccessKey,
+      region: this.region,
+      expiresInSeconds,
+      date: new Date(),
+    });
   }
 }
 
@@ -655,7 +664,8 @@ export interface DeliveryStorageOptions {
   forceR2?: boolean;
 }
 
-/** The R2 half of the delivery storage, or null when R2 is not configured. It signs only a copy that matches the source file. */
+/** The R2 half of the delivery storage, or null when R2 is not configured. It signs a copy whose address holds its SHA-256, and any other
+ *  copy only while it matches the source file. */
 export function getR2StorageAdapter(sbAdmin: SupabaseStorageAdmin, bucket: string = GLOBAL.delivery.bucket): R2StorageAdapter | null {
   const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
@@ -677,7 +687,8 @@ export function getR2StorageAdapter(sbAdmin: SupabaseStorageAdmin, bucket: strin
  * Factory for the delivery storage adapter.
  * Prefers Cloudflare R2 when credentials (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
  * and an explicit R2_BUCKET_NAME are present, providing 0% egress delivery fees.
- * Falls back to Supabase Storage if R2 is unconfigured or if the R2 copy is absent or not provably current.
+ * Falls back to Supabase Storage if R2 is unconfigured or unreachable, if it has no copy, or if a copy without a SHA-256 in its address
+ * is not provably current.
  */
 export function getDeliveryStorageAdapter(
   sbAdmin: SupabaseStorageAdmin,
