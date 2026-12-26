@@ -25,13 +25,15 @@ const OPEN = "https://app.firma.dev/signing/rec_1";
 const DONE = "https://site.example.test/creator/consents/esign_done?product=p1";
 const FAULT = "fault";
 
+/** The recipients could not be read: a new agreement goes out, and that is reported. */
+const UNREADABLE = ["no_results", "no_id", "not_found", "down"];
+
 function expected(r: Row): string {
   if (r.Records === "read_fails" || r.Consent === "read_fails") return FAULT;
   if (r.Records === "none" || r.Consent === "present" || r.Wording === "other" || r.Key === "other_mode") return NEW;
   if (r.Firma === "down" || r.Firma === "no_status") return FAULT;
   if (r.Firma === "finished") return DONE;
   if (r.Firma !== "open" && r.Firma !== "partly_signed") return NEW;
-  if (["no_results", "no_id", "down"].includes(r.Signer)) return FAULT;
   return r.Signer === "same" || r.Signer === "other_case" ? OPEN : NEW;
 }
 
@@ -75,8 +77,11 @@ function database(r: Row) {
       const chain: Record<string, unknown> = {
         select: (wanted: string) => ((columns = wanted), chain),
         limit: async (most: number) => {
-          if (table === "esign_envelopes") filters.push(["limit", most]);
-          return answer(table, columns);
+          if (table !== "esign_envelopes") return answer(table, columns);
+          filters.push(["limit", most]);
+          const found = answer(table, columns);
+          const wording = filters.find(([, column]) => column === "text_version")?.[2];
+          return { ...found, data: found.data?.filter((row) => !("text_version" in row) || row.text_version === wording) ?? null };
         },
       };
       for (const step of ["eq", "gte", "order"]) {
@@ -94,6 +99,7 @@ function firma(r: Row) {
   return async (url: string) => {
     reads.push(new URL(url).pathname.split("/signing-requests/")[1]);
     const people = url.endsWith("/users");
+    if (people && r.Signer === "not_found") return new Response("{}", { status: 404 });
     if (people ? r.Signer === "down" : r.Firma === "down") return new Response("{}", { status: 503 });
     if (r.Firma === "deleted") return new Response("{}", { status: 404 });
     return new Response(JSON.stringify(people ? RECIPIENTS[r.Signer] : STATES[r.Firma]));
@@ -139,8 +145,8 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
 
     expect(result).toBe(expected(r));
     expect(create).toHaveBeenCalledTimes(result === NEW ? 1 : 0); // only then can a second agreement be mailed
-    expect(h.report).toHaveBeenCalledTimes(result === FAULT ? 1 : 0);
-    if (result === FAULT) expect(h.report.mock.calls[0][1]).toEqual({ area: "esign.prepare", level: "error", tags: { path: "earlier_envelope" } });
+    const path = result === FAULT ? "earlier_envelope" : UNREADABLE.includes(r.Signer) ? "earlier_recipients" : null;
+    expect(h.report.mock.calls.map(([, context]) => context)).toEqual(path ? [{ area: "esign.prepare", level: "error", tags: { path } }] : []);
     // Firma is asked only about an envelope that could still stand.
     const asked = r.Records === "one" && r.Consent === "absent" && r.Wording === "same" && r.Key === "same_mode";
     expect(reads[0]).toBe(asked ? "env_1" : undefined);
@@ -159,6 +165,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
       ["eq", "product_id", "p1"],
       ["eq", "signer_id", "u1"],
       ["eq", "kind", "C3_revenue_split"],
+      ["eq", "text_version", consentTextVersion()],
       ["gte", "created_at", "2026-12-19T10:00:00.000Z"],
       ["order", "created_at", { ascending: false }],
       ["order", "envelope_id", { ascending: true }],

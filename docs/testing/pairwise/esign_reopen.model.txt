@@ -6,7 +6,7 @@ Consent:  absent, present, read_fails
 Wording:  same, other
 Key:      same_mode, other_mode
 Firma:    open, draft, partly_signed, finished, cancelled, declined, expired, deleted, down, no_status
-Signer:   same, other_case, other_name, other_email, no_results, no_id, down
+Signer:   same, other_case, other_name, other_email, no_results, no_id, not_found, down
 
 IF [Records] <> "one" THEN [Consent] = "absent";
 IF [Records] <> "one" OR [Consent] <> "absent" THEN [Wording] = "same";

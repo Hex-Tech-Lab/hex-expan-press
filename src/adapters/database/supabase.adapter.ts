@@ -87,13 +87,14 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     };
   }
 
-  async listUnsigned(of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId">, since: Date): Promise<EsignEnvelopeRecord[]> {
+  async listUnsigned(of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">, since: Date): Promise<EsignEnvelopeRecord[]> {
     const { data, error } = await this.ensureClient()
       .from("esign_envelopes")
-      .select("provider, envelope_id, text_version, provider_mode")
+      .select("provider, envelope_id, provider_mode")
       .eq("product_id", of.productId)
       .eq("signer_id", of.signerId)
       .eq("kind", of.kind)
+      .eq("text_version", of.textVersion)
       .gte("created_at", since.toISOString())
       .order("created_at", { ascending: false })
       .order("envelope_id", { ascending: true })
@@ -102,7 +103,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     const unsigned: EsignEnvelopeRecord[] = [];
     for (const row of data) {
       if (await this.hasConsentFor(of.kind, row.envelope_id)) continue;
-      unsigned.push({ ...of, provider: row.provider, envelopeId: row.envelope_id, textVersion: row.text_version, providerMode: row.provider_mode });
+      unsigned.push({ ...of, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode });
     }
     return unsigned;
   }

@@ -90,7 +90,8 @@ export interface EsignEvidencePort {
   /**
    * Whether an envelope made earlier still stands for this signer: "open" with the signing address when it was sent and waits for exactly
    * this name and email, "finished" when it is signed, or "none" (never sent, ended, unknown to the provider, made with a key of the
-   * other mode, or for another name or email). Throws when the provider cannot be asked.
+   * other mode, or for another name or email). Throws when the provider's state cannot be read. When only the signing address cannot be
+   * read, that is reported and the answer is "none".
    */
   reopen(draft: DraftEnvelope, signer: Signer): Promise<ReopenedEnvelope>;
 }
