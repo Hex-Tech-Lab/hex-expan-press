@@ -160,17 +160,20 @@ const SETTINGS = "payments/src/settings_registry.ts";
 /** The written reason, in the note of a new ledger entry. A file name or a test result that holds the word "pairwise" is not one. */
 const NO_FACTOR = /no pairwise factor changed: *\S/i;
 
-function pairwiseReason(line: string): boolean {
+/** The files of a new ledger entry whose note gives that reason. */
+function filesWithReason(line: string): string[] {
   try {
-    return NO_FACTOR.test(String((JSON.parse(line) as { note?: unknown } | null)?.note ?? ""));
+    const entry = JSON.parse(line) as { note?: unknown; files?: unknown } | null;
+    return NO_FACTOR.test(String(entry?.note ?? "")) && Array.isArray(entry?.files) ? entry.files.map(String) : [];
   } catch {
-    return false; // ledgerProblems reports a broken line
+    return []; // ledgerProblems reports a broken line
   }
 }
 
 /**
  * The pairwise suites that import the changed code. `gaps` are those where neither the suite nor its model or rows changed (founder rule:
- * extend the model whenever a factor changes); it is empty when a new ledger entry gives the reason.
+ * extend the model whenever a factor changes); code that a new ledger entry names together with
+ * the reason is left out.
  */
 export function pairwiseSuites({ changed, files, read, ledger }: Repo): { suites: string[]; gaps: string[] } {
   const known = new Set(files);
@@ -179,13 +182,16 @@ export function pairwiseSuites({ changed, files, read, ledger }: Repo): { suites
     const text = read(suite);
     const covered = unique(importsOf(text).map((spec) => resolveImport(suite, spec, known) ?? "").filter((f) => live.includes(f)));
     if (covered.length === 0) return [];
-    const parts = [posix.basename(suite), ...all(text, /([\w.-]+\.(?:model\.txt|rows\.tsv|rows\.txt|seed\.tsv))/g)];
+    const parts = [posix.basename(suite), ...all(text, /([\w.-]+\.(?:model\.txt|rows\.tsv|rows\.txt|seed\.tsv|pict))/g)];
     return [{ suite, covered, updated: changed.some((f) => parts.includes(posix.basename(f))) }];
   });
-  const reason = ledger.head.slice(ledger.base.length).some(pairwiseReason);
+  const excused = new Set(ledger.head.slice(ledger.base.length).flatMap(filesWithReason));
   return {
     suites: found.map(({ suite }) => suite),
-    gaps: reason ? [] : found.filter(({ updated }) => !updated).map(({ suite, covered }) => `${suite} covers ${covered.join(", ")}`),
+    gaps: found.filter(({ updated }) => !updated).flatMap(({ suite, covered }) => {
+      const open = covered.filter((f) => !excused.has(f));
+      return open.length > 0 ? [`${suite} covers ${open.join(", ")}`] : [];
+    }),
   };
 }
 

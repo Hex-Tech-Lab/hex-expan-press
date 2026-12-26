@@ -104,18 +104,20 @@ describe("pairwiseSuites", () => {
   it.each([
     ["the suite changed too", { changed: ["src/ledger.ts", SUITE] }],
     ["its rows changed too", { changed: ["src/ledger.ts", "docs/testing/pairwise/a.rows.tsv"] }],
-    ["the note gives the reason", { ledger: entryWith({ note: "Done. No pairwise factor changed: only a comment." }) }],
+    ["its .pict model changed too", { texts: { [SUITE]: `import "../../src/ledger"; read("a.pict");` }, changed: ["src/ledger.ts", "src/__tests__/a.pict"] }],
+    ["the note gives the reason", { ledger: entryWith({ files: ["src/ledger.ts"], note: "Done. No pairwise factor changed: only a comment." }) }],
     ["other code changed", { changed: ["src/money.ts"] }],
-  ])("reports no gap when %s", (_case, over) => expect(pairwiseSuites(repo({ texts, ...over })).gaps).toEqual([]));
+  ])("reports no gap when %s", (_case, over: Parameters<typeof repo>[0]) => expect(pairwiseSuites(repo({ texts, ...over })).gaps).toEqual([]));
   it.each([
     ["a test result", entryWith({ note: "pairwise 3 files 97 passed" })],
     ["a file name", entryWith({ files: [SUITE] })],
-    ["the phrase without a reason", entryWith({ note: "No pairwise factor changed." })],
+    ["a reason given for another file", entryWith({ files: ["src/money.ts"], note: "No pairwise factor changed: only a comment." })],
+    ["the phrase without a reason", entryWith({ files: ["src/ledger.ts"], note: "No pairwise factor changed." })],
     ["the phrase outside the note", entryWith({ files: ["No pairwise factor changed: x"] })],
     ["a broken line", { base: ["{}"], head: ["{}", "No pairwise factor changed: x {"] }],
   ])("does not take %s for the reason", (_case, ledger) => expect(pairwiseSuites(repo({ texts, ledger })).gaps).toHaveLength(1));
   it("does not take an old entry for the reason", () => {
-    const { head } = entryWith({ note: "No pairwise factor changed: only a comment." });
+    const { head } = entryWith({ files: ["src/ledger.ts"], note: "No pairwise factor changed: only a comment." });
     expect(pairwiseSuites(repo({ texts, ledger: { base: head, head } })).gaps).toHaveLength(1);
   });
   it("asks one question about a changed setting, and names no suite for it", () => {
