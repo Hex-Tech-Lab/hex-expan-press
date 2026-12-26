@@ -115,33 +115,48 @@ describe("the database check on a creator's consent", () => {
     expect(await plausible(name)).toBe(true);
   });
 
-  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u0001\u0002 \u0003\u0004", "\u001b\u001b \u007f\u007f", "\u200b\u200b \u200b\u200b", "\u009b\u009b \u009b\u009b", "\u202e\u202e \u202e\u202e", "Jane\u0085Example", "Jane Exam\u200dple"])("refuses %j", async (name) => {
+  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u0001\u0002 \u0003\u0004", "\u001b\u001b \u007f\u007f", "\u200b\u200b \u200b\u200b", "\u009b\u009b \u009b\u009b", "\u202e\u202e \u202e\u202e", "Jane\u0085Example", "Jane Exam\u200dple", "\u2800\u2800 \u2800\u2800", "\u3164\u3164 \u3164\u3164", "\ufe0f\ufe0f \ufe0f\ufe0f", "١٢ ٣٤", "😀😀 😀😀"])("refuses %j", async (name) => {
     expect(await plausible(name)).toBe(false);
   });
 
-  it("refuses every control and invisible character of Unicode, and none of them is in a name the page takes", async () => {
-    const invisible: string[] = [];
+  const characters = (kind: RegExp) => {
+    const found: string[] = [];
     for (let code = 1; code <= 0x10ffff; code++) {
       if (code >= 0xd800 && code <= 0xdfff) continue; // halves of a pair, not characters
       const character = String.fromCodePoint(code);
-      if (/[\p{Cc}\p{Cf}]/u.test(character) && !/\s/.test(character)) invisible.push(character);
+      if (kind.test(character)) found.push(character);
     }
-    const names = invisible.map((character) => `Jane Exam${character}ple`);
-    expect(names.filter(isFullLegalName)).toEqual([]);
-    const { rows: passed } = await db.query("select n from unnest($1::text[]) n where private.is_plausible_full_name(n) is not false", [names]);
-    expect(passed).toEqual([]);
-    expect(names.length).toBeGreaterThan(200);
+    return found;
+  };
+  const passing = async (list: string[]) =>
+    (await db.query<{ n: string }>("select n from unnest($1::text[]) n where private.is_plausible_full_name(n) is not false", [list])).rows.map((row) => row.n);
+
+  it("refuses a control or invisible character anywhere in a name, as the page does", async () => {
+    const list = characters(/[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/u).filter((character) => !/\s/.test(character)).map((character) => `Jane Exam${character}ple`);
+    expect(list.length).toBeGreaterThan(200);
+    expect(list.filter(isFullLegalName)).toEqual([]);
+    expect(await passing(list)).toEqual([]);
   });
 
-  it("takes every letter and accent the page takes", async () => {
+  it("refuses a name made of anything that shows nothing or is no letter", async () => {
+    const list = characters(/[\p{Default_Ignorable_Code_Point}\p{P}\p{S}\p{N}]/u);
+    expect(list.length).toBeGreaterThan(10_000);
+    const passed = await passing(list.map((character) => `${character}${character} ${character}${character}`));
+    // Roman numerals and letters in a circle count as letters for PostgreSQL. The page refuses them.
+    expect(passed.filter((name) => !/^\p{Alphabetic}/u.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name))).toEqual([]);
+  });
+
+  it("takes every letter and accent the page takes and the server knows", async () => {
+    const list = characters(/[\p{L}\p{M}]/u);
+    const { rows: unknown } = await db.query<{ c: string }>("select c from unnest($1::text[]) c where not unicode_assigned(c)", [list]);
+    const newer = new Set(unknown.map((row) => row.c));
+    const words = list.filter((character) => !newer.has(character)).map((character) => (/\p{L}/u.test(character) ? `${character}a` : `a${character}b`))
+      .filter((word) => isFullLegalName(`${word} ${word}`));
+    expect(words.length).toBeGreaterThan(130_000);
+    // Many words in one name: it passes only when each word does.
     const names: string[] = [];
-    for (let code = 0x80; code <= 0x10ffff; code++) {
-      if (code >= 0xd800 && code <= 0xdfff) continue;
-      const character = String.fromCodePoint(code);
-      if (/[\p{L}\p{M}]/u.test(character)) names.push(`Jane Exam${character}ple`);
-    }
-    const { rows: refused } = await db.query("select n from unnest($1::text[]) n where private.is_plausible_full_name(n) is not true", [names]);
-    expect(refused).toEqual([]);
+    for (let i = 0; i < words.length; i += 500) names.push(`Jane ${words.slice(i, i + 500).join(" ")}`);
+    expect(await passing(names)).toHaveLength(names.length);
   });
 
   it("a signed-in creator who calls the function directly meets the same check", async () => {

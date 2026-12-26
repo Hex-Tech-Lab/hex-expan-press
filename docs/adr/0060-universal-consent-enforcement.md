@@ -56,9 +56,10 @@ Under Zero-Trust architecture, asynchronous build-time checks ("bake time") must
 not in `public.consent_wordings`, or, for C1, that carries a document fingerprint. Refusals are always recorded, and C3 is bound by
 `esign_envelopes`.
 
-- **Name:** a floor under `isFullLegalName`. Every name the page takes passes; the page stays stricter, because PostgreSQL has no
-  letter class that is independent of the collation. The check uses fixed character ranges, so it gives the same answer on every database. It refuses
-  every control and invisible character of Unicode. Digits of other scripts and emoji pass here and are refused by the page only.
+- **Name:** a floor under `isFullLegalName`. Each word starts with a letter, has two or more letters, and holds no digit of the plain
+  keyboard and no control or invisible character. What a letter is comes from `pg_c_utf8`, PostgreSQL's own Unicode table (version 17 and
+  later), so the answer does not depend on a database's locale. The names the page takes pass, except one with a letter newer than the
+  server's Unicode version (15.1 in PostgreSQL 17): signing then stops with an error and a report. The page stays stricter.
 - **Order in production:** the migration first, then any code. A consent that arrives before the migration is recorded as today. One that
   arrives after it is the same as before for the page, which already sends v1.1, a full name and, for C1, no fingerprint. Stored
   consents are not checked again.
