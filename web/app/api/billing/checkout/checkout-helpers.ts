@@ -93,9 +93,18 @@ export function noActiveRailResponse(): NextResponse {
   );
 }
 
+/** A product reference that names no single product. Reported as a warning: a stray visitor can cause it, but so can a wrong link of mine. */
+export function refuseProductRef(product: string, status: 400 | 404 | 409, error: string, code: string): ProductLookup {
+  reportPaymentFault(new Error(`checkout refused: product reference '${product}': ${code}`), {
+    area: "billing.checkout",
+    level: "warning",
+    tags: { path: code },
+  });
+  return { response: jsonError(status, error, code) };
+}
+
 export function productNotFound(product: string): ProductLookup {
-  console.error(`[billing/checkout] product '${product}' not found — failing closed`);
-  return { response: jsonError(404, "Product not found", "product_not_found") };
+  return refuseProductRef(product, 404, "Product not found", "product_not_found");
 }
 
 export function buyerCountryError(request: NextRequest): NextResponse | null {
