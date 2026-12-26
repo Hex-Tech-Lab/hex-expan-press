@@ -1,0 +1,23 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_fca16aef493e1a 1261
+scripts/__tests__/sync-supabase-to-r2.test.ts
+  s_39358bebae2990::t_53b3290c281c91 596-612
+scripts/sync-supabase-to-r2.ts
+  s_39358bebae2990::t_dd6ceca3f35225 209-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6af15cb37eaeb844aa3cd27747851113e2aba95d",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
