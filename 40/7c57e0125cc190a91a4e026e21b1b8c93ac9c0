@@ -1,0 +1,95 @@
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_c75354b0f43701 427-429,1003,1807,2008-2027
+payments/test/portal_settings.test.ts
+  s_39358bebae2990::t_30b5dc27f236e5 1-35
+src/adapters/esign/__tests__/firma.adapter.test.ts
+  s_39358bebae2990::t_0523425071793d 858-882
+src/adapters/esign/firma.adapter.ts
+  s_39358bebae2990::t_36425dbded471b 13,536,538-540
+src/adapters/storage/__tests__/r2.adapter.test.ts
+  s_39358bebae2990::t_ea322c90f4d793 12-14,257,260-269,271-276
+src/adapters/storage/r2.adapter.ts
+  s_39358bebae2990::t_c914112f02def5 603-604,606,609-619
+src/use_cases/__tests__/create_esign_envelope.test.ts
+  s_39358bebae2990::t_25a64710539bc0 118-127
+src/use_cases/complete_esign_envelope.ts
+  s_39358bebae2990::t_9611fbbdbd2243 33
+src/use_cases/create_esign_envelope.ts
+  s_39358bebae2990::t_620e88d89daa49 1,66,68-69,85,97
+web/app/api/billing/webhook/__tests__/transient_classification.test.ts
+  s_39358bebae2990::t_5a5ee4337df792 2-3,57-71,73,76,79,82,85,87-88,91,93-94,101
+web/app/creator/book-picker.tsx
+  s_39358bebae2990::t_81a4d3e2b001d2 1-35
+web/app/creator/consents/__tests__/actions.test.ts
+  s_39358bebae2990::t_28d05f46cba63e 22,153-168
+web/app/creator/consents/__tests__/consent-cards.test.ts
+  s_39358bebae2990::t_ee0404695e40e5 13,44-66
+web/app/creator/consents/__tests__/page.test.ts
+  s_39358bebae2990::t_2e7764744f7abd 21-23,52,64-65,69-77,79-80,90-91,104,107,116,118,121,125-126,131,137,141,146,151
+web/app/creator/consents/actions.ts
+  s_39358bebae2990::t_6216fa0f004ac4 8,49,52,59,72
+web/app/creator/consents/consent-cards.tsx
+  s_39358bebae2990::t_ccb1edab78b2de 20-23,72,84,111,136,177,207,219-226,251,261
+web/app/creator/consents/esign_done/__tests__/page.test.ts
+  s_39358bebae2990::t_6a3aaa1bbeb781 20-22,41,44,53-66,69,73,81,87,89,95-96,98,105,107,127,134,137,157,177
+web/app/creator/consents/esign_done/page.tsx
+  s_39358bebae2990::t_982b30eb717175 5,35,39-44,79-80,92,95,119-123
+web/app/creator/consents/page.tsx
+  s_39358bebae2990::t_69cb9224cb9ed1 6,13,30,39,42,56-57,96,108-109
+web/app/creator/dashboard/__tests__/actions.test.ts
+  s_39358bebae2990::t_d3230e7c695d94 37-39,50,142-170
+web/app/creator/dashboard/__tests__/dashboard-client.test.ts
+  s_39358bebae2990::t_100a2c2367321c 77-78,109-121
+web/app/creator/dashboard/__tests__/page.test.ts
+  s_39358bebae2990::t_b6ed5304b89321 23-25,83,89,182
+web/app/creator/dashboard/actions.ts
+  s_39358bebae2990::t_c13edc94a29def 8,11,40,45,48-49,52,57,61,67-68,71,75,79,83,85-94,96,98,105,121,132
+web/app/creator/dashboard/dashboard-client.tsx
+  s_39358bebae2990::t_f6c5751f53b79b 56-59,109-110,146,156,165-168,172,305-306,317
+web/app/creator/dashboard/page.tsx
+  s_39358bebae2990::t_cf44111f71a67c 5,11,51,68,71,73-74,78,81,158,180-181
+web/app/creator/review/__tests__/answers-wait-for-scripts.test.ts
+  s_39358bebae2990::t_3376e29ee16727 20
+web/app/creator/review/__tests__/client-optimizations.test.ts
+  s_39358bebae2990::t_ce85266afa7966 31
+web/app/creator/review/__tests__/page-faults.test.ts
+  s_39358bebae2990::t_e20928c2a7f354 37,50
+web/app/creator/review/__tests__/pdf-notice.test.ts
+  s_39358bebae2990::t_968c5a4f171c5f 22
+web/app/creator/review/__tests__/stepper-focus.test.ts
+  s_39358bebae2990::t_2a3ff057f5ae47 34
+web/app/creator/review/__tests__/viewer-page-fallback.test.ts
+  s_39358bebae2990::t_08d2d3803fb491 48
+web/app/creator/review/page.tsx
+  s_39358bebae2990::t_94ea89b3132678 9,12,38,46,49,52,115,157,159
+web/app/creator/review/review-client.tsx
+  s_39358bebae2990::t_73f5d8ffe301cc 37-38,62,363
+web/src/lib/__tests__/agreement-in-force.test.ts
+  s_39358bebae2990::t_ac7ea7eb71faf8 7,11,31-37
+web/src/lib/__tests__/creator-product.test.ts
+  s_39358bebae2990::t_b5f200a1144310 3-4,36-37,49,55,59-60,77,81-82,92,110,114-115,120-163
+web/src/lib/__tests__/release-file.test.ts
+  s_39358bebae2990::t_13b6909c85ba00 45-50
+web/src/lib/agreement-in-force.ts
+  s_39358bebae2990::t_da2ff64f1bd7cd 3,18,32-35
+web/src/lib/creator-product.ts
+  s_39358bebae2990::t_53114ac0c457a9 2,4-10,13-16,20-22,25,28-32,35-37,39-43,45-48
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_7f9ae597bf440b 1224-1230,1234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "407c57e0125cc190a91a4e026e21b1b8c93ac9c0",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
