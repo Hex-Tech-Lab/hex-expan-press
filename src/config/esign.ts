@@ -18,6 +18,12 @@ export const ESIGN_CONFIG = {
   create_envelope_timeout_ms: 30_000,
   send_envelope_timeout_ms: 30_000,
   api_read_timeout_ms: 30_000,
+  // How long (hours) a creator can sign an agreement after it is made. Firma then lets it expire. For the same time a repeated request
+  // opens that agreement again instead of sending another one, and Firma is asked about at most this
+  // many unsigned ones, newest first. The records are read with a wider limit, because signed ones are among them.
+  envelope_lifetime_hours: 168,
+  reopen_check_limit: 3,
+  reopen_read_limit: 20,
   // How often Firma's own record is read when the outcome of a send is open, and the pause (ms) before each further read. One read
   // can come before Firma has marked the envelope as sent.
   send_check_attempts: 2,

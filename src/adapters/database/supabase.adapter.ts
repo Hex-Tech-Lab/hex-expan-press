@@ -87,6 +87,33 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     };
   }
 
+  async listUnsigned(
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+    since: Date,
+    counts: (record: EsignEnvelopeRecord) => boolean,
+  ): Promise<EsignEnvelopeRecord[]> {
+    const { data, error } = await this.ensureClient()
+      .from("esign_envelopes")
+      .select("provider, envelope_id, provider_mode")
+      .eq("product_id", of.productId)
+      .eq("signer_id", of.signerId)
+      .eq("kind", of.kind)
+      .eq("text_version", of.textVersion)
+      .gte("created_at", since.toISOString())
+      .order("created_at", { ascending: false })
+      .order("envelope_id", { ascending: true })
+      .limit(ESIGN_CONFIG.reopen_read_limit);
+    if (error || !data) throw new Error(`Failed to read earlier e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+    const unsigned: EsignEnvelopeRecord[] = [];
+    for (const row of data) {
+      if (unsigned.length === ESIGN_CONFIG.reopen_check_limit) break;
+      const record: EsignEnvelopeRecord = { ...of, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode };
+      if (!counts(record) || (await this.hasConsentFor(of.kind, record.envelopeId))) continue;
+      unsigned.push(record);
+    }
+    return unsigned;
+  }
+
   async listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]> {
     const found: EnvelopeRef[] = [];
     const size = ESIGN_CONFIG.reconcile_page_size;
@@ -123,7 +150,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       .eq("external_ref", externalRef)
       .order("id", { ascending: true })
       .limit(1);
-    if (error) throw new Error(`Failed to check existing consent: ${error.message}`);
-    return (data?.length ?? 0) > 0;
+    if (error || !Array.isArray(data)) throw new Error(`Failed to check existing consent: ${error?.message ?? "neither rows nor an error"}`);
+    return data.length > 0;
   }
 }

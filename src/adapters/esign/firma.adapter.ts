@@ -8,7 +8,7 @@ function truncate(text: string, max: number): string {
 
 import { describeFirmaError, describeFirmaShape, firmaErrorCode } from "./firma_error";
 import { ESIGN_CONFIG } from "../../config/esign";
-import { CreateEnvelopeCommand, CreateEnvelopeResult, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
+import { CreateEnvelopeCommand, CreateEnvelopeResult, DraftEnvelope, EnvelopeState, EsignEvidencePort, EsignProviderPort, EsignWebhookPort, ReopenedEnvelope, Signer, WebhookValidationResult } from "../../domain/esign/esign.port.ts";
 import type { EsignProviderMode } from "../../domain/esign/envelope_store.ts";
 import { isFullLegalName } from "../../domain/esign/legal_name.ts";
 import { ADAPTER_MISSING_ENVELOPE_ID } from "../../domain/esign/evidence_queue.ts";
@@ -420,13 +420,62 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
    * throws, and NO consent row is written on any failure.
    */
   async envelopeState(envelopeId: string): Promise<EnvelopeState> {
+    return (await this.readState(envelopeId)).state;
+  }
+
+  private async readState(envelopeId: string): Promise<{ state: EnvelopeState; sent: unknown }> {
     const path = `/signing-requests/${encodeURIComponent(envelopeId)}`;
     const found = (await this.callFirma("state", path, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms)) as { status?: Record<string, unknown>; is_partial?: unknown } | null;
     const status = found?.status;
     if (!status || typeof status !== "object") throw new Error(`Firma state answer has no status: ${truncate(describeFirmaShape(found), 300)}`);
+    const { sent } = status;
     // Same reading as assertDocumentFinality, which still guards the PDF itself.
-    if (status.cancelled === true || status.declined === true || status.expired === true) return "closed";
-    return status.finished === true && found?.is_partial !== true ? "finished" : "open";
+    if (status.cancelled === true || status.declined === true || status.expired === true) return { state: "closed", sent };
+    return { state: status.finished === true && found?.is_partial !== true ? "finished" : "open", sent };
+  }
+
+  canReopen({ providerMode }: Pick<DraftEnvelope, "providerMode">): boolean {
+    return providerMode === this.keyMode();
+  }
+
+  async reopen({ envelopeId, providerMode }: DraftEnvelope, signer: Signer): Promise<ReopenedEnvelope> {
+    if (!this.canReopen({ providerMode })) return { state: "none" };
+    const found = await this.readState(envelopeId).catch((err: unknown) => {
+      if ((err as { status?: unknown } | null)?.status === 404) return null; // 404 Not Found: deleted at Firma
+      throw err;
+    });
+    if (found?.state === "finished") return { state: "finished" };
+    if (!found || found.state === "closed") return { state: "none" };
+    // Read as "not sent", an answer without this field would let a second agreement go out.
+    if (typeof found.sent !== "boolean") throw new Error("Firma state answer does not say whether the agreement was sent");
+    if (!found.sent) return { state: "none" };
+    try {
+      const recipientId = await this.recipientId(envelopeId, signer);
+      return recipientId === null ? { state: "none" } : { state: "open", signUrl: this.signingUrl(recipientId) };
+    } catch (err) {
+      // Without the signing address a new agreement goes out. The other way, a creator who closed the tab could not sign until this one expires.
+      reportPaymentFault(err, { area: "esign.prepare", level: "error", tags: { path: "earlier_recipients" } });
+      return { state: "unreadable" };
+    }
+  }
+
+  /**
+   * The id that ends the signing address, or null when the envelope waits for another name or email. Only this answer of Firma holds it
+   * (docs.firma.dev/guides/embeddable-signing). Its shape is from the docs and not yet seen live.
+   */
+  private async recipientId(envelopeId: string, signer: Signer): Promise<string | null> {
+    const { firstName, lastName } = this.splitName(signer.name);
+    const answer = (await this.callFirma("recipients", `/signing-requests/${encodeURIComponent(envelopeId)}/users`, { method: "GET" }, ESIGN_CONFIG.api_read_timeout_ms)) as { results?: unknown } | null;
+    if (!Array.isArray(answer?.results)) throw new Error(`Firma recipients answer has no results: ${truncate(describeFirmaShape(answer), 300)}`);
+    const recipients = answer.results as Array<{ id?: unknown; email?: unknown; first_name?: unknown; last_name?: unknown }>;
+    const same = recipients.find((r) => String(r.email).toLowerCase() === signer.email.toLowerCase() && r.first_name === firstName && r.last_name === lastName);
+    if (!same) return null;
+    if (typeof same.id !== "string" || same.id === "") throw new Error("Firma recipients answer has a signer without an id");
+    return same.id;
+  }
+
+  private signingUrl(recipientId: string): string {
+    return `https://app.firma.dev/signing/${encodeURIComponent(recipientId)}`;
   }
 
   async fetchCompletedDocument(envelopeId: string): Promise<Uint8Array> {
@@ -639,7 +688,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const body: Record<string, unknown> = {
       name: command.title.length > nameMax ? truncate(command.title, nameMax - 3) : command.title, // truncate adds three dots
       document: Buffer.from(pdf).toString("base64"),
-      expiration_hours: 168,
+      expiration_hours: ESIGN_CONFIG.envelope_lifetime_hours,
       recipients,
       anchor_tags: anchorTags,
       settings: {
@@ -666,7 +715,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     return {
       envelopeId: draft.id,
-      signUrl: `https://app.firma.dev/signing/${recipientId}`
+      signUrl: this.signingUrl(recipientId)
     };
   }
 
