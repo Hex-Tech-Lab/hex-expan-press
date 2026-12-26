@@ -5,7 +5,7 @@ import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
-import { getPortalSession } from "../../../src/lib/supabase-server";
+import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { releaseFileLink } from "../../../src/lib/release-file";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
@@ -35,7 +35,8 @@ export interface ReviewItemView {
  * the server role makes from the release_path of that product.
  */
 export default async function ReviewPage() {
-  const session = await getPortalSession();
+  // This page hands out a link to an unpublished book, so a revoked session is refused at once.
+  const session = await getVerifiedPortalSession();
   if (!session) {
     redirect("/creator/signin");
   }

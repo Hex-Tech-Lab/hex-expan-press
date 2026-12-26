@@ -183,10 +183,12 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
                   <span className="block text-gray-700">
                     Fingerprint of the file (SHA-256): <span className="font-mono text-xs break-all">{release.sha256}</span>
                   </span>
-                  <a href={release.url ?? "/creator/review/"} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline text-[#296E50] hover:text-gray-900">
-                    {release.url ? "Read this file" : "Read it on the review page"}
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
+                  {release.url && (
+                    <a href={release.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline text-[#296E50] hover:text-gray-900">
+                      Read this file
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  )}
                 </span>
               )}
             </>
@@ -194,7 +196,13 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
           done={!!hasC2}
           state={c2State}
           formAction={c2Action}
-          notReady={release ? undefined : "Your final release file isn't ready to approve yet — check back here when it is ready."}
+          notReady={
+            !release
+              ? "Your final release file isn't ready to approve yet — check back here when it is ready."
+              : !release.url
+                ? "Your release file can't be opened right now, so there is nothing to sign yet. Please reload this page in a few minutes."
+                : undefined
+          }
         >
           {release && <input type="hidden" name="releaseSha256" value={release.sha256} />}
         </ConsentFormCard>

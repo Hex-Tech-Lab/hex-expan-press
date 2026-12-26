@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
-import { getPortalSession } from "../../../src/lib/supabase-server";
+import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
 import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
@@ -27,7 +27,8 @@ export const metadata: Metadata = {
  * the release needs signing again.
  */
 export default async function ConsentsPage() {
-  const session = await getPortalSession();
+  // This page hands out a link to an unpublished book, so a revoked session is refused at once.
+  const session = await getVerifiedPortalSession();
   if (!session) {
     redirect("/creator/signin");
   }
@@ -89,7 +90,7 @@ export default async function ConsentsPage() {
   const releaseSha256 = normalizeSha256(product.release_sha256);
   let release: ConsentCardsProps["release"] = null;
   if (releaseSha256 && product.release_path) {
-    // Without the link the file can still be read on the review page, so the consent stays open.
+    // Without the link nobody can read what they approve, so the card then offers nothing to sign.
     const { url, error } = await releaseFileLink(product.release_path);
     if (error) {
       console.error("[consents] release file link failed:", error.message);

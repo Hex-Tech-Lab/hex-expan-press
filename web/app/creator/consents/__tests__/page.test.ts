@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 
 const getPortalSessionMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/supabase-server", () => ({
-  getPortalSession: getPortalSessionMock,
+  getVerifiedPortalSession: getPortalSessionMock,
 }));
 
 const resolvePrimaryProductMock = vi.hoisted(() => vi.fn());
@@ -57,6 +57,13 @@ describe("ConsentsPage query failures", () => {
 
   afterEach(() => {
     consoleError.mockRestore();
+  });
+
+  it("a revoked session goes to sign-in before anything is read", async () => {
+    getPortalSessionMock.mockResolvedValue(null);
+    await expect(ConsentsPage()).rejects.toThrow("REDIRECT:/creator/signin");
+    expect(resolvePrimaryProductMock).not.toHaveBeenCalled();
+    expect(releaseFileLinkMock).not.toHaveBeenCalled();
   });
 
   it("reports a products read failure to Sentry as an Error carrying the message", async () => {

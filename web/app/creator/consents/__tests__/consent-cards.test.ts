@@ -22,10 +22,11 @@ describe("release approval card", () => {
     expect(html).toContain("typedName-C2_release_approval");
   });
 
-  it("points at the review page when there is no link to the file", () => {
+  it("offers nothing to sign while the file cannot be opened, and says so", () => {
     const html = render({ release: { sha256: SHA, fileName: "My_Book.pdf", url: null } });
-    expect(html).toContain('href="/creator/review/"');
-    expect(html).toContain("typedName-C2_release_approval");
+    expect(html).toContain("be opened right now");
+    expect(html).not.toContain("Read this file");
+    expect(html).not.toContain("typedName-C2_release_approval");
   });
 
   it("offers nothing to sign while there is no file", () => {

@@ -9,12 +9,11 @@
  * In-memory state, throwaway creator + "E2E Test Book" only. Consents are seeded
  * only for the test-only control and no-rail products. GET /__calls lists recorded RPC calls; POST /__reset clears state.
  */
-import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { E2E } from "./constants";
+import { E2E, FILE_BYTES, RELEASE_SHA } from "./constants";
 
 type Row = Record<string, unknown>;
 
@@ -27,10 +26,6 @@ const USER = {
   user_metadata: {},
   created_at: "2026-10-01T00:00:00Z",
 };
-
-// The bytes of every stored file, so that the approval finds the release it recorded.
-const FILE_BYTES = "%PDF-1.4\n%e2e\n";
-const RELEASE_SHA = createHash("sha256").update(FILE_BYTES).digest("hex");
 
 function seed(): Record<string, Row[]> {
   return {
@@ -356,9 +351,9 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
       return send(res, 200, rows);
     }
 
-    // Signed URL for the private review PDF.
+    // Signed URL for the release file. The storage client puts its own address, /storage/v1 included, in front.
     if (path.startsWith("/storage/v1/object/sign/")) {
-      return send(res, 200, { signedURL: `/storage/v1/object/public/e2e-review.pdf` });
+      return send(res, 200, { signedURL: "/object/public/e2e-review.pdf" });
     }
     // The release file and the agreement PDF.
     if (path.startsWith("/storage/v1/object/")) {

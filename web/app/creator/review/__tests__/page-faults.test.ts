@@ -5,7 +5,7 @@ const captureException = vi.hoisted(() => vi.fn());
 const getPortalSession = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@sentry/nextjs", () => ({ captureException }));
-vi.mock("../../../../src/lib/supabase-server", () => ({ getPortalSession }));
+vi.mock("../../../../src/lib/supabase-server", () => ({ getVerifiedPortalSession: getPortalSession }));
 vi.mock("../review-client", () => ({ default: () => null }));
 
 const createSignedUrl = vi.hoisted(() => vi.fn());
@@ -44,6 +44,12 @@ describe("review page: a failed read is reported, not only shown", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("a revoked session goes to sign-in, and no link is made", async () => {
+    getPortalSession.mockResolvedValue(null);
+    await expect(ReviewPage()).rejects.toMatchObject({ digest: expect.stringContaining("/creator/signin") });
+    expect(createSignedUrl).not.toHaveBeenCalled();
+  });
 
   it("reports nothing when every read works", async () => {
     const page = await open();
