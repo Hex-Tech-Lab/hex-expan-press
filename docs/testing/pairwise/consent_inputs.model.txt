@@ -1,0 +1,13 @@
+# PICT pairwise model for the database check on a creator's consent (supabase/migrations/20261226130000_consent_inputs.sql).
+#   Kind     : C3 is bound by esign_envelopes and is not checked here
+#   Decision : a refusal is always recorded
+#   Name     : typed name. nbsp is a full name with a no-break space.
+#   Wording  : version of the wording. released is in consent_wordings.
+#   Hash     : zero is all zeros (no document)
+# Run: /usr/local/bin/pict docs/testing/pairwise/consent_inputs.model.txt > docs/testing/pairwise/consent_inputs.rows.tsv
+
+Kind: C1, C2, C3
+Decision: given, given, refused
+Name: full, full, arabic, nbsp, one_word, short_word, digits
+Wording: released, released, unknown, blank
+Hash: zero, file
