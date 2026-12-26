@@ -1,17 +1,11 @@
 // Error classification is typed, never by message text. A transient failure whose message happens to contain
-// "validation failed" must stay retryable (500): a 400 is terminal and the provider would stop retrying.
+// "validation failed" must stay retryable (500): a terminal reject is recorded and answered 200, so the provider stops retrying.
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { WebhookValidationError } from "../../../../../../src/domain/webhook/webhook_errors";
 import { DeliveryBlockedError } from "../../../../../../payments/src/delivery_errors";
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    from: () => ({
-      insert: () => Object.assign(Promise.resolve({ error: null }), { abortSignal: () => Promise.resolve({ error: null }) }),
-    }),
-  }),
-}));
 vi.mock("../../../../../../payments/src/settings_registry.ts", () => ({
   GLOBAL: {
     paths: { sales_ledger: "/tmp/transient-classification-ledger/sales.jsonl" },
@@ -60,30 +54,50 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** The row that stands in for the event once the provider stops retrying. */
+function expectTerminalRow(reason: string) {
+  const payload_sha256 = createHash("sha256").update("{}").digest("hex");
+  expect(auditStore.writes).toEqual([
+    {
+      table: "audit_log",
+      row: {
+        event: "WEBHOOK_TERMINAL_REJECT",
+        details: { reason, payload_sha256 },
+        idempotency_key: `WEBHOOK_TERMINAL_REJECT:unknown:${payload_sha256}`,
+      },
+    },
+  ]);
+}
+
 describe("billing webhook: error classification is typed, not by message text", () => {
-  it("a transient error whose message contains 'validation failed' is retryable (500), not terminal 400", async () => {
+  it("a transient error whose message contains 'validation failed' is retryable (500), not a terminal reject", async () => {
     const res = await call(handlerThrowing(new Error("Webhook validation failed: supabase lookup timed out")));
     expect(res.status).toBe(500);
+    expect(auditStore.writes).toEqual([]);
   });
 
-  it("a plain error whose message contains 'No payment provider' is retryable (500), not terminal 400", async () => {
+  it("a plain error whose message contains 'No payment provider' is retryable (500), not a terminal reject", async () => {
     const res = await call(handlerThrowing(new Error("No payment provider configured (cache cold)")));
     expect(res.status).toBe(500);
+    expect(auditStore.writes).toEqual([]);
   });
 
-  it("a typed WebhookValidationError stays a terminal 400", async () => {
+  it("a typed WebhookValidationError is a terminal reject: recorded, then 200", async () => {
     const res = await call(handlerThrowing(new WebhookValidationError("bad payload shape")));
-    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
+    expect(res.status).toBe(200); // spec D4
+    expectTerminalRow("WebhookValidationError");
   });
 
-  it("a delivery blocked for a missing buyer email answers terminal 422", async () => {
+  it("a delivery blocked for a missing buyer email is a terminal reject: recorded, then 200", async () => {
     const res = await call(handlerThrowing(new DeliveryBlockedError("no_email", "s-1")));
-    expect(res.status).toBe(200); // verified terminal reject: recorded, then 2xx (spec D4)
+    expect(res.status).toBe(200); // spec D4
+    expectTerminalRow("DeliveryBlockedError");
   });
 
   it("a delivery blocked for a missing release file answers retryable 503 with Retry-After", async () => {
     const res = await call(handlerThrowing(new DeliveryBlockedError("no_release_file", "s-1")));
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("30");
+    expect(auditStore.writes).toEqual([{ table: "audit_log", row: { event: "WEBHOOK_503_RETRYING", details: { reason: "DeliveryBlockedError" } } }]);
   });
 });
