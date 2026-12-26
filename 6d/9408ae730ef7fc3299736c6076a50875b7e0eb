@@ -1,0 +1,20 @@
+docs/agent_ledger.jsonl
+  h_e6b68dcbbd0983 1283-1284
+vitest.config.ts
+  h_e6b68dcbbd0983 24-26,28
+vitest.qa-intel.config.ts
+  h_e6b68dcbbd0983 18
+web/src/lib/__tests__/esign-webhook.test.ts
+  h_e6b68dcbbd0983 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d9408ae730ef7fc3299736c6076a50875b7e0eb",
+  "prompts": {},
+  "humans": {
+    "h_e6b68dcbbd0983": {
+      "author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
