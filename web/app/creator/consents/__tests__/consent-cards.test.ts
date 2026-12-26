@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("../actions", () => ({ signConsentAction: vi.fn() }));
 vi.mock("../../dashboard/actions", () => ({ startPublisherAgreementAction: vi.fn() }));
 import ConsentCards, { type ConsentCardsProps } from "../consent-cards";

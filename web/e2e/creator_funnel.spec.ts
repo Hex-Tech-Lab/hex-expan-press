@@ -65,7 +65,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   await page.route("https://app.firma.dev/**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Firma signing (mock)</h1>" }),
   );
-  // By its link: the page may still be reloading its data after the last signature, which makes Firefox abort a page.goto.
+  // By its link, at once, as a creator would.
   await page.getByRole("link", { name: "← Back to dashboard" }).click();
   await page.getByText("Review & sign agreement →").click();
   await expect(page).toHaveURL(`https://app.firma.dev/signing/${E2E.firmaRecipientId}`);
