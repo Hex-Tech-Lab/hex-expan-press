@@ -51,8 +51,8 @@ describe("EsignDonePage", () => {
   });
 
   it.each([
-    ["one book: that book is read", [{ id: "p1", title: "A" }], 2, "Revenue-split agreement signed"],
-    ["several books: none is guessed", [{ id: "p1", title: "A" }, { id: "p2", title: "B" }], 1, "Finalising your signature"],
+    ["one book: that book is read", [{ id: "p1", title: "A", slug: "a" }], 2, "Revenue-split agreement signed"],
+    ["several books: the creator chooses", [{ id: "p1", title: "A", slug: "a" }, { id: "p2", title: "B", slug: "b" }], 1, 'href="/creator/consents/esign_done?product=p2"'],
   ])("an id that did not come back intact, %s", async (_name, choices, reads, text) => {
     resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices });
     loadCreatorConsentRowsMock.mockResolvedValue({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
