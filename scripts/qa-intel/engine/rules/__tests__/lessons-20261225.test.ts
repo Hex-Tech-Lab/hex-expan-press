@@ -122,6 +122,7 @@ describe("ApiTableNotReadyRule (PRs #204, #232)", () => {
     ["the grant covers all tables", `${table}grant select on all tables in schema public to service_role;\n${reload}`, path],
     ["a grant names several tables without a schema", `${table}grant select on other, t to service_role;\n${reload}`, path],
     ["the grant and the reload are in a DO block", `${table}do $$ begin ${grant}${reload} end $$;`, path],
+    ["the reload is an escape string", `${table}${grant}notify pgrst, E'reload schema';`, path],
     ["the table is in another schema", 'create table private.t (id uuid); create table "private"."u" (id uuid);', path],
     ["only an index is dropped", "drop index if exists public.i;", path],
     ["only a function is replaced", "create or replace function public.f() returns int language sql as $$ select 1 $$;", path],

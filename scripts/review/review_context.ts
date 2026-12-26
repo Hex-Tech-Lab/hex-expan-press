@@ -239,7 +239,14 @@ export function parseArgs(argv: string[]): { base: string; head: string; after: 
 const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
 
 /** File names, with -z: without it git writes a name with an accent or a space in quotes, and the file is not found. */
-const names = (...args: string[]): string[] => git(...args).split("\0").filter((f) => f !== "");
+export function fileNames(output: string): string[] {
+  const list = output.split("\0").filter((f) => f !== "");
+  const broken = list.find((f) => f.includes("\n"));
+  // The texts are asked for by name, one per line.
+  if (broken !== undefined) throw new Error(`a file name holds a line break: ${JSON.stringify(broken)}`);
+  return list;
+}
+const names = (...args: string[]): string[] => fileNames(git(...args));
 
 /** Reads the repository at `head`, compared with where it left `base`. */
 export function loadRepo(baseRef: string, headRef: string): { repo: Repo; base: string; head: string } {
