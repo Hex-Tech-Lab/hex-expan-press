@@ -40,7 +40,9 @@ describe("readAgreement", () => {
   it.each([
     ["the rule cannot be asked", () => h.rpc.mockResolvedValue({ data: null, error: { message: "down" } }), "down"],
     ["the call breaks", () => h.rpc.mockRejectedValue(new Error("broken")), "broken"],
-    ["there is no answer", () => h.rpc.mockResolvedValue({ data: null, error: null }), "gave no answer"],
+    ["there is no answer", () => h.rpc.mockResolvedValue({ data: null, error: null }), "gave no known answer"],
+    ["the answer is blank", () => h.rpc.mockResolvedValue({ data: " ", error: null }), "gave no known answer"],
+    ["the answer is a new one", () => h.rpc.mockResolvedValue({ data: "pending", error: null }), 'no known answer: "pending"'],
     ["the server key is not set", () => h.admin.mockResolvedValue(null), "is not set"],
   ])("gives the error and never 'signed' when %s", async (_case, arrange, message) => {
     arrange();

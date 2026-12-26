@@ -6,6 +6,7 @@ import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import type { DraftEnvelope, Signer } from "../domain/esign/esign.port.ts";
 import type { EsignEnvelopeRecord, EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
 import { isFullLegalName } from "../domain/esign/legal_name.ts";
+import { SignerEmailUnavailableError } from "../domain/esign/signer_email_unavailable.ts";
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
 import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
 import { consentTextVersion } from "../../payments/src/settings_registry.ts";
@@ -67,7 +68,7 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
 async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequest, settingsRegistry: SettingsRegistryPort) {
   try {
     // The provider mails the agreement to this address. The caller passes an empty one when the account has none.
-    if (!z.email().safeParse(userEmail).success) throw new Error("the signer's account has no usable email address");
+    if (!z.email().safeParse(userEmail).success) throw new SignerEmailUnavailableError("the signer's account has no usable email address");
     const { esign } = await settingsRegistry.getPortalSettings();
     return { esign, creatorName: await readSignerName(productId, userId, esign.signerNameReadAttempts) };
   } catch (caught) {
