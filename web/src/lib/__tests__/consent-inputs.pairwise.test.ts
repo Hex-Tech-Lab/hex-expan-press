@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
@@ -15,8 +16,8 @@ const INPUTS = migration(FIRST);
 // Later migrations that release a wording run too, so a new version in the settings without its migration fails here.
 const LATER = readdirSync(join(root, "supabase/migrations")).filter((name) => name > FIRST && name.endsWith(".sql")).sort()
   .map(migration).filter((sql) => /insert\s+into\s+public\.consent_wordings/i.test(sql));
-const MODEL = join(root, "docs/testing/pairwise/consent_inputs.model.txt");
-const rowsText = readFileSync(join(root, "docs/testing/pairwise/consent_inputs.rows.tsv"), "utf8");
+const pairwise = (kind: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/consent_inputs.${kind}`, import.meta.url));
+const rowsText = readFileSync(pairwise("rows.tsv"), "utf8");
 const [header, ...lines] = rowsText.trim().split("\n").map((line) => line.trim().split("\t"));
 type Row = Record<"Kind" | "Decision" | "Name" | "Wording" | "Hash", string>;
 const rows = lines.map((values) => Object.fromEntries(values.map((value, i) => [header[i], value])) as Row);
@@ -81,7 +82,7 @@ function refusal(r: Row): RegExp | null {
 
 describe("the database check on a creator's consent", () => {
   it("the rows are what PICT makes from the model", () => {
-    expect(execFileSync("/usr/local/bin/pict", [MODEL], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
+    expect(execFileSync("/usr/local/bin/pict", [pairwise("model.txt")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
   });
 
   it.each(rows)("$Kind $Decision, name $Name, wording $Wording, hash $Hash", async (r) => {
