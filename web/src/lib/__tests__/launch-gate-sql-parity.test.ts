@@ -30,7 +30,7 @@ import {
   TERMS_VALUES,
   type CreatorTermsFixtureRow,
 } from "./support/creator_terms";
-import { launchGateMigrations } from "./support/launch_gate_migrations";
+import { changesLaunchGate, launchGateMigrations } from "./support/launch_gate_migrations";
 
 // Minimal stand-ins for the tables/types the migration depends on.
 const SCHEMA = `
@@ -173,6 +173,17 @@ describe("the migrations under test", () => {
   it("include the first and the current version of the gate, and the envelope table", () => {
     const names = launchGateMigrations().map((m) => m.name);
     expect(names).toEqual(expect.arrayContaining(["20261009000000_launch_trigger_and_audit.sql", "20261224191500_esign_envelopes.sql", "20261226140000_launch_gate_release_path.sql"]));
+  });
+
+  it.each([
+    ["a new function text", "create or replace function public.launch_block_reason(a uuid) returns text", true],
+    ["a changed right", "grant execute on function public.enforce_launch_gate() to anon;", true],
+    ["a dropped trigger", "drop trigger if exists products_launch_gate on public.products;", true],
+    ["a changed table", "alter table public.house_release_pins disable row level security;", true],
+    ["a comment only", "-- function public.enforce_launch_gate()\n/* table public.esign_envelopes */ select 1;", false],
+    ["a call from another function", "select public.launch_block_reason(p_id);", false],
+  ])("are recognised by content: %s", (_case, sql, expected) => {
+    expect(changesLaunchGate(sql)).toBe(expected);
   });
 
   it.each(["anon", "authenticated"])("do not let %s run the gate function directly", async (role) => {
