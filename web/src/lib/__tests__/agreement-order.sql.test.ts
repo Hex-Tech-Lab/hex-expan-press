@@ -1,5 +1,6 @@
 // Runs the real submit_consent (migration 20261225040000) in-process (PGlite), with the envelope and launch gate migrations it meets.
 // Proves ADR 0115 amendment 2: the agreement made last is in force, in whatever order the agreements are recorded, for every reader.
+// Amendment 4: a live agreement is in force before a test one, whichever was made or recorded last.
 // The advisory lock is not exercised here: PGlite has one connection.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -116,13 +117,34 @@ describe("which of a creator's agreements is in force", () => {
     expect((await db.query("select 1 from public.consents")).rows).toHaveLength(3);
   });
 
-  it("an older test agreement recorded late does not close the sale of a live one", async () => {
-    await envelope("old", 1, { mode: "test" });
-    await envelope("new", 2);
-    await record("new");
-    expect(await state()).toBe("accepted");
-    await record("old");
-    expect(await state()).toBe("accepted");
+  // Every pair of key modes, in both orders of recording. "a" is made before "b".
+  it.each([
+    ["live", "live", "b"], ["live", "test", "a"], ["test", "live", "b"], ["test", "test", "b"],
+  ].flatMap(([a, b, wins]) => [["a", "b"], ["b", "a"]].map((order) => ({ a, b, wins, order }))))(
+    "a made with a $a key, then b with a $b key, recorded as $order: $wins", async ({ a, b, wins, order }) => {
+      await envelope("a", 1, { mode: a });
+      await envelope("b", 2, { mode: b });
+      for (const ref of order) await record(ref);
+      expect(await inForce()).toBe(wins);
+      expect(await state()).toBe(a === "test" && b === "test" ? "revenue agreement (C3) was signed in test mode" : "accepted");
+    },
+  );
+
+  it("a live agreement made before a refusal stays out, also when a test agreement came after the refusal", async () => {
+    await envelope("live", 1);
+    await record(null, "refused");
+    await db.query("insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, created_at) values ('firma', 'test', $1, $2, $3, 'v0.4', 'test', clock_timestamp())", [C3, P, USER]);
+    await record("test");
+    expect(await inForce()).toBe("test");
+    await record("live");
+    expect(await inForce()).toBe("test");
+  });
+
+  it("a live agreement takes over from a consent without a recorded envelope only when it was made later", async () => {
+    await envelope("early", 1);
+    await record("x");
+    await record("early");
+    expect(await inForce()).toBe("x");
   });
 
   it("the late one names only itself, and the audit log says so", async () => {
