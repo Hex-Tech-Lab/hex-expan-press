@@ -13,3 +13,8 @@ export function releaseKeyFingerprint(path: string): string | null {
   if (UNSAFE.test(path)) return null;
   return FINGERPRINT_FOLDER.exec(path)?.[1] ?? null;
 }
+
+/** True for an address with a folder that holds 64 hex digits from which no fingerprint can be read: it looks approved, but nothing checks its bytes. */
+export function hasUnreadableFingerprint(path: string): boolean {
+  return /[0-9a-f]{64}[^/]*\//i.test(path) && releaseKeyFingerprint(path) === null;
+}
