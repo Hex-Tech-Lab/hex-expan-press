@@ -5,7 +5,7 @@ Records:  one, none, read_fails
 Consent:  absent, present, read_fails
 Wording:  same, other
 Key:      same_mode, other_mode
-Firma:    open, draft, partly_signed, finished, cancelled, declined, expired, deleted, down, no_status
+Firma:    open, draft, partly_signed, finished, cancelled, declined, expired, deleted, down, no_status, no_sent
 Signer:   same, other_case, other_name, other_email, no_results, no_id, not_found, down
 
 IF [Records] <> "one" THEN [Consent] = "absent";

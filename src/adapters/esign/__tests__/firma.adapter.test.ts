@@ -1316,6 +1316,10 @@ describe("FirmaAdapter.reopen", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it.each([[{}], [{ sent: "yes" }]])("stops the request when an open state does not say whether it was sent: %j", async (status) => {
+    await expect(reopen("test", new Response(JSON.stringify({ status }))).answer).rejects.toThrow(/whether the agreement was sent/);
+  });
+
   it("stops the request when the state cannot be read", async () => {
     await expect(reopen("test", new Response("{}", { status: 503 })).answer).rejects.toThrow(/Firma state/);
   });

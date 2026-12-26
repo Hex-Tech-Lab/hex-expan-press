@@ -90,8 +90,10 @@ async function findStanding(
 ) {
   try {
     const since = new Date(Date.now() - ESIGN_CONFIG.envelope_lifetime_hours * 3_600_000);
-    for (const record of await envelopes.listUnsigned(of, since)) {
+    const counts = (record: EsignEnvelopeRecord) => esignProvider.forProvider(record.provider).canReopen(record);
+    for (const record of await envelopes.listUnsigned(of, since, counts)) {
       const earlier = await esignProvider.forProvider(record.provider).reopen(record, signer);
+      if (earlier.state === "unreadable") return null; // reported; the next one would be asked in the same way
       if (earlier.state !== "none") return earlier;
     }
     return null;

@@ -22,8 +22,12 @@ export interface EsignEnvelopeStore {
   saveEnvelope(record: EsignEnvelopeRecord): Promise<void>;
   /** The stored record, or null when this envelope was never recorded. Throws when the read fails. */
   findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null>;
-  /** This person's newest few envelopes for this book and wording made since `since` that have no consent yet, newest first. Throws when a read fails. */
-  listUnsigned(of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">, since: Date): Promise<EsignEnvelopeRecord[]>;
+  /** This person's newest few envelopes for this book and wording made since `since` that `counts` accepts and that have no consent yet, newest first. Throws when a read fails. */
+  listUnsigned(
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+    since: Date,
+    counts: (record: EsignEnvelopeRecord) => boolean,
+  ): Promise<EsignEnvelopeRecord[]>;
   /** Every envelope made since `since` that has no consent yet, oldest first. Throws when a read fails or `signal` ends it. */
   listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]>;
 }

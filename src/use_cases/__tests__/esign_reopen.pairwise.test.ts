@@ -31,7 +31,7 @@ const UNREADABLE = ["no_results", "no_id", "not_found", "down"];
 function expected(r: Row): string {
   if (r.Records === "read_fails" || r.Consent === "read_fails") return FAULT;
   if (r.Records === "none" || r.Consent === "present" || r.Wording === "other" || r.Key === "other_mode") return NEW;
-  if (r.Firma === "down" || r.Firma === "no_status") return FAULT;
+  if (["down", "no_status", "no_sent"].includes(r.Firma)) return FAULT;
   if (r.Firma === "finished") return DONE;
   if (r.Firma !== "open" && r.Firma !== "partly_signed") return NEW;
   return r.Signer === "same" || r.Signer === "other_case" ? OPEN : NEW;
@@ -46,6 +46,7 @@ const STATES: Record<string, unknown> = {
   declined: { status: { sent: true, declined: true } },
   expired: { status: { sent: true, expired: true } },
   no_status: {},
+  no_sent: { status: {} },
 };
 const recipient = (over: object) => ({ results: [{ id: "rec_1", email: "ada@example.test", first_name: "Ada Mary", last_name: "Creator", ...over }] });
 const RECIPIENTS: Record<string, unknown> = {
@@ -175,7 +176,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
   });
 
   /** Several earlier envelopes, newest first. The rest of the row is a request that could open one again. */
-  const several = (envelopes: string[], signed: string[] | null) => {
+  const several = (envelopes: string[], signed: unknown) => {
     const one = database(rows[0]);
     h.client.mockReturnValue({
       from: (table: string) => {
@@ -183,9 +184,9 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
         const chain: Record<string, unknown> = { ...one.from(table), select: () => chain, gte: () => chain, order: () => chain };
         chain.eq = (column: string, value: unknown) => ((ref = column === "external_ref" ? value : ref), chain);
         chain.limit = async (most: number) => {
-          if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: "test" })), error: null };
+          if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: envelope_id.startsWith("live") ? "live" : "test" })), error: null };
           if (ref === undefined) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
-          return { data: signed && (signed.includes(String(ref)) ? [{ id: "c3" }] : []), error: null };
+          return { data: Array.isArray(signed) ? (signed.includes(String(ref)) ? [{ id: "c3" }] : []) : signed, error: null };
         };
         return chain;
       },
@@ -203,6 +204,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
   it.each([
     ["behind a newer declined one", ["env_1", "env_open"], [], OPEN, ["env_1", "env_open", "env_open/users"]],
     ["behind more signed ones than Firma is asked about", ["s1", "s2", "s3", "s4", "env_open"], ["s1", "s2", "s3", "s4"], OPEN, ["env_open", "env_open/users"]],
+    ["behind more of the other key mode than Firma is asked about", ["live1", "live2", "live3", "env_open"], [], OPEN, ["env_open", "env_open/users"]],
     ["behind as many declined ones as Firma is asked about", ["d1", "d2", "d3", "env_open"], [], NEW, ["d1", "d2", "d3"]],
   ])("the waiting agreement %s", async (_name, envelopes, signed, signUrl, asked) => {
     several(envelopes, signed);
@@ -212,8 +214,20 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
     expect(reads).toEqual(asked);
   });
 
-  it("stops when the consent of an earlier agreement is answered with neither rows nor an error", async () => {
-    several(["env_open"], null);
+  it("asks for no second agreement's recipients after an answer that cannot be read, and reports once", async () => {
+    several(["env_1", "env_2"], []);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      reads.push(new URL(url).pathname.split("/signing-requests/")[1]);
+      return new Response(JSON.stringify(url.endsWith("/users") ? {} : STATES.open));
+    }));
+    vi.spyOn(CompositeEsignAdapter.prototype, "createEnvelope").mockResolvedValue({ envelopeId: "env_3", signUrl: NEW });
+    await expect(request()).resolves.toEqual({ signUrl: NEW });
+    expect(reads).toEqual(["env_1", "env_1/users"]);
+    expect(h.report).toHaveBeenCalledOnce();
+  });
+
+  it.each([[null], [{}]])("stops when the consent of an earlier agreement is answered with %j and no error", async (answer) => {
+    several(["env_open"], answer);
     onlyOpen();
     const create = vi.spyOn(CompositeEsignAdapter.prototype, "createEnvelope");
     await expect(request()).rejects.toThrow("neither rows nor an error");
