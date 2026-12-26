@@ -174,13 +174,14 @@ describe("signConsentAction (Wave 6.1)", () => {
   });
 
   it.each([
-    ["has other bytes", { sha256: "b".repeat(64), error: null }, "does not have the recorded SHA-256"],
-    ["cannot be read", { sha256: null, error: new Error("storage down") }, "storage down"],
-  ])("signs nothing when the stored file %s, and reports it once", async (_case, answer, message) => {
+    ["has other bytes", { sha256: "b".repeat(64), error: null }, "does not have the recorded SHA-256", false],
+    ["cannot be read", { sha256: null, error: new Error("storage down") }, "storage down", true],
+  ])("signs nothing when the stored file %s, and reports it once", async (_case, answer, message, canPass) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     releaseFileSha256.mockResolvedValue(answer);
     const res = await signConsentAction({}, fd("C2_release_approval", "Jane Example"));
     expect(res.error).toMatch(/nothing was signed/);
+    expect(/try again/i.test(res.error ?? "")).toBe(canPass);
     expect(rpcMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(message) }), {
       tags: { surface: "consents", query: "release_file_check" },
@@ -213,6 +214,16 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(sentryCaptureMock).toHaveBeenCalledWith(expect.objectContaining({ message: "append-only violation" }), {
       tags: { surface: "consents", query: "submit_consent", kind: "C1_data_accuracy" },
     });
+  });
+
+  it("does not say try again when a rule of the database refused the consent, and still reports it", async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "consent needs a full legal name" } });
+    const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
+    expect(res.ok).toBeUndefined();
+    expect(res.error).toMatch(/nothing was signed/i);
+    expect(res.error).toMatch(/contact [^\s@]+@[^\s@]+\.$/);
+    expect(res.error).not.toMatch(/try again/i);
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "consent needs a full legal name" }), expect.objectContaining({ tags: expect.objectContaining({ query: "submit_consent" }) }));
   });
 
   it("rejects FormData with missing kind without writing", async () => {

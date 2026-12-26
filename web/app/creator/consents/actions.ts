@@ -84,7 +84,10 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
       const fault = stored.error ?? new Error("C2 refused: the stored release file does not have the recorded SHA-256");
       console.error("[consents] release file check failed:", fault.message);
       Sentry.captureException(fault, { tags: { surface: "consents", query: "release_file_check" }, extra: { productId: product.id } });
-      return { error: `Could not check your release file, so nothing was signed. Please try again later or contact ${GLOBAL.email.support}.` };
+      // A wrong file stays wrong until someone replaces it; only a failed read can pass by itself.
+      return stored.error
+        ? { error: `Could not check your release file, so nothing was signed. Please try again later or contact ${GLOBAL.email.support}.` }
+        : { error: `Your release file is not the one on record, so nothing was signed. Please contact ${GLOBAL.email.support}.` };
     }
     documentSha256 = sha;
   }
@@ -108,6 +111,10 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   if (error) {
     console.error("[consents] submit_consent failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
+    // A rule of the database refused what was sent (check_violation), so the same consent is refused each time.
+    if (error.code === "23514") {
+      return { error: `Your consent could not be recorded, and nothing was signed. Please contact ${GLOBAL.email.support}.` };
+    }
     return { error: "Could not record your consent — please try again." };
   }
 
