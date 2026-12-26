@@ -593,6 +593,23 @@ describe("sync-supabase-to-r2", () => {
       expect(harness.listMock).toHaveBeenCalledWith("releases/2026", expect.any(Object));
     });
 
+    it("checks the bytes of a file also when the prefix ends in a slash", async () => {
+      const folder = createHash("sha256").update("bytes").digest("hex");
+      const fetchImpl = vi.fn().mockResolvedValueOnce(r2Head(404));
+      const harness = makeSyncTestHarness({ files: [syncFile("book.pdf")], downloadBlob: new Blob(["other bytes"]), fetchImpl: fetchImpl as never });
+
+      const result = await runSync(harness, { prefix: `/release/${folder}/` });
+
+      expect(harness.listMock.mock.calls[0][0]).toBe(`release/${folder}`);
+      expect(result.errors).toEqual([{ path: `release/${folder}/book.pdf`, error: "file does not match the SHA-256 in its address" }]);
+    });
+
+    it("rejects a prefix of slashes only before any storage listing", async () => {
+      const harness = makeSyncTestHarness();
+      await expect(runSync(harness, { prefix: "//" })).rejects.toThrow(/Empty prefix/);
+      expect(harness.listMock).not.toHaveBeenCalled();
+    });
+
     it("rejects an empty programmatic prefix before any storage listing", async () => {
       const harness = makeSyncTestHarness({ files: [syncFile("book.pdf")] });
 
