@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bundle, conflictTargets, fileNames, importsOf, ledgerProblems, parseArgs, readMigrations, resolveImport, reviewContext, type Repo } from "../review_context";
+import { bundle, conflictTargets, fileNames, importsOf, ledgerProblems, pairwiseGaps, parseArgs, readMigrations, resolveImport, reviewContext, type Repo } from "../review_context";
 
 const SQL = `create table if not exists public.orders (
   id uuid primary key,
@@ -81,6 +81,32 @@ describe("ledgerProblems", () => {
     ["a broken line", { base: ["1"], head: ["1", "{"] }, 1],
     ["an entry without a list", { base: ["1"], head: ["1", "{}"] }, 1],
   ])("reports %s", (_name, ledger, count) => expect(ledgerProblems({ changed, ledger })).toHaveLength(count));
+});
+
+describe("pairwiseGaps", () => {
+  const SUITE = "web/__tests__/a.pairwise.test.ts";
+  const texts = {
+    [SUITE]: `import { l } from "../../src/ledger"; readFileSync("docs/testing/pairwise/a.rows.tsv");`,
+    "web/__tests__/b.pairwise.test.ts": `import { p } from "../app/page";`,
+  };
+  const note = (text: string) => ({ base: ["{}"], head: ["{}", JSON.stringify({ files: [], note: text })] });
+  it("names the suite whose code changed without it", () => {
+    expect(pairwiseGaps(repo({ texts }))).toEqual([`${SUITE} covers src/ledger.ts`]);
+    expect(reviewContext(repo({ texts }), about).lines.join("\n")).toMatch(/!! pairwise: .*a\.pairwise\.test\.ts covers src\/ledger\.ts/);
+  });
+  it("sees an import made inside the suite", () => {
+    expect(pairwiseGaps(repo({ texts: { [SUITE]: `const m = await import("../../src/ledger");` } }))).toHaveLength(1);
+  });
+  it.each([
+    ["the suite changed too", { changed: ["src/ledger.ts", SUITE] }],
+    ["its rows changed too", { changed: ["src/ledger.ts", "docs/testing/pairwise/a.rows.tsv"] }],
+    ["the ledger entry gives the reason", { ledger: note("No pairwise factor changed.") }],
+    ["other code changed", { changed: ["src/money.ts"] }],
+  ])("is quiet when %s", (_case, over) => expect(pairwiseGaps(repo({ texts, ...over }))).toEqual([]));
+  it("does not take an old ledger entry for the reason", () => {
+    const { head } = note("No pairwise factor changed.");
+    expect(pairwiseGaps(repo({ texts, ledger: { base: head, head } }))).toHaveLength(1);
+  });
 });
 
 describe("the readers", () => {

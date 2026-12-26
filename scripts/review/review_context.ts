@@ -155,6 +155,23 @@ export function ledgerProblems({ changed, ledger }: Pick<Repo, "changed" | "ledg
   return missing.length > 0 ? [`changed files that no new entry names: ${missing.join(", ")}`] : [];
 }
 
+/**
+ * Changed code that a pairwise suite imports, while neither the suite nor its model or rows changed (founder rule: extend the model
+ * whenever a factor changes). A new ledger entry that says "pairwise" is the written reason, and then nothing is reported.
+ */
+export function pairwiseGaps({ changed, files, read, ledger }: Repo): string[] {
+  if (ledger.head.slice(ledger.base.length).some((line) => /pairwise/i.test(line))) return [];
+  const known = new Set(files);
+  const live = changed.filter((f) => CODE.test(f) && !isTest(f));
+  return files.filter((f) => /pairwise\.test\.[cm]?tsx?$/.test(f)).flatMap((suite) => {
+    const text = read(suite);
+    const parts = [posix.basename(suite), ...all(text, /([\w.-]+\.(?:model\.txt|rows\.tsv|rows\.txt|seed\.tsv))/g)];
+    if (changed.some((f) => parts.includes(posix.basename(f)))) return [];
+    const covered = unique(importsOf(text).map((spec) => resolveImport(suite, spec, known) ?? "").filter((f) => live.includes(f)));
+    return covered.length > 0 ? [`${suite} covers ${covered.join(", ")}`] : [];
+  });
+}
+
 /** At most `max` items, then how many more there are: a cut list must never look complete. */
 const short = (items: string[], max: number): string => items.slice(0, max).join(", ") + (items.length > max ? ` … and ${items.length - max} more` : "");
 
@@ -199,6 +216,8 @@ export function reviewContext(repo: Repo, about: { base: string; head: string; a
   say("Changed tests", code.filter(isTest));
   if (live.length > 0 && !code.some(isTest)) lines.push("- No test file changed with this code.");
   for (const problem of ledgerProblems(repo)) warn(`ledger: ${problem}`);
+  const gaps = pairwiseGaps(repo);
+  if (gaps.length > 0) warn(`pairwise: code changed without its suite or model: ${short(gaps, 6)} (extend the model, or say in the ledger entry why no pairwise factor changed)`);
   const sql = [...used.map((t) => tables.get(t)?.file), ...called.map((f) => functions.get(f))].filter((f): f is string => f !== undefined && !changed.has(f));
   const cleaners = reporting.flatMap((f) => importsOf(repo.read(f)).map((spec) => resolveImport(f, spec, files))).filter((f): f is string => f !== undefined && !changed.has(f));
   return { lines, problems, anchors: [...new Set([...callers, ...usedFiles, ...sql, ...reporting, ...cleaners])] };
