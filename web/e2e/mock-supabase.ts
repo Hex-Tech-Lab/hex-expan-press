@@ -165,9 +165,6 @@ function seed(): Record<string, Row[]> {
         ],
       },
     ],
-    system_config: [
-      { key: "site.origin", value: "https://expanpress.com" },
-    ],
     product_rails: [
       { product_id: E2E.liveProductId, provider: "paddle", weight: 100, checkout_url: "https://buy.paddle.com/e2e-live", active: true },
       // Test-only: the control product's only rail. The no-rail product (0a12) deliberately has none.

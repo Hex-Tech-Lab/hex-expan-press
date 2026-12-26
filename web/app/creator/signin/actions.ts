@@ -15,21 +15,16 @@ import { AUTH_REDIRECT_HOSTS } from "../../../../payments/src/settings_registry"
  * /auth/callback code exchange.
  */
 
-// Production origin allow-list: the request host is trusted ONLY when it is on
-// this list — anything else (spoofed/proxied Host header) falls back to the
-// canonical origin so the OAuth round-trip can never be steered to an
-// attacker-controlled domain. Extra internal hosts can be added via
-// ALLOWED_AUTH_HOSTS (comma-separated).
-const CANONICAL_PROD_HOSTS = ["expanpress.com", "www.expanpress.com"];
-
-function allowedProdHosts(): Set<string> {
-  return new Set([
-    ...CANONICAL_PROD_HOSTS,
-    ...String(process.env.ALLOWED_AUTH_HOSTS ?? "")
-      .split(",")
-      .map((h) => h.trim().toLowerCase())
-      .filter(Boolean),
-  ]);
+/**
+ * In production the request host is trusted only when it is this site's own host, its www form, or named in ALLOWED_AUTH_HOSTS
+ * (comma-separated). Any other host, for example a spoofed Host header, gives the site's own address, so the sign-in round trip can never
+ * be steered to another domain. The www form is needed: the verifier cookie belongs to the host the creator is on.
+ */
+function productionOrigin(host: string): string {
+  const own = siteOrigin();
+  const ownHost = new URL(own).host;
+  const extra = String(process.env.ALLOWED_AUTH_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return host && [ownHost, `www.${ownHost}`, ...extra].includes(host) ? `https://${host}` : own;
 }
 
 /** First value of a comma-separated proxy header, trimmed and lowercased ("" when absent). */
@@ -41,13 +36,7 @@ async function resolveOrigin(): Promise<string> {
   const h = await headers();
   const host = firstHeaderValue(h.get("x-forwarded-host") ?? h.get("host"));
 
-  if (process.env.VERCEL_ENV === "production") {
-    // Production: use the request host only when allow-listed; otherwise pin the
-    // canonical origin (the OAuth provider allow-list and every deployed asset
-    // expect one domain there). Always https.
-    if (host && allowedProdHosts().has(host)) return `https://${host}`;
-    return siteOrigin();
-  }
+  if (process.env.VERCEL_ENV === "production") return productionOrigin(host);
 
   // Previews/local: bind the OAuth round-trip to the EXACT host the user is
   // on (request-scoped, not env-scoped). The PKCE verifier cookie is

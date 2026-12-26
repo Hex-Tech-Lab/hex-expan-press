@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageAddress } from "../../../src/lib/page-address";
 import { notFound } from "next/navigation";
 import { AttributionCapture } from "../../../src/components/storefront/buy-link";
 import { BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
@@ -30,18 +31,18 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   // A hidden hub 404s before any title is built, so the creator's name never reaches <title> or og:title.
   if (result && !isPublishedCreatorHub(result)) notFound();
   if (!result) return { title: `Creator page · ${brand}`, robots: NOINDEX };
-  const { creator, origin } = result;
+  const { creator } = result;
   const title = `${creator.display_name} — Creator page · ${brand}`;
   const description = creator.bio
     ? creator.bio.slice(0, 155)
     : `Publications by ${creator.display_name} on ${brand}.`;
-  const canonical = `${origin}/books/${creator.handle}`;
+  const url = pageAddress(`/books/${creator.handle}`);
   return {
     robots: storefrontRobots(creator.products),
     title,
     description,
-    alternates: { canonical },
-    openGraph: { type: "website", siteName: brand, title, description, url: canonical },
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: brand, title, description, url },
     twitter: { card: "summary", title, description },
   };
 }

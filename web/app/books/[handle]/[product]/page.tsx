@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageAddress } from "../../../../src/lib/page-address";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { BuyLink } from "../../../../src/components/storefront/buy-link";
@@ -44,19 +45,19 @@ export async function generateMetadata({
   const brand = GLOBAL.storefront.brand_name;
   const result = await fetchStoreProduct(handle, product);
   if (!result) return { title: `Publication · ${brand}`, robots: NOINDEX };
-  const { creator, product: p, origin } = result;
+  const { creator, product: p } = result;
   const productTitle = p.title ?? p.slug;
   const title = isHouseCreator(creator)
     ? `${productTitle} · ${brand}`
     : `${productTitle} · ${creator.display_name} · ${brand}`;
   const description = (p.description ?? `A publication by ${creator.display_name} on ${brand}.`).slice(0, 155);
-  const canonical = `${origin}/books/${creator.handle}/${product}`;
+  const url = pageAddress(`/books/${creator.handle}/${product}`);
   return {
     robots: storefrontRobots([p]),
     title,
     description,
-    alternates: { canonical },
-    openGraph: { type: "website", siteName: brand, title, description, url: canonical },
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: brand, title, description, url },
     twitter: { card: "summary", title, description },
   };
 }

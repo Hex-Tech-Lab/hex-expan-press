@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
 import { GLOBAL } from "../../payments/src/settings_registry";
 import LandingPage from "../src/components/landing/landing-page";
+import { pageAddress } from "../src/lib/page-address";
 import MaxMotionProvider from "../src/components/motion/max-motion-provider";
+
+const address = pageAddress("/");
 
 export const metadata: Metadata = {
   title: "ExpanPress · Your Voice Deserves to Be a Book",
   description:
     "A private publishing house for elite creators. We study your life's work, craft your digital book, and publish it for you. You review and approve every page.",
-  alternates: { canonical: "https://expanpress.com/" },
+  alternates: { canonical: address },
   openGraph: {
     type: "website",
     siteName: "ExpanPress",
     title: "ExpanPress · Your Voice Deserves to Be a Book",
     description:
       "We study your life's work, craft your digital book, and handle everything from publishing to payouts. You review and approve every page.",
-    url: "https://expanpress.com/",
+    url: address,
   },
   twitter: { card: "summary_large_image" },
 };

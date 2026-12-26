@@ -38,3 +38,11 @@ Payment providers retry aggressively and serverless invocations run concurrently
 - `supabase/migrations/20260927000200_orders_ledger.sql` (`unique (provider, sale_id, event_type)`)
 - `web/app/creator/signin/actions.ts` (production host allow-list)
 - `web/app/error.tsx`, `web/app/creator/dashboard/page.tsx`, `web/app/api/esign/webhook/route.ts`
+
+## Amendment 1 (26 December 2026): the live host names leave the code
+
+Decision 5 named `expanpress.com` and `www.expanpress.com` in the code, and fell back to the live address. Both are gone. In production the
+request host is trusted only when it is the host of `NEXT_PUBLIC_SITE_ORIGIN`, its `www` form, or listed in `ALLOWED_AUTH_HOSTS`. Any other
+host gives the address in the setting, and without a valid https setting sign-in stops with a reported fault. A sandbox site therefore no
+longer trusts, or sends anyone to, the live site. The same setting now gives the canonical address of the shop pages
+(`web/src/lib/page-address.ts`). Cases: `docs/testing/pairwise/site_address.model.txt`.
