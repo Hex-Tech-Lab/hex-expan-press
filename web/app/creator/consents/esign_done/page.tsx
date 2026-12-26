@@ -87,10 +87,10 @@ export default async function EsignDonePage() {
       <main className="mx-auto w-full max-w-[640px]">
         <div className="neu-card rounded-[32px] p-6 sm:p-8 text-center">
           <p
-            className={`text-[40px] leading-none ${failed ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
+            className={`text-[40px] leading-none ${failed || notInForce ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
             aria-hidden
           >
-            {recorded ? "✓" : failed ? "!" : "…"}
+            {recorded ? "✓" : failed || notInForce ? "!" : "…"}
           </p>
           <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
             {recorded
@@ -114,9 +114,11 @@ export default async function EsignDonePage() {
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${GLOBAL.email.support} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
-              <p className="mt-2 text-base text-gray-700">
-                A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
-              </p>
+              {!notInForce && (
+                <p className="mt-2 text-base text-gray-700">
+                  A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
+                </p>
+              )}
             </>
           )}
           <BrandButton href="/creator/dashboard" className="mt-6 mx-auto">

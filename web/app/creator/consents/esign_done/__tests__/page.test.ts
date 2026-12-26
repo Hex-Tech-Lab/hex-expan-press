@@ -56,6 +56,7 @@ describe("EsignDonePage", () => {
     expect(html).toContain("not in force yet");
     expect(html).not.toContain("Revenue-split agreement signed");
     expect(html).not.toContain("✓");
+    expect(html).not.toContain("will arrive in your inbox");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 

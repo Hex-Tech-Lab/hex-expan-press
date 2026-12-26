@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin";
+import { takeReportSlot } from "./download-faults";
 import { toError } from "./error-reporting";
 
 /** The one refusal of revenue_agreement_state that is expected and needs no report. */
@@ -14,7 +15,7 @@ export interface AgreementRead {
 /**
  * What the creator pages may say about the revenue agreement. A given C3 consent alone is not enough: the same database rule that checkout
  * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A refusal other than test mode (no recorded envelope)
- * means my own record is broken: it is reported here, and the page still opens. Never throws.
+ * means my own record is broken: it is reported here, at most once a minute for each book, and the page still opens. Never throws.
  */
 export async function readAgreement(hasC3: boolean, creatorId: string | null, productId: string): Promise<AgreementRead> {
   if (!hasC3) return { agreement: "none", error: null };
@@ -28,7 +29,10 @@ export async function readAgreement(hasC3: boolean, creatorId: string | null, pr
     if (data === "accepted") return { agreement: "signed", error: null };
     if (data !== TEST_MODE) {
       console.error("[agreement] a given C3 consent is refused:", data);
-      Sentry.captureMessage(data, { level: "error", tags: { surface: "agreement", query: "revenue_agreement_state" }, extra: { creatorId, productId } });
+      const slot = takeReportSlot(`agreement:${productId}`);
+      if (slot.report) {
+        Sentry.captureMessage(data, { level: "error", tags: { surface: "agreement", query: "revenue_agreement_state" }, extra: { creatorId, productId, suppressed: slot.suppressed } });
+      }
     }
     return { agreement: "not_in_force", error: null };
   } catch (err) {
