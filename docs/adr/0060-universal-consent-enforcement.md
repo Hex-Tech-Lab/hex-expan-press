@@ -48,3 +48,22 @@ Under Zero-Trust architecture, asynchronous build-time checks ("bake time") must
 - `web/src/lib/consent-chain.ts` (creator-wide supersession resolution)
 - `web/src/lib/__tests__/consent-chain.test.ts` (cross-product supersession tests)
 - `payments/bake_checkout.ts` (`writeFileAtomicReal` with cryptographic random suffix)
+
+## Amendment 1 (26 December 2026): the database checks what a creator's consent says
+
+`submit_consent` can be called directly with a signed-in session, past the page and its rules. A trigger on new rows of `public.consents`
+(`20261226130000_consent_inputs.sql`) now refuses a given C1 or C2 whose typed name is not a plausible full name, whose wording version is
+not in `public.consent_wordings`, or, for C1, that carries a document fingerprint. Refusals are always recorded, and C3 is bound by
+`esign_envelopes`.
+
+- **Name:** a floor under `isFullLegalName`. Every name the page takes passes; the page stays stricter, because PostgreSQL has no
+  letter class that is independent of the collation. The check uses fixed character ranges, so it gives the same answer on every database.
+- **Order in production:** the migration first, then any code. A consent that arrives before the migration is recorded as today. One that
+  arrives after it is the same as before for the page, which already sends v1.1, a full name and, for C1, no fingerprint. Stored
+  consents are not checked again.
+- **A new wording:** first a migration that adds its version, then the setting `consent.text_version`. In between, both versions are taken. The
+  other way round, signing stops with an error and a report. A test fails when the version in the code has no migration. An override of
+  the setting on a deployment is outside that test: check it before the migration is applied.
+- **Not decided here:** whether a new wording ends older consents.
+
+Cases: `docs/testing/pairwise/consent_inputs.model.txt`.

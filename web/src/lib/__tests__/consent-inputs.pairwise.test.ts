@@ -1,7 +1,7 @@
 // Runs the real submit_consent with the input check of migration 20261226130000 in-process (PGlite).
 // Rows: docs/testing/pairwise/consent_inputs.model.txt. The expected results come from the rules in the migration's header.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -10,7 +10,11 @@ import { consentTextVersion } from "../../../../payments/src/settings_registry.t
 
 const root = join(__dirname, "../../../..");
 const migration = (name: string) => readFileSync(join(root, "supabase/migrations", name), "utf8");
-const INPUTS = migration("20261226130000_consent_inputs.sql");
+const FIRST = "20261226130000_consent_inputs.sql";
+const INPUTS = migration(FIRST);
+// Later migrations that release a wording run too, so a new version in the settings without its migration fails here.
+const LATER = readdirSync(join(root, "supabase/migrations")).filter((name) => name > FIRST && name.endsWith(".sql")).sort()
+  .map(migration).filter((sql) => /insert\s+into\s+public\.consent_wordings/i.test(sql));
 const model = (kind: string) => join(root, `docs/testing/pairwise/consent_inputs.${kind}`);
 const rowsText = readFileSync(model("rows.tsv"), "utf8");
 const [header, ...lines] = rowsText.trim().split("\n").map((line) => line.trim().split("\t"));
@@ -56,6 +60,7 @@ beforeAll(async () => {
   await db.exec(migration("20261116142329_consents_supersedes_set.sql"));
   await db.exec(INPUTS);
   await db.exec(INPUTS); // safe to apply twice
+  for (const sql of LATER) await db.exec(sql);
   await db.query("insert into public.products values ($1, $2, $3)", [u(1), u(2), FILE]);
   await db.query("insert into public.creator_users values ($1, $2)", [u(2), u(3)]);
 });
@@ -109,6 +114,11 @@ describe("the database check on a creator's consent", () => {
 
   it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’"])("refuses %j", async (name) => {
     expect(await plausible(name)).toBe(false);
+  });
+
+  it("the wording version in the settings is a released one", async () => {
+    const { rows: listed } = await db.query<{ version: string }>("select version from public.consent_wordings");
+    expect(listed.map((row) => row.version)).toContain(consentTextVersion());
   });
 
   it("the list of wordings cannot be changed, only added to", async () => {
