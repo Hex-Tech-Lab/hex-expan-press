@@ -37,9 +37,13 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
     await expect(page.getByText(code, { exact: true })).toBeVisible();
     const yesRadio = page.getByRole("radio", { name: "Yes" });
     await expect(yesRadio).toBeVisible();
-    await yesRadio.click();
-    await expect(yesRadio).toBeChecked();
-    await page.getByRole("button", { name: "Save & next" }).click();
+    // A choice made before the page's scripts run is lost, and the page then asks for one. Choose again, as a person would.
+    await expect(async () => {
+      await yesRadio.click();
+      await expect(yesRadio).toBeChecked();
+      await page.getByRole("button", { name: "Save & next" }).click();
+      await expect(page.getByText("Choose an option or write the correct fact before continuing.")).toHaveCount(0, { timeout: 250 });
+    }).toPass();
   }
   await expect(page.getByRole("heading", { name: "Every answer is saved and logged" })).toBeVisible();
   // Two answers for two DIFFERENT items — catches a stepper that never advances.
@@ -54,6 +58,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
     await page.locator(`form:has(#typedName-${kind}) button[type=submit]`).click();
     await expect(page.locator(`#typedName-${kind}`)).toHaveCount(0); // card flips to "Signed ✓"
   }
+  await expect(page.getByRole("button", { name: "Open the agreement →" })).toBeVisible();
   const consentCalls = (await rpcCalls()).filter((c) => c.fn === "submit_consent");
   expect(consentCalls.map((c) => c.args.p_kind)).toEqual(["C1_data_accuracy", "C2_release_approval"]);
   expect(consentCalls[1].args.p_document_sha256).toBe(RELEASE_SHA); // C2 binds to the release hash
@@ -63,7 +68,8 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   await page.route("https://app.firma.dev/**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Firma signing (mock)</h1>" }),
   );
-  await page.goto("/creator/dashboard");
+  // By its link: the page may still be reloading its data after the last signature, which makes Firefox abort a page.goto.
+  await page.getByRole("link", { name: "← Back to dashboard" }).click();
   await page.getByText("Review & sign agreement →").click();
   await expect(page).toHaveURL(`https://app.firma.dev/signing/${E2E.firmaRecipientId}`);
   const signing = (await rpcCalls()).filter((c) => c.fn.startsWith("firma.") || c.fn === "insert.esign_envelopes");

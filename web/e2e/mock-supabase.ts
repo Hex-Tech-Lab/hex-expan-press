@@ -291,6 +291,9 @@ function rpc(fn: string, args: Row): { status: number; body: unknown } {
       product_id: args.p_product_id,
       kind: args.p_kind,
       decision: args.p_decision,
+      // The agreement is sent in the name typed for C1, read by signer.
+      typed_name: args.p_typed_name,
+      signed_by: E2E.userId,
       signed_at: new Date().toISOString(),
       supersedes: prev?.id ?? null,
     });
