@@ -4,7 +4,7 @@ dotenv.config();
 import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { putR2ObjectIf, statR2Object, type StatR2ObjectResult } from "../src/adapters/storage/r2.adapter";
-import { releaseKeyFingerprint } from "../payments/src/release_key.ts";
+import { hasUnreadableFingerprint, releaseKeyFingerprint } from "../payments/src/release_key.ts";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
 
 export interface SyncOptions {
@@ -256,6 +256,13 @@ export async function syncSupabaseToR2(options: SyncOptions = {}): Promise<SyncR
     try {
       const filePath = file.path;
       logger.log(`\n🔍 Checking: ${filePath}`);
+
+      if (hasUnreadableFingerprint(filePath)) {
+        logger.error(`   ❌ The address of ${filePath} has a SHA-256 folder that cannot be used; refusing to copy it unchecked.`);
+        summary.failed++;
+        summary.errors.push({ path: filePath, error: "address has a SHA-256 folder that cannot be used; upload the file to release/<sha256>/<file name>" });
+        continue;
+      }
 
       // Without the source ETag there is no version to compare or record, so the copy cannot be proven fresh.
       if (!file.etag) {
