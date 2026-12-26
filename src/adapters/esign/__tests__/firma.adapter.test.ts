@@ -855,6 +855,31 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
     expect(sent).not.toHaveProperty("redirect_url");
   });
 
+  it.each([
+    ["Ann Lee", "Ann", "Lee"],
+    ["  Mary  Ann O'Neil ", "Mary Ann", "O'Neil"],
+  ])("sends the name %j as first and last name", async (name, first_name, last_name) => {
+    process.env.FIRMA_API_KEY = "firma_test_key";
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(201, { id: "env_1", recipients: [{ id: "rec_1" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    await adapter.createEnvelope({ ...command, signers: [{ name, email: "ann@example.com" }] });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).recipients).toEqual([expect.objectContaining({ first_name, last_name })]);
+  });
+
+  it.each(["", "Ann", "Ann 123"])("sends nothing to Firma for the name %j, and it is no outage", async (name) => {
+    process.env.FIRMA_API_KEY = "firma_test_key";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    vi.spyOn(adapter as unknown as { fetchAgreementPdf: (p: string) => Promise<Uint8Array> }, "fetchAgreementPdf").mockResolvedValue(new Uint8Array([1]));
+    const err = await adapter.createEnvelope({ ...command, signers: [{ name, email: "ann@example.com" }] }).catch((e: unknown) => e) as Error & { status?: number };
+    expect(err.message).toBe("a signer has no full legal name; nothing was sent to Firma");
+    expect(err.status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("reports a transport failure of the Firma call as status 503 (a provider outage)", async () => {
     process.env.FIRMA_API_KEY = "firma_test_key";
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));

@@ -1,6 +1,6 @@
 // launch_product.ts: the only supported way to put a book on live sale.
 //   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
-//   2. Checks that buyers would get the current release file from R2, not from the Supabase fallback.
+//   2. Downloads the release file from R2 the way a buyer does (not the Supabase fallback) and checks that its SHA-256 is the approved one.
 //   3. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
 //      the consents, the release and the terms again in the database.
 //
@@ -12,6 +12,7 @@
 // Exit codes: 0 = launched, already live, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
 // Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
 
+import { createHash } from "node:crypto";
 import { getR2StorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
@@ -61,13 +62,28 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
   return data as Product;
 }
 
-/** The R2 adapter signs an address only when its copy matches the source file. */
-async function assertServedFromR2(sb: Admin, path: string | null): Promise<void> {
+/** The R2 adapter signs an address only when its copy matches the source file. The bytes behind it must be the approved release. */
+async function assertServedFromR2(sb: Admin, { release_path: path, release_sha256 }: Product): Promise<void> {
   if (!path) throw new Error("product has no release_path");
   const r2 = getR2StorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket);
   if (!r2) throw new Error("the R2 settings are missing (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME)");
-  if (!(await r2.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds))) {
+  const url = await r2.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
+  if (!url) {
     throw new Error("R2 gave no current copy of the release file; the lines above say why (to copy it, run scripts/sync-supabase-to-r2.ts for it first)");
+  }
+  const served = await servedSha256(url);
+  if (served !== release_sha256?.trim().toLowerCase()) throw new Error(`the file buyers would get is not the approved release (its SHA-256 is ${served})`);
+}
+
+/** Downloads the file and returns its SHA-256. The signed address is a secret, so no error names it. */
+async function servedSha256(url: string): Promise<string> {
+  try {
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
+    return createHash("sha256").update(new Uint8Array(await res.arrayBuffer())).digest("hex");
+  } catch (err) {
+    const why = err instanceof Error ? err.message.replaceAll(url, "[address]") : "unknown error";
+    throw new Error(`the release file could not be downloaded from R2: ${why}`);
   }
 }
 
@@ -83,7 +99,7 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   // the creator's), so a change in between is not launched unchecked.
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
-  await assertServedFromR2(sb, product.release_path);
+  await assertServedFromR2(sb, product);
   if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; every check passes.`;
   if (!args.apply) return `${args.productId} can go live on ${ref}. Dry run: nothing was changed.`;
 
