@@ -104,9 +104,10 @@ describe("ConsentsPage query failures", () => {
     ["none", { hasC3: false, agreementNotInForce: false }],
   ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
     resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
-    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
     renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
+    expect(readAgreementMock).toHaveBeenLastCalledWith(true, "cr1", "p1");
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining(props));
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });

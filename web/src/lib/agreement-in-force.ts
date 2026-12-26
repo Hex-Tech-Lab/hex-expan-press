@@ -3,8 +3,11 @@ import { getSupabaseAdmin } from "../../../payments/src/supabase_admin";
 import { takeReportSlot } from "./download-faults";
 import { toError } from "./error-reporting";
 
-/** The one refusal of revenue_agreement_state that is expected and needs no report. */
-const TEST_MODE = "revenue agreement (C3) was signed in test mode";
+/** The refusals of revenue_agreement_state, as the database words them (launch-gate-sql-parity.test.ts compares). Test mode is expected and needs no report. */
+export const AGREEMENT_REFUSAL = {
+  testMode: "revenue agreement (C3) was signed in test mode",
+  noEnvelope: "revenue agreement (C3) has no recorded envelope",
+} as const;
 
 export interface AgreementRead {
   /** none: no signature on record. not_in_force: signed, but it opens no sale (for example with a test key). */
@@ -14,7 +17,7 @@ export interface AgreementRead {
 
 /**
  * What the creator pages may say about the revenue agreement. A given C3 consent alone is not enough: the same database rule that checkout
- * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A refusal other than test mode (no recorded envelope)
+ * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A signature without a recorded envelope
  * means my own record is broken: it is reported here, at most once a minute for each book in each server process, and the page still opens. Never throws.
  */
 export async function readAgreement(hasC3: boolean, creatorId: string | null, productId: string): Promise<AgreementRead> {
@@ -24,10 +27,12 @@ export async function readAgreement(hasC3: boolean, creatorId: string | null, pr
     if (!supabase) throw new Error("SUPABASE_URL or SUPABASE_SECRET_KEY is not set");
     const { data, error } = await supabase.rpc("revenue_agreement_state", { p_creator_id: creatorId, p_product_id: productId });
     if (error) throw error;
-    // The function always answers with a text. Anything else is a fault, not an answer.
-    if (typeof data !== "string") throw new Error("revenue_agreement_state gave no answer");
     if (data === "accepted") return { agreement: "signed", error: null };
-    if (data !== TEST_MODE) {
+    // Anything but its known answers is a fault: read as a refusal, it would let the creator send a second contract.
+    if (data !== AGREEMENT_REFUSAL.testMode && data !== AGREEMENT_REFUSAL.noEnvelope) {
+      throw new Error(`revenue_agreement_state gave no known answer: ${JSON.stringify(data)?.slice(0, 200)}`);
+    }
+    if (data === AGREEMENT_REFUSAL.noEnvelope) {
       console.error("[agreement] a given C3 consent is refused:", data);
       const slot = takeReportSlot(`agreement:${productId}`);
       if (slot.report) {

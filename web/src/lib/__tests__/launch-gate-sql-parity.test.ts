@@ -20,6 +20,7 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
 });
 import { assertLaunchConsents } from "../../../../payments/src/launch_gate";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { AGREEMENT_REFUSAL } from "../agreement-in-force";
 import { strictActiveConsentKinds } from "../consent-chain";
 import {
   CREATOR_TERMS_TABLE_SQL,
@@ -473,8 +474,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     );
   });
 
-  const TEST_MODE = "revenue agreement (C3) was signed in test mode";
-  const NO_ENVELOPE = "revenue agreement (C3) has no recorded envelope";
+  const { testMode: TEST_MODE, noEnvelope: NO_ENVELOPE } = AGREEMENT_REFUSAL;
   it.each([
     ["a live envelope", LIVE, null, null],
     ["a test envelope", { ...LIVE, provider_mode: "test" }, null, TEST_MODE],

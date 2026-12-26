@@ -99,8 +99,10 @@ describe("DashboardPage", () => {
     ["signed", { hasC3: true, agreementNotInForce: false, journeyActive: 2 }],
     ["not_in_force", { hasC3: false, agreementNotInForce: true, journeyActive: 0 }],
   ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
     await renderDashboard();
+    expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
     const [[given]] = dashboardClientMock.mock.calls as unknown as [[Record<string, unknown>]];
     expect(given).toMatchObject(props);
   });
@@ -121,7 +123,7 @@ describe("DashboardPage", () => {
     expect(dashboardClientMock).not.toHaveBeenCalled();
   });
 
-  it.each([["preparing", "preparing"], ["name_missing", "name_missing"], ["made_up", undefined]])("passes ?error=%s on as %s", async (error, actionError) => {
+  it.each([["preparing", "preparing"], ["name_missing", "name_missing"], ["email_missing", "email_missing"], ["made_up", undefined]])("passes ?error=%s on as %s", async (error, actionError) => {
     await renderDashboard({ error });
     const [[props]] = dashboardClientMock.mock.calls as unknown as [[{ actionError?: string }]];
     expect(props.actionError).toBe(actionError);

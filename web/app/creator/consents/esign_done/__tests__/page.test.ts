@@ -65,8 +65,10 @@ describe("EsignDonePage", () => {
   });
 
   it("a signature that is not in force is not shown as a signed agreement", async () => {
+    loadCreatorConsentRowsMock.mockResolvedValue({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement: "not_in_force", error: null });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
+    expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
     expect(html).toContain("not in force yet");
     expect(html).not.toContain("Revenue-split agreement signed");
     expect(html).not.toContain("✓");
