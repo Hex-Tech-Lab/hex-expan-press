@@ -46,10 +46,10 @@ describe("resolveCreatorProduct", () => {
 
     const supabase = { from: fromMock } as unknown as SupabaseClient;
 
-    const result = await resolveCreatorProduct(supabase, "id, title");
+    const result = await resolveCreatorProduct(supabase, "id, title, release_path");
 
     expect(fromMock).toHaveBeenCalledWith("products");
-    expect(selectMock).toHaveBeenCalledWith("id, title");
+    expect(selectMock).toHaveBeenCalledWith("id, title, slug, release_path"); // the picker's columns, each once
     expect(orderCreatedAtMock).toHaveBeenCalledWith("created_at", { ascending: true });
     expect(orderIdMock).toHaveBeenCalledWith("id", { ascending: true });
     expect(limitMock).toHaveBeenCalledWith(GLOBAL.portal.max_products_per_creator + 1);
@@ -118,8 +118,8 @@ describe("resolveCreatorProduct", () => {
 });
 
 describe("which book (audit D04)", () => {
-  const A = { id: "a", title: "First" };
-  const B = { id: "b", title: "Second" };
+  const A = { id: "a", title: "First", slug: "first" };
+  const B = { id: "b", title: "Second", slug: "second" };
   const read = (books: unknown[], wanted?: unknown) => {
     const chain = { select: vi.fn(), order: vi.fn(), limit: vi.fn().mockResolvedValue({ data: books, error: null }) };
     chain.select.mockReturnValue(chain);

@@ -2,11 +2,12 @@ import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../../src/components/brand/brand";
 import { getPortalSession } from "../../../../src/lib/supabase-server";
-import { resolveCreatorProduct } from "../../../../src/lib/creator-product";
+import { resolveCreatorProduct, type BookChoice } from "../../../../src/lib/creator-product";
 import { portalConsentState } from "../../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../../src/lib/creator-consents";
 import { readAgreement } from "../../../../src/lib/agreement-in-force";
 import { toError } from "../../../../src/lib/error-reporting";
+import BookPicker from "../../book-picker";
 
 /**
  * Post-signing return page (Wave 6.1, RSC): Firma redirects the creator
@@ -32,22 +33,24 @@ export const metadata = {
 
 type C3Status = "recorded" | "not_in_force" | "pending" | "failed";
 
-async function readC3Status(wanted: unknown): Promise<C3Status> {
+/** The books to choose from when the return address names none of several. */
+async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
   try {
     const session = await getPortalSession();
     if (!session) return "pending";
     const read = (id?: unknown) =>
-      resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(session.supabase, "id, creator_id, release_sha256", id);
+      resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(session.supabase, "creator_id, release_sha256", id);
     const named = await read(wanted);
     // Firma does not document what its redirect does to an address that has a query already. When the id does not arrive intact, the only
     // book of a creator is still the right one. This page signs nothing.
-    const { product, error: productError } = named.choices?.length === 1 ? await read() : named;
+    const { product, choices, error: productError } = named.choices?.length === 1 ? await read() : named;
     if (productError) {
       const error = toError(productError);
       console.error("[esign_done] products query failed:", error.message);
       Sentry.captureException(error, { tags: { surface: "esign_done", query: "products" } });
       return "failed";
     }
+    if (choices) return choices;
     if (!product) return "pending";
     // Same strict chain rule as checkout: a C3 superseded by a later refusal (even one on
     // another product) is not a recorded agreement. Only the C3 chain is read; the rule is per kind.
@@ -78,6 +81,7 @@ async function readC3Status(wanted: unknown): Promise<C3Status> {
 
 export default async function EsignDonePage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
   const status = await readC3Status((await searchParams).product);
+  if (Array.isArray(status)) return <BookPicker path="/creator/consents/esign_done" books={status} />;
   const recorded = status === "recorded";
   const failed = status === "failed";
   const notInForce = status === "not_in_force";

@@ -19,7 +19,8 @@ export default function BookPicker({ path, books }: { path: string; books: BookC
                 href={`${path}?product=${encodeURIComponent(book.id)}`}
                 className="block min-h-11 rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-4 font-semibold text-gray-900 break-words hover:bg-[#fff2e4]"
               >
-                {book.title}
+                {book.title.trim() || "Untitled book"}
+                <span className="block text-sm font-normal text-gray-600">{book.slug}</span>
               </a>
             </li>
           ))}

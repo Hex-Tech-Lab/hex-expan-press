@@ -1,0 +1,15 @@
+# What a creator sees about consents and the revenue agreement, and when a contract is made: the dashboard, the consents page, and the
+# action behind their button.
+# A factor after the step that ends the request is pinned to the value that would allow a contract, so a missed stop is seen.
+# The seed holds the request that makes a contract and each single change that must stop it, which pairs alone do not guarantee.
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/creator_agreement.model.txt /e:docs/testing/pairwise/creator_agreement.seed.tsv > docs/testing/pairwise/creator_agreement.rows.tsv
+Entry:     dashboard, consents, action
+Session:   valid, revoked, none
+Books:     one, one_foreign_id, several_named, several_unnamed, several_foreign_id
+C1:        given, missing, refused
+C2:        current, older, missing, refused
+Agreement: none, not_in_force, in_force, check_fails
+
+# A revoked session still opens the dashboard until its token ends (getPortalSession); the other two ask the auth server.
+IF [Session] = "none" OR ([Session] = "revoked" AND [Entry] <> "dashboard") THEN [Books] = "one" AND [C1] = "given" AND [C2] = "current" AND [Agreement] = "none";
+IF [Books] IN {"one_foreign_id", "several_unnamed", "several_foreign_id"} THEN [C1] = "given" AND [C2] = "current" AND [Agreement] = "none";

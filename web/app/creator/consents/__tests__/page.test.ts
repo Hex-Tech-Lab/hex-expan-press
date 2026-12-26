@@ -67,10 +67,12 @@ describe("ConsentsPage query failures", () => {
   });
 
   it("a creator with several books chooses one first, and nothing is read for a guessed book", async () => {
-    resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices: [{ id: "p1", title: "One" }, { id: "p2", title: "Two" }] });
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices: [{ id: "p1", title: "One", slug: "one" }, { id: "p2", title: " ", slug: "two" }] });
     const html = renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({ product: "other" }) }));
     expect(resolveProductMock).toHaveBeenCalledWith(expect.anything(), expect.any(String), "other");
     expect(html).toContain('href="/creator/consents?product=p2"');
+    expect(html).toMatch(/One<span[^>]*>one<\/span>/); // the slug tells two books with one title apart
+    expect(html).toMatch(/Untitled book<span[^>]*>two<\/span>/);
     expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
