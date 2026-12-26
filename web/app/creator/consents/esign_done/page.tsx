@@ -36,11 +36,12 @@ async function readC3Status(wanted: unknown): Promise<C3Status> {
   try {
     const session = await getPortalSession();
     if (!session) return "pending";
-    const { product, error: productError } = await resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(
-      session.supabase,
-      "id, creator_id, release_sha256",
-      wanted,
-    );
+    const read = (id?: unknown) =>
+      resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(session.supabase, "id, creator_id, release_sha256", id);
+    const named = await read(wanted);
+    // Firma does not document what its redirect does to an address that has a query already. When the id does not arrive intact, the only
+    // book of a creator is still the right one. This page signs nothing.
+    const { product, error: productError } = named.choices?.length === 1 ? await read() : named;
     if (productError) {
       const error = toError(productError);
       console.error("[esign_done] products query failed:", error.message);

@@ -50,6 +50,20 @@ describe("EsignDonePage", () => {
     readAgreementMock.mockImplementation(async (hasC3: boolean) => ({ agreement: hasC3 ? "signed" : "none", error: null }));
   });
 
+  it.each([
+    ["one book: that book is read", [{ id: "p1", title: "A" }], 2, "Revenue-split agreement signed"],
+    ["several books: none is guessed", [{ id: "p1", title: "A" }, { id: "p2", title: "B" }], 1, "Finalising your signature"],
+  ])("an id that did not come back intact, %s", async (_name, choices, reads, text) => {
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices });
+    loadCreatorConsentRowsMock.mockResolvedValue({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
+    readAgreementMock.mockResolvedValue({ agreement: "signed", error: null });
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({ product: "p1?status=done" }) }));
+    expect(html).toContain(text);
+    expect(resolveProductMock).toHaveBeenCalledTimes(reads);
+    expect(resolveProductMock.mock.calls[0]![2]).toBe("p1?status=done");
+    if (reads === 2) expect(resolveProductMock.mock.calls[1]![2]).toBeUndefined();
+  });
+
   it("a signature that is not in force is not shown as a signed agreement", async () => {
     readAgreementMock.mockResolvedValueOnce({ agreement: "not_in_force", error: null });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
