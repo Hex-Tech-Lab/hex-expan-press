@@ -136,9 +136,12 @@ describe("DashboardClient actionError banner", () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/^Your agreement could not be prepared just now — please try again in a few minutes\. If it keeps happening, contact \S+@\S+\.$/);
   });
 
-  it("does not ask for another try when the signer has no consent with a full legal name", async () => {
-    const text = (await renderDashboard({ actionError: "name_missing" })).querySelector('[role="alert"]')?.textContent;
-    expect(text).toMatch(/signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/);
+  it.each([
+    ["name_missing", /signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/],
+    ["email_missing", /no email address your agreement can be sent to, so it was not sent — contact \S+@\S+\.$/],
+  ] as const)("does not ask for another try when that cannot help: %s", async (actionError, copy) => {
+    const text = (await renderDashboard({ actionError })).querySelector('[role="alert"]')?.textContent;
+    expect(text).toMatch(copy);
     expect(text).not.toMatch(/try again/i);
   });
 
