@@ -434,8 +434,9 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
   }
 }
 
-/** Report options for one download that R2 does not serve. The buyer still gets the file, so it is a warning, but it is never
- *  throttled: a missing or stale copy stays that way until someone syncs it (ADR 0089). */
+/** Report options for one download that R2 does not serve. The buyer still gets the file, so it is a warning. A missing or stale
+ *  copy is reported each time, because it stays that way until someone syncs it (ADR 0089); an outage of a store at most once a minute for
+ *  each file (web/src/lib/public-report-limit.ts). */
 function r2Skipped(why: string, file?: string): PaymentFaultContext {
   return { area: "delivery-storage", level: "warning", tags: { path: why }, extra: file === undefined ? undefined : { file } };
 }
