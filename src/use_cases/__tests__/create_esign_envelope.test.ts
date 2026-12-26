@@ -115,6 +115,16 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     ]);
   });
 
+  it.each(["", "creator", "creator@", "a@example.com, b@example.com"])("sends nothing and reports it when the account's email is %j", async (userEmail) => {
+    await expect(createEsignEnvelopeUseCase(
+      { productId: "prod_1", userId: "user_1", userEmail, hostUrl: "https://expanpress.com" },
+      settingsRegistry,
+      envelopes,
+    )).rejects.toThrow("the signer's account has no usable email address");
+    expect(mockCreateEnvelope).not.toHaveBeenCalled();
+    expect(reportFault.mock.calls).toEqual([[expect.any(Error), { area: "esign.prepare", level: "error" }]]);
+  });
+
   it.each([
     ["every read fails", [down, down, down], 3, "unreadable"],
     ["no C1 is found", [{ data: [], error: null }], 1, "missing"],

@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +25,9 @@ import DashboardPage from "../dashboard/page";
 import ConsentsPage from "../consents/page";
 
 type Row = Record<"Entry" | "Session" | "Books" | "C1" | "C2" | "Agreement", string>;
-const [header, ...lines] = readFileSync(new URL("../../../../docs/testing/pairwise/creator_agreement.rows.tsv", import.meta.url), "utf8").trim().split("\n");
+const file = (kind: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/creator_agreement.${kind}`, import.meta.url));
+const rowsText = readFileSync(file("rows.tsv"), "utf8");
+const [header, ...lines] = rowsText.trim().split("\n");
 const names = header.trim().split("\t");
 const rows = lines.map((line) => Object.fromEntries(line.trim().split("\t").map((v, i) => [names[i], v])) as Row);
 
@@ -98,6 +102,11 @@ describe("creator consents and agreement (pairwise, docs/testing/pairwise/creato
   it("covers the model", () => {
     expect(rows.length).toBeGreaterThanOrEqual(30);
     expect(rows.some((r) => r.Entry === "action" && mayContract(r))).toBe(true);
+  });
+
+  it("the rows are what PICT makes from the model and the seed", () => {
+    const made = execFileSync("/usr/local/bin/pict", [file("model.txt"), `/e:${file("seed.tsv")}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    expect(made).toBe(rowsText);
   });
 
   it.each(rows)("$Entry, session $Session, books $Books, C1 $C1, C2 $C2, agreement $Agreement", async (r) => {

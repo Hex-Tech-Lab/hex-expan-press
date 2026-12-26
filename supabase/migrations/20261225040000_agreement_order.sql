@@ -1,10 +1,12 @@
 -- ADR 0115 (private register), amendment 2: of two signed revenue agreements (C3), the one made last is in force.
+-- Amendment 4: an agreement signed with a test key never retires a live one, whichever was made last.
 --
 -- Problem: submit_consent lets the consent it records retire every earlier one. When a creator signs two agreements and the older one
 -- is processed later (a repeated job, the daily check), the older one replaced the newer, with its older wording or key mode.
 --
 -- Change, in submit_consent only: a C3 whose envelope was made before the agreement in force (or before a recorded refusal) is stored
--- as already retired. It names itself in supersedes_ids; every reader, in SQL and TypeScript, already reads that as retired.
+-- as already retired. So is a test agreement while a live one is in force. It names itself in supersedes_ids; every reader, in SQL and
+-- TypeScript, already reads that as retired.
 -- Signature, grants, checks and the advisory lock are those of 20261116142329. No table changes and no row changes.
 -- Needs 20261224191500 (esign_envelopes). Safe to apply before or after a deploy, and safe to apply twice.
 
@@ -40,7 +42,7 @@ declare
   v_external_ref  text := p_external_ref;
   v_evidence_path text := p_evidence_path;
   v_made_at       timestamptz;
-  v_heads_made_at timestamptz;
+  v_mode          text;
   v_late          boolean := false;
 begin
   if caller is null and not is_service then
@@ -174,11 +176,13 @@ begin
   v_supersedes := v_heads[1];
   v_consent := gen_random_uuid();
 
-  -- ADR 0115 amendment 2: of two signed agreements, the one MADE last is in force, not the one recorded last. An older agreement can
-  -- be recorded late, by a repeated job or the daily check. It is kept as evidence: it names itself in supersedes_ids, so every
-  -- reader sees it as retired, and the head stays. A refusal, and a consent without a recorded envelope, count from when they were recorded.
+  -- ADR 0115 amendments 2 and 4: of two signed agreements the live one is in force before the one signed with a test key, and of two
+  -- with the same key mode the one MADE last, not the one recorded last. An agreement can be recorded late, by a repeated job or the
+  -- daily check. One that does not win is kept as evidence: it names itself in supersedes_ids, so every reader sees it as retired, and
+  -- the head stays. A refusal beats every agreement made before it, also when a later agreement has retired that refusal. A refusal,
+  -- and a consent without a recorded envelope, count from when they were recorded.
   if p_kind = 'C3_revenue_split' and p_decision = 'given' then
-    select e.created_at into v_made_at
+    select e.created_at, e.provider_mode into v_made_at, v_mode
     from public.esign_envelopes e
     where e.provider = v_auth_provider
       and e.envelope_id = v_external_ref
@@ -186,17 +190,33 @@ begin
       and e.product_id = p_product_id
       and e.signer_id = v_signer;
 
-    select max(case when c.decision = 'given' then coalesce(e.created_at, c.signed_at) else c.signed_at end) into v_heads_made_at
-    from public.consents c
-    left join public.esign_envelopes e
-      on e.provider = c.auth_provider
-     and e.envelope_id = c.external_ref
-     and e.kind = c.kind
-     and e.product_id = c.product_id
-     and e.signer_id = c.signed_by
-    where c.id = any (v_heads);
-
-    v_late := coalesce(v_made_at < v_heads_made_at, false);
+    v_late := v_made_at is not null and (
+      exists (
+        select 1
+        from public.consents c
+        where c.creator_id = v_creator
+          and c.product_id = p_product_id
+          and c.kind = p_kind::public.consent_kind
+          and c.decision = 'refused'
+          and c.signed_at > v_made_at
+      )
+      or exists (
+        select 1
+        from public.consents c
+        left join public.esign_envelopes e
+          on e.provider = c.auth_provider
+         and e.envelope_id = c.external_ref
+         and e.kind = c.kind
+         and e.product_id = c.product_id
+         and e.signer_id = c.signed_by
+        where c.id = any (v_heads)
+          and c.decision = 'given'
+          and case
+                when e.provider_mode <> v_mode then e.provider_mode = 'live'
+                else coalesce(e.created_at, c.signed_at) > v_made_at
+              end
+      )
+    );
     if v_late then
       v_supersedes := null;
       v_heads := array[v_consent];

@@ -434,8 +434,9 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
   }
 }
 
-/** Report options for one download that R2 does not serve. The buyer still gets the file, so it is a warning, but it is never
- *  throttled: a missing or stale copy stays that way until someone syncs it (ADR 0089). */
+/** Report options for one download that R2 does not serve. The buyer still gets the file, so it is a warning. A missing or stale
+ *  copy is reported each time, because it stays that way until someone syncs it (ADR 0089); an outage of a store at most once a minute for
+ *  each file (web/src/lib/public-report-limit.ts). */
 function r2Skipped(why: string, file?: string): PaymentFaultContext {
   return { area: "delivery-storage", level: "warning", tags: { path: why }, extra: file === undefined ? undefined : { file } };
 }
@@ -600,15 +601,22 @@ export class SupabaseStorageAdapter implements StoragePort {
   async createSignedDownloadUrl(path: string, expiresInSeconds: number): Promise<string | null> {
     try {
       const { data, error } = await this.sbAdmin.storage.from(this.bucket).createSignedUrl(path, expiresInSeconds);
-      if (error || !data?.signedUrl) {
-        console.error("[supabase-storage] createSignedUrl failed:", error?.message ?? "no signedUrl");
-        return null;
-      }
-      return data.signedUrl;
+      if (data?.signedUrl) return data.signedUrl;
+      return this.unavailable(path, error?.message ?? "storage returned neither a link nor an error", error);
     } catch (err) {
-      console.error("[supabase-storage] exception during createSignedUrl:", err instanceof Error ? err.message : err);
-      return null;
+      return this.unavailable(path, err instanceof Error ? err.message : String(err), err);
     }
+  }
+
+  /** The last store failed, so the buyer gets no file: an error, with the reason storage gave. */
+  private unavailable(path: string, why: string, cause: unknown): null {
+    reportPaymentFault(new Error(`The Supabase copy could not be linked: ${why}`, { cause }), {
+      area: "delivery-storage",
+      level: "error",
+      tags: { path: "supabase_link_failed" },
+      extra: { file: path },
+    });
+    return null;
   }
 }
 
