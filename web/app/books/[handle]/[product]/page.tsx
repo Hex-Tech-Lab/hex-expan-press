@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { pageAddress } from "../../../../src/lib/page-address";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { BuyLink } from "../../../../src/components/storefront/buy-link";
@@ -23,6 +22,7 @@ import {
 } from "../../../../src/components/storefront/storefront";
 import { GLOBAL, productFormatLabel } from "../../../../../payments/src/settings_registry";
 import { isPurchasableProduct } from "../../../../src/lib/product-purchasable";
+import { pageAddress } from "../../../../src/lib/page-address";
 
 /**
  * Product page — SSR (Sprint 16). Replaces the frozen baked

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { pageAddress } from "../../../src/lib/page-address";
 import { notFound } from "next/navigation";
 import { AttributionCapture } from "../../../src/components/storefront/buy-link";
 import { BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
@@ -15,6 +14,7 @@ import {
   resolveCreatorOr404,
 } from "../../../src/components/storefront/storefront";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { pageAddress } from "../../../src/lib/page-address";
 
 /**
  * Creator shelf — SSR (Sprint 16). Replaces the frozen baked

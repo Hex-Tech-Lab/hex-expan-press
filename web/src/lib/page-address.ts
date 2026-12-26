@@ -10,7 +10,8 @@ import { takeReportSlot } from "./download-faults";
 export function pageAddress(path: string): string | undefined {
   try {
     return new URL(path, siteOrigin()).toString();
-  } catch (err) {
+  } catch (caught) {
+    const err = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
     if (process.env.VERCEL_ENV === "production") {
       console.error("[page-address] this site does not know its own address:", err);
       if (process.env.NEXT_PHASE === "phase-production-build") throw err;
