@@ -1,0 +1,27 @@
+docs/adr/0060-universal-consent-enforcement.md
+  s_39358bebae2990::t_08fb6bd83315c4 60-65
+web/app/creator/consents/__tests__/actions.test.ts
+  s_39358bebae2990::t_c8eadd2519159f 57,219-228
+web/app/creator/consents/actions.ts
+  s_39358bebae2990::t_eb4c4e2295b172 111-114
+web/src/lib/__tests__/consent-inputs.pairwise.test.ts
+  s_39358bebae2990::t_fb8549d51afa96 141-142,145-146,161
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_b5503dcdb33644 1272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0dcadb801f670f29a92638bf778f69e8c95f3720",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
