@@ -64,6 +64,7 @@ not in `public.consent_wordings`, or, for C1, that carries a document fingerprin
 - **A new wording:** first a migration that adds its version, then the setting `consent.text_version`. In between, both versions are taken. The
   other way round, signing stops with an error and a report. A test fails when the version in the code has no migration. An override of
   the setting on a deployment is outside that test: check it before the migration is applied.
-- **Not decided here:** whether a new wording ends older consents.
+- **Older consents:** a new wording does not end consents already given (founder's decision of 26 December 2026). No code compares the
+  version of a stored consent with the released one.
 
 Cases: `docs/testing/pairwise/consent_inputs.model.txt`.
