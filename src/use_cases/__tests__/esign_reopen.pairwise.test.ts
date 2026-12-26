@@ -170,7 +170,53 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
       ["gte", "created_at", "2026-12-19T10:00:00.000Z"],
       ["order", "created_at", { ascending: false }],
       ["order", "envelope_id", { ascending: true }],
-      ["limit", ESIGN_CONFIG.reopen_check_limit],
+      ["limit", ESIGN_CONFIG.reopen_read_limit],
     ]);
+  });
+
+  /** Several earlier envelopes, newest first. The rest of the row is a request that could open one again. */
+  const several = (envelopes: string[], signed: string[] | null) => {
+    const one = database(rows[0]);
+    h.client.mockReturnValue({
+      from: (table: string) => {
+        let ref: unknown;
+        const chain: Record<string, unknown> = { ...one.from(table), select: () => chain, gte: () => chain, order: () => chain };
+        chain.eq = (column: string, value: unknown) => ((ref = column === "external_ref" ? value : ref), chain);
+        chain.limit = async (most: number) => {
+          if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: "test" })), error: null };
+          if (ref === undefined) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
+          return { data: signed && (signed.includes(String(ref)) ? [{ id: "c3" }] : []), error: null };
+        };
+        return chain;
+      },
+    });
+  };
+  const request = () =>
+    createEsignEnvelopeUseCase({ productId: "p1", userId: "u1", userEmail: "ada@example.test", hostUrl: "https://site.example.test" }, settings, new SupabaseAdapter());
+  /** Firma holds env_open as waiting, and every other envelope as declined. */
+  const onlyOpen = () =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      reads.push(new URL(url).pathname.split("/signing-requests/")[1]);
+      return new Response(JSON.stringify(url.endsWith("/users") ? RECIPIENTS.same : url.endsWith("/env_open") ? STATES.open : STATES.declined));
+    }));
+
+  it.each([
+    ["behind a newer declined one", ["env_1", "env_open"], [], OPEN, ["env_1", "env_open", "env_open/users"]],
+    ["behind more signed ones than Firma is asked about", ["s1", "s2", "s3", "s4", "env_open"], ["s1", "s2", "s3", "s4"], OPEN, ["env_open", "env_open/users"]],
+    ["behind as many declined ones as Firma is asked about", ["d1", "d2", "d3", "env_open"], [], NEW, ["d1", "d2", "d3"]],
+  ])("the waiting agreement %s", async (_name, envelopes, signed, signUrl, asked) => {
+    several(envelopes, signed);
+    onlyOpen();
+    vi.spyOn(CompositeEsignAdapter.prototype, "createEnvelope").mockResolvedValue({ envelopeId: "env_2", signUrl: NEW });
+    await expect(request()).resolves.toEqual({ signUrl });
+    expect(reads).toEqual(asked);
+  });
+
+  it("stops when the consent of an earlier agreement is answered with neither rows nor an error", async () => {
+    several(["env_open"], null);
+    onlyOpen();
+    const create = vi.spyOn(CompositeEsignAdapter.prototype, "createEnvelope");
+    await expect(request()).rejects.toThrow("neither rows nor an error");
+    expect(create).not.toHaveBeenCalled();
   });
 });

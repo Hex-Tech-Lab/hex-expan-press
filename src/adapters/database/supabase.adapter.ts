@@ -98,10 +98,11 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       .gte("created_at", since.toISOString())
       .order("created_at", { ascending: false })
       .order("envelope_id", { ascending: true })
-      .limit(ESIGN_CONFIG.reopen_check_limit);
+      .limit(ESIGN_CONFIG.reopen_read_limit);
     if (error || !data) throw new Error(`Failed to read earlier e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
     const unsigned: EsignEnvelopeRecord[] = [];
     for (const row of data) {
+      if (unsigned.length === ESIGN_CONFIG.reopen_check_limit) break;
       if (await this.hasConsentFor(of.kind, row.envelope_id)) continue;
       unsigned.push({ ...of, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode });
     }
@@ -144,7 +145,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       .eq("external_ref", externalRef)
       .order("id", { ascending: true })
       .limit(1);
-    if (error) throw new Error(`Failed to check existing consent: ${error.message}`);
-    return (data?.length ?? 0) > 0;
+    if (error || !data) throw new Error(`Failed to check existing consent: ${error?.message ?? "neither rows nor an error"}`);
+    return data.length > 0;
   }
 }
