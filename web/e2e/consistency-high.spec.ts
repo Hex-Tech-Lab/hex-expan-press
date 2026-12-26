@@ -43,7 +43,7 @@ for (const viewport of [
       expect(res?.status()).toBe(200);
       await expect(page.getByText("Creator bio coming soon.")).toHaveCount(0);
       await expect(page.getByText(/buy, sell, or hold any security/i)).toHaveCount(0);
-      await expect(page.getByText(/downloadable PDFs/i)).toBeVisible();
+      await expect(page.getByText(/all items are downloadable files/i)).toBeVisible();
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(overflow).toBe(false);
