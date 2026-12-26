@@ -2,24 +2,27 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const DIR = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
-const COMMENT = /--[^\n]*|\/\*[\s\S]*?\*\//g;
-/** A gate function (its text or who may run it), the gate trigger, or a table the gate reads or writes. */
-const GATE_PART = new RegExp(
-  [
-    String.raw`\bfunction\s+(?:if\s+exists\s+)?public\.(?:enforce_launch_gate|launch_block_reason|strict_active_consent_kinds|revenue_agreement_state)\b`,
-    String.raw`\btrigger\s+(?:if\s+exists\s+)?products_launch_gate\b`,
-    String.raw`\btable\s+(?:if\s+(?:not\s+)?exists\s+)?public\.(?:esign_envelopes|house_release_pins|launch_gate_settings|audit_launch_events)\b`,
-  ].join("|"),
-  "i",
-);
+const GATE_PARTS =
+  /\b(?:enforce_launch_gate|launch_block_reason|strict_active_consent_kinds|revenue_agreement_state|products_launch_gate|creators_is_house_guard|esign_envelopes|house_release_pins|launch_gate_settings|audit_launch_events)\b/i;
 
-export const changesLaunchGate = (sql: string): boolean => GATE_PART.test(sql.replace(COMMENT, ""));
+/** Migrations that name a part of the launch gate and are not loaded, each with the reason. */
+export const NOT_LOADED: Record<string, string> = {
+  "20261027110501_deny_client_access_explicit.sql": "client policies on six tables, most of them not in these fixtures",
+  "20261118090000_product_authority_head_counts.sql": "names a gate function in a comment only",
+  "20261118090100_deny_client_policies_restrictive.sql": "client policies on six tables, most of them not in these fixtures",
+  "20261225040000_agreement_order.sql": "submit_consent; reads esign_envelopes and is tested in agreement-order.sql.test.ts",
+  "20261226130000_consent_inputs.sql": "consent input rules; names esign_envelopes in a comment only",
+};
 
-/** Every migration that changes the launch gate, in the order they are applied. Found by content, so a later one is tested without a change here. */
-export function launchGateMigrations(): Array<{ name: string; sql: string }> {
-  return readdirSync(DIR)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()
-    .map((name) => ({ name, sql: readFileSync(`${DIR}${name}`, "utf8") }))
-    .filter(({ sql }) => changesLaunchGate(sql));
-}
+const read = (name: string) => readFileSync(`${DIR}${name}`, "utf8");
+
+/** Every migration that names a part of the launch gate, in the order they are applied. */
+export const migrationsNamingTheGate = (): string[] =>
+  readdirSync(DIR).filter((name) => name.endsWith(".sql") && GATE_PARTS.test(read(name))).sort();
+
+/**
+ * The migrations the launch-gate tests run on. A new migration that names a part of the gate is loaded without a change here.
+ * If it does not belong in these tests, it must be named in NOT_LOADED, so none is left out unseen.
+ */
+export const launchGateMigrations = (): Array<{ name: string; sql: string }> =>
+  migrationsNamingTheGate().filter((name) => !(name in NOT_LOADED)).map((name) => ({ name, sql: read(name) }));

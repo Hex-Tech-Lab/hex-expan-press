@@ -30,7 +30,7 @@ import {
   TERMS_VALUES,
   type CreatorTermsFixtureRow,
 } from "./support/creator_terms";
-import { changesLaunchGate, launchGateMigrations } from "./support/launch_gate_migrations";
+import { launchGateMigrations, migrationsNamingTheGate, NOT_LOADED } from "./support/launch_gate_migrations";
 
 // Minimal stand-ins for the tables/types the migration depends on.
 const SCHEMA = `
@@ -175,15 +175,8 @@ describe("the migrations under test", () => {
     expect(names).toEqual(expect.arrayContaining(["20261009000000_launch_trigger_and_audit.sql", "20261224191500_esign_envelopes.sql", "20261226140000_launch_gate_release_path.sql"]));
   });
 
-  it.each([
-    ["a new function text", "create or replace function public.launch_block_reason(a uuid) returns text", true],
-    ["a changed right", "grant execute on function public.enforce_launch_gate() to anon;", true],
-    ["a dropped trigger", "drop trigger if exists products_launch_gate on public.products;", true],
-    ["a changed table", "alter table public.house_release_pins disable row level security;", true],
-    ["a comment only", "-- function public.enforce_launch_gate()\n/* table public.esign_envelopes */ select 1;", false],
-    ["a call from another function", "select public.launch_block_reason(p_id);", false],
-  ])("are recognised by content: %s", (_case, sql, expected) => {
-    expect(changesLaunchGate(sql)).toBe(expected);
+  it("leave out only files that still name the gate, so the list of exceptions holds no old entry", () => {
+    expect(migrationsNamingTheGate()).toEqual(expect.arrayContaining(Object.keys(NOT_LOADED)));
   });
 
   it.each(["anon", "authenticated"])("do not let %s run the gate function directly", async (role) => {
