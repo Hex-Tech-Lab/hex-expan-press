@@ -57,9 +57,12 @@ not in `public.consent_wordings`, or, for C1, that carries a document fingerprin
 `esign_envelopes`.
 
 - **Name:** a floor under `isFullLegalName`. Each word starts with a letter, has two or more letters, and holds no digit of the plain
-  keyboard and no control or invisible character. What a letter is comes from `pg_c_utf8`, PostgreSQL's own Unicode table (version 17 and
-  later), so the answer does not depend on a database's locale. The names the page takes pass, except one with a letter newer than the
-  server's Unicode version (15.1 in PostgreSQL 17): signing then stops with an error and a report. The page stays stricter.
+  keyboard, no control or format character (Unicode categories Cc and Cf) and none of the four Korean fillers. What a letter is comes from
+  `pg_c_utf8`, PostgreSQL's own Unicode table (version 17 and later), so the answer does not depend on a database's locale. The names the
+  page takes pass, except one with a letter newer than the server's Unicode version (15.1 in PostgreSQL 17): signing then stops with an
+  error and a report. The page stays stricter: PostgreSQL also counts vowel marks, Roman numeral characters and letters in a circle as
+  letters, so a direct call can pass a name made of those. A mark that shows nothing can stand inside a word that has two letters, here and
+  on the page.
 - **Order in production:** the migration first, then any code. A consent that arrives before the migration is recorded as today. One that
   arrives after it is the same as before for the page, which already sends v1.1, a full name and, for C1, no fingerprint. Stored
   consents are not checked again.

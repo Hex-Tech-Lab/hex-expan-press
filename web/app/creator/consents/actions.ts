@@ -108,6 +108,10 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   if (error) {
     console.error("[consents] submit_consent failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
+    // A rule of the database refused what was sent (check_violation), so the same consent is refused each time.
+    if (error.code === "23514") {
+      return { error: `Your consent could not be recorded, and nothing was signed. Please check how you typed your name, or contact ${GLOBAL.email.support}.` };
+    }
     return { error: "Could not record your consent — please try again." };
   }
 

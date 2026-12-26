@@ -54,6 +54,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { signConsentAction } from "../actions";
+import { GLOBAL } from "../../../../../payments/src/settings_registry";
 
 function fd(kind: string, name: string, shownSha: string | null = "a".repeat(64)): FormData {
   const f = new FormData();
@@ -213,6 +214,16 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(sentryCaptureMock).toHaveBeenCalledWith(expect.objectContaining({ message: "append-only violation" }), {
       tags: { surface: "consents", query: "submit_consent", kind: "C1_data_accuracy" },
     });
+  });
+
+  it("does not say try again when a rule of the database refused the consent, and still reports it", async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "consent needs a full legal name" } });
+    const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
+    expect(res.ok).toBeUndefined();
+    expect(res.error).toMatch(/nothing was signed/i);
+    expect(res.error).toContain(GLOBAL.email.support);
+    expect(res.error).not.toMatch(/try again/i);
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "consent needs a full legal name" }), expect.objectContaining({ tags: expect.objectContaining({ query: "submit_consent" }) }));
   });
 
   it("rejects FormData with missing kind without writing", async () => {
