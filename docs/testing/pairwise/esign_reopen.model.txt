@@ -1,0 +1,15 @@
+# A request for the revenue agreement while an earlier envelope exists: open that one again, say it is signed, or make a new one.
+# A factor after the step that ends the request is pinned to its first value: nothing reads it.
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_reopen.model.txt > docs/testing/pairwise/esign_reopen.rows.tsv
+Records:  one, none, read_fails
+Consent:  absent, present, read_fails
+Wording:  same, other
+Key:      same_mode, other_mode
+Firma:    open, draft, partly_signed, finished, cancelled, declined, expired, deleted, down, no_status
+Signer:   same, other_case, other_name, other_email, no_results, no_id, down
+
+IF [Records] <> "one" THEN [Consent] = "absent";
+IF [Records] <> "one" OR [Consent] <> "absent" THEN [Wording] = "same";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" THEN [Key] = "same_mode";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" THEN [Firma] = "open";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" OR NOT ([Firma] IN {"open", "partly_signed"}) THEN [Signer] = "same";

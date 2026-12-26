@@ -21,6 +21,7 @@ function createMockAdapter(name: string, overrides: Partial<EsignAdapter> = {}):
     fetchCompletedDocument: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
     uploadConsentEvidence: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
     envelopeState: vi.fn().mockResolvedValue("finished"),
+    reopen: vi.fn().mockResolvedValue({ state: "none" }),
     ...overrides,
   };
 }

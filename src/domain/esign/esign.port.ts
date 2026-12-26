@@ -87,6 +87,14 @@ export interface EsignEvidencePort {
    * the provider cannot be asked.
    */
   envelopeState(envelopeId: string): Promise<EnvelopeState>;
+  /**
+   * Whether an envelope made earlier still stands for this signer: "open" with the signing address when it was sent and waits for exactly
+   * this name and email, "finished" when it is signed, or "none" (never sent, ended, unknown to the provider, made with a key of the
+   * other mode, or for another name or email). Throws when the provider cannot be asked.
+   */
+  reopen(draft: DraftEnvelope, signer: Signer): Promise<ReopenedEnvelope>;
 }
+
+export type ReopenedEnvelope = { state: "open"; signUrl: string } | { state: "finished" | "none" };
 
 export type EnvelopeState = "finished" | "closed" | "open";

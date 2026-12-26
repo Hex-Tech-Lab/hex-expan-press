@@ -87,6 +87,26 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     };
   }
 
+  async listUnsigned(of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId">, since: Date): Promise<EsignEnvelopeRecord[]> {
+    const { data, error } = await this.ensureClient()
+      .from("esign_envelopes")
+      .select("provider, envelope_id, text_version, provider_mode")
+      .eq("product_id", of.productId)
+      .eq("signer_id", of.signerId)
+      .eq("kind", of.kind)
+      .gte("created_at", since.toISOString())
+      .order("created_at", { ascending: false })
+      .order("envelope_id", { ascending: true })
+      .limit(ESIGN_CONFIG.reopen_check_limit);
+    if (error || !data) throw new Error(`Failed to read earlier e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+    const unsigned: EsignEnvelopeRecord[] = [];
+    for (const row of data) {
+      if (await this.hasConsentFor(of.kind, row.envelope_id)) continue;
+      unsigned.push({ ...of, provider: row.provider, envelopeId: row.envelope_id, textVersion: row.text_version, providerMode: row.provider_mode });
+    }
+    return unsigned;
+  }
+
   async listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]> {
     const found: EnvelopeRef[] = [];
     const size = ESIGN_CONFIG.reconcile_page_size;

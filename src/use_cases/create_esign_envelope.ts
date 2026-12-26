@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { SettingsRegistryPort } from "../domain/settings/settings.port.ts";
-import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
+import { createEsignAdapter, type CompositeEsignAdapter } from "../adapters/esign/esign.factory.ts";
+import { ESIGN_CONFIG } from "../config/esign.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
-import type { DraftEnvelope } from "../domain/esign/esign.port.ts";
-import type { EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
+import type { DraftEnvelope, Signer } from "../domain/esign/esign.port.ts";
+import type { EsignEnvelopeRecord, EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
 import { isFullLegalName } from "../domain/esign/legal_name.ts";
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
 import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
@@ -76,6 +77,32 @@ async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequ
   }
 }
 
+/**
+ * The earlier agreement with the same wording that still stands for this signer, so that a second request (another tab, a click after a
+ * slow page) opens it again and mails no second one. A fault stops the request: with the answer unknown, a second contract could go out.
+ * Two requests within the moment before the first is sent are not told apart.
+ */
+async function findStanding(
+  of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+  signer: Signer,
+  envelopes: EsignEnvelopeStore,
+  esignProvider: CompositeEsignAdapter,
+) {
+  try {
+    const since = new Date(Date.now() - ESIGN_CONFIG.envelope_lifetime_hours * 3_600_000);
+    for (const record of await envelopes.listUnsigned(of, since)) {
+      if (record.textVersion !== of.textVersion) continue;
+      const earlier = await esignProvider.forProvider(record.provider).reopen(record, signer);
+      if (earlier.state !== "none") return earlier;
+    }
+    return null;
+  } catch (caught) {
+    const err = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
+    reportPaymentFault(err, { area: "esign.prepare", level: "error", tags: { path: "earlier_envelope" } });
+    throw err;
+  }
+}
+
 export async function createEsignEnvelopeUseCase(
   req: CreateEsignEnvelopeRequest,
   settingsRegistry: SettingsRegistryPort,
@@ -89,17 +116,23 @@ export async function createEsignEnvelopeUseCase(
 
   // 3. Build the provider-agnostic domain command. The wording version is read now, so the record holds the version the creator is
   // shown even if the registry changes during the signing window.
-  const textVersion = consentTextVersion();
+  const envelope = { kind: "C3_revenue_split", productId: req.productId, signerId: req.userId, textVersion: consentTextVersion() } as const;
+  const signer = { email: req.userEmail, name: creatorName };
+  const redirectUrl = `${req.hostUrl}/creator/consents/esign_done?product=${encodeURIComponent(req.productId)}`;
+
+  // 4. One agreement at a time. A signed one whose record is still on its way shows the page that says so.
+  const standing = await findStanding(envelope, signer, envelopes, esignProvider);
+  if (standing) return { signUrl: standing.state === "open" ? standing.signUrl : redirectUrl };
+
   const command = {
     agreementPath: esign.revenueSplitDocumentPath,
-    signers: [{ email: req.userEmail, name: creatorName }],
+    signers: [signer],
     title: `Creator Revenue-Split Agreement — ${creatorName}`,
-    redirectUrl: `${req.hostUrl}/creator/consents/esign_done?product=${encodeURIComponent(req.productId)}`,
-    recordBeforeSend: (draft: DraftEnvelope) =>
-      envelopes.saveEnvelope({ ...draft, kind: "C3_revenue_split", productId: req.productId, signerId: req.userId, textVersion }),
+    redirectUrl,
+    recordBeforeSend: (draft: DraftEnvelope) => envelopes.saveEnvelope({ ...draft, ...envelope }),
   };
 
-  // 4. Execute through the port interface
+  // 5. Execute through the port interface
   const result = await esignProvider.createEnvelope(command);
 
   return {

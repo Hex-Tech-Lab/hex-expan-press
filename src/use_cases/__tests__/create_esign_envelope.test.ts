@@ -35,7 +35,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }),
   };
 
-  const envelopes = { saveEnvelope: vi.fn(async () => undefined), findEnvelope: vi.fn(async () => null), listEnvelopesWithoutConsent: vi.fn(async () => []) };
+  const envelopes = { saveEnvelope: vi.fn(async () => undefined), findEnvelope: vi.fn(async () => null), listUnsigned: vi.fn(async () => []), listEnvelopesWithoutConsent: vi.fn(async () => []) };
 
   afterEach(() => vi.restoreAllMocks());
 
