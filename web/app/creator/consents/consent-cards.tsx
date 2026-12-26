@@ -17,6 +17,10 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 const EMPTY: ConsentFormState = {};
 
 export interface ConsentCardsProps {
+  /** The book these consents are for. The forms send it. */
+  productId: string;
+  /** Keeps a creator with several books on this one. */
+  scope: string;
   bookTitle: string;
   /** The file C2 approves, with a link to it when one could be made. Null while there is nothing to approve. */
   release: { sha256: string; fileName: string; url: string | null } | null;
@@ -65,6 +69,7 @@ function ConsentFormCard({
   state,
   formAction,
   notReady,
+  productId,
   children,
 }: {
   kindValue: string;
@@ -76,6 +81,7 @@ function ConsentFormCard({
   formAction: (fd: FormData) => void;
   /** Shown in place of the form while there is nothing to sign. */
   notReady?: string;
+  productId: string;
   /** Extra fields of the form. */
   children?: React.ReactNode;
 }) {
@@ -102,6 +108,7 @@ function ConsentFormCard({
       ) : (
         <form action={formAction} className="mt-4">
           <input type="hidden" name="kind" value={kindValue} />
+          <input type="hidden" name="productId" value={productId} />
           {children}
           <label htmlFor={`typedName-${kindValue}`} className="block text-sm font-semibold text-gray-900">
             Type your full legal name to sign
@@ -126,7 +133,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
+export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
   const router = useRouter();
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -167,6 +174,7 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
           done={!!hasC1}
           state={c1State}
           formAction={c1Action}
+          productId={productId}
         />
 
         <ConsentFormCard
@@ -196,6 +204,7 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
           done={!!hasC2}
           state={c2State}
           formAction={c2Action}
+          productId={productId}
           notReady={
             !release
               ? "Your final release file isn't ready to approve yet — check back here when it is ready."
@@ -206,6 +215,14 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
         >
           {release && <input type="hidden" name="releaseSha256" value={release.sha256} />}
         </ConsentFormCard>
+
+        {/* Outside the C1 and C2 condition: the dashboard sends the creator here for this text, also when a new release reopened C2. */}
+        {agreementNotInForce && (
+          <p className="mb-5 text-base font-medium text-[#8A4B2D]" role="status">
+            Your revenue split agreement (C3) is signed, but it is not in force yet, so your book is not cleared for release. Please contact
+            support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
+          </p>
+        )}
 
         <AnimatePresence>
           {allLegal && (
@@ -226,17 +243,12 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
                 </p>
               ) : (
                 <>
-                  {agreementNotInForce && (
-                    <p className="mt-3 text-base font-medium text-[#8A4B2D]" role="status">
-                      Your signature is recorded, but this agreement is not in force yet, so your book is not cleared for release. Please contact
-                      support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
-                    </p>
-                  )}
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
                     Sign the revenue split agreement electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
                   </p>
                   <form action={startPublisherAgreementAction} className="mt-4">
+                    <input type="hidden" name="productId" value={productId} />
                     <SubmitButton idle="Open the agreement →" busy="Opening agreement…" />
                   </form>
                 </>
@@ -246,7 +258,7 @@ export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, 
         </AnimatePresence>
 
         <m.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.4, ease: EASE, delay: 0.2 } }} className="mt-7">
-          <BrandButton variant="secondary" href="/creator/dashboard" className="min-h-11 px-5 py-2.5">
+          <BrandButton variant="secondary" href={`/creator/dashboard${scope}`} className="min-h-11 px-5 py-2.5">
             ← Back to dashboard
           </BrandButton>
         </m.div>

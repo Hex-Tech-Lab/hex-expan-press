@@ -42,6 +42,12 @@ describe("release file", () => {
       expect(await releaseFileLink(PATH)).toEqual({ url: null, error: expect.objectContaining({ message: "release file: no link within 20 ms" }) });
     });
 
+    it("gives no hash when the download never starts", async () => {
+      m.download.mockImplementation((_path: string, _options: unknown, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); }));
+      expect(await releaseFileSha256(PATH)).toEqual({ sha256: null, error: expect.objectContaining({ name: "TimeoutError" }) });
+    });
+
     it("gives no hash when the file stops arriving", async () => {
       m.download.mockImplementation(async (_path: string, _options: unknown, { signal }: { signal: AbortSignal }) => ({
         data: new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array([1])); signal.addEventListener("abort", () => c.error(signal.reason)); } }),

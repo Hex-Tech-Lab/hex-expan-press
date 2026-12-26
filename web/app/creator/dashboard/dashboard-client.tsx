@@ -53,6 +53,10 @@ export interface DashboardClientProps {
   hasC3: boolean;
   agreementNotInForce?: boolean;
   journeyActive: number;
+  /** The book this dashboard shows. Step 3 sends it. */
+  productId: string;
+  /** Keeps a creator with several books on this one. */
+  scope: string;
   /** Dashboard ?error= param from a failed Step 3 Server Action redirect. */
   actionError?: "credits" | "esign" | "no_product" | "load_failed" | "preparing" | "name_missing";
   c2RequiredBanner?: boolean;
@@ -102,6 +106,8 @@ export default function DashboardClient({
   hasC3,
   agreementNotInForce,
   journeyActive,
+  productId,
+  scope,
   actionError,
   c2RequiredBanner,
 }: DashboardClientProps) {
@@ -137,7 +143,7 @@ export default function DashboardClient({
       num: "Step 1",
       title: "Manuscript & Quote Review",
       desc: "Review quotes, confirm facts, and verify figures in your manuscript draft with the interactive page-flip reader.",
-      href: "/creator/review/",
+      href: `/creator/review/${scope}`,
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
@@ -147,7 +153,7 @@ export default function DashboardClient({
       num: "Step 2",
       title: "Accuracy & Release Consents (C1 & C2)",
       desc: "Confirm factual accuracy of your answers (C1) and sign release approval for publication of the completed book (C2).",
-      href: "/creator/consents/",
+      href: `/creator/consents/${scope}`,
       status: step2Done ? "Completed & Signed" : "Legal Consents",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
@@ -156,12 +162,14 @@ export default function DashboardClient({
     {
       num: "Step 3",
       title: "Publisher Agreement (C3)",
-      desc: "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
-      href: "/creator/consents/",
+      desc: agreementNotInForce
+        ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
+        : "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
+      href: `/creator/consents/${scope}`,
       status: step3Done ? "Executed" : agreementNotInForce ? "Signed, not in force yet" : "Publishing Terms",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",
-      cta: step3Done ? "Agreement Executed ✓" : "Review & sign agreement →",
+      cta: step3Done ? "Agreement Executed ✓" : agreementNotInForce ? "See what to do →" : "Review & sign agreement →",
     },
   ];
 
@@ -294,7 +302,8 @@ export default function DashboardClient({
               </>
             );
 
-            if (idx === 2 && !step.done) {
+            // One click here sends a new contract. After a signature that is not in force, the consents page explains first.
+            if (idx === 2 && !step.done && !agreementNotInForce) {
               return (
                 <m.form
                   key={step.num}
@@ -305,6 +314,7 @@ export default function DashboardClient({
                   transition={{ duration: 0.5, ease: EASE, delay: 0.34 + idx * 0.09 }}
                   className="neu-card mb-4 block rounded-[32px] p-6 transition-shadow hover:shadow-[0_4px_12px_rgba(43,37,32,0.05)]"
                 >
+                  <input type="hidden" name="productId" value={productId} />
                   <Step3SubmitButton>{body}</Step3SubmitButton>
                   <a
                     href={step.href}

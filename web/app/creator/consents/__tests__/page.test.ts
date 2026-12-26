@@ -18,9 +18,9 @@ vi.mock("../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: getPortalSessionMock,
 }));
 
-const resolvePrimaryProductMock = vi.hoisted(() => vi.fn());
-vi.mock("../../../../src/lib/primary-product", () => ({
-  resolvePrimaryProduct: resolvePrimaryProductMock,
+const resolveProductMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/creator-product", () => ({
+  resolveCreatorProduct: async (...args: unknown[]) => ({ choices: null, scope: "", ...(await resolveProductMock(...args)) }),
 }));
 
 const loadCreatorConsentRowsMock = vi.hoisted(() => vi.fn());
@@ -49,7 +49,7 @@ describe("ConsentsPage query failures", () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     sentryCaptureMock.mockClear();
     getPortalSessionMock.mockReset();
-    resolvePrimaryProductMock.mockReset();
+    resolveProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
     getPortalSessionMock.mockResolvedValue({ supabase: {} });
     releaseFileLinkMock.mockReset().mockResolvedValue({ url: "https://files.example.test/x", error: null });
@@ -61,14 +61,23 @@ describe("ConsentsPage query failures", () => {
 
   it("a revoked session goes to sign-in before anything is read", async () => {
     getPortalSessionMock.mockResolvedValue(null);
-    await expect(ConsentsPage()).rejects.toThrow("REDIRECT:/creator/signin");
-    expect(resolvePrimaryProductMock).not.toHaveBeenCalled();
+    await expect(ConsentsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("REDIRECT:/creator/signin");
+    expect(resolveProductMock).not.toHaveBeenCalled();
     expect(releaseFileLinkMock).not.toHaveBeenCalled();
   });
 
+  it("a creator with several books chooses one first, and nothing is read for a guessed book", async () => {
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices: [{ id: "p1", title: "One" }, { id: "p2", title: "Two" }] });
+    const html = renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({ product: "other" }) }));
+    expect(resolveProductMock).toHaveBeenCalledWith(expect.anything(), expect.any(String), "other");
+    expect(html).toContain('href="/creator/consents?product=p2"');
+    expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
   it("reports a products read failure to Sentry as an Error carrying the message", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: { message: "products unavailable" } });
-    const html = renderToStaticMarkup(await ConsentsPage());
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: { message: "products unavailable" } });
+    const html = renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain('role="alert"');
     expect(sentryCaptureMock).toHaveBeenCalledTimes(1);
     const [captured, context] = sentryCaptureMock.mock.calls[0] as [unknown, unknown];
@@ -78,8 +87,8 @@ describe("ConsentsPage query failures", () => {
   });
 
   it("tells a creator without a book that there is nothing to sign yet, and reports no fault", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: null });
-    const html = renderToStaticMarkup(await ConsentsPage());
+    resolveProductMock.mockResolvedValueOnce({ product: null, error: null });
+    const html = renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("No consents to sign yet.");
     expect(html).not.toContain("temporary problem");
     expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
@@ -92,10 +101,10 @@ describe("ConsentsPage query failures", () => {
     ["not_in_force", { hasC3: false, agreementNotInForce: true }],
     ["none", { hasC3: false, agreementNotInForce: false }],
   ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
+    resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
-    renderToStaticMarkup(await ConsentsPage());
+    renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining(props));
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
@@ -104,41 +113,42 @@ describe("ConsentsPage query failures", () => {
     ["release/My_Book.pdf", "A".repeat(64), { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: "https://files.example.test/x" }],
     ["release/My_Book.pdf", null, null],
     [null, "a".repeat(64), null],
+    ["  ", "a".repeat(64), null],
   ])("hands the card the file to approve: %s, %s", async (release_path, release_sha256, release) => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256, release_path }, error: null });
+    resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256, release_path }, error: null });
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
-    renderToStaticMarkup(await ConsentsPage());
+    renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release }));
   });
 
-  it("still offers the file to approve when its link fails, and reports that once", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64), release_path: "release/My_Book.pdf" }, error: null });
+  it("names the file without a link when its link fails, and reports that once", async () => {
+    resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64), release_path: "release/My_Book.pdf" }, error: null });
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
     const error = new Error("storage down");
     releaseFileLinkMock.mockResolvedValueOnce({ url: null, error });
-    renderToStaticMarkup(await ConsentsPage());
+    renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ release: { sha256: "a".repeat(64), fileName: "My_Book.pdf", url: null } }));
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "release_file_link" } });
   });
 
   it("shows a notice and reports it when the agreement check fails", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
+    resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     const error = new Error("rule unavailable");
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
-    expect(renderToStaticMarkup(await ConsentsPage())).toContain("load your agreement status");
+    expect(renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }))).toContain("load your agreement status");
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "agreement" } });
   });
 
   it("reports a consents read failure to Sentry as an Error carrying the message", async () => {
-    resolvePrimaryProductMock.mockResolvedValueOnce({
+    resolveProductMock.mockResolvedValueOnce({
       product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) },
       error: null,
     });
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: { message: "consents unavailable" } });
-    const html = renderToStaticMarkup(await ConsentsPage());
+    const html = renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain('role="alert"');
     expect(sentryCaptureMock).toHaveBeenCalledTimes(1);
     const [captured, context] = sentryCaptureMock.mock.calls[0] as [unknown, unknown];

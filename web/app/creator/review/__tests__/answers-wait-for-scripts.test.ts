@@ -17,7 +17,7 @@ import { STEPPER_FOCUS_ITEMS } from "./test-helpers";
 
 it("keeps every answer field and Save off until the scripts run", async () => {
   const items = STEPPER_FOCUS_ITEMS.map((item) => ({ ...item, options: [{ key: "A", label: "Yes" }] }));
-  const page = React.createElement(ReviewClient, { items, saved: {}, pdfUrl: null, pdfFailed: false, bookTitle: "T" });
+  const page = React.createElement(ReviewClient, { items, saved: {}, pdfUrl: null, pdfFailed: false, bookTitle: "T", scope: "" });
   const container = document.createElement("div");
   container.innerHTML = renderToString(page);
   document.body.appendChild(container);

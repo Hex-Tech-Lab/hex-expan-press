@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../../src/components/brand/brand";
 import { getPortalSession } from "../../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../../src/lib/creator-product";
 import { portalConsentState } from "../../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../../src/lib/creator-consents";
 import { readAgreement } from "../../../../src/lib/agreement-in-force";
@@ -32,14 +32,16 @@ export const metadata = {
 
 type C3Status = "recorded" | "not_in_force" | "pending" | "failed";
 
-async function readC3Status(): Promise<C3Status> {
+async function readC3Status(wanted: unknown): Promise<C3Status> {
   try {
     const session = await getPortalSession();
     if (!session) return "pending";
-    const { product, error: productError } = await resolvePrimaryProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(
-      session.supabase,
-      "id, creator_id, release_sha256",
-    );
+    const read = (id?: unknown) =>
+      resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(session.supabase, "id, creator_id, release_sha256", id);
+    const named = await read(wanted);
+    // Firma does not document what its redirect does to an address that has a query already. When the id does not arrive intact, the only
+    // book of a creator is still the right one. This page signs nothing.
+    const { product, error: productError } = named.choices?.length === 1 ? await read() : named;
     if (productError) {
       const error = toError(productError);
       console.error("[esign_done] products query failed:", error.message);
@@ -74,8 +76,8 @@ async function readC3Status(): Promise<C3Status> {
   }
 }
 
-export default async function EsignDonePage() {
-  const status = await readC3Status();
+export default async function EsignDonePage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
+  const status = await readC3Status((await searchParams).product);
   const recorded = status === "recorded";
   const failed = status === "failed";
   const notInForce = status === "not_in_force";
@@ -87,10 +89,10 @@ export default async function EsignDonePage() {
       <main className="mx-auto w-full max-w-[640px]">
         <div className="neu-card rounded-[32px] p-6 sm:p-8 text-center">
           <p
-            className={`text-[40px] leading-none ${failed ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
+            className={`text-[40px] leading-none ${failed || notInForce ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
             aria-hidden
           >
-            {recorded ? "✓" : failed ? "!" : "…"}
+            {recorded ? "✓" : failed || notInForce ? "!" : "…"}
           </p>
           <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
             {recorded
@@ -114,9 +116,11 @@ export default async function EsignDonePage() {
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${GLOBAL.email.support} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
-              <p className="mt-2 text-base text-gray-700">
-                A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
-              </p>
+              {recorded && (
+                <p className="mt-2 text-base text-gray-700">
+                  A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
+                </p>
+              )}
             </>
           )}
           <BrandButton href="/creator/dashboard" className="mt-6 mx-auto">

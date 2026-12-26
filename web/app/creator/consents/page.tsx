@@ -3,13 +3,14 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { releaseFileLink } from "../../../src/lib/release-file";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import BookPicker from "../book-picker";
 import ConsentCards, { type ConsentCardsProps } from "./consent-cards";
 
 export const metadata: Metadata = {
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
  * would refuse is never offered as "done" and a button is offered whenever
  * the release needs signing again.
  */
-export default async function ConsentsPage() {
+export default async function ConsentsPage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
   // This page hands out a link to an unpublished book, so a revoked session is refused at once.
   const session = await getVerifiedPortalSession();
   if (!session) {
@@ -35,9 +36,10 @@ export default async function ConsentsPage() {
   const { supabase } = session;
 
   // Product first (its owner scopes the consent chain), then the owner's complete chain.
-  const productRes = await resolvePrimaryProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null; release_path: string | null }>(
+  const productRes = await resolveCreatorProduct<{ id: string; title: string; creator_id: string | null; release_sha256: string | null; release_path: string | null }>(
     supabase,
     "id, title, creator_id, release_sha256, release_path",
+    (await searchParams).product,
   );
   const product = productRes.product;
   if (productRes.error) {
@@ -50,6 +52,8 @@ export default async function ConsentsPage() {
       />
     );
   }
+
+  if (productRes.choices) return <BookPicker path="/creator/consents" books={productRes.choices} />;
 
   // A creator without a book yet is a normal state, not a fault.
   if (!product) {
@@ -89,7 +93,7 @@ export default async function ConsentsPage() {
 
   const releaseSha256 = normalizeSha256(product.release_sha256);
   let release: ConsentCardsProps["release"] = null;
-  if (releaseSha256 && product.release_path) {
+  if (releaseSha256 && product.release_path?.trim()) {
     // Without the link nobody can read what they approve, so the card then offers nothing to sign.
     const { url, error } = await releaseFileLink(product.release_path);
     if (error) {
@@ -101,6 +105,8 @@ export default async function ConsentsPage() {
 
   return (
     <ConsentCards
+      productId={product.id}
+      scope={productRes.scope}
       bookTitle={product.title}
       release={release}
       hasC1={state.hasC1}

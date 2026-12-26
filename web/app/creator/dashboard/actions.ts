@@ -5,9 +5,10 @@ import * as Sentry from "@sentry/nextjs";
 import { createSsrClient } from "../../../src/lib/supabase-ssr";
 import { clearPortalCookies, getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { EnvSettingsAdapter } from "../../../../src/adapters/settings/env_settings.adapter";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
 import { siteOrigin } from "../../../../src/config/site";
 import { toError } from "../../../src/lib/error-reporting";
@@ -36,60 +37,72 @@ export async function signOutAction(): Promise<void> {
 
 /**
  * Step 3 (Wave 6): creates the Firma publisher-agreement envelope for the
- * signed-in creator's primary product and redirects to the signing flow.
+ * book the form names (resolveCreatorProduct) and redirects to the signing flow.
  *
  * Gate: the session is verified against the auth server with the explicit
  * access token (getVerifiedPortalSession), so a revoked session is refused.
  * The C3 envelope is created only when the creator-wide strict chain shows C1
- * and C2 both signed on the primary product, using the same rule as the
+ * and C2 both signed for that book, using the same rule as the
  * dashboard and the checkout gate (portalConsentState): one strict head per
  * kind, supersession resolved across the creator's complete history, and C2
- * approving the product's CURRENT release hash. Firma errors surface as
+ * approving the product's CURRENT release hash. No envelope is created while
+ * a revenue agreement is in force. Firma errors surface as
  * dashboard error params, never as raw exceptions.
  */
-export async function startPublisherAgreementAction(): Promise<void> {
+export async function startPublisherAgreementAction(formData?: FormData): Promise<void> {
   const session = await getVerifiedPortalSession();
   if (!session) redirect("/creator/signin");
   const { supabase, user } = session;
 
-  // Every portal status surface reads the PRIMARY product, so the C3 envelope may only be created for it.
-  const { product: primary, error: productError } = await resolvePrimaryProduct<{
+  const { product, choices, scope, error: productError } = await resolveCreatorProduct<{
     id: string;
     creator_id: string | null;
     release_sha256: string | null;
-  }>(supabase, "id, creator_id, release_sha256");
+  }>(supabase, "id, title, creator_id, release_sha256", formData?.get("productId"));
   if (productError) {
     console.error("[dashboard] products query failed:", productError.message);
     Sentry.captureException(toError(productError), { tags: { surface: "dashboard", query: "products" } });
     redirect("/creator/dashboard?error=load_failed");
   }
-  if (!primary || !primary.id) {
+  if (choices) redirect("/creator/dashboard"); // shows the picker
+  if (!product) {
     redirect("/creator/dashboard?error=no_product");
   }
+  const back = (code: string): string => `/creator/dashboard${scope ? `${scope}&` : "?"}error=${code}`;
 
   // Creator-wide read: a successor on any product of this creator can supersede a row here.
   // A read error or a truncated history (safety cap) fails closed.
-  const { rows, error: consentsError } = await loadCreatorConsentRows(supabase, primary.creator_id);
+  const { rows, error: consentsError } = await loadCreatorConsentRows(supabase, product.creator_id);
   if (consentsError) {
     console.error("[dashboard] consents query failed:", consentsError.message);
     Sentry.captureException(toError(consentsError), { tags: { surface: "dashboard", query: "consents" } });
-    redirect("/creator/dashboard?error=load_failed");
+    redirect(back("load_failed"));
   }
 
   // C1 and C2 must each be the single strict head of their kind, given, and (C2) bound to the current release.
-  const state = portalConsentState(rows, primary.id, primary.release_sha256);
+  const state = portalConsentState(rows, product.id, product.release_sha256);
   if (!state.hasC1 || !state.hasC2) {
-    redirect("/creator/dashboard?error=c2_required");
+    redirect(back("c2_required"));
   }
 
-  const productId = primary.id;
+  // A page opened before signing, or a repeated request, must not mail a second contract while one is in force. A signature that is
+  // not in force may be replaced: the consents page offers that after its explanation.
+  const { agreement, error: agreementError } = await readAgreement(state.hasC3, product.creator_id, product.id);
+  if (agreementError) {
+    console.error("[dashboard] agreement check failed:", agreementError.message);
+    Sentry.captureException(agreementError, { tags: { surface: "dashboard", query: "agreement" } });
+    redirect(back("load_failed"));
+  }
+  if (agreement === "signed") redirect(`/creator/dashboard${scope}`);
+
+  const productId = product.id;
   let hostUrl: string;
   try {
     hostUrl = siteOrigin();
   } catch (err) {
     console.error("[dashboard] site address missing:", err);
     Sentry.captureException(toError(err), { tags: { surface: "dashboard", query: "site_origin" } });
-    redirect("/creator/dashboard?error=esign");
+    redirect(back("esign"));
   }
   try {
     const result = await createEsignEnvelopeUseCase(
@@ -105,7 +118,7 @@ export async function startPublisherAgreementAction(): Promise<void> {
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
     // Sentry already has it: the use case reports faults before the provider call, the e-sign router reports the rest.
     console.error("[dashboard] envelope creation failed:", err);
-    if (err instanceof SignerNameUnavailableError) redirect(`/creator/dashboard?error=${err.reason === "missing" ? "name_missing" : "preparing"}`);
+    if (err instanceof SignerNameUnavailableError) redirect(back(err.reason === "missing" ? "name_missing" : "preparing"));
     const causeStr = err instanceof Error && err.cause
       ? (typeof AggregateError !== "undefined" && err.cause instanceof AggregateError
           ? err.cause.errors.map((e) => (e instanceof Error ? e.message : String(e))).join(" ")
@@ -116,6 +129,6 @@ export async function startPublisherAgreementAction(): Promise<void> {
       (typeof AggregateError !== "undefined" && err instanceof Error && err.cause instanceof AggregateError &&
         err.cause.errors.some((e) => (e as unknown as { status?: number })?.status === 402));
     const isCreditError = hasStatus402 || /\b402\b|insufficient[ _]credits/i.test(msg);
-    redirect(isCreditError ? "/creator/dashboard?error=credits" : "/creator/dashboard?error=esign");
+    redirect(isCreditError ? back("credits") : back("esign"));
   }
 }

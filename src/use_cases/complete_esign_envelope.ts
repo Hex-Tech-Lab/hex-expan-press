@@ -30,7 +30,7 @@ export async function completeEsignEnvelopeUseCase(
   const { productId, signerId: userId, textVersion } = record;
 
   // Path gate (F-07): userId and envelopeId become the Storage object path `<userId>/<envelopeId>.pdf`, and the
-  // upload runs with service_role and x-upsert. Refuse any value that cannot name an evidence object BEFORE a
+  // upload runs with service_role. Refuse any value that cannot name an evidence object BEFORE a
   // path is built or anything is uploaded. Rules come from the settings registry; the DB CHECK is the backstop.
   // The registry rules may tighten this gate but cannot widen it: the whole-segment contract is enforced independently,
   // so a permissive or unanchored override cannot admit a slash, dot segment, or anything the DB CHECK would reject.
