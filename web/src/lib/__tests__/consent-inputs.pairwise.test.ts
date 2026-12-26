@@ -15,7 +15,7 @@ const FIRST = "20261226130000_consent_inputs.sql";
 const INPUTS = migration(FIRST);
 // Later migrations that release a wording run too, so a new version in the settings without its migration fails here.
 const LATER = readdirSync(join(root, "supabase/migrations")).filter((name) => name > FIRST && name.endsWith(".sql")).sort()
-  .map(migration).filter((sql) => /insert\s+into\s+public\.consent_wordings/i.test(sql));
+  .map(migration).filter((sql) => /insert\s+into\s+(?:public\.)?consent_wordings/i.test(sql));
 const pairwise = (kind: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/consent_inputs.${kind}`, import.meta.url));
 const rowsText = readFileSync(pairwise("rows.tsv"), "utf8");
 const [header, ...lines] = rowsText.trim().split("\n").map((line) => line.trim().split("\t"));
@@ -30,6 +30,7 @@ const SCHEMA = `
   create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
   create function auth.role() returns text language sql stable as $$ select 'service_role'::text $$;
   create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+  create function private.my_creator_ids() returns setof uuid language sql stable as $$ select '00000000-0000-4000-8000-000000000002'::uuid $$;
   create type public.consent_kind as enum ('C1_data_accuracy', 'C2_release_approval', 'C3_revenue_split');
   create table public.products (id uuid primary key, creator_id uuid, release_sha256 text);
   create table public.creator_users (creator_id uuid not null, user_id uuid not null);
@@ -114,8 +115,47 @@ describe("the database check on a creator's consent", () => {
     expect(await plausible(name)).toBe(true);
   });
 
-  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u0001\u0002 \u0003\u0004", "\u001b\u001b \u007f\u007f"])("refuses %j", async (name) => {
+  it.each(["", " ", "ab", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u0001\u0002 \u0003\u0004", "\u001b\u001b \u007f\u007f", "\u200b\u200b \u200b\u200b", "\u009b\u009b \u009b\u009b", "\u202e\u202e \u202e\u202e", "Jane\u0085Example", "Jane Exam\u200dple"])("refuses %j", async (name) => {
     expect(await plausible(name)).toBe(false);
+  });
+
+  it("refuses every control and invisible character of Unicode, and none of them is in a name the page takes", async () => {
+    const invisible: string[] = [];
+    for (let code = 1; code <= 0x10ffff; code++) {
+      if (code >= 0xd800 && code <= 0xdfff) continue; // halves of a pair, not characters
+      const character = String.fromCodePoint(code);
+      if (/[\p{Cc}\p{Cf}]/u.test(character) && !/\s/.test(character)) invisible.push(character);
+    }
+    const names = invisible.map((character) => `Jane Exam${character}ple`);
+    expect(names.filter(isFullLegalName)).toEqual([]);
+    const { rows: passed } = await db.query("select n from unnest($1::text[]) n where private.is_plausible_full_name(n) is not false", [names]);
+    expect(passed).toEqual([]);
+    expect(names.length).toBeGreaterThan(200);
+  });
+
+  it("takes every letter and accent the page takes", async () => {
+    const names: string[] = [];
+    for (let code = 0x80; code <= 0x10ffff; code++) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const character = String.fromCodePoint(code);
+      if (/[\p{L}\p{M}]/u.test(character)) names.push(`Jane Exam${character}ple`);
+    }
+    const { rows: refused } = await db.query("select n from unnest($1::text[]) n where private.is_plausible_full_name(n) is not true", [names]);
+    expect(refused).toEqual([]);
+  });
+
+  it("a signed-in creator who calls the function directly meets the same check", async () => {
+    await db.exec("create or replace function auth.role() returns text language sql stable as $$ select 'authenticated'::text $$");
+    await db.exec(`create or replace function auth.uid() returns uuid language sql stable as $$ select '${u(3)}'::uuid $$`);
+    await db.exec("grant usage on schema auth to authenticated; set local role authenticated");
+    await db.exec("savepoint before_signing");
+    await expect(sign(KIND.C1, "given", consentTextVersion(), ZERO, "\u200b\u200b \u200b\u200b")).rejects.toThrow(/full legal name/);
+    await db.exec("rollback to before_signing");
+    await expect(db.query("select 1 from public.consent_wordings")).rejects.toThrow(/permission denied/);
+    await db.exec("rollback to before_signing");
+    await sign(KIND.C1, "given", consentTextVersion(), ZERO, "Jane Example");
+    await db.exec("reset role");
+    expect((await db.query("select 1 from public.consents")).rows).toHaveLength(1);
   });
 
   it("the wording version in the settings is a released one", async () => {
@@ -123,7 +163,9 @@ describe("the database check on a creator's consent", () => {
     expect(listed.map((row) => row.version)).toContain(consentTextVersion());
   });
 
-  it("the list of wordings cannot be changed, only added to", async () => {
-    await expect(db.exec("update public.consent_wordings set version = 'v8.0'")).rejects.toThrow("append-only");
-  });
+  it.each(["update public.consent_wordings set version = 'v8.0'", "delete from public.consent_wordings", "truncate public.consent_wordings"])(
+    "the list of wordings can only be added to: %s", async (sql) => {
+      await expect(db.exec(sql)).rejects.toThrow("append-only");
+    },
+  );
 });

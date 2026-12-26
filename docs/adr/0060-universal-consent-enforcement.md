@@ -57,7 +57,8 @@ not in `public.consent_wordings`, or, for C1, that carries a document fingerprin
 `esign_envelopes`.
 
 - **Name:** a floor under `isFullLegalName`. Every name the page takes passes; the page stays stricter, because PostgreSQL has no
-  letter class that is independent of the collation. The check uses fixed character ranges, so it gives the same answer on every database.
+  letter class that is independent of the collation. The check uses fixed character ranges, so it gives the same answer on every database. It refuses
+  every control and invisible character of Unicode. Digits of other scripts and emoji pass here and are refused by the page only.
 - **Order in production:** the migration first, then any code. A consent that arrives before the migration is recorded as today. One that
   arrives after it is the same as before for the page, which already sends v1.1, a full name and, for C1, no fingerprint. Stored
   consents are not checked again.
