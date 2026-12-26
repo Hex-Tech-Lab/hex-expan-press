@@ -22,6 +22,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import crypto from "node:crypto";
 import { FirmaAdapter } from "../../../../src/adapters/esign/firma.adapter";
+import { webhookThenJob } from "../../../../tests/helpers/esign-direct-queue";
 import { passthroughDownload } from "../../../../tests/helpers/esign-transport";
 import { firmaSignature } from "../../../../tests/helpers/firma-signature";
 
@@ -145,7 +146,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("rejects a payload signed with the wrong secret (HTTP 400 contract)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -176,7 +176,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("rejects a missing x-firma-signature header when a secret is configured", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -196,7 +195,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("refuses an envelope that was never recorded with a final 400, and writes no consent", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: { strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "legal-docs/agreement.pdf" },
@@ -214,7 +212,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     const fetchMock = evidenceFetchMock();
     vi.stubGlobal("fetch", fetchMock);
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -272,7 +269,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
   it("emits a command that satisfies the submit_consent RPC contract (real Firma-shaped ids)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("fetch", evidenceFetchMock());
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
@@ -302,7 +298,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
 
   it("ignores non-completed event types (no consent written)", async () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
-    const { webhookThenJob } = await import("../../../../tests/helpers/esign-direct-queue");
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {

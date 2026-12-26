@@ -21,9 +21,11 @@ export default defineConfig({
     // PGlite cold start in beforeAll exceeded the default hook timeout under full-suite load (observed on 13ef31f7 and this tree).
     // This is the suite-wide hook timeout. Test files must not set their own hook timeouts, because a per-hook value overrides it.
     hookTimeout: 120_000,
-    // Raises testTimeout for scripts/qa-intel and scripts/contract-auditor files only (see the file).
+    // Suite-wide, like the hook timeout: many tests load their modules inside the first case, and that load counts toward its limit.
+    // The 5 s default failed correct tests on a busy machine (26 and 27 Dec 2026). The limit only stops a test that hangs.
+    testTimeout: 30_000,
     // tests/setup/providers.setup.ts pins providers.json and global.json to committed fixtures, so no suite reads either file from data/settings.
-    setupFiles: ["scripts/qa-intel/vitest.setup.ts", "tests/setup/providers.setup.ts"],
+    setupFiles: ["tests/setup/providers.setup.ts"],
     coverage: {
       // The V8 uncovered-file pass parses every file under the include glob;
       // calibration/fetch-smellycode.sh is a shell script and aborts the report.
