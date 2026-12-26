@@ -94,7 +94,7 @@ export async function createEsignEnvelopeUseCase(
     agreementPath: esign.revenueSplitDocumentPath,
     signers: [{ email: req.userEmail, name: creatorName }],
     title: `Creator Revenue-Split Agreement — ${creatorName}`,
-    redirectUrl: `${req.hostUrl}/creator/consents/esign_done`,
+    redirectUrl: `${req.hostUrl}/creator/consents/esign_done?product=${encodeURIComponent(req.productId)}`,
     recordBeforeSend: (draft: DraftEnvelope) =>
       envelopes.saveEnvelope({ ...draft, kind: "C3_revenue_split", productId: req.productId, signerId: req.userId, textVersion }),
   };

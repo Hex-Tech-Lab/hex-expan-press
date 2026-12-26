@@ -2,12 +2,13 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { getPortalSession } from "../../../src/lib/supabase-server";
-import { resolvePrimaryProduct } from "../../../src/lib/primary-product";
+import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import BookPicker from "../book-picker";
 import DashboardClient from "./dashboard-client";
 import { reviewProgress } from "./progress";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
@@ -47,7 +48,7 @@ type ActionError = (typeof ACTION_ERRORS)[number];
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; product?: string | string[] }>;
 }) {
   // Single auth path: ssr-format HttpOnly cookie -> locally verified JWT (>60s TTL) or auth.getUser() fallback.
   const session = await getPortalSession();
@@ -64,18 +65,20 @@ export default async function DashboardPage({
 
   const { user, supabase } = session;
 
-  // Profile and primary product resolved first
+  // Profile and the chosen book first
   const [profileRes, productRes] = await Promise.all([
     supabase.from("profiles").select("full_name, email").eq("user_id", user.id).maybeSingle(),
-    resolvePrimaryProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(
+    resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(
       supabase,
-      "id, creator_id, release_sha256",
+      "id, title, creator_id, release_sha256",
+      params.product,
     ),
   ]);
 
+  if (productRes.choices) return <BookPicker path="/creator/dashboard" books={productRes.choices} />;
   const product = productRes.product;
 
-  // Review items scoped to the primary product; consents are read creator-wide so supersession
+  // Review items scoped to that book; consents are read creator-wide so supersession
   // resolves the same way checkout resolves it (see portalConsentState).
   const [itemsRes, consentsLoad] = product
     ? await Promise.all([
@@ -152,7 +155,7 @@ export default async function DashboardPage({
 
   const name = profileRes.data?.full_name || user.email || "";
   const email = profileRes.data?.email || user.email || "";
-  // Mirror the review page's data model: the creator's first product, the
+  // Mirror the review page's data model: the chosen book, the
   // review items belonging to it, and answers counted as DISTINCT item_ids.
   const { answered, total } = reviewProgress(itemIds, (answersRes.data ?? []).map((a) => a.item_id));
   // NOTE: DB enum kind is C2_release_approval (the legacy HTML checked a
@@ -174,6 +177,8 @@ export default async function DashboardPage({
       hasC3={signed}
       agreementNotInForce={agreementRes.agreement === "not_in_force"}
       journeyActive={journeyActive}
+      productId={product?.id ?? ""}
+      scope={productRes.scope}
       actionError={clientActionError}
       c2RequiredBanner={actionError === "c2_required"}
     />

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { resolvePrimaryProduct } from "../primary-product";
+import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { resolveCreatorProduct } from "../creator-product";
 import { startPublisherAgreementAction } from "../../../app/creator/dashboard/actions";
 
 // Mock dependencies for startPublisherAgreementAction
@@ -32,8 +33,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-describe("resolvePrimaryProduct", () => {
-  it("orders by created_at ascending then id ascending and limits to 1", async () => {
+describe("resolveCreatorProduct", () => {
+  it("orders by created_at ascending then id ascending and reads one book more than the cap", async () => {
     const limitMock = vi.fn().mockResolvedValue({
       data: [{ id: "p1", title: "Book One", created_at: "2026-01-01" }],
       error: null,
@@ -45,16 +46,18 @@ describe("resolvePrimaryProduct", () => {
 
     const supabase = { from: fromMock } as unknown as SupabaseClient;
 
-    const result = await resolvePrimaryProduct(supabase, "id, title");
+    const result = await resolveCreatorProduct(supabase, "id, title");
 
     expect(fromMock).toHaveBeenCalledWith("products");
     expect(selectMock).toHaveBeenCalledWith("id, title");
     expect(orderCreatedAtMock).toHaveBeenCalledWith("created_at", { ascending: true });
     expect(orderIdMock).toHaveBeenCalledWith("id", { ascending: true });
-    expect(limitMock).toHaveBeenCalledWith(1);
+    expect(limitMock).toHaveBeenCalledWith(GLOBAL.portal.max_products_per_creator + 1);
     expect(result).toEqual({
       product: { id: "p1", title: "Book One", created_at: "2026-01-01" },
       error: null,
+      choices: null,
+      scope: "",
     });
   });
 
@@ -71,10 +74,12 @@ describe("resolvePrimaryProduct", () => {
 
     const supabase = { from: fromMock } as unknown as SupabaseClient;
 
-    const result = await resolvePrimaryProduct(supabase, "id");
+    const result = await resolveCreatorProduct(supabase, "id");
     expect(result).toEqual({
       product: null,
       error: dbError,
+      choices: null,
+      scope: "",
     });
   });
 
@@ -84,7 +89,7 @@ describe("resolvePrimaryProduct", () => {
     chain.order.mockReturnValue(chain);
     const supabase = { from: vi.fn().mockReturnValue(chain) } as unknown as SupabaseClient;
 
-    const result = await resolvePrimaryProduct(supabase, "id");
+    const result = await resolveCreatorProduct(supabase, "id");
     expect(result.product).toBeNull();
     expect(result.error).toBeInstanceOf(Error);
     expect(result.error?.message).toBe("products read returned neither rows nor an error");
@@ -102,11 +107,57 @@ describe("resolvePrimaryProduct", () => {
 
     const supabase = { from: fromMock } as unknown as SupabaseClient;
 
-    const result = await resolvePrimaryProduct(supabase, "id");
+    const result = await resolveCreatorProduct(supabase, "id");
     expect(result).toEqual({
       product: null,
       error: null,
+      choices: null,
+      scope: "",
     });
+  });
+});
+
+describe("which book (audit D04)", () => {
+  const A = { id: "a", title: "First" };
+  const B = { id: "b", title: "Second" };
+  const read = (books: unknown[], wanted?: unknown) => {
+    const chain = { select: vi.fn(), order: vi.fn(), limit: vi.fn().mockResolvedValue({ data: books, error: null }) };
+    chain.select.mockReturnValue(chain);
+    chain.order.mockReturnValue(chain);
+    return resolveCreatorProduct({ from: () => chain } as unknown as SupabaseClient, "id, title", wanted);
+  };
+
+  it.each<[string, unknown[], unknown, unknown, string]>([
+    ["one book, none named", [A], undefined, A, ""],
+    ["one book, a blank name", [A], "", A, ""],
+    ["one book, named", [A], "a", A, ""],
+    ["several, the second named", [A, B], "b", B, "?product=b"],
+  ])("%s: that book", async (_case, books, wanted, product, scope) => {
+    expect(await read(books, wanted)).toEqual({ product, error: null, choices: null, scope });
+  });
+
+  it.each<[string, unknown[], unknown]>([
+    ["several, none named", [A, B], null],
+    ["several, an unknown one", [A, B], "c"],
+    ["several, two named at once", [A, B], ["a", "b"]],
+    ["one book, but another one named", [A], "c"],
+  ])("%s: no book, a choice", async (_case, books, wanted) => {
+    expect(await read(books, wanted)).toEqual({ product: null, error: null, choices: books, scope: "" });
+  });
+
+  // Every number of books with every way to name one: a book is returned only when it is the named one, or the only one and none is named.
+  const all = [[], [A], [A, B]].flatMap((books) => [undefined, "a", "b", "c", ["a", "b"]].map((wanted) => ({ books, wanted })));
+  it.each(all)("$books.length books, asked for $wanted", async ({ books, wanted }) => {
+    const { product, choices, error } = await read(books, wanted);
+    const expected = books.find((book) => (wanted === undefined ? books.length === 1 : book.id === wanted)) ?? null;
+    expect(product).toEqual(expected);
+    expect(choices).toEqual(expected === null && books.length > 0 ? books : null);
+    expect(error).toBeNull();
+  });
+
+  it("more books than the cap is a fault, never a shortened list", async () => {
+    const many = Array.from({ length: GLOBAL.portal.max_products_per_creator + 1 }, (_, i) => ({ id: String(i) }));
+    expect((await read(many, "0")).error?.message).toContain("more than");
   });
 });
 
