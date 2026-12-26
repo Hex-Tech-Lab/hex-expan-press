@@ -14,6 +14,7 @@ import {
   resolveCreatorOr404,
 } from "../../../src/components/storefront/storefront";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { pageAddress } from "../../../src/lib/page-address";
 
 /**
  * Creator shelf — SSR (Sprint 16). Replaces the frozen baked
@@ -30,18 +31,18 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   // A hidden hub 404s before any title is built, so the creator's name never reaches <title> or og:title.
   if (result && !isPublishedCreatorHub(result)) notFound();
   if (!result) return { title: `Creator page · ${brand}`, robots: NOINDEX };
-  const { creator, origin } = result;
+  const { creator } = result;
   const title = `${creator.display_name} — Creator page · ${brand}`;
   const description = creator.bio
     ? creator.bio.slice(0, 155)
     : `Publications by ${creator.display_name} on ${brand}.`;
-  const canonical = `${origin}/books/${creator.handle}`;
+  const url = pageAddress(`/books/${creator.handle}`);
   return {
     robots: storefrontRobots(creator.products),
     title,
     description,
-    alternates: { canonical },
-    openGraph: { type: "website", siteName: brand, title, description, url: canonical },
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: brand, title, description, url },
     twitter: { card: "summary", title, description },
   };
 }

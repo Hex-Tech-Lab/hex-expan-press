@@ -30,7 +30,6 @@ const productMock = vi.hoisted(() => ({
     overview: undefined as string | null | undefined,
     usable_rail_count: 1,
   },
-  origin: "https://expanpress.com",
 }));
 
 vi.mock("../../../../../src/components/storefront/storefront", async (importOriginal) => ({

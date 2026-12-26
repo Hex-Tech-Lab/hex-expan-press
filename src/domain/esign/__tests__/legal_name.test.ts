@@ -5,6 +5,6 @@ it.each(["Jane Example", "  Jane   van Example ", "Zoë D’Arcy-Müller", "خا
   expect(isFullLegalName(name)).toBe(true);
 });
 
-it.each(["", " ", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’"])("refuses '%s'", (name) => {
+it.each(["", " ", "Jane", "Jane E", "Jane E.", "Jane 123", "jane@example.com Example", "Jane <b>", "-- --", "'' ''", "-a -b", "Jane ’’", "\u3164\u3164 \u3164\u3164", "Jane Exam\u1160ple"])("refuses '%s'", (name) => {
   expect(isFullLegalName(name)).toBe(false);
 });

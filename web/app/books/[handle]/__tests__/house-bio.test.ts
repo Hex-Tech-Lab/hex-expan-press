@@ -66,7 +66,6 @@ function hubFor(overrides: { display_name: string; is_house: boolean }) {
       // One live product so the hub is published (a hub with no visible product is 404 under hide_empty_creator_hubs).
       products: [LIVE_PRODUCT_FOR_HUB],
     },
-    origin: "https://expanpress.com",
   };
 }
 
@@ -92,7 +91,6 @@ function productFor(overrides: { display_name: string; is_house: boolean }) {
   return {
     creator: { ...hubFor(overrides).creator, products: [sampleProduct] },
     product: sampleProduct,
-    origin: "https://expanpress.com",
   };
 }
 
