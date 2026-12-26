@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bundle, conflictTargets, importsOf, ledgerProblems, parseArgs, readMigrations, resolveImport, reviewContext, type Repo } from "../review_context";
+import { bundle, conflictTargets, fileNames, importsOf, ledgerProblems, parseArgs, readMigrations, resolveImport, reviewContext, type Repo } from "../review_context";
 
 const SQL = `create table if not exists public.orders (
   id uuid primary key,
@@ -111,12 +111,41 @@ describe("the readers", () => {
     expect(tables.get("a")?.uniques).toEqual(["id", "k", "n,k"]);
     expect(tables.get("b")?.uniques).toEqual(["x,y", "lower(x),y (only some rows)"]);
   });
+  it("read a key that a DO block or a new column adds (migration 20261116170055), and are not misled by a string", () => {
+    const { tables } = readMigrations([
+      { file: "1.sql", sql: "create table public.sends (sale_id text default 'a;$$b', provider text, note text default '$$');" },
+      { file: "2.sql", sql: "do $$\nbegin\n  if not exists (select 1 from pg_constraint c where c.contype = 'p' and c.x in ('a', 'b')) then\n    alter table public.sends\n      add constraint sends_pkey primary key (provider, sale_id);\n  end if;\nend\n$$;" },
+      { file: "3.sql", sql: "alter table public.sends add column if not exists ref text unique, add column plain text, add constraint c check (plain <> 'unique');" },
+      { file: "4.sql", sql: "create unique index i on public.sends ((details->>'sale_id'), (details ->>  /* why */  'reason'));" },
+    ]);
+    expect(tables.get("sends")?.uniques).toEqual(["provider,sale_id", "ref", "(details->>'sale_id'),(details ->> 'reason')"]);
+  });
+  it("read a DO block that is written as a string, but no function body or language name", () => {
+    const { tables } = readMigrations([
+      { file: "1.sql", sql: "do 'begin create table public.a (id int primary key, t text default ''x;y''); end';" },
+      { file: "2.sql", sql: "do language 'plpgsql' $x$ begin create table public.b (id int primary key); end $x$;" },
+      { file: "3.sql", sql: "do language plpgsql E'begin\\ncreate table public.c (id int primary key, t text default \\'x\\'); end';" },
+      { file: "4.sql", sql: "create function public.f() returns void language plpgsql as 'begin create table public.no (id int primary key); end';" },
+    ]);
+    expect([...tables].map(([name, { uniques }]) => `${name}:${uniques.join("|")}`)).toEqual(["a:id", "b:id", "c:id"]);
+  });
+  it("read file names with spaces and accents, and refuse a line break in one", () => {
+    expect(fileNames("a b.ts\0é.ts\0")).toEqual(["a b.ts", "é.ts"]);
+    expect(() => fileNames("a\nb.ts\0")).toThrow("line break");
+  });
+  it("accept the columns of a conflict target in any order", () => {
+    const code = { "src/ledger.ts": `sb.from("orders").upsert(r, { onConflict: "sale_id, provider" })` };
+    expect(reviewContext(repo({ texts: code }), about).problems).toBe(0);
+  });
   it("tie a conflict target to its own query", () => {
     expect(conflictTargets(`const q = a.from("x"); const o = b.from("z").select(); q.upsert(r, { onConflict: "p" });`)).toEqual([{ table: "?", target: "p" }]);
     expect(conflictTargets(`a.from("x").select(); a.from("y").upsert(r, { onConflict: "p, q" })`)).toEqual([{ table: "y", target: "p,q" }]);
   });
   it("refuse a flag without its value", () => {
     expect(parseArgs(["--after", "1,2"])).toEqual({ base: "origin/main", head: "HEAD", after: ["1", "2"], bundle: undefined });
+    expect(parseArgs(["--base=a", "--head", "b"])).toMatchObject({ base: "a", head: "b" });
     expect(() => parseArgs(["--base", "--head", "x"])).toThrow("--base needs a value");
+    expect(() => parseArgs(["--base="])).toThrow("--base needs a value");
+    for (const word of ["--bse=x", "main", "--"]) expect(() => parseArgs([word])).toThrow(`unknown argument: ${word}`);
   });
 });

@@ -18,6 +18,8 @@ const EMPTY: ConsentFormState = {};
 
 export interface ConsentCardsProps {
   bookTitle: string;
+  /** The file C2 approves, with a link to it when one could be made. Null while there is nothing to approve. */
+  release: { sha256: string; fileName: string; url: string | null } | null;
   hasC1: boolean;
   hasC2: boolean;
   /** The agreement is in force, not only signed. */
@@ -62,6 +64,8 @@ function ConsentFormCard({
   done,
   state,
   formAction,
+  notReady,
+  children,
 }: {
   kindValue: string;
   label: string;
@@ -70,6 +74,10 @@ function ConsentFormCard({
   done: boolean;
   state: ConsentFormState;
   formAction: (fd: FormData) => void;
+  /** Shown in place of the form while there is nothing to sign. */
+  notReady?: string;
+  /** Extra fields of the form. */
+  children?: React.ReactNode;
 }) {
   return (
     <m.section
@@ -89,9 +97,12 @@ function ConsentFormCard({
 
       {done ? (
         <p className="mt-3 text-sm font-medium text-[#296E50]">Consent recorded — thank you.</p>
+      ) : notReady ? (
+        <p className="mt-3 text-sm font-medium text-[#8A4B2D]" role="status">{notReady}</p>
       ) : (
         <form action={formAction} className="mt-4">
           <input type="hidden" name="kind" value={kindValue} />
+          {children}
           <label htmlFor={`typedName-${kindValue}`} className="block text-sm font-semibold text-gray-900">
             Type your full legal name to sign
           </label>
@@ -115,7 +126,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
+export default function ConsentCards({ bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
   const router = useRouter();
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -166,12 +177,35 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreement
             <>
               I approve the release of the final PDF for publication.{" "}
               <LegalIncorporationClause />
+              {release && (
+                <span className="mt-3 block rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-3 text-sm">
+                  <span className="block font-semibold text-gray-900 break-words">{release.fileName}</span>
+                  <span className="block text-gray-700">
+                    Fingerprint of the file (SHA-256): <span className="font-mono text-xs break-all">{release.sha256}</span>
+                  </span>
+                  {release.url && (
+                    <a href={release.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline text-[#296E50] hover:text-gray-900">
+                      Read this file
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  )}
+                </span>
+              )}
             </>
           }
           done={!!hasC2}
           state={c2State}
           formAction={c2Action}
-        />
+          notReady={
+            !release
+              ? "Your final release file isn't ready to approve yet — check back here when it is ready."
+              : !release.url
+                ? "Your release file can't be opened right now, so there is nothing to sign yet. Please reload this page in a few minutes."
+                : undefined
+          }
+        >
+          {release && <input type="hidden" name="releaseSha256" value={release.sha256} />}
+        </ConsentFormCard>
 
         {/* Outside the C1 and C2 condition: the dashboard sends the creator here for this text, also when a new release reopened C2. */}
         {agreementNotInForce && (

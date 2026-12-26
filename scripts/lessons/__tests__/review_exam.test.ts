@@ -40,6 +40,8 @@ describe("scoring", () => {
     expect(reports(report("a.ts:3 too slow", "a.ts signed_by OK"), one)).toBe(false);
     expect(reports(report("b.ts:3 no signed_by filter\n| F2 | a.ts:9 too slow"), one)).toBe(false);
     expect(findingsOf("VERDICT: PASS")).toBe("");
+    for (const title of ["Contracts:", "**Contracts**", "Not Checked:", "NOT CHECKED:", "BLIND_SPOTS_OUTSIDE"]) expect(findingsOf(`1. FINDINGS\n| F1 |\n2. ${title} a.ts signed_by`)).not.toContain("signed_by");
+    for (const words of ["Deployment order in", "Deploy order in", "Learned that"]) expect(findingsOf(`1. FINDINGS\n1. x\n2. ${words} a.ts signed_by`)).toContain("signed_by");
   });
   it("counts finds, misses, false alarms and missing reports", () => {
     const files: Record<string, string> = {
