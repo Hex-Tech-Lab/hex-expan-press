@@ -76,15 +76,24 @@ async function assertServedFromR2(sb: Admin, { release_path: path, release_sha25
 }
 
 /** Downloads the file and returns its SHA-256. The signed address is a secret, so no error names it. */
-async function servedSha256(url: string): Promise<string> {
-  try {
-    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms) });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
-    return createHash("sha256").update(new Uint8Array(await res.arrayBuffer())).digest("hex");
-  } catch (err) {
+function servedSha256(url: string): Promise<string> {
+  return sha256Of(url).catch((err: unknown) => {
     const why = err instanceof Error ? err.message.replaceAll(url, "[address]") : "unknown error";
     throw new Error(`the release file could not be downloaded from R2: ${why}`);
+  });
+}
+
+/** Read piece by piece, so a large file, for example an audio book, is never held in memory whole. */
+async function sha256Of(url: string): Promise<string> {
+  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms) });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
   }
+  if (!res.body) throw new Error("the answer holds no file");
+  const hash = createHash("sha256");
+  for await (const chunk of res.body) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 /** Runs every check, then launches when asked. Returns the line to print. Throws when the launch is refused. */
