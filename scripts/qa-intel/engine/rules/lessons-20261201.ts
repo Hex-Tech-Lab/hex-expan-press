@@ -92,7 +92,7 @@ function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Ma
 }
 
 /** The text ends where the body of a DO block must follow. */
-const DO_BODY_NEXT = /\bdo\s*(?:language\s*(?:\w+|'')\s*)?$/i;
+const DO_BODY_NEXT = /\bdo\s*(?:language\s*(?:\w+|''|"[^"]*")\s*)?$/i;
 /** The last words written, with a run of white space as one space. */
 function tail(out: string[]): string {
   let text = "";

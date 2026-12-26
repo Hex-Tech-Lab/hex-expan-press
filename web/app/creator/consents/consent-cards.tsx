@@ -5,9 +5,8 @@
  * C1/C2 sign through the signConsentAction Server Action (ssr session, RLS RPC);
  * the C3 publisher agreement reuses startPublisherAgreementAction from the dashboard.
  */
-import { useActionState, useEffect } from "react";
+import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
 import { AnimatePresence, m } from "framer-motion";
 import { BrandButton, BrandField, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import { signConsentAction, type ConsentFormState } from "./actions";
@@ -134,15 +133,9 @@ function ConsentFormCard({
 }
 
 export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
-  const router = useRouter();
+  // The action revalidates this page, so its answer brings the new state. A second reload here made Firefox undo a click on a link.
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
-
-  useEffect(() => {
-    if (c1State.ok || c2State.ok) {
-      router.refresh();
-    }
-  }, [c1State.ok, c2State.ok, router]);
 
   const allLegal = hasC1 && hasC2;
 
