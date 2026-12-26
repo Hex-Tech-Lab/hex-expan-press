@@ -1,8 +1,10 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { putR2ObjectIf, statR2Object, type StatR2ObjectResult } from "../src/adapters/storage/r2.adapter";
+import { releaseKeyFingerprint } from "../payments/src/release_key.ts";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
 
 export interface SyncOptions {
@@ -323,6 +325,13 @@ export async function syncSupabaseToR2(options: SyncOptions = {}): Promise<SyncR
         continue;
       }
       const buffer = source.bytes;
+      const named = releaseKeyFingerprint(filePath);
+      if (named && named !== createHash("sha256").update(buffer).digest("hex")) {
+        logger.error(`   ❌ The bytes of ${filePath} are not those its address names; refusing to copy them.`);
+        summary.failed++;
+        summary.errors.push({ path: filePath, error: "file does not match the SHA-256 in its address" });
+        continue;
+      }
       const contentType = file.mimetype || "application/pdf";
 
       logger.log(`   📤 Uploading to Cloudflare R2 (${buffer.byteLength} bytes, ${contentType})...`);

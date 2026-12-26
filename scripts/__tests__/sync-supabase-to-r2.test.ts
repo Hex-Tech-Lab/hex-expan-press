@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import {
@@ -331,6 +332,28 @@ describe("sync-supabase-to-r2", () => {
       expect(result.errors).toEqual([
         { path: "book.pdf", error: "source changed between listing and download; re-run sync" },
       ]);
+    });
+
+    it.each([
+      ["copies a file whose bytes are those its address names", "bytes", { uploaded: 1, verified: 1, failed: 0 }, 3],
+      ["refuses a file that was replaced behind its address", "other bytes", { uploaded: 0, failed: 1 }, 1],
+    ])("%s", async (_case, served, want, calls) => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(r2Head(404))
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+        .mockResolvedValueOnce(r2Head(200, { etag: '"r2-1"', [SOURCE_HDR]: SRC_ETAG }));
+      const harness = makeSyncTestHarness({ downloadBlob: new Blob([served]), fetchImpl: fetchImpl as never });
+      const folder = createHash("sha256").update("bytes").digest("hex");
+      harness.listMock
+        .mockResolvedValueOnce({ data: [{ name: folder, id: null }], error: null })
+        .mockResolvedValueOnce({ data: [syncFile("book.pdf")], error: null });
+
+      const result = await runSync(harness);
+
+      expect(result).toMatchObject(want);
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+      expect(result.errors).toEqual(want.failed ? [{ path: `${folder}/book.pdf`, error: "file does not match the SHA-256 in its address" }] : []);
     });
 
     it("refuses to write bytes when the download carries no ETag", async () => {
