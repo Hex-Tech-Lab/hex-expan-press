@@ -53,14 +53,15 @@ changed file gets a new address, so what a creator approved and a buyer paid for
 
 ## Amendment 2 (26 December 2026): the buyer gets the approved file
 
-- **Download:** for an address that holds a SHA-256, `R2StorageAdapter` serves the R2 copy whenever there is one. It does not read the
-  source (item 9), because the copy step puts only the bytes the address names there. A file replaced in Supabase Storage therefore does
-  not reach the buyer. The Supabase file is served only when R2 has no copy, cannot be reached or does not answer in time, and each of
+- **Download:** for an address that holds a SHA-256, `R2StorageAdapter` serves the R2 copy whenever there is one with a marker (item 1). It
+  does not read the source (item 9), because only the copy step writes markers, and it puts only the bytes the address names there. A file replaced in Supabase Storage therefore does
+  not reach the buyer. The Supabase file is served only when R2 has no marked copy, cannot be reached or does not answer in time, and each of
   those is reported. An address without a SHA-256 follows item 9 as before.
 - **Launch gate:** `enforce_launch_gate` also runs when only `release_path` of a live book changes, and refuses a live book whose address does
-  not hold its `release_sha256` (`supabase/migrations/20261226140000_launch_gate_release_path.sql`). A new file for a live book needs the
+  not hold its `release_sha256`, or has `.` or `..` as a part (`supabase/migrations/20261226140000_launch_gate_release_path.sql`). A new file for a live book needs the
   new hash and the new address in one write.
 - **Still open:** while R2 has no copy or is down, a file replaced in Supabase Storage behind its address is served, and only the report of
-  the missing copy shows it. The R2 bytes are compared at the copy and at the launch, not at each download.
+  the missing copy shows it. The launch
+  compares the bytes of both files, R2 and Supabase; a download compares none.
 
 Cases: `docs/testing/pairwise/release_download.model.txt` and `docs/testing/pairwise/launch_release_path.model.txt`.

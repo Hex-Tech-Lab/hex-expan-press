@@ -55,8 +55,9 @@ describe("the copy of a release file a buyer gets", () => {
     const url = await pending;
 
     const reported = warn.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
-    // A copy at an address with a SHA-256 is the approved file whatever the source holds. Any other copy must match the source.
-    const fromR2 = !(r2 in NO_R2) && (address === "fingerprint" || (r2 === "marked" && source === "listed"));
+    // A marked copy at an address with a SHA-256 is the approved file whatever the source holds. Any other copy must match the source.
+    const trusted = address === "fingerprint" && (r2 === "marked" || r2 === "other");
+    const fromR2 = trusted || (r2 === "marked" && source === "listed");
     if (fromR2) {
       expect(url).toContain(`https://acc.r2.cloudflarestorage.com/b/${path}?`);
       expect(createSignedUrl).not.toHaveBeenCalled();
@@ -65,7 +66,7 @@ describe("the copy of a release file a buyer gets", () => {
       expect(url).toBe(`${SUPABASE}/${path}`);
       expect(reported).toContain(NO_R2[r2] ?? "serving the Supabase copy");
     }
-    if (address === "fingerprint") expect(resolveSourceEtag).not.toHaveBeenCalled();
+    if (trusted) expect(resolveSourceEtag).not.toHaveBeenCalled();
   });
 
   it("has the rows PICT makes from the model", () => {

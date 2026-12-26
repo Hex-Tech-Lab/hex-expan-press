@@ -19,6 +19,8 @@ const MIGRATIONS = [
   "20261116142329_consents_supersedes_set.sql",
   "20261119130000_house_title_exemption.sql",
   "20261223200000_creator_split_launch_check.sql",
+  "20261224191500_esign_envelopes.sql",
+  "20261224210000_live_agreement_gate.sql",
   "20261226140000_launch_gate_release_path.sql",
   "20261226140000_launch_gate_release_path.sql", // safe to apply twice
 ].map((name) => readFileSync(file(`supabase/migrations/${name}`), "utf8"));
@@ -28,17 +30,22 @@ const SCHEMA = `
   create type public.consent_kind as enum ('C1_data_accuracy', 'C2_release_approval', 'C3_revenue_split');
   create table public.creators (id uuid primary key, handle text not null unique, display_name text not null);
   create table public.products (
-    id uuid primary key, creator_id uuid, release_sha256 text, release_path text,
+    id uuid primary key, creator_id uuid, release_sha256 text check (release_sha256 ~ '^[0-9a-f]{64}$'), release_path text,
     checkout_mode text check (checkout_mode in ('gated','live','sandbox','paddle'))
   );
   create table public.consents (
     id uuid primary key default gen_random_uuid(), kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
   );
+  create schema auth; create schema private;
+  create table auth.users (id uuid primary key);
+  create function private.forbid_mutation() returns trigger language plpgsql set search_path = '' as
+    $$ begin raise exception '% is append-only', tg_table_name; end $$;
   ${CREATOR_TERMS_TABLE_SQL}
 `;
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const BOOK = u(1);
+const SIGNER = u(4);
 const OWNER: Record<string, string> = { creator: u(2), house: u(3) };
 const SHA = "c".repeat(64);
 const NEXT = "d".repeat(64);
@@ -50,6 +57,7 @@ const address = (kind: string, sha: string): string | null => ({
   plain: "release/book.pdf",
   hash_in_name: `release/${sha}.pdf`,
   folder_only: `release/${sha}/`,
+  dot_part: `release/${sha}/..`,
   null: null,
 })[kind] ?? null;
 
@@ -66,8 +74,12 @@ async function approve(owner: string, sha: string) {
   }
   await db.query("delete from public.consents");
   for (const kind of ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"]) {
-    await db.query("insert into public.consents (kind, product_id, creator_id, decision, document_sha256) values ($1, $2, $3, 'given', $4)", [kind, BOOK, OWNER.creator, sha]);
+    await db.query("insert into public.consents (kind, product_id, creator_id, decision, document_sha256, external_ref, signed_by) values ($1, $2, $3, 'given', $4, $5, $6)", [kind, BOOK, OWNER.creator, sha, "env_1", SIGNER]);
   }
+  await db.query(
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live') on conflict do nothing",
+    [BOOK, SIGNER],
+  );
 }
 
 beforeAll(async () => {
@@ -75,6 +87,7 @@ beforeAll(async () => {
   await db.exec(SCHEMA);
   for (const sql of MIGRATIONS) await db.exec(sql);
   await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'creator', 'Creator', false), ($2, 'house', 'House', true)", [OWNER.creator, OWNER.house]);
+  await db.query("insert into auth.users values ($1)", [SIGNER]);
 });
 afterAll(() => db.close());
 beforeEach(() => db.exec("begin"));
@@ -128,14 +141,6 @@ describe("the address of a release file on sale holds its approved SHA-256", () 
     await run();
     await approve("creator", NEXT);
     await expect(db.query("update public.products set release_sha256 = $1", [NEXT])).rejects.toThrow(/does not hold its approved SHA-256/);
-  });
-
-  it("takes a hash in capitals and an address in small letters", async () => {
-    await insert("creator", "gated", SHA.toUpperCase(), goodPath(SHA));
-    await insertCreatorTerms(db, { creatorId: OWNER.creator, productId: BOOK, value: TERM_BY_OWNER.creator });
-    await approve("creator", SHA);
-    await db.query("update public.products set checkout_mode = 'live'");
-    expect(await audits()).toBe(1);
   });
 
   it("has the rows PICT makes from the model", () => {

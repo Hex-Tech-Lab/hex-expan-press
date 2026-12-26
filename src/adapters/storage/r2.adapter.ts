@@ -15,8 +15,8 @@ export interface R2Config {
   publicDomain?: string;
   fetchImpl?: typeof fetch;
   /**
-   * Returns the current Supabase source ETag for the path, or null if unknown. Asked only for an address without a SHA-256: that
-   * R2 copy is served only when its stored source-ETag marker equals this value; otherwise the adapter returns null.
+   * Returns the current Supabase source ETag for the path, or null if unknown. Not asked for a marked copy at an
+   * address with a SHA-256. Any other R2 copy is served only when its stored source-ETag marker equals this value; otherwise the adapter returns null.
    */
   resolveSourceEtag: (path: string) => Promise<string | null>;
 }
@@ -499,9 +499,10 @@ export class R2StorageAdapter implements StoragePort {
         return null;
       }
 
-      // The address names the file's SHA-256, and the sync writes only bytes with that SHA-256 there, so the R2 copy is the approved
-      // file whatever the source holds now. Falling back because the source differs would serve the replaced file.
-      if (releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
+      // The address names the file's SHA-256, and the sync writes only bytes with that SHA-256 there and marks them. A marked copy is
+      // therefore the approved file whatever the source holds now. Falling back because the source differs would serve the replaced file.
+      // Something else wrote a copy without a marker, so it is not served.
+      if (stat.sourceEtag && releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
 
       // Read the source only after the HEAD completes. A listing started before the HEAD could match a marker that was
       // written from an older source, and sign a stale copy. Read afterwards, a source change always shows as a mismatch.
@@ -664,8 +665,8 @@ export interface DeliveryStorageOptions {
   forceR2?: boolean;
 }
 
-/** The R2 half of the delivery storage, or null when R2 is not configured. It signs a copy whose address holds its SHA-256, and any other
- *  copy only while it matches the source file. */
+/** The R2 half of the delivery storage, or null when R2 is not configured. It signs a marked copy whose address holds its SHA-256, and
+ *  any other copy only while it matches the source file. */
 export function getR2StorageAdapter(sbAdmin: SupabaseStorageAdmin, bucket: string = GLOBAL.delivery.bucket): R2StorageAdapter | null {
   const accountId = process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;

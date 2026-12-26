@@ -6,5 +6,5 @@
 # Run: /usr/local/bin/pict docs/testing/pairwise/launch_release_path.model.txt > docs/testing/pairwise/launch_release_path.rows.tsv
 
 write: go_live, insert_live, path_on_live, hash_on_live, path_on_gated
-path: holds, holds_other, plain, hash_in_name, folder_only, null
+path: holds, holds_other, plain, hash_in_name, folder_only, dot_part, null
 owner: creator, house
