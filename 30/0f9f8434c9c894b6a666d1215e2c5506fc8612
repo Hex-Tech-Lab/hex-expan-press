@@ -1,0 +1,27 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_111b05866b38d2 1210,1215
+web/app/api/billing/checkout/__tests__/checkout_responses.test.ts
+  s_39358bebae2990::t_3eb21d960dd53a 2-3,42-56
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_68fe97e996462f 828,846
+web/app/api/billing/checkout/checkout-helpers.ts
+  s_39358bebae2990::t_3ecb7b44b9c31f 96-105,107
+web/app/api/billing/checkout/route.ts
+  s_39358bebae2990::t_e45189eb6fbbe1 42,95,98,223-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "300f9f8434c9c894b6a666d1215e2c5506fc8612",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
