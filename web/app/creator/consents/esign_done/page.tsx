@@ -114,7 +114,7 @@ export default async function EsignDonePage() {
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${GLOBAL.email.support} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
-              {!notInForce && (
+              {recorded && (
                 <p className="mt-2 text-base text-gray-700">
                   A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
                 </p>

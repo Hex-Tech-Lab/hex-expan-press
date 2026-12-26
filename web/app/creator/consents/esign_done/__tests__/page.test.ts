@@ -72,6 +72,7 @@ describe("EsignDonePage", () => {
     getPortalSessionMock.mockResolvedValueOnce(null);
     const html = renderToStaticMarkup(await EsignDonePage());
     expect(html).toContain("Finalising your signature");
+    expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
@@ -80,6 +81,7 @@ describe("EsignDonePage", () => {
     resolvePrimaryProductMock.mockResolvedValueOnce({ product: null, error: null });
     const html = renderToStaticMarkup(await EsignDonePage());
     expect(html).toContain("Finalising your signature");
+    expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
@@ -88,6 +90,7 @@ describe("EsignDonePage", () => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     const html = renderToStaticMarkup(await EsignDonePage());
     expect(html).toContain("Finalising your signature");
+    expect(html).not.toContain("will arrive in your inbox");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });

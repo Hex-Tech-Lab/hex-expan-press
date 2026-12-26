@@ -173,6 +173,14 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreement
           formAction={c2Action}
         />
 
+        {/* Outside the C1 and C2 condition: the dashboard sends the creator here for this text, also when a new release reopened C2. */}
+        {agreementNotInForce && (
+          <p className="mb-5 text-base font-medium text-[#8A4B2D]" role="status">
+            Your revenue split agreement (C3) is signed, but it is not in force yet, so your book is not cleared for release. Please contact
+            support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
+          </p>
+        )}
+
         <AnimatePresence>
           {allLegal && (
             <m.section
@@ -192,12 +200,6 @@ export default function ConsentCards({ bookTitle, hasC1, hasC2, hasC3, agreement
                 </p>
               ) : (
                 <>
-                  {agreementNotInForce && (
-                    <p className="mt-3 text-base font-medium text-[#8A4B2D]" role="status">
-                      Your signature is recorded, but this agreement is not in force yet, so your book is not cleared for release. Please contact
-                      support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
-                    </p>
-                  )}
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
                     Sign the revenue split agreement electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />

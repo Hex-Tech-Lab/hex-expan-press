@@ -15,7 +15,7 @@ export interface AgreementRead {
 /**
  * What the creator pages may say about the revenue agreement. A given C3 consent alone is not enough: the same database rule that checkout
  * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A refusal other than test mode (no recorded envelope)
- * means my own record is broken: it is reported here, at most once a minute for each book, and the page still opens. Never throws.
+ * means my own record is broken: it is reported here, at most once a minute for each book in each server process, and the page still opens. Never throws.
  */
 export async function readAgreement(hasC3: boolean, creatorId: string | null, productId: string): Promise<AgreementRead> {
   if (!hasC3) return { agreement: "none", error: null };
