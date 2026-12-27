@@ -12,13 +12,12 @@
 // Usage: node --env-file=.env --import tsx scripts/ops/delete_buyer_data.ts <provider> <sale id> [--apply --database <project ref>]
 
 import { userInfo } from "node:os";
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
 import { z } from "zod";
 import { dbFault } from "../../payments/src/db_fault.ts";
 import { hashEmail } from "../../payments/src/provider.ts";
 import { GLOBAL, paymentProviderDisplayName, sellerIsUs } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { askAtTerminal, type Ask } from "./ask.ts";
 import { databaseRef } from "./launch_product.ts";
 import { parseRefundArgs as parseSaleArgs, type RefundArgs as SaleArgs } from "./record_refund.ts";
 import { isDirectRun } from "./stuck_report.ts";
@@ -38,9 +37,6 @@ const Answer = z.discriminatedUnion("status", [
 ]);
 type BuyerSale = z.infer<typeof Sale>;
 type Found = Extract<z.infer<typeof Answer>, { status: "found" }>;
-
-/** Asks one question. `hidden`: what is typed is not shown. */
-export type Ask = (question: string, hidden?: boolean) => Promise<string>;
 
 const day = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" });
 
@@ -68,10 +64,13 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
       "The download link for these purchases no longer works.",
       "I keep the record of the sale itself (date, book and amount) without your address, because tax rules ask for it.",
       "Backups of my database can still hold the deleted data until they expire.",
+      // Resend: 30 days on every plan but Enterprise. Dub: click data without a name or address (both read in their documentation, 27 Dec 2026).
+      "My email service deletes its copy of the emails I sent you 30 days after each was sent.",
+      "My link service keeps technical data of clicks on your download link, such as time, place, device and in some countries the IP address. It never had your name or email address.",
     );
   }
   for (const sale of sales) {
-    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. It is deleted after that date.`);
+    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. It is deleted after that date, unless you buy from me again before then.`);
     if (sale.state === "shared") lines.push(`I could not delete the data of ${sale.sale_id} yet. I will write to you again about it.`);
     if (sale.state === "owed") lines.push(`For ${sale.sale_id} you have not received your book yet. Please tell me whether you want the book or your money back.`);
   }
@@ -129,20 +128,6 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   if (!done) return show(`the buyer data of ${args.provider} sale ${args.saleId} was deleted by another run in ${ref}.`);
   show(`Deleted in ${ref}: ${done.sales.filter((sale) => sale.state === "free").length} of ${done.sales.length} sales. A marked copy is deleted by the next daily run.`);
   show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(done.sales)}`);
-}
-
-/** Asks at the terminal. A hidden answer is read without showing it. */
-async function askAtTerminal(question: string, hidden = false): Promise<string> {
-  if (!process.stdin.isTTY) throw new Error("this tool asks questions, so it needs a terminal");
-  process.stdout.write(question);
-  const output = new Writable({ write: (chunk: Buffer, _encoding, done) => (hidden ? done() : void process.stdout.write(chunk, () => done())) });
-  const terminal = createInterface({ input: process.stdin, output, terminal: true });
-  try {
-    return await terminal.question("");
-  } finally {
-    terminal.close();
-    if (hidden) process.stdout.write("\n");
-  }
 }
 
 /** Prints what happened and returns the exit code. */

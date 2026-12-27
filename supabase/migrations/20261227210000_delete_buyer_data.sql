@@ -168,7 +168,8 @@ create trigger orders_unlink_deleted before insert or update of email_hash, attr
 
 -- Every sale of the buyer who made the named sale, and what a deletion does with each:
 --   free     nothing holds it. Deleted when p_apply is true.
---   held     money went back or was in question inside the contact time. Kept until held_until; the daily purge deletes it afterwards.
+--   held     money went back or was in question inside the contact time. Kept until held_until, when
+--            the daily purge deletes it, unless the buyer buys again before.
 --   owed     paid, but the link was never sent. The address is the only way to deliver the book, so it stays.
 --   shared   another provider sold under the same sale id, and download_events names no provider: ending the links could end the other's.
 -- status: found, no_sale, other_address, or already_deleted. Only the hash of the address comes in, so no address is ever logged here.
@@ -204,7 +205,8 @@ begin
   if not exists (select 1 from public.orders o where o.provider = p_provider and o.sale_id = p_sale_id and o.event_type = 'sale') then
     return jsonb_build_object('status', 'no_sale');
   end if;
-  if public.buyer_data_deleted(p_provider, p_sale_id) then
+  -- Without the lock: locks are taken only in the loop below, in its order.
+  if exists (select 1 from public.audit_log al where al.idempotency_key = 'BUYER_DATA_DELETED:' || p_provider || ':' || p_sale_id) then
     return jsonb_build_object('status', 'already_deleted');
   end if;
   if not exists (select 1 from public.orders o where o.provider = p_provider and o.sale_id = p_sale_id and o.email_hash = p_email_hash)
@@ -267,6 +269,27 @@ begin
     update public.sale_artifacts sa set status = 'purged', purged_at = p_now
     where sa.provider = v_sale.provider and sa.sale_id = v_sale.sale_id and sa.status <> 'purged';
   end loop;
+
+  -- Another run deleted every sale since the list was read.
+  if v_sales = '[]'::jsonb then
+    return jsonb_build_object('status', 'already_deleted');
+  end if;
+
+  -- The purge keeps every contact of an address that bought something inside the contact time. A kept sale that is newer than the hold
+  -- therefore moves the date. The free sales do not count: their coded address goes with this deletion.
+  select v_sales_dated.sales into v_sales
+  from (
+    select jsonb_agg(
+      case when s.sale ->> 'state' = 'held' then
+        s.sale || jsonb_build_object('held_until', greatest(
+          (s.sale ->> 'held_until')::timestamptz,
+          (select max((k.sale ->> 'sold_at')::timestamptz) from jsonb_array_elements(v_sales) k(sale) where k.sale ->> 'state' <> 'free') + interval '86400 seconds' * p_retention_days
+        ))
+      else s.sale end
+      order by s.n
+    ) as sales
+    from jsonb_array_elements(v_sales) with ordinality s(sale, n)
+  ) v_sales_dated;
 
   return jsonb_build_object(
     'status', 'found',

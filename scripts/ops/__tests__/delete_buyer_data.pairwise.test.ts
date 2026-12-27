@@ -222,6 +222,35 @@ describe("what the pairs cannot show", () => {
     }
   });
 
+  it("a newer sale that is kept moves the date, because the purge waits for it too", async () => {
+    await sale("s1", SECONDS.held);
+    await sale("s2", SECONDS.owed);
+    await db.query("update public.orders set occurred_at = $1 where sale_id = 's2'", [ago(2)]);
+    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', false) as answer", [HASH, WINDOW]);
+    const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
+    expect(until).toBe(Date.parse(ago(2)) + WINDOW * DAY);
+    await purge(until);
+    expect(await traces("s1")).toMatchObject({ contacts: 1 });
+    await purge(until + 1000);
+    expect(await traces("s1")).toMatchObject({ contacts: 0, hashes: 0 });
+  });
+
+  it("takes the locks of the sales in one order, whichever sale is named", async () => {
+    await sale("s1", FREE);
+    await sale("s2", FREE);
+    // Each lock leaves a line, in the order in which it is taken.
+    await db.exec("create table public.lock_order (n bigint generated always as identity, sale_id text)");
+    const [{ body }] = await text("select pg_get_functiondef('public.buyer_data_deleted'::regproc) as body");
+    await db.exec(String(body).replace("  perform pg_catalog.pg_advisory_xact_lock", "  insert into public.lock_order (sale_id) values (p_sale_id);\n  perform pg_catalog.pg_advisory_xact_lock"));
+    try {
+      await text("select public.delete_buyer_data('whop', 's2', $1, $2, 'me', false)", [HASH, WINDOW]);
+      expect((await text("select sale_id from public.lock_order order by n")).map((r) => r.sale_id)).toEqual(["s1", "s2"]);
+    } finally {
+      await db.exec(String(body));
+      await db.exec("drop table public.lock_order");
+    }
+  });
+
   it("a second run says that it is already done, and changes nothing", async () => {
     await sale("s1", FREE);
     await run("apply");
@@ -273,6 +302,8 @@ describe("what the pairs cannot show", () => {
     const { text: shown } = await run("apply");
     const draft = shown.slice(shown.indexOf("Draft answer"));
     expect(draft).toContain("for: s1.");
+    expect(draft).toContain("30 days after each was sent");
+    expect(draft).toContain("My link service keeps technical data of clicks");
     expect(draft).toContain("For s2 I keep your address until");
     expect(draft).toContain("For s4 you have not received your book yet");
     expect(draft).toContain("Whop processed your payment");
