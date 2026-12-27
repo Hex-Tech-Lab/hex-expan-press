@@ -496,7 +496,7 @@ export class R2StorageAdapter implements StoragePort {
       });
       if (signal?.aborted) return null;
       if (!stat.exists) {
-        reportPaymentFault(new Error("R2 has no copy of the file; serving the Supabase copy"), r2Skipped("r2_copy_missing", path));
+        reportPaymentFault(new Error("R2 has no copy of the file; no R2 link given"), r2Skipped("r2_copy_missing", path));
         return null;
       }
 
@@ -504,7 +504,7 @@ export class R2StorageAdapter implements StoragePort {
       // therefore the approved file whatever the source holds now. Falling back because the source differs would serve the replaced file.
       // Something else wrote a copy without a marker, so it is never served.
       if (!stat.sourceEtag) {
-        reportPaymentFault(new Error("R2 object has no source ETag marker (legacy write); serving the Supabase copy"), r2Skipped("r2_copy_unmarked", path));
+        reportPaymentFault(new Error("R2 object has no source ETag marker (legacy write); no R2 link given"), r2Skipped("r2_copy_unmarked", path));
         return null;
       }
       if (releaseKeyFingerprint(path)) return this.presign(path, expiresInSeconds);
@@ -515,9 +515,9 @@ export class R2StorageAdapter implements StoragePort {
       if (signal?.aborted) return null;
       if (!sourceEtag || stat.sourceEtag !== sourceEtag) {
         if (!sourceEtag) {
-          reportPaymentFault(new Error("source ETag unknown; serving the Supabase copy"), r2Skipped("source_etag_unknown", path));
+          reportPaymentFault(new Error("source ETag unknown; no R2 link given"), r2Skipped("source_etag_unknown", path));
         } else {
-          reportPaymentFault(new Error("R2 copy is stale: stored marker differs from the source; serving the Supabase copy"), r2Skipped("r2_copy_stale", path));
+          reportPaymentFault(new Error("R2 copy is stale: stored marker differs from the source; no R2 link given"), r2Skipped("r2_copy_stale", path));
         }
         return null;
       }
@@ -526,7 +526,7 @@ export class R2StorageAdapter implements StoragePort {
     } catch (err) {
       if (signal?.aborted) return null;
       const message = err instanceof Error ? err.message : String(err);
-      reportPaymentFault(new Error(`Checking or signing the R2 copy failed: ${message}; serving the Supabase copy`, { cause: err }), r2Skipped("r2_unavailable", path));
+      reportPaymentFault(new Error(`Checking or signing the R2 copy failed: ${message}; no R2 link given`, { cause: err }), r2Skipped("r2_unavailable", path));
       return null;
     }
   }

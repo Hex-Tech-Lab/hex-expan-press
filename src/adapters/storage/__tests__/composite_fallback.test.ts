@@ -76,6 +76,8 @@ describe("R2StorageAdapter: every answer of null says why", () => {
     });
     await expect(adapter.createSignedDownloadUrl("x.pdf", 300)).resolves.toBeNull();
     reported(path, message);
+    // The adapter also runs without a fallback (launch_product), so it says only what it knows.
+    expect((vi.mocked(reportPaymentFault).mock.calls[0][0] as Error).message).toMatch(/; no R2 link given$/);
   });
 });
 
