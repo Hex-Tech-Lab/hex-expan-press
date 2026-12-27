@@ -2,6 +2,7 @@
 # A factor after the step that ends the job is pinned to its first value: nothing reads it.
 # Switch and Product never change the outcome: the row decides, and it holds the release bought. They stay as factors to prove that.
 # Row "built" = an earlier run stored the copy and stopped before the email. Refund "before_email" = it lands after the marking.
+# A row whose file, store or row write fails must end without an email, and with no copy the buyer can reach; the pinned Email value is not its result.
 # The seed row pins the plain success path, which PICT does not generate on its own.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_mark_job.model.txt /e:docs/testing/pairwise/buyer_mark_job.seed.tsv > docs/testing/pairwise/buyer_mark_job.rows.tsv
 Signature: valid, missing, forged

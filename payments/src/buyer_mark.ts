@@ -11,18 +11,20 @@
  */
 import { createHash, createHmac } from "node:crypto";
 import { decodePDFRawStream, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFStream, PDFString } from "@cantoo/pdf-lib";
+import { MIN_PLACEMENTS } from "./mark_limits.ts";
 
-/** The last page, the page before it and one page chosen by the key. */
-export const MIN_PLACEMENTS = 3;
 const MIN_KEY_BYTES = 32;
 const CODE_RE = /^[0-9a-f]{64}$/;
-const SHOWN_CODE_RE = /\(([0-9a-f]{64})\) Tj/g;
+const FONT_NAME = "ExpanPressCode";
+/** Only text in the mark's own font: a book may print a SHA-256 of its own. */
+const SHOWN_CODE_RE = new RegExp(`/${FONT_NAME}\\S* \\S+ Tf \\S+ \\S+ Td \\(([0-9a-f]{64})\\) Tj`, "g");
 const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
+const holdsContent = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.size() > 0 : kids instanceof PDFDict);
 /** What a tagged, accessible book must still have after the edit. */
 const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boolean]> = [
-  ["StructTreeRoot", (value) => value instanceof PDFDict && value.has(PDFName.of("K"))],
+  ["StructTreeRoot", (value) => value instanceof PDFDict && holdsContent(value.lookup(PDFName.of("K")))],
   ["MarkInfo", (value) => value instanceof PDFDict && value.lookup(PDFName.of("Marked")) === PDFBool.True],
   ["Lang", (value) => (value instanceof PDFString || value instanceof PDFHexString) && value.decodeText().trim() !== ""],
   ["Metadata", (value) => value instanceof PDFStream],
@@ -150,7 +152,7 @@ export async function markForBuyer(input: {
   for (const number of pages) {
     const page = doc.getPage(number - 1);
     const { x, y } = page.getMediaBox();
-    const name = page.node.newFontDictionary("ExpanPressCode", font);
+    const name = page.node.newFontDictionary(FONT_NAME, font);
     // Artifact: screen readers skip it. 3 Tr: the text is invisible, and a font that draws nothing need not be embedded (PDF/UA-1).
     const stream = context.flateStream(`/Artifact BMC q BT 3 Tr ${name} ${FONT_PT} Tf ${x + MARGIN_X_PT} ${y + MARGIN_Y_PT} Td (${code}) Tj ET Q EMC\n`);
     // The page's own content may leave a changed position behind, so it is closed off first.

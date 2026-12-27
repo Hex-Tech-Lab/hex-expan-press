@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
 import { reportPaymentFault } from "./fault_reporter";
+import { MIN_PLACEMENTS } from "./mark_limits";
 import { PAY_HOST, PAY_TEST_HOST } from "../../web/src/lib/pay-hosts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -2064,7 +2065,7 @@ const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/
 const QSTASH_HOSTED = /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io$/;
 
 /** Bounds of the watermark numbers. Below 3 pages, a buyer who drops the last two has a copy without a code. */
-export const WATERMARK_LIMITS = { placement_count: { min: 3, max: 10 }, max_source_mb: { min: 1, max: 100 } } as const;
+export const WATERMARK_LIMITS = { placement_count: { min: MIN_PLACEMENTS, max: 10 }, max_source_mb: { min: 1, max: 100 } } as const;
 
 /** watermark: a section that is there must say whether the mark is on. A value that is missing or not allowed is reported, and the committed one is used. */
 export function loadWatermarkSection(raw: unknown): GlobalSettings["watermark"] {

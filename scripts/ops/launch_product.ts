@@ -18,7 +18,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
-import { markForBuyer } from "../../payments/src/buyer_mark.ts";
+import { markForBuyer, readMarks } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
@@ -94,7 +94,7 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
   if (GLOBAL.watermark.enabled) await assertCanBeMarked(await fallbackUrl(), approved as string);
 }
 
-/** The key is random: whether a book can be marked depends on the file alone, and the site's own key stays on the site. */
+/** Marks every page, because a buyer's key can choose any of them. The key is random: the site's own key stays on the site. */
 async function assertCanBeMarked(url: string, approvedSha256: string): Promise<void> {
   const { max_source_mb, placement_count } = GLOBAL.watermark;
   const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms).catch((err: unknown) => {
@@ -102,7 +102,8 @@ async function assertCanBeMarked(url: string, approvedSha256: string): Promise<v
   });
   try {
     const sale = { provider: "trial", saleId: "trial", productId: "trial" };
-    await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount: placement_count });
+    const placementCount = Math.max(placement_count, (await readMarks(pdf)).pageCount);
+    await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount });
   } catch (err) {
     throw new Error(`no marked copy can be made of this book: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
   }

@@ -12,13 +12,13 @@ async function book(pageCount: number, leaveOut?: string, empty = false): Promis
   for (let i = 1; i <= pageCount; i++) doc.addPage([400, 600]).drawText(`Page ${i}`, { x: 50, y: 300 });
   const { context, catalog } = doc;
   const tags: Record<string, Parameters<typeof catalog.set>[1]> = {
-    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot", K: [] })),
+    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot", K: [context.obj({ S: "Document" })] })),
     MarkInfo: context.obj({ Marked: true }),
     Lang: PDFString.of("en"),
     Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
   };
   for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
-  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), leaveOut === "Lang" ? PDFString.of(" ") : context.obj({ Marked: false }));
+  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), leaveOut === "Lang" ? PDFString.of(" ") : context.obj({ Marked: false, K: [] }));
   return doc.save();
 }
 
@@ -92,6 +92,14 @@ describe("a buyer's copy", () => {
     const text = Buffer.from((await mark(ten)).pdf).toString("latin1");
     expect(text).not.toContain(SALE.saleId);
     expect(text).not.toContain(SALE.provider);
+  });
+
+  it("of a book that prints a SHA-256 itself carries only its own code", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    const printed = "c".repeat(64);
+    for (const page of doc.getPages()) page.node.addContentStream(doc.context.register(doc.context.flateStream(`BT /F1 9 Tf 50 50 Td (${printed}) Tj ET`)));
+    const copy = await mark(await doc.save());
+    expect([...(await readMarks(copy.pdf)).pages]).toEqual(copy.pages.map((page) => [page, [copy.code]]));
   });
 
   it("can be read again when more codes are asked for later", async () => {
