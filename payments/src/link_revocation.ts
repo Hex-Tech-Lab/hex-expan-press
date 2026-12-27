@@ -12,6 +12,8 @@ export interface RefundNotice {
   saleId: string;
   /** The provider's id of this refund. With it, refunds of one sale add up; without it, the notice is judged alone. */
   refundId?: string;
+  /** The provider's id of a lost dispute. It is recorded, but judged alone: a refund notice can be about the same money. */
+  disputeId?: string;
   refunded?: RefundedAmount;
 }
 
@@ -111,8 +113,12 @@ async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | reado
 
 /** The refunds to judge: this notice alone, or every recorded refund of the sale once this one is recorded too. */
 async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RecordedPart[]> {
-  const { refunded, refundId } = notice;
+  const { refunded, refundId, disputeId } = notice;
   if (refunded === "full") return "full";
+  if (disputeId) {
+    // Recorded for a sale that is stored later (applyRecordedRefunds).
+    await recordRefundPart(sb, notice.providerName, notice.saleId, disputeId, typeof refunded === "object" ? refunded : null, signal, "dispute");
+  }
   if (!refundId) return refunded ? [refunded] : [];
   // Written before the sale total is read. A sale writes its total and then reads the refunds, so whichever runs second sees both.
   await recordRefundPart(sb, notice.providerName, notice.saleId, refundId, refunded ?? null, signal);
@@ -157,6 +163,7 @@ export async function applyRecordedRefunds(providerName: string, saleId: string,
   if (!sb) return; // The snapshot write just before this already refused a money-path runtime without a database.
   const parts = await readRefundParts(sb, providerName, saleId, signal);
   if (parts.length > 0) await markIfFull(sb, { providerName, saleId }, parts, signal);
+  for (const dispute of await readRefundParts(sb, providerName, saleId, signal, "dispute")) await markIfFull(sb, { providerName, saleId }, [dispute], signal);
   // Also without parts: a notice whose amount was already checked leaves only the mark.
   await bookMarkedRefund(sb, providerName, saleId, signal);
 }

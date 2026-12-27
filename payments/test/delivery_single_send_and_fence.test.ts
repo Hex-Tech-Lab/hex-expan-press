@@ -266,6 +266,13 @@ function makePgliteSupabaseClient(pg: PGlite) {
   };
 }
 
+// The ledger takes the path of its local file once, when it is loaded. This suite deletes that file, so it has one of its own.
+const ownSalesFile = vi.hoisted(() => `${process.env.TMPDIR ?? "/tmp"}/guard-test-sales-${process.pid}.jsonl`);
+vi.mock("../src/settings_registry.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/settings_registry.ts")>();
+  return { ...real, GLOBAL: { ...real.GLOBAL, paths: { ...real.GLOBAL.paths, sales_ledger: ownSalesFile } } };
+});
+
 vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/fault_reporter.ts")>();
   return { ...real, reportPaymentFault: vi.fn(real.reportPaymentFault) };
@@ -970,10 +977,10 @@ describe("a refund books itself", () => {
     await pg.exec(`create table if not exists public.payment_sale_snapshots (provider text, sale_id text, total_usd numeric, presentment_currency text, presentment_total numeric);
       delete from public.payment_sale_snapshots;
       insert into public.payment_sale_snapshots values ('whop', '${ID}', 9, null, null);`);
-    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    rmSync(ownSalesFile, { force: true });
   });
   afterEach(() => {
-    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    rmSync(ownSalesFile, { force: true });
     vi.restoreAllMocks();
   });
 
@@ -1008,24 +1015,35 @@ describe("a refund books itself", () => {
     else expect(await refunds()).toEqual([{ provider: "whop", amount_usd: 9, creator_split_usd: -4.5, our_split_usd: -4.5, provider_adjustment_id: null, occurred_at: await markedAt() }]);
   });
 
-  // A lost or prevented dispute comes without a refund id, so it is judged alone: a prevented one can follow a refund of the same money.
+  const lost = (amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, disputeId: "dspt_1", refunded: { amount, currency: "usd" } });
+  // A lost or prevented dispute is judged alone: a prevented one can follow a refund of the same money.
   it.each([
     ["the whole amount", [], 9, 1],
     ["the whole amount after a refund notice of it", [9], 9, 1],
     ["one half, after a refund notice of the same half", [4.5], 4.5, 0],
-  ])("a dispute that is over: %s", async (_case, refundedBefore, amount, rowsWanted) => {
+  ])("a dispute that is over: %s, before the sale is stored and after", async (_case, refundedBefore, amount, rowsWanted) => {
     await storeSale();
     for (const part of refundedBefore) await notice("rf_1", part);
-    await revokeDownloadLinks({ providerName: "whop", saleId: ID, refunded: { amount, currency: "usd" } });
+    await lost(amount);
+    expect(await refunds()).toHaveLength(rowsWanted);
+
+    await pg.exec("delete from public.orders; delete from public.audit_log; delete from public.payment_sale_snapshots");
+    rmSync(ownSalesFile, { force: true });
+    for (const part of refundedBefore) await notice("rf_1", part);
+    expect(await lost(amount)).toBe("amount_unverified");
+    await storeSale();
+    await pg.query("insert into public.payment_sale_snapshots values ('whop', $1, 9, null, null)", [ID]);
+    await applyRecordedRefunds("whop", ID);
+    await applyRecordedRefunds("whop", ID);
     expect(await refunds()).toHaveLength(rowsWanted);
   });
 
   it("a repeated notice repairs the local file once when only the database has the row", async () => {
     await storeSale();
     await notice("rf_1", 9);
-    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    rmSync(ownSalesFile, { force: true });
     for (let i = 0; i < 2; i += 1) await notice("rf_1", 9);
-    const rows = readFileSync(GLOBAL.paths.sales_ledger, "utf8").trim().split("\n").map((line) => JSON.parse(line) as SaleRecord);
+    const rows = readFileSync(ownSalesFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as SaleRecord);
     expect(rows.filter((row) => row.event_type === "refund" && row.sale_id === ID)).toHaveLength(1);
   });
 
@@ -1066,7 +1084,7 @@ describe("a refund books itself", () => {
 
   it.each([0, 1, 2, 3, 4])("every read before the write stops with the request (cut off after %i reads): nothing is booked", async (reads) => {
     await storeSale();
-    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    rmSync(ownSalesFile, { force: true });
     const sb = makePgliteSupabaseClient(pg) as never;
     await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
     const request = new AbortController();

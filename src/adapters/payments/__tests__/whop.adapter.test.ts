@@ -861,7 +861,7 @@ describe("WhopAdapter", () => {
       });
       expect(res).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
       const over = row.event.startsWith("dispute.") && ["lost", "prevented"].includes(row.status) && row.payment !== "absent";
-      expect(res.refund).toEqual(over ? { saleId: "pay_1", ...(row.amount === "whole" ? { refunded: { amount: 10.26, currency: "usd" } } : {}) } : undefined);
+      expect(res.refund).toEqual(over ? { saleId: "pay_1", disputeId: "dspt_1", ...(row.amount === "whole" ? { refunded: { amount: 10.26, currency: "usd" } } : {}) } : undefined);
 
       expect(reported()).toHaveLength(1);
       const [error, context] = reported()[0];

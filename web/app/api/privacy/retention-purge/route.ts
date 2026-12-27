@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 /**
- * POST /api/privacy/retention-purge: the daily job, invoked by an Upstash QStash schedule. It purges expired buyer data, then books
+ * POST /api/privacy/retention-purge: the daily job, invoked by an Upstash QStash schedule. It purges expired buyer data and books
  * refunds whose ledger row is missing. Every step can be repeated, so a failure of any answers 500 and the whole job runs again.
  * Verifies the QStash signature with the official SDK against the registry origin and path.
  * Register the schedule only after the sale_contacts migration is applied: until then every call fails and is reported.
@@ -41,13 +41,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
   }
 
-  // Each step stands alone: a fault in one is reported and does not keep the others from running.
-  const steps = [
-    await runStep("retention purge", { surface: "privacy", reason: "retention_purge_failed" }, () => purgeExpiredBuyerData(new Date())),
-    await runStep("refund check", { surface: "ledger", reason: "refund_check_failed" }, () => bookMissedRefunds()),
-  ];
-  const done = Object.assign({}, ...steps);
-  if (steps.includes(null)) return NextResponse.json({ ok: false, error: "Internal Server Error", ...done }, { status: 500 });
+  // Each step stands alone: a fault in one is reported and does not keep the others from running. allSettled, because the report of a
+  // fault can fail too.
+  const steps = await Promise.allSettled([
+    runStep("retention purge", { surface: "privacy", reason: "retention_purge_failed" }, () => purgeExpiredBuyerData(new Date())),
+    runStep("refund check", { surface: "ledger", reason: "refund_check_failed" }, () => bookMissedRefunds()),
+  ]);
+  const results = steps.map((step) => (step.status === "fulfilled" ? step.value : null));
+  const done = Object.assign({}, ...results);
+  if (results.includes(null)) return NextResponse.json({ ok: false, error: "Internal Server Error", ...done }, { status: 500 });
   return NextResponse.json({ ok: true, ...done }, { status: 200 });
 }
 
@@ -58,11 +60,7 @@ async function runStep(name: string, tags: Record<string, string>, step: () => P
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     console.error(`[privacy] ${name} failed:`, error.name);
-    try {
-      Sentry.captureException(error, { tags });
-    } catch (reportErr) {
-      console.error(`[privacy] ${name}: the report failed too:`, reportErr instanceof Error ? reportErr.name : "unknown");
-    }
+    Sentry.captureException(error, { tags });
     return null;
   }
 }

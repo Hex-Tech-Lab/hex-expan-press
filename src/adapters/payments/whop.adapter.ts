@@ -211,9 +211,8 @@ interface DisputeNotice {
 }
 
 /**
- * Reads a verified notice about a dispute, a dispute alert or a complaint case. The refund carries no id: a prevented dispute can
- * follow a refund notice of the same money, and two parts of one sale would be added up. For the same reason a dispute that arrives
- * before its sale is not applied later: it is reported, and a bank rules days after the payment, long after the sale notice.
+ * Reads a verified notice about a dispute, a dispute alert or a complaint case. A lost dispute names its own id, not a refund id: a
+ * prevented dispute can follow a refund notice of the same money, and two refunds of one sale would be added up.
  */
 function disputeNotice(type: string, verified: unknown): DisputeNotice {
   const data = WhopDisputeNoticeSchema.safeParse(verified).data?.data;
@@ -233,7 +232,7 @@ function disputeNotice(type: string, verified: unknown): DisputeNotice {
   const lost = type.startsWith("dispute.") && data?.inquiry !== true && DISPUTE_MONEY_BACK.has(data?.status ?? "");
   return {
     summary: facts.filter(Boolean).join(", "),
-    ...(lost && saleId ? { refund: { saleId, ...(money ? { refunded: money } : {}) } } : {}),
+    ...(lost && saleId ? { refund: { saleId, ...(data?.id ? { disputeId: data.id } : {}), ...(money ? { refunded: money } : {}) } } : {}),
   };
 }
 
