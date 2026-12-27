@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { noMarkedSales } from "../../src/use_cases/billing/__tests__/support/sale_contacts_table.ts";
 import { rmSync } from "node:fs";
+import { inspect } from "node:util";
 import { join } from "node:path";
 import type { PaymentProviderPort, SaleCompletedEvent } from "../../src/domain/payments/payments.port.ts";
 import { hashEmail } from "../src/provider.ts";
@@ -184,6 +185,7 @@ import {
   parseSaleContact,
   persistSaleContact,
   saleContactRecorded,
+  storedBuyerEmail,
 } from "../src/ledger.ts";
 import type { SaleRecord } from "../src/ledger.ts";
 import { GLOBAL } from "../src/settings_registry.ts";
@@ -623,6 +625,33 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
       alreadyReported: true,
     });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
+  });
+
+  describe("storedBuyerEmail", () => {
+    const read = () => storedBuyerEmail("whop", "sale_contact_1");
+
+    it("gives the stored address, and null when there is none", async () => {
+      state.existingContact = { buyer_email: "buyer@example.com" };
+      await expect(read()).resolves.toBe("buyer@example.com");
+      state.existingContact = null;
+      await expect(read()).resolves.toBeNull();
+      expect(faultState.calls).toHaveLength(0);
+    });
+
+    it("a database fault is retryable, reported once, and never shows the address", async () => {
+      state.saleContactReadError = { code: "08006", message: "row of buyer@example.com" };
+      const err: unknown = await read().catch((e: unknown) => e);
+      expect(err).toMatchObject({ alreadyReported: true });
+      expect(faultState.calls).toHaveLength(1);
+      expect(inspect([err, faultState.calls], { depth: 9 })).not.toContain("buyer@example.com");
+    });
+
+    it("without a database it throws, so the job is tried again and no buyer is taken for one without an address", async () => {
+      vi.stubEnv("SUPABASE_URL", "");
+      vi.stubEnv("SUPABASE_SECRET_KEY", "");
+      vi.stubEnv("NODE_ENV", "test");
+      await expect(read()).rejects.toThrow("sale contact store unavailable");
+    });
   });
 });
 
