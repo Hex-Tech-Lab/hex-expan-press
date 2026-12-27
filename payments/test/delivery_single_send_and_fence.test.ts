@@ -992,6 +992,18 @@ describe("a refund books itself", () => {
     else expect(await refunds()).toEqual([{ provider: "whop", amount_usd: 9, creator_split_usd: -4.5, our_split_usd: -4.5, provider_adjustment_id: null, occurred_at: await markedAt() }]);
   });
 
+  // A lost or prevented dispute comes without a refund id, so it is judged alone: a prevented one can follow a refund of the same money.
+  it.each([
+    ["the whole amount", [], 9, 1],
+    ["the whole amount after a refund notice of it", [9], 9, 1],
+    ["one half, after a refund notice of the same half", [4.5], 4.5, 0],
+  ])("a dispute that is over: %s", async (_case, refundedBefore, amount, rowsWanted) => {
+    await storeSale();
+    for (const part of refundedBefore) await notice("rf_1", part);
+    await revokeDownloadLinks({ providerName: "whop", saleId: ID, refunded: { amount, currency: "usd" } });
+    expect(await refunds()).toHaveLength(rowsWanted);
+  });
+
   it("the daily check books and reports only what is missing, and one sale that fails does not stop the others", async () => {
     await storeSale();
     const sb = makePgliteSupabaseClient(pg) as never;

@@ -2913,6 +2913,8 @@ export interface PaymentProviderSetting {
   sale_event?: string | null;
   sale_events?: string[];
   refund_events?: string[];
+  /** Notices about a dispute or a complaint case. Each one is reported to a person; only a lost dispute ends the sale. */
+  dispute_events?: string[];
   live_gate?: string | null;
   checkout_param?: string;
   secret_env?: string;
@@ -3050,6 +3052,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     sale_event: "payment.succeeded",
     // Refund notices the Whop route claims and refuses for manual review (never applied automatically).
     refund_events: ["refund.created", "refund.updated"],
+    dispute_events: ["dispute.created", "dispute.updated", "dispute_alert.created", "resolution_center_case.created", "resolution_center_case.updated", "resolution_center_case.decided"],
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },
