@@ -43,6 +43,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "@sentry/node": "11.0.0",
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",

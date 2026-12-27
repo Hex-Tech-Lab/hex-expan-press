@@ -287,7 +287,7 @@ describe("loadGlobalFrom: every section wired in loadGlobal falls back to its de
   const ALL_SECTIONS = [
     "paths", "tool_paths", "server", "defaults", "handles", "product_slug", "portal", "consent",
     "payments", "delivery", "landing", "storefront", "book_preview", "email_address", "email", "branding", "admin",
-    "usage_watch", "endpoints", "voice_narration",
+    "usage_watch", "endpoints", "voice_narration", "watermark",
   ] as const;
 
   // endpoints and voice_narration report through their own loaders, so their messages differ from the sectionOverlay wording.
