@@ -21,7 +21,9 @@ function* pages(items: Item[]) {
   yield* items;
 }
 const find = (items: Item[]) => async ({ id }: { id: string }) => items.find((item) => item.id === id);
+let denied: string[];
 const whop = {
+  permissions: { list: async ({ actions }: { actions: string }) => ({ data: actions.split(",").map((action) => ({ action, granted: !denied.includes(action) })) }) },
   accounts: { me: async () => ({ id: ACCOUNT, title: "ExpanPress", tax_remitted_by: "whop", tax_type: "exclusive" }) },
   products: {
     list: async () => pages(products),
@@ -55,6 +57,7 @@ beforeEach(() => {
   products = [];
   prices = [];
   save = (item) => item;
+  denied = [];
   whop.products.retrieve = async ({ id }) => products.find((item) => item.id === id);
   whop.variants.retrieve = async ({ id }) => prices.find((item) => item.id === id);
   whop.products.create.mockClear();
@@ -79,7 +82,9 @@ describe("creating a book at Whop", () => {
     expect(prices).toEqual([expect.objectContaining({ product_id: "prod_1", billing_type: "one_time", currency: "usd", initial_price: 9, stock: 1, unlimited_stock: false, allow_multiple_quantity: false, visibility: "hidden" })]);
     expect(text).toContain("product_id=prod_1");
     expect(text).toContain("purchase_url=https://whop.com/checkout/plan_1");
-    expect(text).toContain("check them in the dashboard: send_welcome_message");
+    expect(text).toContain("Check in the dashboard that no welcome message is sent");
+    // A repeat by the SDK would make a second one.
+    for (const create of [whop.products.create, whop.variants.create]) expect(create).toHaveBeenCalledExactlyOnceWith(expect.anything(), { maxRetries: 0 });
   });
 
   it("a second run creates nothing", async () => {
@@ -97,6 +102,25 @@ describe("creating a book at Whop", () => {
     expect([products.length, prices.length]).toEqual([1, 1]);
   });
 
+  it("a later run accepts that copies were sold, but not that there are more", async () => {
+    await run(APPLY);
+    prices[0].stock = 0;
+    expect((await run(APPLY)).error).toBeNull();
+    expect((await run(DRY)).error).toBeNull();
+    prices[0].stock = 5;
+    expect((await run(APPLY)).error).toContain("stock is 5, not 1");
+  });
+
+  it("a new price with fewer copies than asked is refused", async () => {
+    save = (item) => ("stock" in item ? { ...item, stock: 0 } : item);
+    expect((await run(APPLY)).error).toContain("stock is 0, not 1");
+  });
+
+  it("an archived product does not count, so a corrected one can be made", async () => {
+    products = [{ id: "prod_old", title: BOOK.product.title, visibility: "archived" }];
+    expect((await run(APPLY)).text).toContain("product_id=prod_2");
+  });
+
   it("a book without a limit ignores the number Whop gives back", async () => {
     save = (item) => ("stock" in item ? { ...item, stock: 0 } : item);
     expect((await run(APPLY, { ...BOOK, price: { ...BOOK.price, stock: null } })).error).toBeNull();
@@ -107,6 +131,8 @@ describe("creating a book at Whop", () => {
     ["another account than the one named", { ...APPLY, account: "biz_2" }, () => undefined, "the key belongs to biz_1, not to biz_2", 0, 0],
     ["a product that Whop shows to everyone", APPLY, () => void (save = (item) => ({ ...item, visibility: "visible" })), 'visibility is "visible", not "hidden"', 1, 0],
     ["another tax code", APPLY, () => void (save = (item) => ({ ...item, product_tax_code: { name: "Books" } })), 'has the tax code "Books", not BOOKS_DIGITAL_DOWNLOAD', 1, 0],
+    ["a key that cannot see hidden products", APPLY, () => void (denied = ["access_pass:basic:read"]), "the key lacks access_pass:basic:read", 0, 0],
+    ["a price that Whop does not show", APPLY, () => void (save = ({ initial_price: _hidden, ...item }) => item), "initial_price is not shown", 1, 1],
     ["no tax code", APPLY, () => void (save = (item) => ({ ...item, product_tax_code: null })), 'has the tax code "none"', 1, 0],
     ["another price", APPLY, () => void (save = (item) => ("initial_price" in item ? { ...item, initial_price: 90 } : item)), "initial_price is 90, not 9", 1, 1],
     ["two products with this title", APPLY, () => void (products = [{ id: "prod_a", title: BOOK.product.title }, { id: "prod_b", title: BOOK.product.title }]), "Whop has 2 items named", 2, 0],
@@ -138,7 +164,7 @@ describe("the command", () => {
   it("says why it stopped", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubEnv("WHOP_SANDBOX_API_KEY", "");
-    const refused = () => ({ accounts: { me: async () => Promise.reject(new WhopError({ message: "bad key", statusCode: 401 })) } }) as unknown as Whops;
+    const refused = () => ({ ...whop, accounts: { me: async () => Promise.reject(new WhopError({ message: "bad key", statusCode: 401 })) } }) as unknown as Whops;
     expect(await runCli([FILE, "--live"], async () => "k", refused)).toBe(1);
     expect(err).toHaveBeenLastCalledWith(expect.stringMatching(/401 Unauthorized: .*bad key/s));
     expect(await runCli([FILE, "--live"], async () => " ")).toBe(1);
