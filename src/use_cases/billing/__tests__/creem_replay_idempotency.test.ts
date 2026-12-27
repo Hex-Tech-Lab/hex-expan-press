@@ -447,6 +447,10 @@ function signedCreemDelivery(orderId: string, eventId = "evt_creem_replay_1") {
 
 bookingSwitchesOn();
 
+// The sales below have fixed dates. The clock stands still at a day inside their retention period, whatever today is.
+beforeEach(() => void vi.setSystemTime("2026-12-27T00:00:00.000Z"));
+afterEach(() => void vi.useRealTimers());
+
 describe("Creem webhook replay idempotency (real adapter -> ledger -> delivery)", () => {
   let dubLinkCalls = 0;
 

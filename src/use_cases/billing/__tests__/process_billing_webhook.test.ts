@@ -296,6 +296,10 @@ vi.mock("../../../../payments/src/settings_registry.ts", async (importOriginal) 
 
 bookingSwitchesOn();
 
+// The sales below have fixed dates. The clock stands still at a day inside their retention period, whatever today is.
+beforeEach(() => void vi.setSystemTime("2026-12-27T00:00:00.000Z"));
+afterEach(() => void vi.useRealTimers());
+
 describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
   it("a sale whose alias resolves to no product is a terminal 422, and the lookup uses the sale's provider", async () => {
     setnx.mockResolvedValue(1);

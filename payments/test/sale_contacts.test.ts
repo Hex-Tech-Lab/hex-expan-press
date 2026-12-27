@@ -178,6 +178,7 @@ vi.mock("../src/webhook_core.ts", async (importOriginal) => {
 import { deliverSaleForWebhook } from "../src/delivery.ts";
 import { DeliveryBlockedError } from "../src/delivery_errors.ts";
 import {
+  contactPeriodOver,
   OrderSchemaError,
   SaleContactConflictError,
   parseSaleContact,
@@ -185,6 +186,7 @@ import {
   saleContactRecorded,
 } from "../src/ledger.ts";
 import type { SaleRecord } from "../src/ledger.ts";
+import { GLOBAL } from "../src/settings_registry.ts";
 import { WebhookValidationError } from "../../src/domain/webhook/webhook_errors.ts";
 import { WebhookInFlightError } from "../src/webhook_core.ts";
 import { processBillingWebhookUseCase } from "../../src/use_cases/billing/process_billing_webhook.ts";
@@ -270,6 +272,10 @@ function serializeAll(items: unknown[]): string {
 }
 
 bookingSwitchesOn();
+
+// The sales below have fixed dates. The clock stands still at a day inside their retention period, whatever today is.
+beforeEach(() => void vi.setSystemTime("2026-12-27T00:00:00.000Z"));
+afterEach(() => void vi.useRealTimers());
 
 describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () => {
   beforeEach(() => {
@@ -400,6 +406,14 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
 
     state.existingContact = { sale_id: "sale_contact_1" };
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(makeSale())])).resolves.toBeUndefined();
+  });
+
+  it("contended lock past the retention period: acknowledged without a contact, because none is stored any more", async () => {
+    state.lockAcquired = false;
+    state.orderLookup = { ...orderRow(), occurred_at: "2025-12-01T00:00:00.000Z" };
+    state.deliveredSales.add("polar:sale_contact_1");
+    await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(makeSale())])).resolves.toBeUndefined();
+    expect(state.saleContactReads).toBe(0);
   });
 
   it("missing buyer email (non-deferred provider): keeps today's 422 pre-write refusal", async () => {
@@ -609,5 +623,21 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
       alreadyReported: true,
     });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
+  });
+});
+
+describe("contactPeriodOver", () => {
+  it.each([
+    ["one millisecond before the end", -1, false],
+    ["exactly at the end, as in the purge", 0, false],
+    ["one millisecond later", 1, true],
+  ])("%s of the retention period", (_name, ms, over) => {
+    const soldAt = Date.parse("2026-01-01T00:00:00.000Z");
+    vi.useFakeTimers({ now: soldAt + GLOBAL.retention.buyer_contact_days * 86_400_000 + ms });
+    try {
+      expect(contactPeriodOver({ ts: "2026-01-01T02:00:00+02:00" } as SaleRecord)).toBe(over);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,20 +1,21 @@
-switch	contact_store	sale	email	contact_age	latest_purchase	adjustment_hold	adjustment_record	launch_contacts
-off	ok	replayed	same	past	past	none	none	ok
-on	fails	new	changed	exact	past	inside	refund_mark	unreadable
-off	times_out	new	missing	inside	past	past	orders	missing
-on	fails	replayed	same	inside	exact	inside	webhook_reject	ok
-on	ok	new	changed	past	none	exact	webhook_reject	missing
-off	times_out	replayed	missing	exact	none	past	refund_mark	ok
-off	fails	replayed	missing	past	exact	exact	orders	unreadable
-off	ok	new	same	exact	inside	inside	orders	missing
-off	times_out	replayed	changed	exact	exact	past	webhook_reject	unreadable
-on	times_out	new	changed	inside	inside	none	none	unreadable
-off	ok	replayed	same	inside	inside	exact	refund_mark	missing
-on	fails	new	missing	exact	exact	none	none	missing
-off	ok	new	missing	exact	past	exact	webhook_reject	ok
-on	times_out	replayed	changed	past	none	inside	orders	ok
-off	times_out	new	same	past	none	exact	refund_mark	unreadable
-on	fails	replayed	same	past	inside	past	webhook_reject	ok
-off	ok	new	missing	inside	exact	inside	refund_mark	unreadable
-on	fails	new	changed	inside	none	none	none	unreadable
-off	ok	replayed	missing	exact	inside	past	orders	missing
+switch	contact_store	sale	email	sale_age	contact_age	latest_purchase	adjustment_hold	adjustment_record	launch_contacts
+off	fails	new	same	inside	past	past	none	none	ok
+on	times_out	replayed	changed	past	inside	none	exact	orders	unreadable
+on	ok	new	missing	past	exact	past	inside	orders	missing
+off	ok	replayed	changed	inside	past	inside	past	webhook_reject	missing
+off	fails	replayed	missing	inside	exact	past	exact	webhook_reject	unreadable
+on	fails	replayed	same	past	inside	inside	inside	refund_mark	ok
+on	times_out	new	changed	past	exact	inside	none	none	unreadable
+off	ok	replayed	missing	inside	inside	none	none	none	missing
+off	times_out	new	same	past	past	none	inside	webhook_reject	ok
+on	ok	new	same	past	exact	exact	past	webhook_reject	ok
+off	times_out	new	missing	inside	past	exact	exact	refund_mark	unreadable
+on	fails	replayed	changed	inside	inside	exact	none	none	missing
+on	times_out	new	changed	past	inside	past	past	refund_mark	unreadable
+off	fails	replayed	changed	inside	past	exact	inside	orders	ok
+off	ok	replayed	same	past	exact	none	exact	refund_mark	missing
+on	ok	new	missing	past	past	inside	exact	orders	ok
+on	ok	new	same	inside	inside	none	past	orders	unreadable
+on	fails	replayed	missing	inside	inside	none	past	webhook_reject	missing
+off	fails	replayed	same	inside	exact	none	inside	refund_mark	unreadable
+on	times_out	replayed	missing	inside	inside	inside	exact	orders	missing
