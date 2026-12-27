@@ -1,0 +1,45 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_d265e238b581b0 1291-1295
+docs/testing/pairwise/sale_contacts_capture.model.txt
+  s_39358bebae2990::t_84b58441c3d01e 8-9
+docs/testing/pairwise/sale_contacts_capture.rows.tsv
+  s_39358bebae2990::t_739d0dce8eb774 1-21
+payments/README.md
+  s_39358bebae2990::t_4ddfa33662d698 20-22
+payments/src/ledger.ts
+  s_39358bebae2990::t_1774247c9e6f49 11,717-718,818-825,866-867
+payments/src/retention.ts
+  s_39358bebae2990::t_87d355dec68c41 2-4,44-45
+payments/test/sale_contacts.test.ts
+  s_39358bebae2990::t_41c5ad364bd169 179,187,274-277,409-416,626-641
+payments/test/sale_contacts_capture.pairwise.test.ts
+  s_39358bebae2990::t_38b8f5eff15edf 173,242-243,246,257,262,279,313-321,416-421
+scripts/ops/__tests__/sale_contacts_hold_writers.test.ts
+  s_39358bebae2990::t_fb17fbbcd9a4ca 57,73-78,87-90,92,112
+scripts/ops/__tests__/sale_contacts_retention.test.ts
+  s_39358bebae2990::t_b69c7b89208767 36,38,172,181-185,256-315
+src/use_cases/billing/__tests__/creem_replay_idempotency.test.ts
+  s_39358bebae2990::t_affcfaeee88576 448-451
+src/use_cases/billing/__tests__/process_billing_webhook.test.ts
+  s_39358bebae2990::t_a63b2ab8a9aabc 298-301
+src/use_cases/billing/process_billing_webhook.ts
+  s_39358bebae2990::t_a1bb6ef5fb201a 11,786-788,794,797-799
+supabase/migrations/20261227050000_unlink_expired_buyers.sql
+  s_39358bebae2990::t_58f3d2fc6a3c97 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "822307c61709c53c5e370d107de5b48fefbab53b",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
