@@ -290,6 +290,23 @@ describe("the download for the trial copy", () => {
     expect(m.fetch.mock.calls.map(([url]) => url)).toEqual([SIGNED, FALLBACK, second]);
     expect(updates).toEqual([]);
   });
+
+  it("that brings other bytes than the approved ones is a changed file, not a bad book", async () => {
+    onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));
+    GLOBAL.watermark.enabled = true;
+    const second = `${FALLBACK}2`;
+    m.signFallback.mockResolvedValueOnce(FALLBACK).mockResolvedValueOnce(second);
+    m.fetch.mockImplementation(async (url: string) => new Response(url === second ? "other bytes" : FILE));
+    await expect(launchProduct(APPLY)).rejects.toThrow("the file changed during the checks");
+    expect(updates).toEqual([]);
+  });
+
+  it("says so when the mark is off, so a wrong setting is seen", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    await launchProduct(APPLY);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no trial copy was made"));
+  });
 });
 
 describe("launch_product exit codes", () => {

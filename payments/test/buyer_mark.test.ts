@@ -1,6 +1,6 @@
 // The per-buyer mark (ADR 0104, option A). The cases of the first version, scripts/__tests__/test_watermark_api.py of 29 Nov 2026, apply here.
-import { beforeAll, describe, expect, it } from "vitest";
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream, PDFString } from "@cantoo/pdf-lib";
 import { BuyerMarkError, markCode, markForBuyer, placementPages, readMarks, sha256Hex, type MarkedSale } from "../src/buyer_mark";
 
 const KEY = new Uint8Array(32).fill(7);
@@ -18,7 +18,8 @@ async function book(pageCount: number, leaveOut?: string, empty = false): Promis
     Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
   };
   for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
-  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), leaveOut === "Lang" ? PDFString.of(" ") : context.obj({ Marked: false, K: [] }));
+  const nothing: typeof tags = { StructTreeRoot: context.obj({ K: [{}] }), MarkInfo: context.obj({ Marked: false }), Lang: PDFString.of(" "), Metadata: context.register(context.stream("")) };
+  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), nothing[leaveOut]);
   return doc.save();
 }
 
@@ -92,6 +93,26 @@ describe("a buyer's copy", () => {
     const text = Buffer.from((await mark(ten)).pdf).toString("latin1");
     expect(text).not.toContain(SALE.saleId);
     expect(text).not.toContain(SALE.provider);
+  });
+
+  it("names the version of the key, for the day the key is changed", async () => {
+    expect((await readMarks((await mark(ten, { keyVersion: 3 })).pdf)).keyVersion).toBe("3");
+  });
+
+  it("of a book whose pages do not start at 0 writes its numbers without an exponent", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.getPages().forEach((page) => page.setMediaBox(-17.9999999, -11.9999999, 400, 600));
+    const { pdf, code, pages } = await mark(await doc.save());
+    const page = (await PDFDocument.load(pdf, { updateMetadata: false })).getPage(pages[0] - 1);
+    const contents = page.node.Contents() as PDFArray;
+    const text = contents.asArray().map((_, i) => Buffer.from(decodePDFRawStream(contents.lookup(i) as PDFRawStream).decode()).toString("latin1")).find((part) => part.includes(code));
+    expect(text).toContain(" Tf 0.00 0.00 Td ");
+  });
+
+  it("a lack of memory is not a fault of the book", async () => {
+    const spy = vi.spyOn(PDFDocument.prototype, "save").mockRejectedValue(new RangeError("Array buffer allocation failed"));
+    onTestFinished(() => spy.mockRestore());
+    await expect(mark(ten)).rejects.toThrow(RangeError);
   });
 
   it("of a book that prints a SHA-256 itself carries only its own code", async () => {

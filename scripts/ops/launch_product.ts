@@ -18,7 +18,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
-import { markForBuyer, readMarks } from "../../payments/src/buyer_mark.ts";
+import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
@@ -92,6 +92,7 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
   };
   await assertApprovedBytes("Supabase Storage", await fallbackUrl(), approved);
   if (GLOBAL.watermark.enabled) await assertCanBeMarked(await fallbackUrl(), approved as string);
+  else console.warn("the mark is off (watermark.enabled): no trial copy was made");
 }
 
 /** Marks every page, because a buyer's key can choose any of them. The key is random: the site's own key stays on the site. */
@@ -100,6 +101,7 @@ async function assertCanBeMarked(url: string, approvedSha256: string): Promise<v
   const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms).catch((err: unknown) => {
     throw new Error(`the book could not be read for a trial copy: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
   });
+  if (sha256Hex(pdf) !== approvedSha256) throw new Error("the book read for a trial copy is not the approved release: the file changed during the checks, run it again");
   try {
     const sale = { provider: "trial", saleId: "trial", productId: "trial" };
     const placementCount = Math.max(placement_count, (await readMarks(pdf)).pageCount);
