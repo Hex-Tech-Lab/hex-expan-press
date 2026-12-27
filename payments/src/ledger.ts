@@ -815,7 +815,11 @@ async function saleContactClient(
   return supabase;
 }
 
-/** True when the sale is older than the retention period: its contact is, or will be, deleted, and is not stored again. */
+/**
+ * True when the sale is older than the retention period: its contact is, or will be, deleted, and is not stored again.
+ * Looks at the age only. The purge can hold a contact longer (a newer purchase, a refund); a held contact stays as it is.
+ * A sale whose first notice arrives this late is booked with its coded email like any other; the next daily purge clears it.
+ */
 export const contactPeriodOver = (sale: SaleRecord): boolean =>
   Date.parse(sale.ts) < Date.parse(retentionCutoffIso(new Date(), GLOBAL.retention.buyer_contact_days));
 
