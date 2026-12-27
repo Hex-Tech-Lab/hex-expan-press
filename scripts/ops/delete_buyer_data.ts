@@ -77,7 +77,7 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     );
   }
   for (const sale of sales) {
-    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. I will delete it then, or later if another refund or question comes up before.`);
+    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. I will look at your request again then, and write to you.`);
     if (sale.state === "shared") lines.push(`I could not delete the data of ${sale.sale_id} yet. I will write to you again about it.`);
     if (sale.state === "owed") lines.push(`For ${sale.sale_id} you have not received your book yet. Please tell me whether you want the book or your money back.`);
   }
@@ -142,7 +142,7 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   if (!done) return show(`the buyer data of ${args.provider} sale ${args.saleId} was deleted by another run in ${ref}.`);
   show(`Deleted in ${ref}: ${done.sales.filter((sale) => sale.state === "free").length} of ${done.sales.length} sales. A marked copy is deleted by the next daily run.`);
   show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(done.sales)}`);
-  // The draft promises these dates, and only a person keeps them.
+  // The draft names these dates, and only a person keeps them.
   for (const sale of done.sales) {
     if (sale.state === "held") show(`\nTO DO, put it in your calendar: after ${day(sale.held_until ?? "")} run this again with ${sale.provider} ${sale.sale_id}. Nothing else deletes it on that day.`);
   }

@@ -115,7 +115,7 @@ describe("clean up buyers' copies", () => {
 
     const closes = r.Status !== "purged" && (r.Refund === "full" || ((r.Age === "past_file" || r.Age === "past_rows") && (r.Contact === "gone" || r.Status === "built")));
     const closed = closes || r.Status === "purged";
-    const deletesRow = closed && r.Age === "past_rows" && r.File !== "there";
+    const deletesRow = closed && r.Age === "past_rows" && r.File !== "there" && r.Contact === "gone";
     const deletesFile = closed && r.File === "there";
     const waits = !closed && (r.Status === "failed" || r.Status === "built_unsent" || ((r.Status === "pending" || r.Status === "built_cut_off") && r.Age !== "fresh"));
 

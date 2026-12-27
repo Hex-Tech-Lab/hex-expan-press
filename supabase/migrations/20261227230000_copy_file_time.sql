@@ -2,7 +2,7 @@
 -- which is kept longer from now on (ADR 0092, amendment 3).
 -- Needs 20261227120000. Same function, same answer, with one rule changed: the copy of a buyer who has the book is closed when its
 -- sale is older than p_contact_days, although the contact is still there. A buyer who is still owed the book keeps the row, and the daily
--- report, as long as the contact is there. The parameter keeps its old name, so that the code before and after this change can call it.
+-- report, as long as the contact is there. And a row is not deleted while its contact is there. The parameter keeps its old name, so that the code before and after this change can call it.
 -- Until this is applied, a file stays as long as the contact.
 --
 -- No lock: a contact is written before the row of its copy, so a contact that lands during the run belongs to a repeated event of an old
@@ -52,7 +52,9 @@ begin
   delete from public.sale_artifacts sa
   where sa.status = 'purged'
     and sa.created_at < p_now - interval '86400 seconds' * p_row_days
-    and (sa.object_key is null or sa.object_deleted_at is not null);
+    and (sa.object_key is null or sa.object_deleted_at is not null)
+    -- A newer purchase can keep an old contact longer. The code is worth keeping as long as it leads to a buyer.
+    and not exists (select 1 from public.sale_contacts sc where sc.provider = sa.provider and sc.sale_id = sa.sale_id);
   get diagnostics v_deleted = row_count;
 
   return jsonb_build_object(
