@@ -10,8 +10,7 @@
 // Exit codes: 0 = booked, already booked, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
 // Usage: node --env-file=.env --import tsx scripts/ops/record_refund.ts <provider> <sale id> [--apply --database <project ref>]
 
-import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { appendRefund, findRefundAsync, findSaleAsync, type SaleRecord } from "../../payments/src/ledger.ts";
@@ -56,14 +55,16 @@ export async function recordRefund(args: RefundArgs): Promise<string> {
   if (!sb) throw new Error("SUPABASE_SECRET_KEY is not set");
 
   // The ledger reads its local file before the database. The file on this computer can hold the sales of another database, so every
-  // lookup here gets a file that does not exist.
-  const noFile = path.join(tmpdir(), `record-refund-${randomUUID()}.jsonl`);
+  // lookup here gets a file that does not exist, in a folder that only this user can open.
+  const folder = mkdtempSync(path.join(tmpdir(), "record-refund-"));
+  const noFile = path.join(folder, "sales.jsonl");
   const { provider, saleId } = args;
   const booked = () => findRefundAsync(provider, saleId, noFile);
   try {
     const sale = await findSaleAsync(provider, saleId, noFile);
     if (!sale) throw new Error(`no ${provider} sale ${saleId} in ${ref}`);
-    if (await booked()) return `the refund of ${describeSale(sale)} is already booked in ${ref}.`;
+    const earlier = await booked();
+    if (earlier) return `the refund of ${describeSale(earlier)} is already booked in ${ref}, dated ${earlier.ts}.`;
     const at = await refundedInFullAt(sb, provider, saleId, AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms));
     if (!at) throw new Error(`${describeSale(sale)} has no mark SALE_REFUNDED in ${ref}: a full refund is not proven`);
     if (!args.apply) return `the refund of ${describeSale(sale)}, marked ${at}, can be booked in ${ref}. Dry run: nothing was changed.`;
@@ -74,7 +75,7 @@ export async function recordRefund(args: RefundArgs): Promise<string> {
       throw new Error(`the write did not finish, so the refund may be booked or not: ${err instanceof Error ? err.message : String(err)}. Run it again without --apply to see`, { cause: err });
     }
   } finally {
-    rmSync(noFile, { force: true });
+    rmSync(folder, { recursive: true, force: true });
   }
   // Read back from the database, because the local file is gone.
   const row = await booked();

@@ -101,6 +101,11 @@ describe("recordRefund", () => {
     expect(tables.orders).toHaveLength(2);
   });
 
+  it("shows the refund that is already booked, not the sale", async () => {
+    tables.orders.push(sale({ event_type: "refund", amount_usd: "5.00", occurred_at: "2026-12-27T07:00:00.000Z" }));
+    await expect(recordRefund(DRY)).resolves.toBe(`the refund of whop sale ${SALE_ID} of 5.00 USD is already booked in ${REF}, dated 2026-12-27T07:00:00.000Z.`);
+  });
+
   it("names the currency of the sale", async () => {
     tables.orders = [sale({ currency: "eur" })];
     await expect(recordRefund(DRY)).resolves.toContain("of 9.00 EUR");
