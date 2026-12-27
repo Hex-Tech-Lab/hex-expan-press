@@ -63,6 +63,12 @@ begin
      is distinct from (old.code, old.key_version, old.placement_pages, old.object_key, old.copy_sha256, old.copy_bytes, old.built_at) then
     raise exception 'sale_artifacts: a finished copy cannot be changed';
   end if;
+  -- The row is the only thing that knows the object. The job deletes the object first, then clears the mark, then writes the next one.
+  if old.object_key is not null and new.object_key is not null
+     and (new.code, new.key_version, new.placement_pages, new.object_key, new.copy_sha256, new.copy_bytes, new.tier)
+     is distinct from (old.code, old.key_version, old.placement_pages, old.object_key, old.copy_sha256, old.copy_bytes, old.tier) then
+    raise exception 'sale_artifacts: a mark is cleared before another one is written';
+  end if;
   if (old.status = 'built' and new.status not in ('built', 'purged')) or (old.status = 'purged' and new.status <> 'purged') then
     raise exception 'sale_artifacts: % cannot become %', old.status, new.status;
   end if;

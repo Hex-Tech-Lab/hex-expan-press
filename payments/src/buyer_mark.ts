@@ -31,9 +31,18 @@ const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
 const FONT_PT = 6;
 
-/** Every one of these is about the file, the sale or the key, so a second try with the same input fails the same way. */
+/** "bad_settings" is a fault of the site and ends when it is repaired. Every other reason is about the book: a second try fails the same way. */
+export type BuyerMarkReason = "bad_settings" | "wrong_sha" | "unreadable" | "signed" | "not_tagged" | "too_short" | "already_marked" | "incomplete";
+
 export class BuyerMarkError extends Error {
   override name = "BuyerMarkError";
+  constructor(
+    readonly reason: BuyerMarkReason,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
 }
 
 export interface MarkedSale {
@@ -55,9 +64,9 @@ export interface BuyerCopy {
 export const sha256Hex = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 function hmac(key: Uint8Array, purpose: string, sale: MarkedSale, extra: number[] = []): string {
-  if (key.byteLength < MIN_KEY_BYTES) throw new BuyerMarkError(`the mark key must have at least ${MIN_KEY_BYTES} bytes`);
+  if (key.byteLength < MIN_KEY_BYTES) throw new BuyerMarkError("bad_settings", `the mark key must have at least ${MIN_KEY_BYTES} bytes`);
   const parts = [sale.provider, sale.saleId, sale.productId];
-  if (parts.some((part) => part.trim() === "")) throw new BuyerMarkError("provider, sale id and product id must all be given");
+  if (parts.some((part) => part.trim() === "")) throw new BuyerMarkError("bad_settings", "provider, sale id and product id must all be given");
   // A JSON list, so that no two sales can be written the same way.
   return createHmac("sha256", key).update(JSON.stringify([purpose, ...parts, ...extra])).digest("hex");
 }
@@ -67,9 +76,9 @@ export const markCode = (key: Uint8Array, sale: MarkedSale): string => hmac(key,
 /** The pages that carry the code: 1-based, sorted, distinct. A book too short for all of them is refused. */
 export function placementPages(key: Uint8Array, sale: MarkedSale, pageCount: number, placementCount: number): number[] {
   if (!Number.isInteger(placementCount) || placementCount < MIN_PLACEMENTS) {
-    throw new BuyerMarkError(`at least ${MIN_PLACEMENTS} pages must carry the code, not ${placementCount}`);
+    throw new BuyerMarkError("bad_settings", `at least ${MIN_PLACEMENTS} pages must carry the code, not ${placementCount}`);
   }
-  if (!Number.isInteger(pageCount) || pageCount < placementCount) throw new BuyerMarkError(`a book of ${pageCount} pages cannot carry ${placementCount} codes`);
+  if (!Number.isInteger(pageCount) || pageCount < placementCount) throw new BuyerMarkError("too_short", `a book of ${pageCount} pages cannot carry ${placementCount} codes`);
   const others = Array.from({ length: pageCount - 2 }, (_, i) => i + 1)
     .map((page) => ({ page, rank: hmac(key, "page", sale, [page]) }))
     .sort((a, b) => (a.rank < b.rank ? -1 : 1))
@@ -83,7 +92,7 @@ async function open(pdf: Uint8Array): Promise<PDFDocument> {
     // updateMetadata would write the time of the edit into the file and make every run different.
     return await PDFDocument.load(pdf, { updateMetadata: false, throwOnInvalidObject: true });
   } catch (cause) {
-    throw new BuyerMarkError("the file cannot be read as a PDF", { cause });
+    throw new BuyerMarkError("unreadable", "the file cannot be read as a PDF", { cause });
   }
 }
 
@@ -92,8 +101,12 @@ function infoOf(doc: PDFDocument): PDFDict | undefined {
   return info === undefined ? undefined : doc.context.lookupMaybe(info, PDFDict);
 }
 
-/** Any edit breaks a digital signature. Each one is an object of its own with a ByteRange, whatever the form's own flags say. */
-const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => object instanceof PDFDict && object.has(BYTE_RANGE));
+/** Any edit breaks a digital signature. Each one has a ByteRange, in an object of its own or written inside another one. */
+function holdsSignature(object: unknown): boolean {
+  if (object instanceof PDFArray) return object.asArray().some(holdsSignature);
+  return object instanceof PDFDict && (object.has(BYTE_RANGE) || object.values().some(holdsSignature));
+}
+const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => holdsSignature(object));
 
 const tagsOf = (doc: PDFDocument): string[] => TAG_ENTRIES.filter(([name, holds]) => holds(doc.catalog.lookup(PDFName.of(name)))).map(([name]) => name);
 
@@ -129,19 +142,19 @@ export async function markForBuyer(input: {
   placementCount: number;
 }): Promise<BuyerCopy> {
   const { pdf, approvedSha256, sale, key, keyVersion, placementCount } = input;
-  if (sha256Hex(pdf) !== approvedSha256) throw new BuyerMarkError("the file is not the approved one: its SHA-256 differs");
-  if (!Number.isInteger(keyVersion) || keyVersion < 1) throw new BuyerMarkError(`the key version must be a whole number from 1, not ${keyVersion}`);
+  if (sha256Hex(pdf) !== approvedSha256) throw new BuyerMarkError("wrong_sha", "the file is not the approved one: its SHA-256 differs");
+  if (!Number.isInteger(keyVersion) || keyVersion < 1) throw new BuyerMarkError("bad_settings", `the key version must be a whole number from 1, not ${keyVersion}`);
   const doc = await open(pdf);
-  if (isSigned(doc)) throw new BuyerMarkError("the file has a digital signature, which any edit breaks");
+  if (isSigned(doc)) throw new BuyerMarkError("signed", "the file has a digital signature, which any edit breaks");
   const tags = tagsOf(doc);
-  if (tags.length !== TAG_ENTRIES.length) throw new BuyerMarkError(`the book is not fully tagged: it has only ${tags.join(", ") || "none"}`);
+  if (tags.length !== TAG_ENTRIES.length) throw new BuyerMarkError("not_tagged", `the book is not fully tagged: it has only ${tags.join(", ") || "none"}`);
   const code = markCode(key, sale);
   const pageCount = doc.getPageCount();
   const pages = placementPages(key, sale, pageCount, placementCount);
 
   const { context } = doc;
   const info = infoOf(doc) ?? context.obj({});
-  if (info.has(INFO_CODE)) throw new BuyerMarkError("the file already carries a code");
+  if (info.has(INFO_CODE)) throw new BuyerMarkError("already_marked", "the file already carries a code");
   info.set(INFO_CODE, PDFHexString.fromText(code));
   info.set(INFO_KEY_VERSION, PDFHexString.fromText(String(keyVersion)));
   context.trailerInfo.Info ??= context.register(info);
@@ -167,6 +180,6 @@ export async function markForBuyer(input: {
     found.tags.length === tags.length &&
     found.pages.size === pages.length &&
     pages.every((page) => found.pages.get(page)?.join() === code);
-  if (!complete) throw new BuyerMarkError("the marked copy is not complete: a code, a page or a tag is missing");
+  if (!complete) throw new BuyerMarkError("incomplete", "the marked copy is not complete: a code, a page or a tag is missing");
   return { pdf: marked, code, pages, sha256: sha256Hex(marked) };
 }

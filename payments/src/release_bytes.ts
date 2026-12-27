@@ -1,3 +1,8 @@
+/** The file is larger than allowed. Reading it again changes nothing, unlike every other fault here. */
+export class FileTooLargeError extends Error {
+  override name = "FileTooLargeError";
+}
+
 /** Reads a file from a signed address into memory, and stops as soon as it is larger than allowed. The address is a secret: no error names it. */
 export async function readAtMost(url: string, maxBytes: number, timeoutMs: number): Promise<Uint8Array> {
   let parts: Uint8Array[];
@@ -13,10 +18,11 @@ export async function readAtMost(url: string, maxBytes: number, timeoutMs: numbe
     // Counted while it is read: the size a server states in its headers can be missing or wrong.
     for await (const part of res.body) {
       size += part.byteLength;
-      if (size > maxBytes) throw new Error(`the file is larger than ${maxBytes} bytes`);
+      if (size > maxBytes) throw new FileTooLargeError(`the file is larger than ${maxBytes} bytes`);
       parts.push(part);
     }
   } catch (err) {
+    if (err instanceof FileTooLargeError) throw err;
     throw new Error(err instanceof Error ? err.message.replaceAll(url, "[address]") : "unknown error");
   }
   return new Uint8Array(Buffer.concat(parts));

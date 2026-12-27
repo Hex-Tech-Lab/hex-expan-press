@@ -51,9 +51,13 @@ describe("the life of a row", () => {
     expect(rows).toEqual([{ status: "purged", attempts: 1, code: HEX("a") }]);
   });
 
-  it("a copy whose job stopped halfway can be made again with another mark", async () => {
+  it("a copy whose job stopped halfway is made again only after its mark was cleared, so its object is never forgotten", async () => {
     await set(MARK);
-    await set(`code = '${HEX("d")}', object_key = 'sales/y/b.pdf'`);
+    await expect(set(`code = '${HEX("d")}', object_key = 'sales/y/b.pdf'`)).rejects.toThrow(/cleared before/);
+    await expect(set("copy_bytes = 7")).rejects.toThrow(/cleared before/);
+    await set("code = null, key_version = null, placement_pages = null, object_key = null, copy_sha256 = null, copy_bytes = null, tier = null");
+    await set(MARK);
+    await set(MARK);
     await set("status = 'built', built_at = now()");
   });
 

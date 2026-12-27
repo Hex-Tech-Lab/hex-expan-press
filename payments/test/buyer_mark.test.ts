@@ -133,11 +133,12 @@ describe("bookmarks, links and named places", () => {
 });
 
 describe("what is refused", () => {
-  it("a book with a digital signature, with or without the flag of the form", async () => {
-    for (const flag of [true, false]) {
+  it.each([[true, false], [false, false], [true, true], [false, true]])("a book with a digital signature (flag of the form: %s, written inside the field: %s)", async (flag, inside) => {
+    {
       const doc = await PDFDocument.load(ten, { updateMetadata: false });
       const { context, catalog } = doc;
-      const signature = context.register(context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] }));
+      const written = context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] });
+      const signature = inside ? written : context.register(written);
       const field = context.register(context.obj({ FT: "Sig", V: signature }));
       catalog.set(PDFName.of("AcroForm"), context.obj(flag ? { Fields: [field], SigFlags: 3 } : { Fields: [field] }));
       await expect(mark(await doc.save())).rejects.toThrow(/digital signature/);
