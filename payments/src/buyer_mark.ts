@@ -65,6 +65,13 @@ export interface BuyerCopy {
   sha256: string;
 }
 
+/** Reads BUYER_MARK_KEY: 32 bytes as base64. The error never shows the value. */
+export function loadBuyerMarkKey(env: Record<string, string | undefined> = process.env): Uint8Array {
+  const key = Buffer.from((env.BUYER_MARK_KEY ?? "").trim(), "base64");
+  if (key.length !== 32) throw new Error("BUYER_MARK_KEY is missing or is not 32 bytes as base64");
+  return new Uint8Array(key);
+}
+
 export const sha256Hex = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 function hmac(key: Uint8Array, purpose: string, sale: MarkedSale, extra: number[] = []): string {

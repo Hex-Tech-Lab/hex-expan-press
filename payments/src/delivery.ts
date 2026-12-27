@@ -93,6 +93,8 @@ export interface DeliveryDb {
     tokenHash: string;
     expiresAt: Date;
     linkGeneration?: number;
+    /** The link serves only the buyer's own copy (ADR 0104). */
+    copyRequired?: true;
   }): Promise<boolean>;
   /** Removes the link_issued row for this sale and token, so a later attempt can issue again. */
   releaseLinkIssued(row: { saleId: string; tokenHash: string }): Promise<void>;
@@ -487,6 +489,8 @@ export async function deliverSale(
     fence?: number;
     /** Absolute epoch-ms answer deadline for this request. Defaults to the webhook total budget counted from now. */
     deadlineAt?: number;
+    /** Set by the marking job: the link serves only the buyer's own copy (ADR 0104). */
+    copyRequired?: true;
   },
   deps: DeliveryDeps,
 ): Promise<DeliveryOutcome> {
@@ -568,7 +572,14 @@ export async function deliverSale(
   const expiresAt = new Date(now.getTime() + GLOBAL.delivery.link_ttl_days * 24 * 60 * 60 * 1000);
   const hash = tokenHash(token);
   let linkGeneration = nextGeneration(now.getTime());
-  let row = { saleId: input.saleId, productId: product.id, tokenHash: hash, expiresAt, linkGeneration };
+  let row = {
+    saleId: input.saleId,
+    productId: product.id,
+    tokenHash: hash,
+    expiresAt,
+    linkGeneration,
+    ...(input.copyRequired ? { copyRequired: input.copyRequired } : {}),
+  };
 
   let linkInserted = false;
   let storeAttempted = false;
@@ -799,6 +810,8 @@ export async function deliverSaleForWebhook(
     fence?: number;
     /** Absolute epoch-ms answer deadline for this request (payments.webhook_total_budget_ms). */
     deadlineAt?: number;
+    /** Set by the marking job: the link serves only the buyer's own copy (ADR 0104). */
+    copyRequired?: true;
   },
   deps: DeliveryDeps = productionDeps(input.deadlineAt ?? webhookDeadlineAt()),
 ): Promise<void> {
@@ -860,6 +873,8 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
       if (row.linkGeneration !== undefined) {
         insertPayload.link_generation = row.linkGeneration;
       }
+      // Written only when it is true: a database without the column still takes the links of a shop that marks nothing.
+      if (row.copyRequired) insertPayload.copy_required = true;
       const { error } = await bounded(sb.from("download_events").insert(insertPayload), signal);
       if (!error) return true;
       if (error.code === "23505") return false; // generation collision: a webhook retry is a no-op
