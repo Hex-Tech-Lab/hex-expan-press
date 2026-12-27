@@ -1,4 +1,5 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
+import { dbFault } from "./db_fault.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
 import { bookMarkedRefund } from "./refund_booking.ts";
 import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart, saleIsRefunded } from "./refund_mark.ts";
@@ -70,14 +71,14 @@ async function paidTotals(sb: Admin, notice: RefundNotice, signal: AbortSignal):
     .eq("sale_id", notice.saleId)
     .abortSignal(signal)
     .maybeSingle();
-  if (error) throw new Error(`link revocation: sale total lookup failed: ${error.message}`);
+  if (error) throw new Error(`link revocation: sale total lookup failed: ${dbFault(error)}`);
   return data as Totals | null;
 }
 
 /** download_events has no provider column, so a sale id that two providers share cannot be told apart there. */
 async function soldByAnotherProvider(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<boolean> {
   const { data, error } = await sb.from("orders").select("provider").eq("sale_id", notice.saleId).neq("provider", notice.providerName).limit(1).abortSignal(signal);
-  if (error) throw new Error(`link revocation: provider check failed: ${error.message}`);
+  if (error) throw new Error(`link revocation: provider check failed: ${dbFault(error)}`);
   return (data ?? []).length > 0;
 }
 
@@ -150,7 +151,7 @@ export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSig
     .gt("expires_at", now)
     .select("id")
     .abortSignal(signal);
-  if (error) throw new Error(`link revocation: update failed: ${error.message}`);
+  if (error) throw new Error(`link revocation: update failed: ${dbFault(error)}`);
   // Last, so that a fault in the ledger never keeps a link alive. A repeated notice books what an earlier one could not.
   await bookMarkedRefund(sb, notice.providerName, notice.saleId, signal);
   return (data ?? []).length > 0 ? "revoked" : "no_active_link";

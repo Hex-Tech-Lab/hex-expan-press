@@ -58,9 +58,9 @@ class Query {
             r.provider_adjustment_id === this.payload.provider_adjustment_id,
         )
       ) {
-        return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint orders_provider_adjustment_id_uniq" } };
+        return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "orders_provider_adjustment_id_uniq"' } };
       }
-      if (orders.has(k)) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint orders_provider_sale_id_event_type_key" } };
+      if (orders.has(k)) return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "orders_provider_sale_id_event_type_key"' } };
       orders.set(k, { ...this.payload });
       return { data: null, error: null };
     }

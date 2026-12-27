@@ -25,7 +25,7 @@ vi.mock("@upstash/qstash", () => ({
   },
   SignatureError: class extends Error {},
 }));
-vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ rpc: answer.rpc }) }));
+vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ rpc: () => ({ abortSignal: () => answer.rpc() }) }) }));
 
 // The refund check has its own tests. Without this, it would fail on the small client above and send a second report.
 vi.mock("../../../../../payments/src/refund_booking", () => ({ bookMissedRefunds: async () => ({}) }));

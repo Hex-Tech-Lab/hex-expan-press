@@ -3,16 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const rpcState = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   thrown: null as Error | null,
+  hangs: false,
   result: { data: 0 as unknown, error: null as null | { message: string; code?: string } },
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      rpcState.calls.push({ fn, args });
-      if (rpcState.thrown) throw rpcState.thrown;
-      return rpcState.result;
-    },
+    rpc: (fn: string, args: Record<string, unknown>) => ({
+      abortSignal: async (signal: AbortSignal) => {
+        rpcState.calls.push({ fn, args });
+        if (rpcState.thrown) throw rpcState.thrown;
+        if (rpcState.hangs) await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+        return rpcState.result;
+      },
+    }),
   }),
 }));
 
@@ -24,6 +28,7 @@ const NOW = new Date("2029-06-01T00:00:00.000Z");
 describe("purgeExpiredBuyerData (retention.ts)", () => {
   beforeEach(() => {
     rpcState.calls.length = 0;
+    rpcState.hangs = false;
     rpcState.thrown = null;
     rpcState.result = { data: 3, error: null };
     vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
@@ -45,6 +50,21 @@ describe("purgeExpiredBuyerData (retention.ts)", () => {
         },
       },
     ]);
+  });
+
+  it("gives up on a database that never answers, at the time limit of the settings", async () => {
+    rpcState.hangs = true;
+    const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const ending = new AbortController();
+      setTimeout(() => ending.abort(new DOMException("late", "TimeoutError")), 1);
+      return ending.signal;
+    });
+    try {
+      await expect(purgeExpiredBuyerData(NOW)).rejects.toThrow("TimeoutError");
+      expect(limit).toHaveBeenCalledWith(GLOBAL.payments.sync_http_timeout_ms);
+    } finally {
+      limit.mockRestore();
+    }
   });
 
   it("computes exact 24h-day cutoff timestamps", () => {
