@@ -1,0 +1,128 @@
+// The per-buyer mark (ADR 0104, option A). The cases of the first version, scripts/__tests__/test_watermark_api.py of 29 Nov 2026, apply here.
+import { beforeAll, describe, expect, it } from "vitest";
+import { PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import { BuyerMarkError, markCode, markForBuyer, placementPages, readMarks, sha256Hex, type MarkedSale } from "../src/buyer_mark";
+
+const KEY = new Uint8Array(32).fill(7);
+const OTHER_KEY = new Uint8Array(32).fill(8);
+const SALE: MarkedSale = { provider: "whop", saleId: "pay_1", productId: "00000000-0000-4000-8000-000000000001" };
+
+async function book(pageCount: number, leaveOut?: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  for (let i = 1; i <= pageCount; i++) doc.addPage([400, 600]).drawText(`Page ${i}`, { x: 50, y: 300 });
+  const { context, catalog } = doc;
+  const tags: Record<string, Parameters<typeof catalog.set>[1]> = {
+    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot" })),
+    MarkInfo: context.obj({ Marked: true }),
+    Lang: context.obj("en"),
+    Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
+  };
+  for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
+  return doc.save();
+}
+
+let ten: Uint8Array;
+beforeAll(async () => {
+  ten = await book(10);
+});
+const mark = (pdf: Uint8Array, change: Partial<Parameters<typeof markForBuyer>[0]> = {}) =>
+  markForBuyer({ pdf, approvedSha256: sha256Hex(pdf), sale: SALE, key: KEY, keyVersion: 1, placementCount: 3, ...change });
+
+describe("the code of a sale", () => {
+  it("is the same every time, and another one for any other sale or key", () => {
+    const code = markCode(KEY, SALE);
+    expect(code).toMatch(/^[0-9a-f]{64}$/);
+    expect(markCode(KEY, { ...SALE })).toBe(code);
+    const others = [
+      markCode(OTHER_KEY, SALE),
+      markCode(KEY, { ...SALE, provider: "paddle" }),
+      markCode(KEY, { ...SALE, saleId: "pay_2" }),
+      markCode(KEY, { ...SALE, productId: "2" }),
+      markCode(KEY, { provider: "whop", saleId: 'pay_1","x', productId: "y" }),
+      markCode(KEY, { provider: "whop", saleId: "pay_1", productId: 'x","y' }),
+    ];
+    expect(new Set([code, ...others]).size).toBe(others.length + 1);
+  });
+
+  it("refuses a short key and an empty part of the sale", () => {
+    expect(() => markCode(new Uint8Array(31), SALE)).toThrow(/at least 32 bytes/);
+    for (const part of ["provider", "saleId", "productId"]) expect(() => markCode(KEY, { ...SALE, [part]: " " })).toThrow(/must all be given/);
+  });
+});
+
+describe("the pages that carry the code", () => {
+  it.each([[3, 3], [4, 3], [10, 3], [10, 5], [10, 10], [99, 4]])("a book of %i pages, %i codes: distinct, sorted, with the last two pages", (pageCount, count) => {
+    const pages = placementPages(KEY, SALE, pageCount, count);
+    expect(pages).toHaveLength(count);
+    expect(pages).toEqual([...new Set(pages)].sort((a, b) => a - b));
+    expect(pages.slice(-2)).toEqual([pageCount - 1, pageCount]);
+    expect(pages[0]).toBeGreaterThanOrEqual(1);
+    expect(placementPages(KEY, SALE, pageCount, count)).toEqual(pages);
+  });
+
+  it("differ between sales, so two buyers cannot find the page by comparing the first", () => {
+    const first = Array.from({ length: 30 }, (_, i) => placementPages(KEY, { ...SALE, saleId: `pay_${i}` }, 99, 3)[0]);
+    expect(new Set(first).size).toBeGreaterThan(15);
+  });
+
+  it.each([[2, 3], [0, 3], [2.5, 3], [4, 5], [10, 2], [10, 3.5], [10, Number.NaN]])("refuses a book of %d pages with %d codes", (pageCount, count) => {
+    expect(() => placementPages(KEY, SALE, pageCount, count)).toThrow(BuyerMarkError);
+  });
+});
+
+describe("a buyer's copy", () => {
+  it("carries the code on its pages and in the document information, and on no other page", async () => {
+    const copy = await mark(ten);
+    const found = await readMarks(copy.pdf);
+    expect(copy.pages).toEqual(placementPages(KEY, SALE, 10, 3));
+    expect(copy.sha256).toBe(sha256Hex(copy.pdf));
+    expect(found.info).toBe(copy.code);
+    expect([...found.pages]).toEqual(copy.pages.map((page) => [page, [copy.code]]));
+    expect(found).toMatchObject({ pageCount: 10, tags: ["/StructTreeRoot", "/MarkInfo", "/Lang", "/Metadata"] });
+  });
+
+  it("is the same file every time, and another file for another sale", async () => {
+    const copy = await mark(ten);
+    expect((await mark(ten)).sha256).toBe(copy.sha256);
+    expect((await mark(ten, { sale: { ...SALE, saleId: "pay_2" } })).sha256).not.toBe(copy.sha256);
+  });
+
+  it("does not hold the sale id or the provider in clear", async () => {
+    const text = Buffer.from((await mark(ten)).pdf).toString("latin1");
+    expect(text).not.toContain(SALE.saleId);
+    expect(text).not.toContain(SALE.provider);
+  });
+
+  it("can be read again when more codes are asked for later", async () => {
+    const old = await mark(ten);
+    expect((await mark(ten, { placementCount: 5 })).pages).not.toEqual(old.pages);
+    expect([...(await readMarks(old.pdf)).pages.keys()]).toEqual(old.pages);
+  });
+});
+
+describe("what is refused", () => {
+  it("a file that is not the approved one", async () => {
+    await expect(mark(ten, { approvedSha256: "0".repeat(64) })).rejects.toThrow(/not the approved one/);
+  });
+
+  it("a copy that is already marked", async () => {
+    await expect(mark((await mark(ten)).pdf)).rejects.toThrow(/already carries a code/);
+  });
+
+  it.each(["StructTreeRoot", "MarkInfo", "Lang", "Metadata"])("a book without %s", async (name) => {
+    await expect(mark(await book(4, name))).rejects.toThrow(/not fully tagged/);
+  });
+
+  it.each([0, 1.5, Number.NaN])("key version %d", async (keyVersion) => {
+    await expect(mark(ten, { keyVersion })).rejects.toThrow(/key version/);
+  });
+
+  it("a file that is no PDF, and one that is cut off", async () => {
+    await expect(mark(new TextEncoder().encode("no pdf"))).rejects.toThrow(BuyerMarkError);
+    await expect(mark(ten.slice(0, 400))).rejects.toThrow(BuyerMarkError);
+  });
+
+  it("a book that is too short", async () => {
+    await expect(mark(await book(2))).rejects.toThrow(/cannot carry/);
+  });
+});
