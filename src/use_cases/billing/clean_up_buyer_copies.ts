@@ -3,7 +3,7 @@
  * every sale whose copy is still not made. Safe to repeat.
  */
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
-import { LINK_NOT_SENT, SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
+import { copyRowDays, LINK_NOT_SENT, SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
 import { markingSetupGaps } from "./marking_setup.ts";
@@ -29,15 +29,13 @@ const names = (rows: { provider: string; sale_id: string }[]): string => rows.ma
 /** `endBy` (epoch ms): when the caller has to be done, its last delete included. The clean-up takes watermark.job_budget_ms or what is left until then. */
 export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number = Infinity): Promise<BuyerCopiesCleaned> {
   reportSetupGaps();
-  const { enabled, job_budget_ms, pending_alert_minutes, row_retention_days } = GLOBAL.watermark;
-  const { buyer_contact_days } = GLOBAL.retention;
+  const { enabled, job_budget_ms, pending_alert_minutes } = GLOBAL.watermark;
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("buyer copies: the daily check has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
   const deadlineAt = Math.min(Date.now() + job_budget_ms, endBy - LAST_DELETE_MS);
   const rows = new SaleArtifacts(sb, AbortSignal.timeout(budgetLeftMs(deadlineAt)));
-  // A row is kept at least as long as the contact: the clean-up needs both to know when a sale is over.
   const chores = await rows.closeEnded(
-    { contactDays: buyer_contact_days, rowDays: Math.max(row_retention_days, buyer_contact_days), alertMinutes: pending_alert_minutes, atMost: AT_MOST },
+    { contactDays: GLOBAL.retention.buyer_contact_days, rowDays: copyRowDays(), alertMinutes: pending_alert_minutes, atMost: AT_MOST },
     now,
     { functionMayBeMissing: !enabled },
   );

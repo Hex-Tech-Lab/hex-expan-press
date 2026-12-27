@@ -15,6 +15,7 @@ import { userInfo } from "node:os";
 import { z } from "zod";
 import { dbFault } from "../../payments/src/db_fault.ts";
 import { hashEmail } from "../../payments/src/provider.ts";
+import { copyRowDays } from "../../payments/src/sale_artifacts.ts";
 import { GLOBAL, paymentProviderDisplayName, sellerIsUs } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { askAtTerminal, type Ask } from "./ask.ts";
@@ -58,9 +59,6 @@ const describe = (sale: BuyerSale): string => {
   }
 };
 
-/** The privacy page says 3 years for order records. The rows with the code follow watermark.row_retention_days. */
-const ROW_YEARS = Math.round(GLOBAL.watermark.row_retention_days / 365);
-
 /** The draft answer to the buyer. Only what is true for these sales is said. */
 export function draftAnswer(sales: readonly BuyerSale[]): string {
   const deleted = sales.filter((sale) => sale.state === "free");
@@ -69,8 +67,9 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     lines.push(
       `I have deleted your email address, and the codes that led from it to your purchase, for: ${deleted.map((sale) => sale.sale_id).join(", ")}.`,
       "The download link for these purchases no longer works.",
-      `I keep the record of the sale itself (date, book, amount and country) without your address for ${ROW_YEARS} years, because tax rules ask for it.`,
-      ...(deleted.some((sale) => sale.marked) ? [`Your copy of the book carries a hidden code that leads to this sale record. I keep that code for the same ${ROW_YEARS} years.`] : []),
+      // The time is the one that the privacy page gives for order records.
+      "I keep the record of the sale itself (date, book, amount and country) without your address until three years after I file the tax return for the year it belongs to, because tax rules ask for it.",
+      ...(deleted.some((sale) => sale.marked) ? [`Your copy of the book carries a hidden code that leads to this sale record. I keep that code for ${copyRowDays()} days after the sale.`] : []),
       "Backups of my database can still hold the deleted data until they expire.",
       // Resend: 30 days on every plan but Enterprise. Dub: click data without a name or address (both read in their documentation, 27 Dec 2026).
       "My email service deletes its copy of the emails I sent you 30 days after each was sent.",

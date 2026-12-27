@@ -336,8 +336,10 @@ describe("what the pairs cannot show", () => {
     const { text: shown } = await run("apply");
     const draft = shown.slice(shown.indexOf("Draft answer"));
     expect(draft).toContain("for: s1.");
-    expect(draft).toContain("(date, book, amount and country) without your address for 3 years");
-    expect(draft).toContain("carries a hidden code that leads to this sale record");
+    const kept = "until three years after we file the tax return for the year they belong to";
+    expect(readFileSync(new URL("web/public/books/legal/privacy.html", root), "utf8")).toContain(kept);
+    expect(draft).toContain(`(date, book, amount and country) without your address ${kept.replace("we file", "I file").replace("they belong", "it belongs")}`);
+    expect(draft).toContain("carries a hidden code that leads to this sale record. I keep that code for 1095 days after the sale.");
     expect(draft).toContain("30 days after each was sent");
     expect(draft).toContain("My link service keeps technical data of clicks");
     expect(draft).toContain("For s2 I keep your address until");
@@ -345,8 +347,14 @@ describe("what the pairs cannot show", () => {
     expect(draft).toContain("Whop processed your payment");
   });
 
-  it("the draft speaks of a hidden code only when a copy had one", async () => {
-    await sale("s1", { ...FREE, Copy: "none" });
+  it("the code is kept at least as long as the address", async () => {
+    vi.spyOn(GLOBAL.watermark, "row_retention_days", "get").mockReturnValue(30);
+    await sale("s1", FREE);
+    expect((await run("apply")).text).toContain("I keep that code for 365 days after the sale.");
+  });
+
+  it.each(["none", "pending"])("the draft does not speak of a hidden code when the copy is %s", async (Copy) => {
+    await sale("s1", { ...FREE, Copy });
     expect((await run("apply")).text).not.toContain("hidden code");
   });
 
