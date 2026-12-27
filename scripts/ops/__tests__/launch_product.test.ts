@@ -229,10 +229,19 @@ async function taggedBook(pages: number): Promise<Uint8Array> {
   const doc = await PDFDocument.create({ updateMetadata: false });
   for (let i = 0; i < pages; i++) doc.addPage([400, 600]);
   const { context, catalog } = doc;
-  catalog.set(PDFName.of("StructTreeRoot"), context.register(context.obj({ K: [] })));
+  catalog.set(PDFName.of("StructTreeRoot"), context.register(context.obj({ K: [context.obj({ S: "Document" })] })));
   catalog.set(PDFName.of("MarkInfo"), context.obj({ Marked: true }));
   catalog.set(PDFName.of("Lang"), PDFString.of("en"));
   catalog.set(PDFName.of("Metadata"), context.register(context.stream("<x/>")));
+  return doc.save();
+}
+
+/** Pages 30 and 31 of 60 share one list of contents, so a code put on the first shows on the second too. */
+async function bookWithSharedContents(): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(await taggedBook(60), { updateMetadata: false });
+  const { context } = doc;
+  const shared = context.register(context.obj([context.register(context.flateStream("q Q"))]));
+  for (const page of [29, 30]) doc.getPage(page).node.set(PDFName.of("Contents"), shared);
   return doc.save();
 }
 
@@ -240,6 +249,7 @@ describe("a trial copy before the launch", () => {
   const files: Array<[string, () => Promise<Uint8Array>, string | null]> = [
     ["a tagged book", () => taggedBook(4), null],
     ["a book that is too short", () => taggedBook(2), "no marked copy can be made of this book: a book of 2 pages cannot carry 3 codes"],
+    ["a book where one page in the middle cannot carry the code", bookWithSharedContents, "no marked copy can be made of this book: the marked copy is not complete"],
     ["a file that is no PDF", async () => new TextEncoder().encode("no pdf"), "no marked copy can be made of this book: the file cannot be read as a PDF"],
     ["a book that is too large", async () => new Uint8Array(1024 * 1024 + 1), "could not be read for a trial copy: the file is larger than 1048576 bytes"],
   ];
@@ -279,6 +289,23 @@ describe("the download for the trial copy", () => {
     await expect(launchProduct(APPLY)).rejects.toThrow("could not be read for a trial copy: HTTP 503 Service Unavailable");
     expect(m.fetch.mock.calls.map(([url]) => url)).toEqual([SIGNED, FALLBACK, second]);
     expect(updates).toEqual([]);
+  });
+
+  it("that brings other bytes than the approved ones is a changed file, not a bad book", async () => {
+    onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));
+    GLOBAL.watermark.enabled = true;
+    const second = `${FALLBACK}2`;
+    m.signFallback.mockResolvedValueOnce(FALLBACK).mockResolvedValueOnce(second);
+    m.fetch.mockImplementation(async (url: string) => new Response(url === second ? "other bytes" : FILE));
+    await expect(launchProduct(APPLY)).rejects.toThrow("the file changed during the checks");
+    expect(updates).toEqual([]);
+  });
+
+  it("says so when the mark is off, so a wrong setting is seen", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    await launchProduct(APPLY);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no trial copy was made"));
   });
 });
 

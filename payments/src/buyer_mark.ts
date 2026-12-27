@@ -11,21 +11,25 @@
  */
 import { createHash, createHmac } from "node:crypto";
 import { decodePDFRawStream, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFStream, PDFString } from "@cantoo/pdf-lib";
+import { MIN_PLACEMENTS } from "./mark_limits.ts";
 
-/** The last page, the page before it and one page chosen by the key. */
-export const MIN_PLACEMENTS = 3;
 const MIN_KEY_BYTES = 32;
 const CODE_RE = /^[0-9a-f]{64}$/;
-const SHOWN_CODE_RE = /\(([0-9a-f]{64})\) Tj/g;
+const FONT_NAME = "ExpanPressCode";
+/** Only text in the mark's own font: a book may print a SHA-256 of its own. */
+const SHOWN_CODE_RE = new RegExp(`/${FONT_NAME}\\S* \\S+ Tf \\S+ \\S+ Td \\(([0-9a-f]{64})\\) Tj`, "g");
 const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
+/** An element of the tag tree names its type in S. */
+const isElement = (value: unknown): boolean => value instanceof PDFDict && value.has(PDFName.of("S"));
+const holdsElement = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.asArray().some((_, i) => isElement(kids.lookup(i))) : isElement(kids));
 /** What a tagged, accessible book must still have after the edit. */
 const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boolean]> = [
-  ["StructTreeRoot", (value) => value instanceof PDFDict && value.has(PDFName.of("K"))],
+  ["StructTreeRoot", (value) => value instanceof PDFDict && holdsElement(value.lookup(PDFName.of("K")))],
   ["MarkInfo", (value) => value instanceof PDFDict && value.lookup(PDFName.of("Marked")) === PDFBool.True],
   ["Lang", (value) => (value instanceof PDFString || value instanceof PDFHexString) && value.decodeText().trim() !== ""],
-  ["Metadata", (value) => value instanceof PDFStream],
+  ["Metadata", (value) => value instanceof PDFStream && value.getContentsSize() > 0],
 ];
 const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
@@ -121,26 +125,42 @@ function codesOnPage(page: PDFPage): string[] {
 }
 
 /** The codes found in a file: the one in the document information, and those on each page. */
-export async function readMarks(pdf: Uint8Array): Promise<{ info: string | null; pages: Map<number, string[]>; tags: string[]; pageCount: number }> {
+export async function readMarks(pdf: Uint8Array): Promise<{ info: string | null; keyVersion: string | null; pages: Map<number, string[]>; tags: string[]; pageCount: number }> {
   const doc = await open(pdf);
-  const entry = infoOf(doc)?.lookup(INFO_CODE);
+  const infoText = (name: PDFName): string | null => {
+    const entry = infoOf(doc)?.lookup(name);
+    return entry instanceof PDFHexString || entry instanceof PDFString ? entry.decodeText() : null;
+  };
   const pages = new Map<number, string[]>();
   doc.getPages().forEach((page, i) => {
     const codes = codesOnPage(page);
     if (codes.length > 0) pages.set(i + 1, codes);
   });
-  return { info: entry instanceof PDFHexString || entry instanceof PDFString ? entry.decodeText() : null, pages, tags: tagsOf(doc), pageCount: doc.getPageCount() };
+  return { info: infoText(INFO_CODE), keyVersion: infoText(INFO_KEY_VERSION), pages, tags: tagsOf(doc), pageCount: doc.getPageCount() };
 }
 
-/** Makes the copy for one sale. `approvedSha256` is the hash the book was approved with: other bytes are refused, never marked. */
-export async function markForBuyer(input: {
+export interface MarkInput {
   pdf: Uint8Array;
   approvedSha256: string;
   sale: MarkedSale;
   key: Uint8Array;
   keyVersion: number;
   placementCount: number;
-}): Promise<BuyerCopy> {
+}
+
+/** Makes the copy for one sale. `approvedSha256` is the hash the book was approved with: other bytes are refused, never marked. */
+export async function markForBuyer(input: MarkInput): Promise<BuyerCopy> {
+  try {
+    return await mark(input);
+  } catch (err) {
+    // The library has errors of its own for a damaged part, such as a page without a size or a stream that does not unpack.
+    // A RangeError can be a lack of memory, which says nothing about the book.
+    if (err instanceof BuyerMarkError || err instanceof RangeError) throw err;
+    throw new BuyerMarkError("unreadable", "the file has a part that cannot be read", { cause: err });
+  }
+}
+
+async function mark(input: MarkInput): Promise<BuyerCopy> {
   const { pdf, approvedSha256, sale, key, keyVersion, placementCount } = input;
   if (sha256Hex(pdf) !== approvedSha256) throw new BuyerMarkError("wrong_sha", "the file is not the approved one: its SHA-256 differs");
   if (!Number.isInteger(keyVersion) || keyVersion < 1) throw new BuyerMarkError("bad_settings", `the key version must be a whole number from 1, not ${keyVersion}`);
@@ -163,9 +183,10 @@ export async function markForBuyer(input: {
   for (const number of pages) {
     const page = doc.getPage(number - 1);
     const { x, y } = page.getMediaBox();
-    const name = page.node.newFontDictionary("ExpanPressCode", font);
+    const name = page.node.newFontDictionary(FONT_NAME, font);
     // Artifact: screen readers skip it. 3 Tr: the text is invisible, and a font that draws nothing need not be embedded (PDF/UA-1).
-    const stream = context.flateStream(`/Artifact BMC q BT 3 Tr ${name} ${FONT_PT} Tf ${x + MARGIN_X_PT} ${y + MARGIN_Y_PT} Td (${code}) Tj ET Q EMC\n`);
+    // toFixed: a PDF number has no exponent, and JavaScript writes very small numbers with one.
+    const stream = context.flateStream(`/Artifact BMC q BT 3 Tr ${name} ${FONT_PT} Tf ${(x + MARGIN_X_PT).toFixed(2)} ${(y + MARGIN_Y_PT).toFixed(2)} Td (${code}) Tj ET Q EMC\n`);
     // The page's own content may leave a changed position behind, so it is closed off first.
     page.node.wrapContentStreams(context.getPushGraphicsStateContentStream(), context.getPopGraphicsStateContentStream());
     page.node.addContentStream(context.register(stream));
@@ -176,6 +197,7 @@ export async function markForBuyer(input: {
   const complete =
     CODE_RE.test(code) &&
     found.info === code &&
+    found.keyVersion === String(keyVersion) &&
     found.pageCount === pageCount &&
     found.tags.length === tags.length &&
     found.pages.size === pages.length &&

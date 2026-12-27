@@ -16,7 +16,7 @@ beforeAll(async () => {
   const doc = await PDFDocument.create({ updateMetadata: false });
   for (let i = 0; i < 6; i++) doc.addPage([400, 600]).drawText(`Page ${i + 1}`);
   const { context, catalog } = doc;
-  catalog.set(PDFName.of("StructTreeRoot"), context.register(context.obj({ K: [] })));
+  catalog.set(PDFName.of("StructTreeRoot"), context.register(context.obj({ K: [context.obj({ S: "Document" })] })));
   catalog.set(PDFName.of("MarkInfo"), context.obj({ Marked: true }));
   catalog.set(PDFName.of("Lang"), PDFString.of("en"));
   catalog.set(PDFName.of("Metadata"), context.register(context.stream("<x/>")));
@@ -151,11 +151,31 @@ describe("makeBuyerCopy", () => {
     expect(await fault(makeBuyerCopy(row, deps))).toEqual({ code: undefined, lasting: undefined, message: "HTTP 503 Service Unavailable" });
   });
 
-  it("other bytes at the address need an operator; a fresh copy that reads back wrong is tried again", async () => {
+  it("a damaged write is repeated once, and only a second one needs an operator", async () => {
     const whole = deps.store.read;
-    deps.store.read = async (key) => (await whole(key)) && new Uint8Array([9]);
-    expect(await fault(makeBuyerCopy(row, deps))).toMatchObject({ code: "read_back_differs", lasting: false });
-    expect(await fault(makeBuyerCopy(nextRow(), deps))).toMatchObject({ code: "other_bytes_stored", lasting: true });
+    let damaged = 1;
+    deps.store.read = async (key) => (await whole(key)) && (damaged-- > 0 ? new Uint8Array([9]) : whole(key));
+    await makeBuyerCopy(row, deps);
+    expect(steps.at(-1)).toBe("built");
+    expect(steps).toContain("remove");
+    damaged = 2;
+    objects.clear();
+    steps = [];
+    expect(await fault(makeBuyerCopy(row, deps))).toMatchObject({ code: "read_back_differs", lasting: true });
     expect(steps).not.toContain("built");
+  });
+
+  it("a copy that is gone when it is read back is worth another try", async () => {
+    deps.store.read = async () => null;
+    expect(await fault(makeBuyerCopy(row, deps))).toMatchObject({ lasting: undefined, message: expect.stringContaining("was not there") });
+    expect(steps).not.toContain("built");
+  });
+
+  it("a sale that was purged after a run stored its copy and died: the next run deletes the copy", async () => {
+    deps.recordBuilt = async () => { throw new Error("stopped"); };
+    await expect(makeBuyerCopy(row, deps)).rejects.toThrow("stopped");
+    expect(objects.size).toBe(1);
+    expect(await fault(makeBuyerCopy({ ...nextRow(), status: "purged" }, deps))).toMatchObject({ code: "copy_purged", lasting: true });
+    expect(objects.size).toBe(0);
   });
 });

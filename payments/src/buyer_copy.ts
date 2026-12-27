@@ -51,7 +51,7 @@ export interface BuyerCopyDeps {
   placementCount: number;
 }
 
-export type CopyFaultCode = BuyerMarkReason | "too_large" | "copy_purged" | "other_bytes_stored" | "read_back_differs";
+export type CopyFaultCode = BuyerMarkReason | "too_large" | "copy_purged" | "read_back_differs";
 
 /** `lasting`: another try gives the same result, so an operator is needed. Any other error is worth another try. */
 export class BuyerCopyError extends Error {
@@ -73,7 +73,11 @@ const matches = (bytes: Uint8Array | null, sha256: string): boolean => bytes !==
 
 export async function makeBuyerCopy(row: CopyRow, deps: BuyerCopyDeps): Promise<void> {
   if (row.status === "built") return;
-  if (row.status === "purged") throw purged();
+  if (row.status === "purged") {
+    // A run that stored its copy and died before it could see the purge. Nothing else would ever delete that copy.
+    if (row.object_key) await deps.store.remove(row.object_key);
+    throw purged();
+  }
   const { store } = deps;
 
   // An earlier run stopped after the store. Its copy is kept, also when a new version of the library would now write other bytes.
@@ -96,13 +100,20 @@ export async function makeBuyerCopy(row: CopyRow, deps: BuyerCopyDeps): Promise<
     tier: "r2",
   });
   if (recorded === "purged") throw purged();
-  const put = await store.put(key, copy.pdf);
-  if (!matches(await store.read(key), copy.sha256)) {
-    throw put === "already_there"
-      ? new BuyerCopyError("other_bytes_stored", true, "other bytes are stored at the address of this copy")
-      : new BuyerCopyError("read_back_differs", false, "the stored copy reads back with other bytes");
+  if (!(await stored(key, copy, store))) {
+    // The address holds the SHA-256 of the copy, so other bytes there are a damaged write and not another copy.
+    await store.remove(key);
+    if (!(await stored(key, copy, store))) throw new BuyerCopyError("read_back_differs", true, "the copy reads back with other bytes, also after it was written again");
   }
   await finish(key, deps);
+}
+
+/** Stores the copy and reads it back. False: other bytes are there. */
+async function stored(key: string, copy: { pdf: Uint8Array; sha256: string }, store: CopyStore): Promise<boolean> {
+  await store.put(key, copy.pdf);
+  const bytes = await store.read(key);
+  if (bytes === null) throw new Error("the copy was not there when it was read back");
+  return sha256Hex(bytes) === copy.sha256;
 }
 
 const purged = () => new BuyerCopyError("copy_purged", true, "the copy of this sale was deleted and is not made again");

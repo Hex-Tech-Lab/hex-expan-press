@@ -1,6 +1,6 @@
 // The per-buyer mark (ADR 0104, option A). The cases of the first version, scripts/__tests__/test_watermark_api.py of 29 Nov 2026, apply here.
-import { beforeAll, describe, expect, it } from "vitest";
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream, PDFString } from "@cantoo/pdf-lib";
 import { BuyerMarkError, markCode, markForBuyer, placementPages, readMarks, sha256Hex, type MarkedSale } from "../src/buyer_mark";
 
 const KEY = new Uint8Array(32).fill(7);
@@ -12,13 +12,14 @@ async function book(pageCount: number, leaveOut?: string, empty = false): Promis
   for (let i = 1; i <= pageCount; i++) doc.addPage([400, 600]).drawText(`Page ${i}`, { x: 50, y: 300 });
   const { context, catalog } = doc;
   const tags: Record<string, Parameters<typeof catalog.set>[1]> = {
-    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot", K: [] })),
+    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot", K: [context.obj({ S: "Document" })] })),
     MarkInfo: context.obj({ Marked: true }),
     Lang: PDFString.of("en"),
     Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
   };
   for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
-  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), leaveOut === "Lang" ? PDFString.of(" ") : context.obj({ Marked: false }));
+  const nothing: typeof tags = { StructTreeRoot: context.obj({ K: [{}] }), MarkInfo: context.obj({ Marked: false }), Lang: PDFString.of(" "), Metadata: context.register(context.stream("")) };
+  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), nothing[leaveOut]);
   return doc.save();
 }
 
@@ -94,6 +95,34 @@ describe("a buyer's copy", () => {
     expect(text).not.toContain(SALE.provider);
   });
 
+  it("names the version of the key, for the day the key is changed", async () => {
+    expect((await readMarks((await mark(ten, { keyVersion: 3 })).pdf)).keyVersion).toBe("3");
+  });
+
+  it("of a book whose pages do not start at 0 writes its numbers without an exponent", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.getPages().forEach((page) => page.setMediaBox(-17.9999999, -11.9999999, 400, 600));
+    const { pdf, code, pages } = await mark(await doc.save());
+    const page = (await PDFDocument.load(pdf, { updateMetadata: false })).getPage(pages[0] - 1);
+    const contents = page.node.Contents() as PDFArray;
+    const text = contents.asArray().map((_, i) => Buffer.from(decodePDFRawStream(contents.lookup(i) as PDFRawStream).decode()).toString("latin1")).find((part) => part.includes(code));
+    expect(text).toContain(" Tf 0.00 0.00 Td ");
+  });
+
+  it("a lack of memory is not a fault of the book", async () => {
+    const spy = vi.spyOn(PDFDocument.prototype, "save").mockRejectedValue(new RangeError("Array buffer allocation failed"));
+    onTestFinished(() => spy.mockRestore());
+    await expect(mark(ten)).rejects.toThrow(RangeError);
+  });
+
+  it("of a book that prints a SHA-256 itself carries only its own code", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    const printed = "c".repeat(64);
+    for (const page of doc.getPages()) page.node.addContentStream(doc.context.register(doc.context.flateStream(`BT /F1 9 Tf 50 50 Td (${printed}) Tj ET`)));
+    const copy = await mark(await doc.save());
+    expect([...(await readMarks(copy.pdf)).pages]).toEqual(copy.pages.map((page) => [page, [copy.code]]));
+  });
+
   it("can be read again when more codes are asked for later", async () => {
     const old = await mark(ten);
     expect((await mark(ten, { placementCount: 5 })).pages).not.toEqual(old.pages);
@@ -133,8 +162,8 @@ describe("bookmarks, links and named places", () => {
 });
 
 describe("what is refused", () => {
-  it.each([[true, false], [false, false], [true, true], [false, true]])("a book with a digital signature (flag of the form: %s, written inside the field: %s)", async (flag, inside) => {
-    {
+  it("a book with a digital signature, with or without the flag of the form, also written inside the field", async () => {
+    for (const [flag, inside] of [[true, false], [false, false], [true, true], [false, true]]) {
       const doc = await PDFDocument.load(ten, { updateMetadata: false });
       const { context, catalog } = doc;
       const written = context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] });
@@ -143,6 +172,16 @@ describe("what is refused", () => {
       catalog.set(PDFName.of("AcroForm"), context.obj(flag ? { Fields: [field], SigFlags: 3 } : { Fields: [field] }));
       await expect(mark(await doc.save())).rejects.toThrow(/digital signature/);
     }
+  });
+
+  it.each<[string, (doc: PDFDocument) => void]>([
+    ["a page without a size", (doc) => doc.getPages().forEach((page) => page.node.delete(PDFName.of("MediaBox")))],
+    ["a page whose content does not unpack", (doc) => doc.getPage(0).node.set(PDFName.of("Contents"), doc.context.register(doc.context.stream("x", { Filter: "Fl" })))],
+    ["document information that is a list", (doc) => void (doc.context.trailerInfo.Info = doc.context.register(doc.context.obj([1])))],
+  ])("a book with %s, as a fault of the book and not of the library", async (_case, damage) => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    damage(doc);
+    await expect(mark(await doc.save())).rejects.toThrow(BuyerMarkError);
   });
 
   it("a book that is encrypted", async () => {
