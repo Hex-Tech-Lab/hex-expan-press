@@ -1,5 +1,6 @@
 // The script that creates a book's product and price at Whop, against a small stand-in that answers as the sandbox did on 27 Dec 2026.
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { WhopError } from "@whop/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWhopProduct, parseWhopArgs, runCli, type Book, type WhopArgs, type Whops } from "../create_whop_product.ts";
@@ -28,10 +29,9 @@ const whop = {
   products: {
     list: async () => pages(products),
     retrieve: find([]),
-    // Whop takes the tax code by name, gives it back in words, and never gives back the welcome message setting.
-    create: vi.fn(async ({ product_tax_code_id, send_welcome_message: _unseen, ...rest }: Record<string, unknown>) => {
-      const words = String(product_tax_code_id).toLowerCase().replaceAll("_", " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
-      products.push(save({ ...rest, id: `prod_${products.length + 1}`, product_tax_code: { name: words } }));
+    // Whop never gives back the welcome message setting. The tax category travels as an extra value of the body.
+    create: vi.fn(async ({ send_welcome_message: _unseen, ...rest }: Record<string, unknown>, options: { additionalBodyParameters: object }) => {
+      products.push(save({ ...rest, ...options.additionalBodyParameters, id: `prod_${products.length + 1}` }));
       return products.at(-1);
     }),
   },
@@ -78,13 +78,13 @@ describe("creating a book at Whop", () => {
   it("creates both, hidden, one copy per buyer, and names the ids", async () => {
     const { text, error } = await run(APPLY);
     expect(error).toBeNull();
-    expect(products).toEqual([expect.objectContaining({ title: BOOK.product.title, visibility: "hidden", global_affiliate_status: "disabled", member_affiliate_status: "disabled", account_id: ACCOUNT })]);
-    expect(prices).toEqual([expect.objectContaining({ product_id: "prod_1", billing_type: "one_time", currency: "usd", initial_price: 9, stock: 1, unlimited_stock: false, allow_multiple_quantity: false, visibility: "hidden" })]);
+    expect(products).toEqual([expect.objectContaining({ title: BOOK.product.title, visibility: "hidden", tax_category: "downloads", transferable: false, global_affiliate_status: "disabled", member_affiliate_status: "disabled", account_id: ACCOUNT })]);
+    expect(prices).toEqual([expect.objectContaining({ product_id: "prod_1", billing_type: "one_time", currency: "usd", initial_price: 9, stock: 1, unlimited_stock: false, allow_multiple_quantity: false, release_method: "buy_now", visibility: "hidden" })]);
     expect(text).toContain("product_id=prod_1");
     expect(text).toContain("purchase_url=https://whop.com/checkout/plan_1");
     expect(text).toContain("Check in the dashboard that no welcome message is sent");
     // A repeat by the SDK would make a second one.
-    for (const create of [whop.products.create, whop.variants.create]) expect(create).toHaveBeenCalledExactlyOnceWith(expect.anything(), { maxRetries: 0 });
+    for (const create of [whop.products.create, whop.variants.create]) expect(create).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ maxRetries: 0, idempotencyKey: expect.stringMatching(/^[0-9a-f]{64}$/) }));
   });
 
   it("a second run creates nothing", async () => {
@@ -111,6 +111,25 @@ describe("creating a book at Whop", () => {
     expect((await run(APPLY)).error).toContain("stock is 5, not 1");
   });
 
+  it.each([DRY, APPLY])("refuses another price of the product, which could be bought too", async (args) => {
+    await run(APPLY);
+    prices.push({ ...prices[0], id: "plan_x", title: "Old price" });
+    expect((await run(args)).error).toContain('plan_x "Old price"');
+    prices.shift();
+    expect((await run(args)).error).toContain("has other prices than");
+    prices[0].visibility = "archived";
+    expect((await run(args)).error).toBeNull();
+  });
+
+  it.each([{ amount: 9.999 }, { currency: "eur" }])("a file with %j is refused before any call", async (wrong) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const file = `${mkdtempSync(`${tmpdir()}/whop-`)}/book.json`;
+    writeFileSync(file, JSON.stringify({ ...BOOK, price: { ...BOOK.price, ...wrong } }));
+    const open = vi.fn(() => client);
+    expect(await runCli([file, "--live"], async () => "key", open)).toBe(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("a new price with fewer copies than asked is refused", async () => {
     save = (item) => ("stock" in item ? { ...item, stock: 0 } : item);
     expect((await run(APPLY)).error).toContain("stock is 0, not 1");
@@ -122,18 +141,20 @@ describe("creating a book at Whop", () => {
   });
 
   it("a book without a limit ignores the number Whop gives back", async () => {
-    save = (item) => ("stock" in item ? { ...item, stock: 0 } : item);
+    save = (item) => ("initial_price" in item ? { ...item, stock: 0 } : item);
     expect((await run(APPLY, { ...BOOK, price: { ...BOOK.price, stock: null } })).error).toBeNull();
     expect(prices[0]).toMatchObject({ unlimited_stock: true });
+    expect(whop.variants.create.mock.calls[0][0]).not.toHaveProperty("stock");
   });
 
   it.each([
     ["another account than the one named", { ...APPLY, account: "biz_2" }, () => undefined, "the key belongs to biz_1, not to biz_2", 0, 0],
     ["a product that Whop shows to everyone", APPLY, () => void (save = (item) => ({ ...item, visibility: "visible" })), 'visibility is "visible", not "hidden"', 1, 0],
-    ["another tax code", APPLY, () => void (save = (item) => ({ ...item, product_tax_code: { name: "Books" } })), 'has the tax code "Books", not BOOKS_DIGITAL_DOWNLOAD', 1, 0],
+    ["another tax category", APPLY, () => void (save = (item) => ({ ...item, tax_category: "community" })), 'tax_category is "community", not "downloads"', 1, 0],
     ["a key that cannot see hidden products", APPLY, () => void (denied = ["access_pass:basic:read"]), "the key lacks access_pass:basic:read", 0, 0],
     ["a price that Whop does not show", APPLY, () => void (save = ({ initial_price: _hidden, ...item }) => item), "initial_price is not shown", 1, 1],
-    ["no tax code", APPLY, () => void (save = (item) => ({ ...item, product_tax_code: null })), 'has the tax code "none"', 1, 0],
+    ["a purchase that can be passed on", APPLY, () => void (save = (item) => ({ ...item, transferable: true })), "transferable is true, not false", 1, 0],
+    ["no tax category", APPLY, () => void (save = (item) => ({ ...item, tax_category: null })), "tax_category is null", 1, 0],
     ["another price", APPLY, () => void (save = (item) => ("initial_price" in item ? { ...item, initial_price: 90 } : item)), "initial_price is 90, not 9", 1, 1],
     ["two products with this title", APPLY, () => void (products = [{ id: "prod_a", title: BOOK.product.title }, { id: "prod_b", title: BOOK.product.title }]), "Whop has 2 items named", 2, 0],
   ])("refuses %s", async (_name, args, prepare, message, productCount, priceCount) => {

@@ -9,6 +9,7 @@
 // Exit codes: 0 = created, already there, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
 // Usage: node --import tsx scripts/ops/create_whop_product.ts <file.json> <--live|--sandbox> [--apply --account <biz_...>]
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import { WhopClient, WhopEnvironment, WhopError, type Whop } from "@whop/sdk";
@@ -24,12 +25,13 @@ const Book = z.strictObject({
     title: z.string().min(1).max(80),
     headline: z.string().min(1).max(80),
     description: z.string().min(1).max(1500),
-    tax_code: z.string().regex(/^[A-Z][A-Z_]+$/),
+    /** Decides the sales tax: https://docs.whop.com/api-reference/products/tax-categories. A product tax code counts only when the account remits its own tax. */
+    tax_category: z.string().regex(/^[a-z][a-z_]+$/),
   }),
   price: z.strictObject({
     title: z.string().min(1).max(30),
-    currency: z.string().regex(/^[a-z]{3}$/),
-    amount: z.number().min(1),
+    currency: z.literal("usd"),
+    amount: z.number().min(1).refine((n) => Math.round(n * 100) / 100 === n, "at most two decimals"),
     /** Copies that can be sold in all, or null for no limit. */
     stock: z.number().int().positive().nullable(),
   }),
@@ -59,8 +61,11 @@ export type Whops = Pick<WhopClient, "accounts" | "permissions" | "products" | "
 
 /** What the key must be allowed to do. Without the two reads Whop leaves hidden items out of its lists, and each run would create one more. */
 const NEEDED = ["access_pass:basic:read", "access_pass:create", "plan:basic:read", "plan:create"];
-/** The SDK repeats a request that got no clear answer. A repeated create would make a second product. */
-const ONCE = { maxRetries: 0 };
+/** The SDK repeats a request that got no clear answer. A repeated create could make a second item, so it is sent once, and under one key for the same values. */
+const once = (account: string, values: object) => ({
+  maxRetries: 0,
+  idempotencyKey: createHash("sha256").update(JSON.stringify([account, values])).digest("hex"),
+});
 
 const productValues = ({ product }: Book) => ({
   title: product.title,
@@ -72,8 +77,10 @@ const productValues = ({ product }: Book) => ({
   member_affiliate_status: "disabled" as const,
   // The buyer's email with the link comes from ExpanPress.
   send_welcome_message: false,
-  product_tax_code_id: product.tax_code,
 });
+
+/** Whop takes these and gives them back, but the types of @whop/sdk 2.8.1 do not know them yet. The terms of sale say that a purchase is not transferable. */
+const untypedProductValues = ({ product }: Book) => ({ tax_category: product.tax_category, transferable: false });
 
 const priceValues = ({ price }: Book) => ({
   title: price.title,
@@ -82,21 +89,20 @@ const priceValues = ({ price }: Book) => ({
   initial_price: price.amount,
   allow_multiple_quantity: false,
   unlimited_stock: price.stock === null,
-  stock: price.stock,
+  ...(price.stock === null ? {} : { stock: price.stock }),
+  release_method: "buy_now",
   visibility: "hidden",
 });
 
-/** Whop takes these and does not give them back. Every other value must come back, or nothing is proven. */
-const NOT_GIVEN_BACK = new Set(["send_welcome_message", "product_tax_code_id"]);
+/** Whop takes this and does not give it back. Every other value must come back, or nothing is proven. */
+const NOT_GIVEN_BACK = "send_welcome_message";
 
 /** Names every value that Whop holds differently from the reviewed file, or does not show. */
 function differences(wanted: Record<string, unknown>, found: object): string[] {
   const held = found as Record<string, unknown>;
   return Object.entries(wanted).flatMap(([name, value]) => {
-    if (NOT_GIVEN_BACK.has(name)) return [];
+    if (name === NOT_GIVEN_BACK) return [];
     if (!(name in held)) return [`${name} is not shown`];
-    // With no limit, Whop ignores the stock and can give back any number.
-    if (name === "stock" && value === null) return [];
     return held[name] === value ? [] : [`${name} is ${JSON.stringify(held[name])}, not ${JSON.stringify(value)}`];
   });
 }
@@ -104,6 +110,17 @@ function differences(wanted: Record<string, unknown>, found: object): string[] {
 function assertSame(what: string, wanted: Record<string, unknown>, found: object): void {
   const wrong = differences(wanted, found);
   if (wrong.length > 0) throw new Error(`${what} at Whop differs from the reviewed file: ${wrong.join("; ")}. Correct it in the Whop dashboard or archive it there, then run this again`);
+}
+
+/** The price with the title of the file, or null. Any other price could be bought too, so it is refused. */
+async function onlyPrice(whop: Whops, account: string, product: string, title: string): Promise<{ id: string } | null> {
+  const prices: Whop.VariantListItem[] = [];
+  for await (const item of await whop.variants.list({ account_id: account, product_ids: [product] })) if (item.visibility !== "archived") prices.push(item);
+  const [first, ...more] = prices;
+  if (more.length > 0 || (first && first.title !== title)) {
+    throw new Error(`the product ${product} has other prices than "${title}": ${prices.map((item) => `${item.id} "${item.title}"`).join(", ")}. Archive them, or anyone can buy at them`);
+  }
+  return first ?? null;
 }
 
 /** The one item with this title that is not archived, or null. Two of them need a person. */
@@ -114,12 +131,9 @@ async function only<T extends { id: string; title?: string | null; visibility?: 
   return same[0] ?? null;
 }
 
-/** A product as Whop holds it, checked against the reviewed file. Whop takes the tax code by its name and gives it back in words: "Books Digital Download". */
+/** A product as Whop holds it, checked against the reviewed file. */
 async function checkedProduct(whop: Whops, id: string, book: Book): Promise<void> {
-  const product: Whop.Product = await whop.products.retrieve({ id });
-  assertSame(`the product ${id}`, productValues(book), product);
-  const code = String(product.product_tax_code?.name ?? "none");
-  if (code.toUpperCase().replaceAll(" ", "_") !== book.product.tax_code) throw new Error(`the product ${id} has the tax code "${code}", not ${book.product.tax_code}`);
+  assertSame(`the product ${id}`, { ...productValues(book), ...untypedProductValues(book) }, await whop.products.retrieve({ id }));
 }
 
 /** A price as Whop holds it, checked against the reviewed file. `earlier`: made by an earlier run, so copies can have been sold since. */
@@ -142,26 +156,28 @@ export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs,
   if (missing.length > 0) throw new Error(`the key lacks ${missing.join(", ")}. Add them to the key in the Whop dashboard. Nothing was created`);
 
   const wantedProduct = productValues(book);
+  const untyped = untypedProductValues(book);
   const wantedPrice = priceValues(book);
   const listed = await only(await whop.products.list({ account_id: account.id }), book.product.title);
-  const knownPrice = listed && (await only(await whop.variants.list({ account_id: account.id, product_ids: [listed.id] }), book.price.title));
+  const knownPrice = listed && (await onlyPrice(whop, account.id, listed.id, book.price.title));
   if (!args.apply) {
-    show(`Product: ${listed ? `already there, ${listed.id}` : "would be created"}\n${JSON.stringify(wantedProduct, null, 2)}`);
+    show(`Product: ${listed ? `already there, ${listed.id}` : "would be created"}\n${JSON.stringify({ ...wantedProduct, ...untyped }, null, 2)}`);
     show(`Price: ${knownPrice ? `already there, ${knownPrice.id}` : "would be created"}\n${JSON.stringify(wantedPrice, null, 2)}`);
     if (listed) await checkedProduct(whop, listed.id, book);
     if (knownPrice) await checkedPrice(whop, knownPrice.id, book, true);
     return show("Dry run: nothing was created.");
   }
 
-  const productId = listed?.id ?? (await whop.products.create({ account_id: account.id, ...wantedProduct }, ONCE)).id;
+  const productId = listed?.id ?? (await whop.products.create({ account_id: account.id, ...wantedProduct }, { ...once(account.id, { ...wantedProduct, ...untyped }), additionalBodyParameters: untyped })).id;
   // Shown at once, so that it is known even when the next step fails.
   show(`product_id=${productId}`);
   // Read back, because the answer to a create is not proof of what was saved. The price is made only for a product that is right.
   await checkedProduct(whop, productId, book);
 
-  const priceId = knownPrice?.id ?? (await whop.variants.create({ account_id: account.id, product_id: productId, ...wantedPrice }, ONCE)).id;
+  const priceId = knownPrice?.id ?? (await whop.variants.create({ account_id: account.id, product_id: productId, ...wantedPrice }, once(account.id, { productId, ...wantedPrice }))).id;
   show(`price_id=${priceId}`);
   const price = await checkedPrice(whop, priceId, book, knownPrice !== null);
+  await onlyPrice(whop, account.id, productId, book.price.title);
   show(`purchase_url=${price.purchase_url}`);
   show("Whop does not give back the setting send_welcome_message. Check in the dashboard that no welcome message is sent.");
   show(`Everything is there and was read back. The page is hidden, but anyone with that address can buy${book.price.stock === null ? "" : `, ${book.price.stock} in all`}.`);
