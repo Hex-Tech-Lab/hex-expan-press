@@ -14,6 +14,7 @@ import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
+import { handOverToMarking } from "./hand_over_to_marking.ts";
 import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError, DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { applyRecordedRefunds, revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
@@ -65,13 +66,15 @@ export function deliverWithinBudget(input: DeliveryInput): Promise<void> {
 }
 
 /**
- * Delivers, then saves the buyer's contact, so a contact-store fault never stops delivery; the provider's retry saves it without a
+ * A sale that is due a marked copy goes to the marking job instead, which sends the link. Every other sale:
+ * delivers, then saves the buyer's contact, so a contact-store fault never stops delivery; the provider's retry saves it without a
  * second email. When the mail service refuses the address for good (422), no retry comes, so the contact is saved before that refusal
  * is passed on: this is a buyer support has to reach. If that save fails, its retryable fault is the answer instead, so the provider
  * sends the sale again.
  */
-async function deliverThenSaveContact(input: DeliveryInput, sale: SaleRecord, signal: AbortSignal | undefined): Promise<void> {
+async function deliverThenSaveContact(input: DeliveryInput, sale: SaleRecord, firstEvent: boolean, signal: AbortSignal | undefined): Promise<void> {
   const { buyerEmail } = input;
+  if (await handOverToMarking({ sale, productAlias: input.productAlias, buyerEmail, deadlineAt: input.deadlineAt, firstEvent })) return;
   const saveContact = async (): Promise<void> => {
     if (saleContactsCaptureOn() && buyerEmail) await persistSaleContact({ sale, buyerEmail, signal });
   };
@@ -849,7 +852,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             buyerEmail: saleEvent.buyerEmail,
             ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
             deadlineAt,
-          }, existing, readSignal);
+          }, existing, false, readSignal);
           // Then heal a lost local append: the sale may be durable in Supabase only, and reports read the local file.
           // A failure here rethrows (500); the provider retries, delivery returns duplicate (no second email), and the mirror is retried.
           await mirrorToLocalLedger(existing);
@@ -964,7 +967,7 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
           buyerEmail: saleEvent.buyerEmail,
           ...(fenceToken !== undefined ? { fence: fenceToken } : {}),
           deadlineAt,
-        }, saleRecord, readSignal);
+        }, saleRecord, true, readSignal);
         // Then the local mirror, the same order as the duplicate path above. A failure here rethrows (500); the provider retries,
         // delivery returns duplicate (no second email), and the mirror is retried.
         await mirrorToLocalLedger(saleRecord);

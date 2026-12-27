@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { noMarkedSales } from "../../src/use_cases/billing/__tests__/support/sale_contacts_table.ts";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { PaymentProviderPort, SaleCompletedEvent } from "../../src/domain/payments/payments.port.ts";
@@ -61,6 +62,7 @@ vi.mock("@supabase/supabase-js", () => ({
     if (state.createClientError) throw state.createClientError;
     return {
       from: (table: string) => {
+        if (table === "sale_artifacts") return noMarkedSales();
         if (table === "sale_contacts") {
           const selectState = { cols: "" };
           const readFn = async () => {

@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { noMarkedSales } from "./support/sale_contacts_table";
 import { bookingSwitchesOn } from "./support/booking_switches";
 import { stubCredential } from "../../../adapters/payments/__tests__/support/credential.ts";
 
@@ -149,6 +150,7 @@ function makePgliteSupabaseClient(pg: PGlite) {
 
   return {
     from(table: string) {
+      if (table === "sale_artifacts") return noMarkedSales();
       const cleanTable = table.replace(/"/g, "");
       const qTable = `public."${cleanTable}"`;
       let mode: "select" | "insert" | "upsert" | "update" | "delete" = "select";

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { noMarkedSales } from "./support/sale_contacts_table";
 import { bookingSwitchesOn } from "./support/booking_switches";
 import { rmSync } from "node:fs";
 import type {
@@ -43,6 +44,7 @@ const supa = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: (table: string) => {
+      if (table === "sale_artifacts") return noMarkedSales();
       if (table === "payment_sale_snapshots") {
         return {
           upsert: async (row: Record<string, unknown>, opts: unknown) => {

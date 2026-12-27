@@ -5,6 +5,8 @@ import type { CopyMark, CopyRow, RowWrite } from "./buyer_copy.ts";
 const TABLE = "sale_artifacts";
 const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, status, object_key, copy_sha256";
 const OPEN = ["pending", "failed"];
+/** The codes of the API and of Postgres for a table that is not there. */
+const TABLE_MISSING = ["PGRST205", "42P01"];
 const NO_MARK: Record<keyof CopyMark, null> = { code: null, key_version: null, placement_pages: null, object_key: null, copy_sha256: null, copy_bytes: null, tier: null };
 
 export type SoldRelease = Pick<CopyRow, "provider" | "sale_id" | "product_id" | "release_path" | "release_sha256">;
@@ -19,6 +21,14 @@ export class SaleArtifacts {
     const { data, error } = await this.sb.from(TABLE).select(COLUMNS).eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
     if (error) throw new Error(`sale_artifacts could not be read: ${error.message}`);
     return data as CopyRow | null;
+  }
+
+  /** `tableMayBeMissing`: a database without the table has no marked sales. Only while the switch is off: then nothing has to be there. */
+  async exists(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<boolean> {
+    const { data, error } = await this.sb.from(TABLE).select("sale_id").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
+    if (error && tableMayBeMissing && TABLE_MISSING.includes(error.code)) return false;
+    if (error) throw new Error(`sale_artifacts could not be read: ${error.message}`);
+    return data !== null;
   }
 
   /** Writes the row of a sale once. A repeated event changes nothing: the first one pinned the file that was bought. */

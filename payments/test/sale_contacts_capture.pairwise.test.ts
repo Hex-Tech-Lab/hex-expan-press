@@ -5,6 +5,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { noMarkedSales } from "../../src/use_cases/billing/__tests__/support/sale_contacts_table.ts";
 import type { PaymentProviderPort, SaleCompletedEvent } from "../../src/domain/payments/payments.port.ts";
 import { hashEmail } from "../src/provider.ts";
 import { bookingSwitchesOn } from "../../src/use_cases/billing/__tests__/support/booking_switches.ts";
@@ -46,6 +47,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: (table: string) => {
+      if (table === "sale_artifacts") return noMarkedSales();
       if (table === "sale_contacts") {
         const chain = {
           eq: () => chain,
