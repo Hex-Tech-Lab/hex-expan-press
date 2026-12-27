@@ -18,7 +18,7 @@ async function book(pageCount: number, leaveOut?: string, empty = false): Promis
     Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
   };
   for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
-  const nothing: typeof tags = { StructTreeRoot: context.obj({ K: [{}] }), MarkInfo: context.obj({ Marked: false }), Lang: PDFString.of(" "), Metadata: context.register(context.stream("")) };
+  const nothing: typeof tags = { StructTreeRoot: context.obj({ K: [{}] }), MarkInfo: context.obj({ Marked: false }), Lang: PDFString.of(" "), Metadata: context.register(context.flateStream("")) };
   if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), nothing[leaveOut]);
   return doc.save();
 }
@@ -84,7 +84,10 @@ describe("a buyer's copy", () => {
   });
 
   it("is the same file every time, and another file for another sale", async () => {
+    vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     const copy = await mark(ten);
+    vi.setSystemTime(5000);
     expect((await mark(ten)).sha256).toBe(copy.sha256);
     expect((await mark(ten, { sale: { ...SALE, saleId: "pay_2" } })).sha256).not.toBe(copy.sha256);
   });
@@ -109,10 +112,20 @@ describe("a buyer's copy", () => {
     expect(text).toContain(" Tf 0.00 0.00 Td ");
   });
 
+  it("of a book whose document information points nowhere gets a new one", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.context.trailerInfo.Info = doc.context.nextRef();
+    const { pdf, code } = await mark(await doc.save());
+    expect((await readMarks(pdf)).info).toBe(code);
+  });
+
   it("a lack of memory is not a fault of the book", async () => {
-    const spy = vi.spyOn(PDFDocument.prototype, "save").mockRejectedValue(new RangeError("Array buffer allocation failed"));
-    onTestFinished(() => spy.mockRestore());
-    await expect(mark(ten)).rejects.toThrow(RangeError);
+    onTestFinished(() => void vi.restoreAllMocks());
+    const full = new RangeError("Array buffer allocation failed");
+    vi.spyOn(PDFDocument.prototype, "save").mockRejectedValueOnce(full);
+    await expect(mark(ten)).rejects.toBe(full);
+    vi.spyOn(PDFDocument, "load").mockRejectedValueOnce(full);
+    await expect(mark(ten)).rejects.toBe(full);
   });
 
   it("of a book that prints a SHA-256 itself carries only its own code", async () => {

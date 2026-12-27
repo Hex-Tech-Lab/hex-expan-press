@@ -107,6 +107,7 @@ async function assertCanBeMarked(url: string, approvedSha256: string): Promise<v
     const placementCount = Math.max(placement_count, (await readMarks(pdf)).pageCount);
     await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount });
   } catch (err) {
+    if (err instanceof RangeError) throw new Error(`this computer could not make the trial copy: ${err.message}`, { cause: err });
     throw new Error(`no marked copy can be made of this book: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
   }
 }

@@ -10,7 +10,7 @@
  * The same input always gives the same bytes, so a repeated job writes the same copy.
  */
 import { createHash, createHmac } from "node:crypto";
-import { decodePDFRawStream, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFStream, PDFString } from "@cantoo/pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFString } from "@cantoo/pdf-lib";
 import { MIN_PLACEMENTS } from "./mark_limits.ts";
 
 const MIN_KEY_BYTES = 32;
@@ -21,6 +21,7 @@ const SHOWN_CODE_RE = new RegExp(`/${FONT_NAME}\\S* \\S+ Tf \\S+ \\S+ Td \\(([0-
 const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
+const textOf = (stream: PDFRawStream): string => Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
 /** An element of the tag tree names its type in S. */
 const isElement = (value: unknown): boolean => value instanceof PDFDict && value.has(PDFName.of("S"));
 const holdsElement = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.asArray().some((_, i) => isElement(kids.lookup(i))) : isElement(kids));
@@ -29,7 +30,7 @@ const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boole
   ["StructTreeRoot", (value) => value instanceof PDFDict && holdsElement(value.lookup(PDFName.of("K")))],
   ["MarkInfo", (value) => value instanceof PDFDict && value.lookup(PDFName.of("Marked")) === PDFBool.True],
   ["Lang", (value) => (value instanceof PDFString || value instanceof PDFHexString) && value.decodeText().trim() !== ""],
-  ["Metadata", (value) => value instanceof PDFStream && value.getContentsSize() > 0],
+  ["Metadata", (value) => value instanceof PDFRawStream && textOf(value).trim() !== ""],
 ];
 const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
@@ -87,6 +88,7 @@ async function open(pdf: Uint8Array): Promise<PDFDocument> {
     // updateMetadata would write the time of the edit into the file and make every run different.
     return await PDFDocument.load(pdf, { updateMetadata: false, throwOnInvalidObject: true });
   } catch (cause) {
+    if (cause instanceof RangeError) throw cause;
     throw new BuyerMarkError("the file cannot be read as a PDF", { cause });
   }
 }
@@ -110,8 +112,7 @@ function codesOnPage(page: PDFPage): string[] {
   const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => page.doc.context.lookup(ref)) : [contents];
   return streams.flatMap((stream) => {
     if (!(stream instanceof PDFRawStream)) return [];
-    const text = Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
-    return [...text.matchAll(SHOWN_CODE_RE)].map((match) => match[1]);
+    return [...textOf(stream).matchAll(SHOWN_CODE_RE)].map((match) => match[1]);
   });
 }
 
@@ -164,11 +165,12 @@ async function mark(input: MarkInput): Promise<BuyerCopy> {
   const pages = placementPages(key, sale, pageCount, placementCount);
 
   const { context } = doc;
-  const info = infoOf(doc) ?? context.obj({});
+  const oldInfo = infoOf(doc);
+  const info = oldInfo ?? context.obj({});
   if (info.has(INFO_CODE)) throw new BuyerMarkError("the file already carries a code");
   info.set(INFO_CODE, PDFHexString.fromText(code));
   info.set(INFO_KEY_VERSION, PDFHexString.fromText(String(keyVersion)));
-  context.trailerInfo.Info ??= context.register(info);
+  if (!oldInfo) context.trailerInfo.Info = context.register(info);
 
   const font = context.register(context.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" }));
   for (const number of pages) {
