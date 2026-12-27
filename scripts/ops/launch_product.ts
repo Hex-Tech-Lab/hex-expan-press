@@ -5,6 +5,8 @@
 //      approved SHA-256.
 //   4. When each buyer gets a marked copy (watermark.enabled) and the release is a PDF, makes a trial copy: a book that cannot be marked must be found before it is sold.
 //      Before that setting is turned on, run this for every live book with it on: a live book gets the same checks.
+//      Without a trial copy (the setting is off, wrong or missing here, or the release is not a PDF) --apply also needs --without-mark,
+//      so that a book is never sold unmarked by mistake.
 //   5. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
 //      the consents, the release and the terms again in the database.
 //
@@ -14,7 +16,7 @@
 // A value already set in the shell wins over the file.
 //
 // Exit codes: 0 = launched, already live, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
-// Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
+// Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref> [--without-mark]]
 
 import { createHash, randomBytes } from "node:crypto";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
@@ -26,7 +28,7 @@ import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
-const USAGE = "usage: launch_product.ts <product id> [--apply --database <project ref>]";
+const USAGE = "usage: launch_product.ts <product id> [--apply --database <project ref> [--without-mark]]";
 const PROJECT_REF = /^[a-z0-9]+$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -34,16 +36,19 @@ export interface LaunchArgs {
   productId: string;
   apply: boolean;
   database?: string;
+  /** The person who launches knows that buyers get copies without a mark. */
+  withoutMark?: boolean;
 }
 
-/** Null when the arguments are not exactly one of the two documented forms. */
+/** Null when the arguments are not exactly one of the documented forms. */
 export function parseLaunchArgs(argv: readonly string[]): LaunchArgs | null {
   const [productId, ...rest] = argv;
   if (!productId || !UUID.test(productId)) return null;
   if (rest.length === 0) return { productId, apply: false };
-  const [apply, flag, database] = rest;
-  if (rest.length !== 3 || apply !== "--apply" || flag !== "--database" || !database || !PROJECT_REF.test(database)) return null;
-  return { productId, apply: true, database };
+  const [apply, flag, database, unmarked, ...more] = rest;
+  if (more.length > 0 || (unmarked !== undefined && unmarked !== "--without-mark")) return null;
+  if (apply !== "--apply" || flag !== "--database" || !database || !PROJECT_REF.test(database)) return null;
+  return { productId, apply: true, database, ...(unmarked ? { withoutMark: true } : {}) };
 }
 
 /** The project ref in SUPABASE_URL, or null unless it is a plain https Supabase origin: the secret key is sent to this address. */
@@ -69,8 +74,8 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
   return data as Product;
 }
 
-/** The R2 copy and the Supabase file behind it must both be the approved release: the download does not compare bytes. */
-async function assertServedFiles(sb: Admin, { release_path: path, release_sha256 }: Product): Promise<void> {
+/** The R2 copy and the Supabase file behind it must both be the approved release: the download does not compare bytes. Returns why no trial copy was made, or null. */
+async function assertServedFiles(sb: Admin, { release_path: path, release_sha256 }: Product): Promise<string | null> {
   if (!path) throw new Error("product has no release_path");
   const approved = release_sha256?.trim().toLowerCase();
   if (releaseKeyFingerprint(path) !== approved) {
@@ -91,9 +96,10 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
     return signed;
   };
   await assertApprovedBytes("Supabase Storage", await fallbackUrl(), approved);
-  if (!GLOBAL.watermark.enabled) console.warn("the mark is off (watermark.enabled): no trial copy was made");
-  else if (!isPdfRelease(path)) console.warn("this release is not a PDF: it is sold without a mark, and no trial copy was made");
-  else await assertCanBeMarked(await fallbackUrl(), approved as string);
+  if (!GLOBAL.watermark.enabled) return "the mark is off (watermark.enabled): no trial copy was made";
+  if (!isPdfRelease(path)) return "this release is not a PDF: it is sold without a mark, and no trial copy was made";
+  await assertCanBeMarked(await fallbackUrl(), approved as string);
+  return null;
 }
 
 /** Marks every page, because a buyer's key can choose any of them. The key is random: the site's own key stays on the site. */
@@ -151,9 +157,11 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   // the creator's), so a change in between is not launched unchecked.
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
-  await assertServedFiles(sb, product);
+  const unmarked = await assertServedFiles(sb, product);
+  if (unmarked) console.warn(unmarked);
   if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; every check passes.`;
   if (!args.apply) return `${args.productId} can go live on ${ref}. Dry run: nothing was changed.`;
+  if (unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
 
   const update = sb
     .from("products")

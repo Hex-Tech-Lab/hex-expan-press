@@ -20,7 +20,8 @@ const SHA = createHash("sha256").update(FILE).digest("hex");
 const PATH = `release/${SHA}/x.pdf`;
 const SIGNED = "https://acc.r2.cloudflarestorage.com/b/release/x.pdf?X-Amz-Signature=s";
 const FALLBACK = "https://abcdefghij.supabase.co/storage/v1/object/sign/release-files/x.pdf?token=t";
-const APPLY = { productId: ID, apply: true, database: REF };
+const MARKED = { productId: ID, apply: true, database: REF };
+const APPLY = { ...MARKED, withoutMark: true };
 type Row = Record<string, unknown>;
 let row: Row | null;
 let updates: Array<{ set: Row; where: Row }>;
@@ -74,7 +75,10 @@ afterEach(() => {
 describe("launch_product arguments", () => {
   it.each([
     [[ID], { productId: ID, apply: false }],
-    [[ID, "--apply", "--database", REF], APPLY],
+    [[ID, "--apply", "--database", REF], MARKED],
+    [[ID, "--apply", "--database", REF, "--without-mark"], APPLY],
+    [[ID, "--apply", "--database", REF, "--without-mark", "extra"], null],
+    [[ID, "--without-mark"], null],
     [[], null],
     [["not-a-uuid"], null],
     [[ID, "--apply"], null],
@@ -253,9 +257,10 @@ describe("a trial copy before the launch", () => {
     ["a file that is no PDF", async () => new TextEncoder().encode("no pdf"), "no marked copy can be made of this book: the file cannot be read as a PDF"],
     ["a book that is too large", async () => new Uint8Array(1024 * 1024 + 1), "could not be read for a trial copy: the file is larger than 1048576 bytes"],
   ];
-  const runs: Array<[string, string, typeof APPLY | { productId: string; apply: false }]> = [
+  const runs: Array<[string, string, typeof APPLY | typeof MARKED | { productId: string; apply: false }]> = [
     ["a dry run", "gated", { productId: ID, apply: false }],
     ["a launch", "gated", APPLY],
+    ["a launch with the mark", "gated", MARKED],
     ["a check of a live book", "live", { productId: ID, apply: false }],
   ];
   const cases = files.flatMap(([file, make, reason]) => runs.flatMap(([run, mode, args]) => [true, false].map((enabled) => ({ file, make, reason, run, mode, args, enabled }))));
@@ -269,8 +274,8 @@ describe("a trial copy before the launch", () => {
     Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.pdf`, checkout_mode: mode });
     m.fetch.mockImplementation(async () => new Response(bytes.slice()));
     const refused = await launchProduct(args).then(() => null, (err: Error) => err.message);
-    if (enabled && reason) {
-      expect(refused).toContain(reason);
+    if (enabled ? reason : args === MARKED) {
+      expect(refused).toContain(enabled ? reason : "the mark is off");
       expect(updates).toEqual([]);
     } else {
       expect(refused).toBeNull();
@@ -288,6 +293,8 @@ it("a release that is not a PDF is launched without a trial copy, and says so", 
   const sha = createHash("sha256").update(bytes).digest("hex");
   Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.epub`, checkout_mode: "gated" });
   m.fetch.mockImplementation(async () => new Response(bytes.slice()));
+  await expect(launchProduct(MARKED)).rejects.toThrow("add --without-mark if buyers are meant to get copies without a mark");
+  expect(updates).toEqual([]);
   await launchProduct(APPLY);
   expect(updates).toHaveLength(1);
   expect(warn.mock.calls.flat().join(" ")).toContain("not a PDF");
@@ -327,6 +334,8 @@ describe("the download for the trial copy", () => {
   it("says so when the mark is off, so a wrong setting is seen", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
+    await expect(launchProduct(MARKED)).rejects.toThrow("the mark is off");
+    expect(updates).toEqual([]);
     await launchProduct(APPLY);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("no trial copy was made"));
   });
@@ -334,7 +343,8 @@ describe("the download for the trial copy", () => {
 
 describe("launch_product exit codes", () => {
   it.each<[string, string[], () => void, number, string]>([
-    ["launched", [ID, "--apply", "--database", REF], () => {}, 0, "is live"],
+    ["launched", [ID, "--apply", "--database", REF, "--without-mark"], () => {}, 0, "is live"],
+    ["the mark is off and nobody said so", [ID, "--apply", "--database", REF], () => {}, 1, "launch refused: the mark is off (watermark.enabled)"],
     ["a dry run that passed", [ID], () => {}, 0, "nothing was changed"],
     ["refused", [ID], () => m.sign.mockResolvedValue(null), 1, "launch refused: R2 gave no current copy"],
     ["another database", [ID, "--apply", "--database", "zzzzzzzzzz"], () => {}, 1, "is not the configured database"],
