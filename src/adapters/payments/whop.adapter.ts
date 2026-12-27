@@ -186,10 +186,14 @@ const WhopDisputeNoticeSchema = z.object({
     payment: z.object({ id: z.string().min(1) }).nullish().catch(undefined),
     currency: z.string().trim().nullish().catch(undefined),
     amount: z.number().nullish().catch(undefined),
-    // The last day to answer: evidence_due_at for a dispute, needs_response_by in the older API, response_due_at for a case.
+    // The last day to answer: evidence_due_at for a dispute, needs_response_by in the older API, response_due_at (older: due_date) for a case.
     evidence_due_at: z.string().nullish().catch(undefined),
     needs_response_by: z.string().nullish().catch(undefined),
     response_due_at: z.string().nullish().catch(undefined),
+    due_date: z.string().nullish().catch(undefined),
+    // An inquiry comes before a dispute and moves no money. An alert says whether Whop has already refunded the payment.
+    inquiry: z.boolean().nullish().catch(undefined),
+    auto_refunded: z.boolean().nullish().catch(undefined),
     // A case only: who won, and whose money went back. "platform" means Whop paid and the seller keeps the money.
     outcome: z.string().nullish().catch(undefined),
     refund: z.string().nullish().catch(undefined),
@@ -208,13 +212,14 @@ interface DisputeNotice {
 
 /**
  * Reads a verified notice about a dispute, a dispute alert or a complaint case. The refund carries no id: a prevented dispute can
- * follow a refund notice of the same money, and two parts of one sale would be added up.
+ * follow a refund notice of the same money, and two parts of one sale would be added up. For the same reason a dispute that arrives
+ * before its sale is not applied later: it is reported, and a bank rules days after the payment, long after the sale notice.
  */
 function disputeNotice(type: string, verified: unknown): DisputeNotice {
   const data = WhopDisputeNoticeSchema.safeParse(verified).data?.data;
   const saleId = data?.payment_id ?? data?.payment?.id;
   const money = refundMoney(data?.amount, data?.currency);
-  const due = data?.evidence_due_at ?? data?.needs_response_by ?? data?.response_due_at;
+  const due = data?.evidence_due_at ?? data?.needs_response_by ?? data?.response_due_at ?? data?.due_date;
   const facts = [
     `${type} ${data?.id ?? "without id"}`,
     `sale ${saleId ?? "not named"}`,
@@ -222,9 +227,10 @@ function disputeNotice(type: string, verified: unknown): DisputeNotice {
     data?.outcome && `outcome ${data.outcome}`,
     data?.refund && `refund by ${data.refund}`,
     money && `${money.amount} ${money.currency.toUpperCase()}`,
+    data?.auto_refunded && "already refunded by Whop",
     due && `answer by ${due}`,
   ];
-  const lost = type.startsWith("dispute.") && DISPUTE_MONEY_BACK.has(data?.status ?? "");
+  const lost = type.startsWith("dispute.") && data?.inquiry !== true && DISPUTE_MONEY_BACK.has(data?.status ?? "");
   return {
     summary: facts.filter(Boolean).join(", "),
     ...(lost && saleId ? { refund: { saleId, ...(money ? { refunded: money } : {}) } } : {}),

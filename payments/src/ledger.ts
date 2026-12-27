@@ -983,8 +983,8 @@ export interface RefundSpec {
  *  of the linked sale (webhooks carry no refunded-amount field): amount_usd stays POSITIVE
  *  (semantically the refunded amount), creator/our splits are stored NEGATED so reports
  *  subtract them from income by plain summation. Refuses loudly when no recorded sale
- *  matches, or when a refund for the same sale was already recorded (idempotency guard). */
-export async function appendRefund(refund: RefundSpec, salesFile: string = SALES_FILE, fence?: number): Promise<SaleRecord> {
+ *  matches, or when a refund for the same sale was already recorded (idempotency guard). `readSignal` ends the lookups, never the write. */
+export async function appendRefund(refund: RefundSpec, salesFile: string = SALES_FILE, fence?: number, readSignal?: AbortSignal): Promise<SaleRecord> {
   if (typeof refund !== "object" || refund === null) {
     throw new TypeError("ledger: refund must be an object {provider, sale_id, ts?}");
   }
@@ -999,11 +999,11 @@ export async function appendRefund(refund: RefundSpec, salesFile: string = SALES
     throw new TypeError('ledger: refund "ts" must be a parseable timestamp (UTC ISO string)');
   }
   // The Async helpers read the local file first and fall back to Supabase, so one call is the whole lookup.
-  const original = await findSaleAsync(refund.provider, refund.sale_id, salesFile);
+  const original = await findSaleAsync(refund.provider, refund.sale_id, salesFile, readSignal);
   if (!original || original.event_type === "refund") {
     throw new Error(`ledger: refund refused — no recorded sale for provider=${refund.provider} sale_id=${refund.sale_id} (refunds must reference a recorded sale)`);
   }
-  const already = await findRefundAsync(refund.provider, refund.sale_id, salesFile);
+  const already = await findRefundAsync(refund.provider, refund.sale_id, salesFile, readSignal);
   if (already) {
     if (fence !== undefined) {
       await persistToSupabaseOrder(already, fence);

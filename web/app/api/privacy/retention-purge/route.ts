@@ -6,6 +6,8 @@ import { bookMissedRefunds } from "../../../../../payments/src/refund_booking";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
 
 export const runtime = "nodejs";
+/** Seconds. Next.js reads this at build time, so it cannot come from the settings. */
+export const maxDuration = 300;
 
 /**
  * POST /api/privacy/retention-purge: the daily job, invoked by an Upstash QStash schedule. It purges expired buyer data, then books
@@ -56,7 +58,11 @@ async function runStep(name: string, tags: Record<string, string>, step: () => P
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     console.error(`[privacy] ${name} failed:`, error.name);
-    Sentry.captureException(error, { tags });
+    try {
+      Sentry.captureException(error, { tags });
+    } catch (reportErr) {
+      console.error(`[privacy] ${name}: the report failed too:`, reportErr instanceof Error ? reportErr.name : "unknown");
+    }
     return null;
   }
 }

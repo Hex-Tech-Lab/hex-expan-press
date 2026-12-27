@@ -94,6 +94,17 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "ledger", reason: "refund_check_failed" } });
   });
 
+  it("the refund check also runs when the report of the first fault throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockRejectedValueOnce(new RetentionStoreError("down"));
+    h.captureException.mockImplementationOnce(() => {
+      throw new Error("sentry down");
+    });
+    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(500);
+    expect(h.refunds).toHaveBeenCalledTimes(1);
+  });
+
   it("the refund check also runs when the purge fails, and the job still answers 500", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     h.verify.mockResolvedValueOnce(true);

@@ -46,10 +46,16 @@ export async function refundedInFullAt(sb: SupabaseClient, provider: string, sal
   return (data as { at: string } | null)?.at ?? null;
 }
 
-const MARKS_PER_PAGE = 500;
+/** Small enough that the sale ids of one page fit into the address of the lookup that follows. */
+const MARKS_PER_PAGE = 100;
 
-/** Every sale that carries the mark, oldest first, read page by page. Throws on a database fault. */
-export async function* listRefundMarks(sb: SupabaseClient, signal: AbortSignal): AsyncGenerator<{ provider: string; saleId: string }> {
+export interface RefundMark {
+  provider: string;
+  saleId: string;
+}
+
+/** Every sale that carries the mark, oldest first, page by page. Throws on a database fault. */
+export async function* refundMarkPages(sb: SupabaseClient, signal: AbortSignal): AsyncGenerator<RefundMark[]> {
   for (let after = 0; ; ) {
     const { data, error } = await sb
       .from("audit_log")
@@ -61,7 +67,7 @@ export async function* listRefundMarks(sb: SupabaseClient, signal: AbortSignal):
       .abortSignal(signal);
     if (error) throw new Error(`refund mark: list failed: ${error.message}`);
     const rows = (data ?? []) as Array<{ id: number; details: { provider: string; sale_id: string } }>;
-    for (const { details } of rows) yield { provider: details.provider, saleId: details.sale_id };
+    if (rows.length > 0) yield rows.map(({ details }) => ({ provider: details.provider, saleId: details.sale_id }));
     if (rows.length < MARKS_PER_PAGE) return;
     after = rows[rows.length - 1].id;
   }

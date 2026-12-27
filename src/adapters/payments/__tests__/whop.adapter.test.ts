@@ -877,6 +877,19 @@ describe("WhopAdapter", () => {
       expect(reported()[0][0].message).toBe("Whop needs a look: resolution_center_case.decided reso_1, sale pay_1, status closed, outcome customer_won, refund by platform, 9 USD");
     });
 
+    it("an inquiry never ends a sale, whatever its status", async () => {
+      expect((await send("dispute.updated", { id: "dspt_1", status: "lost", inquiry: true, payment: { id: "pay_1" }, amount: 9, currency: "usd" })).refund).toBeUndefined();
+    });
+
+    it("says when Whop has refunded an alerted payment, and reads the older name of the last day", async () => {
+      await send("dispute_alert.created", { id: "dspa_1", payment_id: "pay_1", auto_refunded: true });
+      await send("resolution_center_case.created", { id: "reso_1", payment: { id: "pay_1" }, due_date: "2027-01-03" });
+      expect(reported().map(([error]) => error.message)).toEqual([
+        "Whop needs a look: dispute_alert.created dspa_1, sale pay_1, already refunded by Whop",
+        "Whop needs a look: resolution_center_case.created reso_1, sale pay_1, answer by 2027-01-03",
+      ]);
+    });
+
     it("an unreadable notice is still kept and reported", async () => {
       expect(await send("dispute.updated", [] as never)).toMatchObject({ isValid: false, httpStatus: 422 });
       expect(reported()[0][0].message).toBe("Whop needs a look: dispute.updated without id, sale not named");

@@ -121,9 +121,11 @@ function makePgliteSupabaseClient(pg: PGlite) {
       let orderSql = "";
       let limitSql = "";
       let wantMaybeSingle = false;
+      let aborter: AbortSignal | undefined;
 
       const exec = async (): Promise<{ data: unknown; error: { code?: string; message: string } | null }> => {
         return runSerialized(async () => {
+        if (aborter?.aborted) return { data: null, error: { message: "AbortError: the request was cut off" } };
         try {
           if (mode === "insert") {
             const cols = Object.keys(payload!);
@@ -227,7 +229,8 @@ function makePgliteSupabaseClient(pg: PGlite) {
           filters.push({ op: "in", col, val });
           return chain;
         },
-        abortSignal() {
+        abortSignal(signal?: AbortSignal) {
+          aborter = signal;
           return chain;
         },
         lte(col: string, val: unknown) {
@@ -278,7 +281,7 @@ vi.mock("@supabase/supabase-js", () => ({
 import { reportPaymentFault } from "../src/fault_reporter.ts";
 import { withIdempotencyLock } from "../src/webhook_core.ts";
 import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGenerationForTest, StaleFenceError } from "../src/delivery.ts";
-import { bookMissedRefunds } from "../src/refund_booking.ts";
+import { bookMarkedRefund, bookMissedRefunds } from "../src/refund_booking.ts";
 import { applyRecordedRefunds, revokeDownloadLinks } from "../src/link_revocation.ts";
 import { listStuckDeliveryClaims } from "../src/delivery_sends_store.ts";
 import { appendSale, appendRefund, type SaleRecord } from "../src/ledger.ts";
@@ -1033,14 +1036,14 @@ describe("a refund books itself", () => {
     await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
     breakFirstWrite("before");
     await expect(bookMissedRefunds()).rejects.toThrow(`1 of 2 refunded sales could not be checked: whop:${ID}`);
-    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1 });
-    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0 });
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1, marks_without_sale: 1 });
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0, marks_without_sale: 1 });
   });
 
   it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
     await storeSale();
     await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
-    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 500) n");
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 100) n");
     const real = pg.query.bind(pg);
     let pages = 0;
     vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
@@ -1052,9 +1055,37 @@ describe("a refund books itself", () => {
     expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(`whop:${ID}`) }), expect.objectContaining({ area: "ledger.refund_check" }));
   });
 
+  it("the daily check asks once per page, not once per sale, when nothing is missing", async () => {
+    await pg.exec(`insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 150) n;
+      insert into public.orders (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, occurred_at)
+      select 'whop', 's' || n, 'alias-1', 'c1', 9, 50, -4.5, -4.5, 'USD', 'refund', now() from generate_series(1, 150) n`);
+    const query = vi.spyOn(pg, "query");
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 150, refunds_booked: 0, marks_without_sale: 0 });
+    expect(query).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([0, 1, 2, 3, 4])("every read before the write stops with the request (cut off after %i reads): nothing is booked", async (reads) => {
+    await storeSale();
+    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    const request = new AbortController();
+    if (reads === 0) request.abort();
+    const real = pg.query.bind(pg);
+    let done = 0;
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      const result = await real(sql, ...(rest as [unknown[]]));
+      if (++done === reads) request.abort();
+      return result;
+    });
+    await expect(bookMarkedRefund(sb, "whop", ID, request.signal)).rejects.toThrow("cut off");
+    expect(done).toBe(reads); // no further query was sent
+    expect(await refunds()).toEqual([]);
+  });
+
   it("the daily check reads more marks than one page holds", async () => {
-    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 501) n");
-    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 501, refunds_booked: 0 });
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'SALE_REFUNDED:whop:s' || n from generate_series(1, 501) n");
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 501, refunds_booked: 0, marks_without_sale: 501 });
   });
 });
 

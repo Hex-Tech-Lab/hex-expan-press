@@ -19,6 +19,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
+import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { createWebhookHandler } from "../handler";
 
 const refusal = (over: Record<string, unknown> = {}) => ({
@@ -139,6 +140,10 @@ describe("billing webhook: a verified refund ends the download link", () => {
     ["a refund with array payment shape", { type: "refund.created", data: { id: "rf_arr", payment: [] } }, { sale_id: undefined, refund_id: "rf_arr" }],
     ["a refund event name we have not seen", { type: "refund.canceled", data: { id: "rf_c", payment: null } }, { sale_id: undefined, refund_id: "rf_c" }],
     ["a refund event name with two suffixes", { type: "refund.created.v2", data: { id: "rf_v2" } }, { sale_id: undefined, refund_id: "rf_v2" }],
+    ...DEFAULT_PAYMENT_PROVIDERS.whop.dispute_events!.flatMap((type): Array<[string, unknown, unknown]> => [
+      [`${type} that names its payment`, { type, data: { id: "own_1", payment: { id: "pay_1" } } }, { sale_id: "pay_1", refund_id: "own_1" }],
+      [`${type} that names no payment`, { type, data: { id: "own_1", payment_id: null } }, { sale_id: undefined, refund_id: "own_1" }],
+    ]),
     ["a dispute being opened", { type: "dispute.opened", data: { id: "dp_1" } }, { sale_id: undefined, refund_id: "dp_1" }],
     ["a non-refund mentioning refundable", { type: "payment.non_refundable", data: { id: "pay_nr" } }, { sale_id: "pay_nr" }],
     ["a non-refund policy event", { type: "refund_policy.updated", data: { id: "pol_1" } }, { sale_id: "pol_1" }],
