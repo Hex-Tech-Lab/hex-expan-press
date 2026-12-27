@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { Receiver, SignatureError } from "@upstash/qstash";
 import { purgeExpiredBuyerData } from "../../../../../payments/src/retention";
+import { bookMissedRefunds } from "../../../../../payments/src/refund_booking";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
 
 export const runtime = "nodejs";
 
 /**
- * POST /api/privacy/retention-purge: daily retention purge invoked by an Upstash QStash schedule.
+ * POST /api/privacy/retention-purge: the daily job, invoked by an Upstash QStash schedule. It purges expired buyer data, then books
+ * refunds whose ledger row is missing. Both can be repeated, so a failure of the second answers 500 and the whole job runs again.
  * Verifies the QStash signature with the official SDK against the registry origin and path.
  * Register the schedule only after the sale_contacts migration is applied: until then every call fails and is reported.
  * Never logs or returns buyer email addresses.
@@ -39,7 +41,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     const purged = await purgeExpiredBuyerData(new Date());
-    return NextResponse.json({ ok: true, ...purged }, { status: 200 });
+    const refunds = await bookMissedRefunds().catch((err: unknown) => {
+      console.error("[privacy] refund check failed:", err instanceof Error ? err.name : "unknown");
+      Sentry.captureException(err, { tags: { surface: "ledger", reason: "refund_check_failed" } });
+      return null;
+    });
+    if (!refunds) return NextResponse.json({ ok: false, error: "Internal Server Error", ...purged }, { status: 500 });
+    return NextResponse.json({ ok: true, ...purged, ...refunds }, { status: 200 });
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     console.error("[privacy] retention purge failed:", error.name);

@@ -271,7 +271,8 @@ vi.mock("@supabase/supabase-js", () => ({
 
 import { withIdempotencyLock } from "../src/webhook_core.ts";
 import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGenerationForTest, StaleFenceError } from "../src/delivery.ts";
-import { revokeDownloadLinks } from "../src/link_revocation.ts";
+import { bookMissedRefunds } from "../src/refund_booking.ts";
+import { applyRecordedRefunds, revokeDownloadLinks } from "../src/link_revocation.ts";
 import { listStuckDeliveryClaims } from "../src/delivery_sends_store.ts";
 import { appendSale, appendRefund, type SaleRecord } from "../src/ledger.ts";
 import { markSaleRefunded } from "../src/refund_mark.ts";
@@ -915,6 +916,96 @@ describe("a refunded sale never keeps a working download link", () => {
     await refund();
     await refund();
     expect((await pg.query("select details from public.audit_log where event = 'SALE_REFUNDED'")).rows).toEqual([{ details: { provider: "whop", sale_id: SALE.saleId } }]);
+  });
+});
+
+/** Rows from docs/testing/pairwise/refund_booking.model.txt (PICT). */
+type BookingRow = Record<"notice" | "sale" | "refund_row" | "write" | "other_provider" | "heal", string>;
+const [bookingHead, ...bookingLines] = readFileSync(join(import.meta.dirname, "../../docs/testing/pairwise/refund_booking.rows.tsv"), "utf8").trim().split(/\r?\n/).map((line) => line.split("\t"));
+const bookingRows = bookingLines.map((cells) => Object.fromEntries(bookingHead.map((name, i) => [name, cells[i]])) as BookingRow);
+
+describe("a refund books itself", () => {
+  const ID = "pay_books";
+  const record = (provider: string): SaleRecord => ({ ts: "2026-12-26T12:00:00.000Z", sale_id: ID, provider, product_id: "alias-1", amount_usd: 9, creator_id: "c1", creator_split_pct: 50, creator_split_usd: 4.5, our_split_usd: 4.5, currency: "USD" });
+  // The ledger's local file is this process's own and would remember the row of an earlier case.
+  const storeSale = (provider = "whop") => appendSale(record(provider), join(tmpDir, "sales.jsonl"), 5);
+  const notice = (refundId: string, amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, refundId, refunded: { amount, currency: "usd" } });
+  const refunds = async () =>
+    (await pg.query("select provider, amount_usd::float, creator_split_usd::float, our_split_usd::float, provider_adjustment_id, occurred_at from public.orders where sale_id = $1 and event_type = 'refund'", [ID])).rows as Array<Record<string, unknown>>;
+  const markedAt = async () => (await pg.query<{ at: Date }>("select at from public.audit_log where event = 'SALE_REFUNDED'")).rows[0]?.at;
+
+  /** The first write of a refund row fails, before it or after it reached the table. */
+  function breakFirstWrite(when: "before" | "after") {
+    const real = pg.query.bind(pg);
+    let broken = false;
+    const spy = vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      const isWrite = !broken && /^insert into public\."orders"/.test(sql.trim());
+      if (isWrite) broken = true;
+      if (isWrite && when === "before") throw new Error("connection lost");
+      const result = await real(sql, ...(rest as [unknown[]]));
+      if (isWrite) throw new Error("connection lost");
+      return result;
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await pg.exec(`create table if not exists public.payment_sale_snapshots (provider text, sale_id text, total_usd numeric, presentment_currency text, presentment_total numeric);
+      delete from public.payment_sale_snapshots;
+      insert into public.payment_sale_snapshots values ('whop', '${ID}', 9, null, null);`);
+    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+  });
+  afterEach(() => {
+    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    vi.restoreAllMocks();
+  });
+
+  it.each(bookingRows)("notice $notice, sale $sale, refund row $refund_row, write $write, other provider $other_provider, healed by $heal", async (row) => {
+    if (row.sale === "stored") await storeSale();
+    if (row.other_provider === "same_id") await storeSale("paddle");
+    if (row.refund_row === "by_provider_notice") await appendRefund({ provider: "whop", sale_id: ID, ts: "2026-12-26T13:00:00.000Z", provider_adjustment_id: "adj_1" }, join(tmpDir, "sales.jsonl"), 7);
+    if (row.write !== "ok") breakFirstWrite(row.write === "lost_answer" ? "after" : "before");
+
+    const send = async () => {
+      if (row.notice === "checked_full") return await revokeDownloadLinks({ providerName: "whop", saleId: ID, refunded: "full" });
+      if (row.notice === "half") return await notice("rf_1", 4.5);
+      if (row.notice === "two_halves") await notice("rf_1", 4.5);
+      return await (row.notice === "two_halves" ? notice("rf_2", 4.5) : notice("rf_1", 9));
+    };
+    if (row.write === "fails") await expect(send()).rejects.toThrow("connection lost");
+    else await send();
+    if (row.sale === "comes_later") {
+      expect(await refunds()).toEqual([]);
+      await storeSale();
+    }
+
+    const once = async () => {
+      if (row.heal === "same_notice") await send();
+      else if (row.heal === "sale_notice") await applyRecordedRefunds("whop", ID);
+      else await bookMissedRefunds();
+    };
+    if (row.heal !== "nothing") for (let i = 0; i < 2; i += 1) await once();
+
+    if (row.notice === "half" || row.other_provider === "same_id") expect(await refunds()).toEqual([]);
+    else if (row.refund_row === "by_provider_notice") expect(await refunds()).toEqual([expect.objectContaining({ provider: "whop", provider_adjustment_id: "adj_1", occurred_at: new Date("2026-12-26T13:00:00.000Z") })]);
+    else expect(await refunds()).toEqual([{ provider: "whop", amount_usd: 9, creator_split_usd: -4.5, our_split_usd: -4.5, provider_adjustment_id: null, occurred_at: await markedAt() }]);
+  });
+
+  it("the daily check books and reports only what is missing, and one sale that fails does not stop the others", async () => {
+    await storeSale();
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", "pay_unknown", AbortSignal.timeout(5000));
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    breakFirstWrite("before");
+    await expect(bookMissedRefunds()).rejects.toThrow(`1 of 2 refunded sales could not be checked: whop:${ID}`);
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1 });
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0 });
+  });
+
+  it("the daily check reads more marks than one page holds", async () => {
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 501) n");
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 501, refunds_booked: 0 });
   });
 });
 

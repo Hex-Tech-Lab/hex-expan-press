@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
     verify: vi.fn(),
     receiverConfig: vi.fn(),
     purge: vi.fn(),
+    refunds: vi.fn(),
     captureException: vi.fn(),
   };
 });
@@ -29,6 +30,8 @@ vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
   return { ...actual, purgeExpiredBuyerData: h.purge };
 });
 
+vi.mock("../../../../../payments/src/refund_booking", () => ({ bookMissedRefunds: h.refunds }));
+
 import { POST } from "../retention-purge/route";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
 import { RetentionStoreError } from "../../../../../payments/src/retention";
@@ -39,6 +42,7 @@ const purgeReq = (headers: Record<string, string> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.refunds.mockResolvedValue({ marks_checked: 0, refunds_booked: 0 });
 });
 
 describe("POST /api/privacy/retention-purge", () => {
@@ -76,7 +80,26 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.verify).toHaveBeenCalledWith({ signature: "sig", body: "{}", url: PURGE_URL });
     expect(h.receiverConfig).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ devMode: false }));
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2 });
+    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2, marks_checked: 0, refunds_booked: 0 });
+  });
+
+  it("500 when the refund check fails, after the purge, so the scheduler runs the job again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
+    h.refunds.mockRejectedValueOnce(new Error("refund check: 1 of 3"));
+    const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toMatchObject({ ok: false, contacts_deleted: 2 });
+    expect(h.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "ledger", reason: "refund_check_failed" } });
+  });
+
+  it("no refund check when the purge fails: the job runs again anyway", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockRejectedValueOnce(new RetentionStoreError("down"));
+    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(500);
+    expect(h.refunds).not.toHaveBeenCalled();
   });
 
   it("500 retryable on store failure, reports to Sentry, and emits no email address", async () => {

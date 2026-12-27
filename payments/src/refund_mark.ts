@@ -46,6 +46,27 @@ export async function refundedInFullAt(sb: SupabaseClient, provider: string, sal
   return (data as { at: string } | null)?.at ?? null;
 }
 
+const MARKS_PER_PAGE = 500;
+
+/** Every sale that carries the mark, oldest first, read page by page. Throws on a database fault. */
+export async function* listRefundMarks(sb: SupabaseClient, signal: AbortSignal): AsyncGenerator<{ provider: string; saleId: string }> {
+  for (let after = 0; ; ) {
+    const { data, error } = await sb
+      .from("audit_log")
+      .select("id, details")
+      .eq("event", REFUNDED_EVENT)
+      .gt("id", after)
+      .order("id", { ascending: true })
+      .limit(MARKS_PER_PAGE)
+      .abortSignal(signal);
+    if (error) throw new Error(`refund mark: list failed: ${error.message}`);
+    const rows = (data ?? []) as Array<{ id: number; details: { provider: string; sale_id: string } }>;
+    for (const { details } of rows) yield { provider: details.provider, saleId: details.sale_id };
+    if (rows.length < MARKS_PER_PAGE) return;
+    after = rows[rows.length - 1].id;
+  }
+}
+
 /** Settled refunds of a sale, one audit_log row per refund id and amount, so a sale's refunds can be added up. */
 const PART_EVENT = "SALE_REFUND_PART";
 

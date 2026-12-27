@@ -1,5 +1,6 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
+import { bookMarkedRefund } from "./refund_booking.ts";
 import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart, saleIsRefunded } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
@@ -122,6 +123,7 @@ async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal
  * Marks a fully refunded sale, so no link can be issued or used from now on, and ends its active links by setting their expiry to
  * now. Repeating it is harmless. Refunds of one sale add up; while they do not cover it, the link keeps working. A refund that cannot
  * be compared with the sale, or a sale id shared by two providers, also leaves it working and is reported, because a person must decide.
+ * A sale marked here also gets its refund row in the ledger, if the provider's own refund event has not booked it already.
  * Throws on any database fault, so the webhook answers 503 and the provider sends the notice again.
  */
 export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSignal = new AbortController().signal): Promise<RevocationResult> {
@@ -141,16 +143,20 @@ export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSig
     .select("id")
     .abortSignal(signal);
   if (error) throw new Error(`link revocation: update failed: ${error.message}`);
+  // Last, so that a fault in the ledger never keeps a link alive. A repeated notice books what an earlier one could not.
+  await bookMarkedRefund(sb, notice.providerName, notice.saleId, signal);
   return (data ?? []).length > 0 ? "revoked" : "no_active_link";
 }
 
 /**
  * Applies refunds that arrived before their sale was recorded. Called once the sale and its total are stored and before delivery,
- * so a sale already refunded in full gets the mark and no link goes out. Throws on a database fault, so the provider retries the sale.
+ * so a sale already refunded in full gets the mark and its refund row, and no link goes out. Throws on a database fault, so the provider retries the sale.
  */
 export async function applyRecordedRefunds(providerName: string, saleId: string, signal: AbortSignal = new AbortController().signal): Promise<void> {
   const sb = await getSupabaseAdmin();
   if (!sb) return; // The snapshot write just before this already refused a money-path runtime without a database.
   const parts = await readRefundParts(sb, providerName, saleId, signal);
   if (parts.length > 0) await markIfFull(sb, { providerName, saleId }, parts, signal);
+  // Also without parts: a notice whose amount was already checked leaves only the mark.
+  await bookMarkedRefund(sb, providerName, saleId, signal);
 }
