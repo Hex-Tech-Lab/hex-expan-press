@@ -815,6 +815,10 @@ async function saleContactClient(
   return supabase;
 }
 
+/** True when the sale is older than the retention period: its contact is, or will be, deleted, and is not stored again. */
+export const contactPeriodOver = (sale: SaleRecord): boolean =>
+  Date.parse(sale.ts) < Date.parse(retentionCutoffIso(new Date(), GLOBAL.retention.buyer_contact_days));
+
 /** Returns whether public.sale_contacts already holds a row for (provider, sale_id). */
 export async function saleContactRecorded(provider: string, saleId: string, signal?: AbortSignal): Promise<boolean> {
   const supabase = await saleContactClient("confirm", provider, saleId);
@@ -856,7 +860,7 @@ export async function persistSaleContact(input: {
   }
   const { provider, sale_id: saleId } = contact;
   // A provider can repeat a sale notice at any time. After the purge that would store the buyer again, for another whole period.
-  if (Date.parse(input.sale.ts) < Date.parse(retentionCutoffIso(new Date(), GLOBAL.retention.buyer_contact_days))) return "expired";
+  if (contactPeriodOver(input.sale)) return "expired";
   // A sale booked before its email arrived (deferred buyer email) has no hash to compare, so its contact is still saved.
   if (input.sale.email_hash && input.sale.email_hash !== contact.email_hash) {
     reportSaleContactConflict(provider, saleId, "hash_mismatch");
