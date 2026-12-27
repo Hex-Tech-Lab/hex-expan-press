@@ -1,0 +1,39 @@
+payments/src/buyer_mark.ts
+  s_39358bebae2990::t_0acf21d8cd6821 68-74
+payments/src/delivery.ts
+  s_39358bebae2990::t_fe670cdfa78b08 96-97,492-493,575-582,813-814,876-877
+payments/src/ledger.ts
+  s_39358bebae2990::t_4fea268e076b0a 837-850
+payments/test/mark_buyer_copy.pairwise.test.ts
+  s_39358bebae2990::t_2c29911b4d5bd3 1-164
+src/use_cases/billing/mark_buyer_copy.ts
+  s_39358bebae2990::t_b8951db46ccc88 1-74
+src/use_cases/billing/run_mark_copy_job.ts
+  s_39358bebae2990::t_c064d99fc1a5d5 1-70
+web/app/api/billing/mark-copy/__tests__/route.test.ts
+  s_39358bebae2990::t_8adaa878317126 1-84
+web/app/api/billing/mark-copy/route.ts
+  s_39358bebae2990::t_aa3e0b8604486e 1-52
+web/src/lib/esign-job.ts
+  s_39358bebae2990::t_da5182ce5f2d6d 3,5-7
+web/src/lib/qstash-job.ts
+  s_39358bebae2990::t_6f3c325df75d08 1-38
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_e11498757ba1d6 1305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "37e5225f318f61b1f0ae2c8863ec7ddc49e1c525",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
