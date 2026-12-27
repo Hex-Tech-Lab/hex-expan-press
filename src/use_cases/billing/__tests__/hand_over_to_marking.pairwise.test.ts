@@ -42,18 +42,17 @@ function expected(r: Row): "job" | "ordinary" | "blocked 422" | "blocked 503" | 
   if (r.Send !== "none" || r.Release === "other_format") return "ordinary";
   if (r.Release === "no_file") return "blocked 503";
   if (r.Release === "no_sha256") return "fault";
-  if (r.Contact === "none" || r.Row === "absent") {
+  if (r.Contact === "none") {
     if (r.Email === "missing") return "blocked 422";
     if (r.Capture === "off") return "fault";
-    if (r.Email === "unusable" && r.Contact === "none") return "blocked 422";
+    if (r.Email === "unusable") return "blocked 422";
   }
   return r.RowWrite === "fails" || r.Queue === "fails" ? "fault" : "job";
 }
 
 function stepsToJob(r: Row): string[] {
   if (r.Row === "purged" || r.Send === "confirmed") return [];
-  if (r.Row === "absent") return ["contact", "row", "queue"];
-  return r.Contact === "stored_before" ? ["queue"] : ["contact", "queue"];
+  return [...(r.Contact === "none" ? ["contact"] : []), ...(r.Row === "absent" ? ["row"] : []), "queue"];
 }
 
 beforeEach(() => {
@@ -111,7 +110,7 @@ describe("handing a sale to the marking job, every pair of the model", () => {
     if (end === "job") expect(h.steps).toEqual(stepsToJob(r));
     if (end === "ordinary") expect(h.steps).toEqual([]);
     if (opened) expect(opened).toEqual({ provider: "whop", sale_id: "pay_1", product_id: "p1", release_path: "release/x/Book.pdf", release_sha256: "a".repeat(64) });
-    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, "webhook", deadlineAt);
+    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, r.Row === "there" ? "webhook:pending" : "webhook:new", deadlineAt);
     // With the switch off, a new sale reaches no table at all.
     if (r.Switch === "off" && r.Event === "first") expect(h.from).not.toHaveBeenCalled();
   });

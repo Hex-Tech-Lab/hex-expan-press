@@ -5,7 +5,7 @@ import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapt
 
 export function markingSetupGaps(env: Record<string, string | undefined> = process.env): string[] {
   const gaps: string[] = [];
-  for (const need of [() => loadBuyerMarkKey(env), () => getBuyerCopiesAdapter(1, env), () => markCopyUrl()]) {
+  for (const need of [() => loadBuyerMarkKey(env), () => getBuyerCopiesAdapter(() => 1, env), () => markCopyUrl()]) {
     try {
       need();
     } catch (err) {

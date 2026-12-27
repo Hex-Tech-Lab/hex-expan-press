@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const AREA = "billing.mark_copy";
-const Job = z.object({ provider: z.string().min(1), saleId: z.string().min(1), productAlias: z.string().min(1) });
+const Job = z.object({ provider: z.string().min(1), saleId: z.string().min(1), productAlias: z.string().min(1), retries: z.number().int().min(0) });
 
 function parseJob(body: string): z.infer<typeof Job> | null {
   try {
@@ -29,17 +29,18 @@ function parseJob(body: string): z.infer<typeof Job> | null {
  * QStash repeats it on any other answer than 2xx, except on 489, which ends it.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const signed = await readQstashJob(request, markCopyUrl, { area: AREA, job: "mark-copy" });
+  const signed = await readQstashJob(request, markCopyUrl, { area: AREA, job: "mark-copy", maxBytes: GLOBAL.server.max_body_bytes });
   if ("refusal" in signed) return signed.refusal;
-  const job = parseJob(signed.body);
-  if (!job) {
-    reportPaymentFault(new Error("the marking job has a body that names no sale"), { area: AREA, level: "error", tags: { path: "bad_body" } });
+  const queued = parseJob(signed.body);
+  if (!queued) {
+    reportPaymentFault(new Error("the marking job has a body that is no marking job"), { area: AREA, level: "error", tags: { path: "bad_body" } });
     return stopJob();
   }
+  const { retries, ...job } = queued;
   const about = (path: string) => ({ area: AREA, tags: { path, provider: job.provider }, extra: { saleId: job.saleId } });
   // Whole numbers only: the count is written to the row, and decides which try is the last.
   const retried = Number(/^\d+$/.exec(request.headers.get("upstash-retried") ?? "")?.[0] ?? 0);
-  const lastTry = retried >= GLOBAL.watermark.job_retries;
+  const lastTry = retried >= retries;
   try {
     const outcome = await runMarkCopyJob(job, { tries: retried + 1, lastTry });
     return NextResponse.json({ ok: true, outcome });

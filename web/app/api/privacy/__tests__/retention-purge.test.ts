@@ -25,6 +25,7 @@ vi.mock("@upstash/qstash", () => ({
 }));
 
 vi.mock("@sentry/nextjs", () => ({ captureException: h.captureException }));
+vi.mock("@sentry/node", () => ({ captureException: h.captureException }));
 
 vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../payments/src/retention")>();

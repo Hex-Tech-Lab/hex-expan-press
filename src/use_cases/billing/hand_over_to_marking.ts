@@ -56,9 +56,10 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
     return true;
   }
   // A repeated event needs no address when an earlier one has stored it.
-  if (sold || !(await saleContactRecorded(provider, saleId, signal))) await saveContact(sale, buyerEmail, signal);
+  if (input.firstEvent || !(await saleContactRecorded(provider, saleId, signal))) await saveContact(sale, buyerEmail, signal);
   if (sold) await rows.open(sold);
-  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, "webhook", deadlineAt);
+  // The status is part of the trigger: an event that is sent again by hand after the job gave up must not be dropped as a repeat.
+  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, `webhook:${status ?? "new"}`, deadlineAt);
   return true;
 }
 

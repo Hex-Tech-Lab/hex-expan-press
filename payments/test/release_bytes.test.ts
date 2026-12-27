@@ -22,6 +22,7 @@ describe("readAtMost", () => {
   it.each<[string, () => Response | Promise<Response>, string]>([
     ["an error page", () => new Response("denied", { status: 403, statusText: "Forbidden" }), "HTTP 403 Forbidden"],
     ["no body", () => new Response(null), "holds no file"],
+    ["an answer that names another form of it", () => Promise.reject(new Error("no answer from https://store.test/x%2Fbook.pdf?X-Amz-Signature=abc")), "no answer from [address]"],
     ["no answer", () => Promise.reject(new Error(`no answer from ${URL_}`)), "no answer from [address]"],
   ])("refuses %s and never names the address", async (_case, make, reason) => {
     answer(make);

@@ -5,7 +5,7 @@
 # when no message was stored. For a marked sale, "confirmed" = the buyer has the copy.
 # Row "purged" = the copy of this sale is closed, so nothing is stored or queued again.
 # Contact "stored_before" = an earlier event saved the address. With row "there" this event needs none. With row "absent" the earlier event
-# failed between the contact and the row, and this one writes the contact again.
+# failed between the contact and the row, and this one needs none either.
 # The seed rows pin the plain success path, and a repeat of a delivered marked sale whose contact is already deleted.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_copy_handover.model.txt /e:docs/testing/pairwise/buyer_copy_handover.seed.tsv > docs/testing/pairwise/buyer_copy_handover.rows.tsv
 Switch:   on, off
@@ -28,6 +28,6 @@ IF [Row] IN {"purged", "table_missing", "read_fails"} OR ([Switch] = "off" AND [
 IF [Row] = "absent" AND ([Send] <> "none" OR [Release] <> "pdf") THEN [Contact] = "none";
 IF [Send] <> "none" THEN [Release] = "pdf";
 IF [Send] <> "none" OR [Release] <> "pdf" THEN [Email] = "given";
-IF [Send] <> "none" OR [Release] <> "pdf" OR ([Email] = "missing" AND ([Contact] = "none" OR [Row] = "absent")) THEN [Capture] = "on";
-IF [Send] <> "none" OR [Release] <> "pdf" OR ([Contact] = "none" AND ([Email] <> "given" OR [Capture] = "off")) OR ([Row] = "absent" AND ([Email] = "missing" OR [Capture] = "off")) THEN [RowWrite] = "ok" AND [Queue] = "ok";
+IF [Send] <> "none" OR [Release] <> "pdf" OR ([Email] = "missing" AND [Contact] = "none") THEN [Capture] = "on";
+IF [Send] <> "none" OR [Release] <> "pdf" OR ([Contact] = "none" AND ([Email] <> "given" OR [Capture] = "off")) THEN [RowWrite] = "ok" AND [Queue] = "ok";
 IF [RowWrite] = "fails" THEN [Queue] = "ok";

@@ -33,7 +33,7 @@ describe("queueMarkCopy", () => {
     expect(h.config).toHaveBeenCalledWith({ token: "token", baseUrl: GLOBAL.retention.qstash_url, devMode: false, retry: false });
     expect(h.publishJSON).toHaveBeenCalledExactlyOnceWith({
       url: `${DEFAULT_GLOBAL.delivery.download_origin}/api/billing/mark-copy`,
-      body: JOB,
+      body: { ...JOB, retries: GLOBAL.watermark.job_retries },
       retries: GLOBAL.watermark.job_retries,
       deduplicationId: expect.stringMatching(/^mark-[0-9a-f]{64}$/),
     });
