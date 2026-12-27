@@ -46,12 +46,14 @@ function expected(r: Row): "job" | "ordinary" | "blocked 422" | "blocked 503" | 
     if (r.Email === "missing") return "blocked 422";
     if (r.Capture === "off") return "fault";
     if (r.Email === "unusable") return "blocked 422";
+    if (r.Email === "over") return r.Event === "repeated" ? "job" : "blocked 422";
   }
   return r.RowWrite === "fails" || r.Queue === "fails" ? "fault" : "job";
 }
 
 function stepsToJob(r: Row): string[] {
   if (r.Row === "purged" || r.Send === "confirmed") return [];
+  if (r.Contact === "none" && r.Email === "over") return ["contact"];
   return [...(r.Contact === "none" ? ["contact"] : []), ...(r.Row === "absent" ? ["row"] : []), "queue"];
 }
 
@@ -85,8 +87,11 @@ describe("handing a sale to the marking job, every pair of the model", () => {
     });
     h.confirmed.mockResolvedValue(r.Send === "confirmed");
     h.begun.mockResolvedValue(r.Send !== "none");
-    h.save.mockImplementation(async () => void h.steps.push("contact"));
-    h.recorded.mockImplementation(async () => r.Contact === "stored_before" || (h.steps.includes("contact") && r.Email !== "unusable"));
+    h.save.mockImplementation(async () => {
+      h.steps.push("contact");
+      return r.Email === "over" ? "expired" : r.Email === "unusable" ? "conflict" : "inserted";
+    });
+    h.recorded.mockImplementation(async () => r.Contact === "stored_before" || (h.steps.includes("contact") && !["unusable", "over"].includes(r.Email)));
     h.queue.mockImplementation(async () => {
       h.steps.push("queue");
       if (r.Queue === "fails") throw new Error("quota");

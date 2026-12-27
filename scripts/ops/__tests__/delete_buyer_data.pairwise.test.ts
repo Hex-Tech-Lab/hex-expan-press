@@ -70,8 +70,8 @@ const order = (id: string, kind: string, days: number, hash: string | null = HAS
 async function sale(id: string, r: Pick<Row, "Hold" | "Hash" | "Copy" | "Delivery">): Promise<void> {
   const soldDaysAgo = r.Hold === "mark_past" ? WINDOW + 20 : 10;
   await order(id, "sale", soldDaysAgo, r.Hash === "order" ? HASH : null);
-  await db.query("insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) values ('whop', $1, $2, $3, $4)", [id, EMAIL, HASH, ago(soldDaysAgo)]);
-  if (r.Hold === "refund_row") await order(id, "refund", 5);
+  await db.query("insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) select 'whop', $1, $2, $3, $4 where $5", [id, EMAIL, HASH, ago(soldDaysAgo), r.Hash !== "cleared"]);
+  if (r.Hold === "refund_row") await order(id, "refund", 5, r.Hash === "cleared" ? null : HASH);
   else if (r.Hold !== "none") await event(HOLD_EVENTS[r.Hold], id, r.Hold === "mark_past" ? WINDOW + 5 : 5);
   await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext) values ('whop', $1, 'link', $2, $3)", [id, r.Delivery === "sent" ? "sent" : "claimed", r.Delivery === "sent" ? null : "v2:secret"]);
   if (r.Delivery === "sent") await event("DELIVERY_LINK_SENT", id, soldDaysAgo);
@@ -174,6 +174,11 @@ describe("a buyer asks for deletion", () => {
 
     const state = stateOf(r);
     const anyFree = state === "free" || r.Second === "free";
+    if (r.Hash === "cleared") {
+      expect(await everything()).toEqual(before);
+      expect(error).toContain("has no address any more");
+      return;
+    }
     if (r.Address === "other" || r.Mode === "dry" || !anyFree) {
       expect(await everything()).toEqual(before);
       if (r.Address === "other") expect(error).toContain("was not made with that address");
@@ -205,7 +210,7 @@ describe("what the pairs cannot show", () => {
 
   it("the date told to the buyer is the day the daily purge deletes a held sale", async () => {
     await sale("s1", SECONDS.held);
-    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', false) as answer", [HASH, WINDOW]);
+    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
     const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
     expect(until).toBe(Date.parse(ago(5)) + WINDOW * DAY);
     expect(await purge(until)).toBe(0);
@@ -222,11 +227,40 @@ describe("what the pairs cannot show", () => {
     }
   });
 
+  it("a contact saved after the refund moves the date, because the purge counts from it", async () => {
+    await sale("s1", SECONDS.held);
+    await db.query("update public.sale_contacts set captured_at = $1", [ago(1)]);
+    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
+    const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
+    expect(until).toBe(Date.parse(ago(1)) + WINDOW * DAY);
+    expect(await purge(until)).toBe(0);
+    expect(await purge(until + 1000)).toBe(1);
+  });
+
+  it.each([
+    ["one more sale became free", async () => sale("s2", SECONDS.free)],
+    ["the confirmed sale was refunded", async () => event("SALE_REFUNDED", "s1", 0)],
+  ])("deletes nothing when, after the yes, %s", async (_name, change) => {
+    await sale("s1", FREE);
+    let before: unknown;
+    const answers = ["yes", EMAIL, "delete"];
+    const error = await deleteBuyerData({ provider: "whop", saleId: "s1", apply: true, database: REF }, async () => {
+      const answer = answers.shift() ?? "";
+      if (answer === "delete") {
+        await change();
+        before = await everything();
+      }
+      return answer;
+    }, () => undefined).then(() => null, (err: Error) => err.message);
+    expect(error).toContain("have changed since you confirmed them");
+    expect(await everything()).toEqual(before);
+  });
+
   it("a newer sale that is kept moves the date, because the purge waits for it too", async () => {
     await sale("s1", SECONDS.held);
     await sale("s2", SECONDS.owed);
     await db.query("update public.orders set occurred_at = $1 where sale_id = 's2'", [ago(2)]);
-    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', false) as answer", [HASH, WINDOW]);
+    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
     const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
     expect(until).toBe(Date.parse(ago(2)) + WINDOW * DAY);
     await purge(until);
@@ -243,7 +277,7 @@ describe("what the pairs cannot show", () => {
     const [{ body }] = await text("select pg_get_functiondef('public.buyer_data_deleted'::regproc) as body");
     await db.exec(String(body).replace("  perform pg_catalog.pg_advisory_xact_lock", "  insert into public.lock_order (sale_id) values (p_sale_id);\n  perform pg_catalog.pg_advisory_xact_lock"));
     try {
-      await text("select public.delete_buyer_data('whop', 's2', $1, $2, 'me', false)", [HASH, WINDOW]);
+      await text("select public.delete_buyer_data('whop', 's2', $1, $2, 'me', null)", [HASH, WINDOW]);
       expect((await text("select sale_id from public.lock_order order by n")).map((r) => r.sale_id)).toEqual(["s1", "s2"]);
     } finally {
       await db.exec(String(body));
@@ -302,11 +336,18 @@ describe("what the pairs cannot show", () => {
     const { text: shown } = await run("apply");
     const draft = shown.slice(shown.indexOf("Draft answer"));
     expect(draft).toContain("for: s1.");
+    expect(draft).toContain("(date, book, amount and country) without your address for 3 years");
+    expect(draft).toContain("carries a hidden code that leads to this sale record");
     expect(draft).toContain("30 days after each was sent");
     expect(draft).toContain("My link service keeps technical data of clicks");
     expect(draft).toContain("For s2 I keep your address until");
     expect(draft).toContain("For s4 you have not received your book yet");
     expect(draft).toContain("Whop processed your payment");
+  });
+
+  it("the draft speaks of a hidden code only when a copy had one", async () => {
+    await sale("s1", { ...FREE, Copy: "none" });
+    expect((await run("apply")).text).not.toContain("hidden code");
   });
 
   it.each([

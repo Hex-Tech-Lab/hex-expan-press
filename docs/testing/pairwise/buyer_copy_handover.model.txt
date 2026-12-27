@@ -6,6 +6,7 @@
 # Row "purged" = the copy of this sale is closed, so nothing is stored or queued again.
 # Contact "stored_before" = an earlier event saved the address. With row "there" this event needs none. With row "absent" the earlier event
 # failed between the contact and the row, and this one needs none either.
+# Email "over" = the ledger stores no contact any more: the sale is past its time, or the buyer asked for deletion.
 # The seed rows pin the plain success path, and a repeat of a delivered marked sale whose contact is already deleted.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_copy_handover.model.txt /e:docs/testing/pairwise/buyer_copy_handover.seed.tsv > docs/testing/pairwise/buyer_copy_handover.rows.tsv
 Switch:   on, off
@@ -14,7 +15,7 @@ Row:      absent, there, purged, table_missing, read_fails
 Send:     none, begun, confirmed
 Release:  pdf, other_format, no_file, no_sha256
 Contact:  none, stored_before
-Email:    given, missing, unusable
+Email:    given, missing, unusable, over
 Capture:  on, off
 RowWrite: ok, fails
 Queue:    ok, fails

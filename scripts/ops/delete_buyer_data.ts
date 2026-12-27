@@ -30,13 +30,17 @@ const Sale = z.object({
   sold_at: z.string(),
   state: z.enum(["free", "held", "owed", "shared"]),
   held_until: z.string().nullable(),
+  /** A copy with a hidden code was made for this sale. */
+  marked: z.boolean(),
 });
 const Answer = z.discriminatedUnion("status", [
-  z.object({ status: z.enum(["no_sale", "other_address", "already_deleted"]) }),
+  z.object({ status: z.enum(["no_sale", "other_address", "already_deleted", "no_address"]) }),
   z.object({ status: z.literal("found"), sales: z.array(Sale), marketing_opt_in: z.boolean() }),
 ]);
 type BuyerSale = z.infer<typeof Sale>;
 type Found = Extract<z.infer<typeof Answer>, { status: "found" }>;
+/** Raised by the function when the free sales are not the confirmed ones any more (20261227210000_delete_buyer_data.sql). */
+const NOT_AS_CONFIRMED = "XBD02";
 
 const day = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" });
 
@@ -54,6 +58,9 @@ const describe = (sale: BuyerSale): string => {
   }
 };
 
+/** The privacy page says 3 years for order records. The rows with the code follow watermark.row_retention_days. */
+const ROW_YEARS = Math.round(GLOBAL.watermark.row_retention_days / 365);
+
 /** The draft answer to the buyer. Only what is true for these sales is said. */
 export function draftAnswer(sales: readonly BuyerSale[]): string {
   const deleted = sales.filter((sale) => sale.state === "free");
@@ -62,7 +69,8 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     lines.push(
       `I have deleted your email address, and the codes that led from it to your purchase, for: ${deleted.map((sale) => sale.sale_id).join(", ")}.`,
       "The download link for these purchases no longer works.",
-      "I keep the record of the sale itself (date, book and amount) without your address, because tax rules ask for it.",
+      `I keep the record of the sale itself (date, book, amount and country) without your address for ${ROW_YEARS} years, because tax rules ask for it.`,
+      ...(deleted.some((sale) => sale.marked) ? [`Your copy of the book carries a hidden code that leads to this sale record. I keep that code for the same ${ROW_YEARS} years.`] : []),
       "Backups of my database can still hold the deleted data until they expire.",
       // Resend: 30 days on every plan but Enterprise. Dub: click data without a name or address (both read in their documentation, 27 Dec 2026).
       "My email service deletes its copy of the emails I sent you 30 days after each was sent.",
@@ -96,7 +104,9 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   const typed = (await ask("The buyer's email address (not shown): ", true)).trim();
   if (!z.email().safeParse(typed).success) throw new Error("that is not an email address. Nothing was changed");
 
-  const call = async (apply: boolean): Promise<Found | null> => {
+  type Pair = Pick<BuyerSale, "provider" | "sale_id">;
+  /** Without `confirmed` it only looks. Null: the data of the named sale is already deleted. */
+  const call = async (confirmed: Pair[] | null): Promise<Found | null> => {
     const { data, error } = await sb
       .rpc("delete_buyer_data", {
         p_provider: args.provider,
@@ -104,26 +114,28 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
         p_email_hash: hashEmail(typed),
         p_retention_days: GLOBAL.retention.buyer_contact_days,
         p_by: userInfo().username,
-        p_apply: apply,
+        p_confirmed: confirmed,
       })
       .abortSignal(AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms));
-    if (error) throw new Error(`${apply ? "the deletion did not finish, so it may be done or not. Run it again without --apply to see" : "the sales could not be read"}: ${dbFault(error)}`);
+    if (error?.code === NOT_AS_CONFIRMED) throw new Error("the sales that can be deleted have changed since you confirmed them. Nothing was changed. Run it again");
+    if (error) throw new Error(`${confirmed ? "the deletion did not finish, so it may be done or not. Run it again without --apply to see" : "the sales could not be read"}: ${dbFault(error)}`);
     const answer = Answer.parse(data);
     if (answer.status === "no_sale") throw new Error(`no ${args.provider} sale ${args.saleId} in ${ref}`);
     if (answer.status === "other_address") throw new Error(`${args.provider} sale ${args.saleId} was not made with that address. Nothing was changed`);
+    if (answer.status === "no_address") throw new Error(`${args.provider} sale ${args.saleId} has no address any more: the daily purge has cleared it, or none was ever stored. There is nothing to compare or to delete`);
     return answer.status === "found" ? answer : null;
   };
 
-  const plan = await call(false);
+  const plan = await call(null);
   if (!plan) return show(`the buyer data of ${args.provider} sale ${args.saleId} is already deleted in ${ref}.`);
   for (const sale of plan.sales) show(describe(sale));
   if (plan.marketing_opt_in) show("This address is also signed up for marketing email. This tool does not change that: ask the buyer, and record an opt-out if they want it.");
-  const free = plan.sales.filter((sale) => sale.state === "free").length;
-  if (!args.apply) return show(`Dry run in ${ref}: nothing was changed. ${free} of ${plan.sales.length} sales can be deleted.`);
-  if (free === 0) throw new Error("no sale can be deleted now. Nothing was changed");
-  if ((await ask(`Delete the buyer data of ${free} sales in ${ref}? This cannot be undone. Type delete: `)).trim() !== "delete") throw new Error("not confirmed. Nothing was changed");
+  const free = plan.sales.filter((sale) => sale.state === "free");
+  if (!args.apply) return show(`Dry run in ${ref}: nothing was changed. ${free.length} of ${plan.sales.length} sales can be deleted.`);
+  if (free.length === 0) throw new Error("no sale can be deleted now. Nothing was changed");
+  if ((await ask(`Delete the buyer data of ${free.length} sales in ${ref}? This cannot be undone. Type delete: `)).trim() !== "delete") throw new Error("not confirmed. Nothing was changed");
 
-  const done = await call(true);
+  const done = await call(free.map(({ provider, sale_id }) => ({ provider, sale_id })));
   // Null: another run deleted the named sale between the plan and this call.
   if (!done) return show(`the buyer data of ${args.provider} sale ${args.saleId} was deleted by another run in ${ref}.`);
   show(`Deleted in ${ref}: ${done.sales.filter((sale) => sale.state === "free").length} of ${done.sales.length} sales. A marked copy is deleted by the next daily run.`);

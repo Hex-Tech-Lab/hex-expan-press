@@ -1,4 +1,6 @@
 -- A buyer asks for their data to be deleted (ADR 0092 decision 2). scripts/ops/delete_buyer_data.ts calls delete_buyer_data by hand.
+-- Order: first the code that knows the code XBD01 (payments/src/ledger.ts) is deployed, then this migration. The other way round, a
+-- repeated event of a deleted sale would be answered 503 Service Unavailable until the deploy.
 -- Needs 20261227120000 (sale_artifacts, close_buyer_copies) and 20261227160000 (the purge replaced below).
 
 -- The lookups below ask by sale. Nothing else in audit_log is indexed that way for these events.
@@ -167,19 +169,21 @@ create trigger orders_unlink_deleted before insert or update of email_hash, attr
   execute function public.orders_unlink_deleted();
 
 -- Every sale of the buyer who made the named sale, and what a deletion does with each:
---   free     nothing holds it. Deleted when p_apply is true.
+--   free     nothing holds it. Deleted when it is confirmed.
 --   held     money went back or was in question inside the contact time. Kept until held_until, when
 --            the daily purge deletes it, unless the buyer buys again before.
 --   owed     paid, but the link was never sent. The address is the only way to deliver the book, so it stays.
 --   shared   another provider sold under the same sale id, and download_events names no provider: ending the links could end the other's.
--- status: found, no_sale, other_address, or already_deleted. Only the hash of the address comes in, so no address is ever logged here.
+-- p_confirmed: null only looks. Otherwise the free sales that a person has seen and confirmed, [{"provider", "sale_id"}, ...]. When the free
+-- sales are no longer exactly those, it raises XBD02 and nothing is changed, because a deletion cannot be undone.
+-- status: found, no_sale, other_address, already_deleted, or no_address (none is stored any more, so there is nothing to compare or delete). Only the hash of the address comes in, so no address is ever logged here.
 create or replace function public.delete_buyer_data(
   p_provider       text,
   p_sale_id        text,
   p_email_hash     text,
   p_retention_days integer,
   p_by             text,
-  p_apply          boolean,
+  p_confirmed      jsonb,
   p_now            timestamptz default now()
 )
 returns jsonb
@@ -194,7 +198,7 @@ declare
   v_state  text;
   v_sales  jsonb := '[]'::jsonb;
 begin
-  if p_provider is null or p_sale_id is null or p_apply is null or p_now is null
+  if p_provider is null or p_sale_id is null or p_now is null
      or p_email_hash is null or p_email_hash !~ '^[0-9a-f]{64}$'
      or p_retention_days is null or p_retention_days <= 0
      or p_by is null or length(btrim(p_by)) = 0 then
@@ -209,12 +213,17 @@ begin
   if exists (select 1 from public.audit_log al where al.idempotency_key = 'BUYER_DATA_DELETED:' || p_provider || ':' || p_sale_id) then
     return jsonb_build_object('status', 'already_deleted');
   end if;
+  if not exists (select 1 from public.orders o where o.provider = p_provider and o.sale_id = p_sale_id and o.email_hash is not null)
+     and not exists (select 1 from public.sale_contacts sc where sc.provider = p_provider and sc.sale_id = p_sale_id) then
+    return jsonb_build_object('status', 'no_address');
+  end if;
   if not exists (select 1 from public.orders o where o.provider = p_provider and o.sale_id = p_sale_id and o.email_hash = p_email_hash)
      and not exists (select 1 from public.sale_contacts sc where sc.provider = p_provider and sc.sale_id = p_sale_id and sc.email_hash = p_email_hash) then
     return jsonb_build_object('status', 'other_address');
   end if;
 
-  -- In one fixed order, so that two runs at once take the locks one after the other.
+  -- In one fixed order, so that two runs at once take the locks one after the other. A webhook that locks a row of orders first can still
+  -- meet this in a deadlock. Postgres ends one of the two, and the provider or the person repeats it.
   for v_sale in
     select o.provider, o.sale_id, o.occurred_at
     from public.orders o
@@ -246,9 +255,14 @@ begin
       'sale_id', v_sale.sale_id,
       'sold_at', v_sale.occurred_at,
       'state', v_state,
-      'held_until', case when v_state = 'held' then v_since + (interval '86400 seconds' * p_retention_days) end
+      'marked', exists (select 1 from public.sale_artifacts sa where sa.provider = v_sale.provider and sa.sale_id = v_sale.sale_id and sa.code is not null),
+      -- The purge waits for the hold and for the day the contact was saved, which can be later than both sale and refund.
+      'held_until', case when v_state = 'held' then greatest(
+        v_since,
+        (select sc.captured_at from public.sale_contacts sc where sc.provider = v_sale.provider and sc.sale_id = v_sale.sale_id)
+      ) + (interval '86400 seconds' * p_retention_days) end
     );
-    continue when v_state <> 'free' or not p_apply;
+    continue when v_state <> 'free' or p_confirmed is null;
 
     -- First, so that the two triggers above already refuse this sale.
     insert into public.audit_log (event, details, idempotency_key)
@@ -269,6 +283,16 @@ begin
     update public.sale_artifacts sa set status = 'purged', purged_at = p_now
     where sa.provider = v_sale.provider and sa.sale_id = v_sale.sale_id and sa.status <> 'purged';
   end loop;
+
+  -- Raising undoes whatever the loop has deleted.
+  if p_confirmed is not null and (
+    select coalesce(jsonb_agg(f.pair order by f.pair), '[]'::jsonb)
+    from (select jsonb_build_object('provider', s ->> 'provider', 'sale_id', s ->> 'sale_id') as pair from jsonb_array_elements(v_sales) s where s ->> 'state' = 'free') f
+  ) is distinct from (
+    select coalesce(jsonb_agg(c.pair order by c.pair), '[]'::jsonb) from jsonb_array_elements(p_confirmed) c(pair)
+  ) then
+    raise exception 'delete_buyer_data: the sales that can be deleted are not the confirmed ones any more' using errcode = 'XBD02';
+  end if;
 
   -- Another run deleted every sale since the list was read.
   if v_sales = '[]'::jsonb then
@@ -305,7 +329,7 @@ begin
   );
 end;
 $$;
-revoke all on function public.delete_buyer_data(text, text, text, integer, text, boolean, timestamptz) from public, anon, authenticated;
-grant execute on function public.delete_buyer_data(text, text, text, integer, text, boolean, timestamptz) to service_role;
+revoke all on function public.delete_buyer_data(text, text, text, integer, text, jsonb, timestamptz) from public, anon, authenticated;
+grant execute on function public.delete_buyer_data(text, text, text, integer, text, jsonb, timestamptz) to service_role;
 
 notify pgrst, 'reload schema';
