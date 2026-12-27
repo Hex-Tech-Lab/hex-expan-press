@@ -118,7 +118,7 @@ describe("clean up buyers' copies", () => {
     const closed = closes || r.Status === "purged";
     const deletesRow = closed && r.Age === "past_rows" && r.File !== "there";
     const deletesFile = closed && r.File === "there";
-    const waits = !closed && (FAULTS[r.Status] !== undefined || (r.Status === "pending" && r.Age !== "fresh"));
+    const waits = !closed && (r.Status === "failed" || r.Status === "built_unsent" || ((r.Status === "pending" || r.Status === "built_cut_off") && r.Age !== "fresh"));
 
     const run = cleanUpBuyerCopies(NOW);
     if (deletesFile && r.Store === "fails") await expect(run).rejects.toThrow("1 of 1 files could not be deleted: whop:s1");
@@ -171,7 +171,7 @@ describe("clean up buyers' copies", () => {
     clock.mockRestore();
     GLOBAL.watermark.job_budget_ms = job_budget_ms;
     expect(h.remove).toHaveBeenCalledTimes(1);
-    expect(h.store.mock.calls[0]?.[0]).toBeLessThanOrEqual(30_000);
+    expect((h.store.mock.calls[0]?.[0] as () => number)()).toBeLessThanOrEqual(30_000);
   });
 
   it("reports a waiting buyer also when the store is not set up", async () => {

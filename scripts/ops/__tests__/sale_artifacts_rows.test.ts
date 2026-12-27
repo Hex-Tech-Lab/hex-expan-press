@@ -26,6 +26,10 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   for (const [column, filter] of url.searchParams) {
     if (column === "select" || column === "on_conflict" || column === "columns") continue;
     const list = /^in\.\((.*)\)$/.exec(filter);
+    if (filter === "not.is.null") {
+      where.push(`${column} is not null`);
+      continue;
+    }
     if (!list && !filter.startsWith("eq.")) throw new Error(`unknown filter ${filter}`);
     values.push(list ? list[1].split(",") : filter.slice(3));
     where.push(`${column} = ${list ? `any($${values.length})` : `$${values.length}`}`);
@@ -129,6 +133,14 @@ describe("a row that is closed", () => {
     expect(await row()).toMatchObject({ status: "built", last_error: LINK_NOT_SENT });
     await rows().recordSent("whop", "s1");
     expect(await row()).toMatchObject({ status: "built", last_error: null });
+  });
+
+  it("sent: a late second run writes no fault on it", async () => {
+    await makeBuilt();
+    await rows().recordSent("whop", "s1");
+    const before = await row();
+    expect(await rows().recordFailed("whop", "s1", "no_contact", 2)).toBe("ok");
+    expect(await row()).toEqual(before);
   });
 
   it("built with another copy: a late run is told so, and changes nothing", async () => {

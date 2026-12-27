@@ -40,6 +40,21 @@ describe("runMarkCopyJob", () => {
     expect(h.lock.mock.calls[0][0]).toBe(`${GLOBAL.payments.webhook_lock_sale_prefix}mark:whop:pay_1`);
   });
 
+  it("gives the store only the time that is left of the job", async () => {
+    vi.useFakeTimers();
+    try {
+      await runMarkCopyJob(JOB, RUN);
+      const left = h.store.mock.calls[0][0] as () => number;
+      expect(left()).toBe(GLOBAL.watermark.job_budget_ms);
+      vi.advanceTimersByTime(GLOBAL.watermark.job_budget_ms - 1);
+      expect(left()).toBe(1);
+      vi.advanceTimersByTime(5000);
+      expect(left()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a run that is cut off at its time limit hands its end to the lock", async () => {
     vi.useFakeTimers();
     try {

@@ -3,7 +3,7 @@
  * every sale whose copy is still not made. Safe to repeat.
  */
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
-import { SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
+import { LINK_NOT_SENT, SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
 import { markingSetupGaps } from "./marking_setup.ts";
@@ -43,9 +43,12 @@ export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number =
   );
   if (!chores) return { copies_closed: 0, copy_files_deleted: 0, copy_rows_deleted: 0, copies_unfinished: 0 };
   // First, so that a store that is down does not hide a buyer who waits for a book.
-  reportUnfinished(chores.unfinished);
+  // A young sale whose link is not sent yet is most likely being sent right now.
+  const youngest = now.getTime() - pending_alert_minutes * 60_000;
+  const unfinished = chores.unfinished.filter((row) => row.last_error !== LINK_NOT_SENT || Date.parse(row.created_at) < youngest);
+  reportUnfinished(unfinished);
   await deleteFiles(chores.files, rows, now, deadlineAt);
-  return { copies_closed: chores.closed, copy_files_deleted: chores.files.length, copy_rows_deleted: chores.rows_deleted, copies_unfinished: chores.unfinished.length };
+  return { copies_closed: chores.closed, copy_files_deleted: chores.files.length, copy_rows_deleted: chores.rows_deleted, copies_unfinished: unfinished.length };
 }
 
 /** Found by the daily check, or by running it by hand right after the switch was turned on, and not by the first buyer. */
@@ -65,7 +68,7 @@ function reportUnfinished(unfinished: CopyChores["unfinished"]): void {
 /** One file that cannot be deleted does not stop the others. Files that are left at the deadline count as not deleted. Throws at the end, so the scheduler tries again. */
 async function deleteFiles(files: CopyChores["files"], rows: SaleArtifacts, now: Date, deadlineAt: number): Promise<void> {
   if (files.length === 0) return;
-  const store = getBuyerCopiesAdapter(Math.min(GLOBAL.payments.sync_http_timeout_ms, LAST_DELETE_MS));
+  const store = getBuyerCopiesAdapter(() => Math.min(GLOBAL.payments.sync_http_timeout_ms, LAST_DELETE_MS));
   const failed: CopyChores["files"] = [];
   let firstFault: unknown;
   for (const file of files) {

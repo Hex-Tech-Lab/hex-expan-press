@@ -21,7 +21,8 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
   const { job_budget_ms, max_source_mb, key_version, placement_count } = GLOBAL.watermark;
   const deadlineAt = Date.now() + job_budget_ms;
   const key = loadBuyerMarkKey();
-  const store = getBuyerCopiesAdapter(job_budget_ms);
+  // Past the deadline a request ends at once, so a run that was cut off stores nothing late.
+  const store = getBuyerCopiesAdapter(() => budgetLeftMs(deadlineAt));
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("the marking job has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
   const { provider, saleId } = job;

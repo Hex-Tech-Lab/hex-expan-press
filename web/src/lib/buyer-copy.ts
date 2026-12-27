@@ -23,7 +23,7 @@ export async function buyerCopyUrl(sb: SupabaseClient, link: { sale_id: string; 
   let store: BuyerCopiesAdapter;
   let there: boolean;
   try {
-    store = getBuyerCopiesAdapter(GLOBAL.payments.buyer_db_read_timeout_ms);
+    store = getBuyerCopiesAdapter(() => GLOBAL.payments.buyer_db_read_timeout_ms);
     there = await store.exists(row.object_key);
   } catch (err) {
     // The store's errors never hold the signed address (buyer_copies.adapter.ts).

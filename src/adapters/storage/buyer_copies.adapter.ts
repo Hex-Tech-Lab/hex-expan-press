@@ -4,7 +4,7 @@ import { WATERMARK_LIMITS } from "../../../payments/src/settings_registry.ts";
 import { generateR2PresignedUrl, putR2ObjectIf } from "./r2.adapter.ts";
 
 /** No copy is larger: the largest book any site may mark, and room for the mark. */
-const MAX_COPY_BYTES = (WATERMARK_LIMITS.max_source_mb.max + 1) * 1024 * 1024;
+const MAX_COPY_BYTES = WATERMARK_LIMITS.max_source_mb.max * 2 * 1024 * 1024;
 
 export interface BuyerCopiesConfig {
   accountId: string;
@@ -12,7 +12,8 @@ export interface BuyerCopiesConfig {
   secretAccessKey: string;
   bucket: string;
   /** For one request to the store. */
-  timeoutMs: number;
+  /** Longest time (ms) of the next request, asked when it starts. */
+  timeoutMs: () => number;
 }
 
 /**
@@ -31,7 +32,7 @@ export class BuyerCopiesAdapter implements CopyStore {
   private async send(method: "GET" | "HEAD" | "DELETE", key: string): Promise<Response> {
     const url = generateR2PresignedUrl({ ...this.target(key), method });
     try {
-      return await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(this.config.timeoutMs) });
+      return await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(this.config.timeoutMs()) });
     } catch (err) {
       throw new Error(`buyer copies: ${method} failed: ${err instanceof Error ? err.name : "unknown error"}`);
     }
@@ -42,7 +43,7 @@ export class BuyerCopiesAdapter implements CopyStore {
   }
 
   async put(key: string, bytes: Uint8Array): Promise<"written" | "already_there"> {
-    const result = await putR2ObjectIf({ ...this.target(key), body: bytes, contentType: "application/pdf", ifNoneMatch: "*", timeoutMs: this.config.timeoutMs });
+    const result = await putR2ObjectIf({ ...this.target(key), body: bytes, contentType: "application/pdf", ifNoneMatch: "*", timeoutMs: this.config.timeoutMs() });
     if (result.status === "failed") throw new Error(`buyer copies: PUT failed: ${result.reason}`);
     return result.status === "written" ? "written" : "already_there";
   }
@@ -78,7 +79,7 @@ export class BuyerCopiesAdapter implements CopyStore {
 const REQUIRED = ["R2_ACCOUNT_ID", "R2_COPIES_ACCESS_KEY_ID", "R2_COPIES_SECRET_ACCESS_KEY", "R2_COPIES_BUCKET_NAME"] as const;
 
 /** Throws and names what is missing. The key of the release bucket is never tried instead: it can only read, and only the books. */
-export function getBuyerCopiesAdapter(timeoutMs: number, env: Record<string, string | undefined> = process.env): BuyerCopiesAdapter {
+export function getBuyerCopiesAdapter(timeoutMs: () => number, env: Record<string, string | undefined> = process.env): BuyerCopiesAdapter {
   const missing = REQUIRED.filter((name) => !env[name]?.trim());
   if (missing.length > 0) throw new Error(`the store for buyer copies is not set up: ${missing.join(", ")} missing`);
   const [accountId, accessKeyId, secretAccessKey, bucket] = REQUIRED.map((name) => (env[name] as string).trim());

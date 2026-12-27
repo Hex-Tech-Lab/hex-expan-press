@@ -44,6 +44,8 @@ export const ESIGN_CONFIG = {
   qstash_url: "https://qstash.upstash.io",
   // Repeats after a failed evidence job. QStash waits about 12 seconds, 2.5 minutes, 30 minutes and 6 hours between them.
   evidence_job_retries: 4,
+  // Largest request the job routes read, in bytes. It is read before its signature can be checked. A job names one envelope.
+  job_body_max_bytes: 262_144,
   // Daily check for finished envelopes whose message never arrived: how far back (days), envelopes per database page, and its time budget (ms). An
   // agreement can be signed for 7 days, so the window leaves 7 more days for the check itself to succeed.
   // The budget is checked before each envelope, so a run can pass it by one provider read and one publish. A run that ends at its budget
