@@ -176,6 +176,7 @@ vi.mock("../src/webhook_core.ts", async (importOriginal) => {
 import { deliverSaleForWebhook } from "../src/delivery.ts";
 import { DeliveryBlockedError } from "../src/delivery_errors.ts";
 import {
+  contactPeriodOver,
   OrderSchemaError,
   SaleContactConflictError,
   parseSaleContact,
@@ -607,5 +608,21 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
       alreadyReported: true,
     });
     expect(serializeAll(faultState.calls)).not.toContain("secret-buyer-991");
+  });
+});
+
+describe("contactPeriodOver", () => {
+  it.each([
+    ["one millisecond before the end", -1, false],
+    ["exactly at the end, as in the purge", 0, false],
+    ["one millisecond later", 1, true],
+  ])("%s of the retention period", (_name, ms, over) => {
+    const soldAt = Date.parse("2026-01-01T00:00:00.000Z");
+    vi.useFakeTimers({ now: soldAt + GLOBAL.retention.buyer_contact_days * 86_400_000 + ms });
+    try {
+      expect(contactPeriodOver({ ts: "2026-01-01T02:00:00+02:00" } as SaleRecord)).toBe(over);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
