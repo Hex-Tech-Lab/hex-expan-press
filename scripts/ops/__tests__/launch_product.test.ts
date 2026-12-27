@@ -292,6 +292,18 @@ describe("the download for the trial copy", () => {
   });
 });
 
+describe("a file that was replaced after its SHA-256 was checked", () => {
+  it("is refused before anything looks inside", async () => {
+    onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));
+    GLOBAL.watermark.enabled = true;
+    const second = `${FALLBACK}2`;
+    m.signFallback.mockResolvedValueOnce(FALLBACK).mockResolvedValueOnce(second);
+    m.fetch.mockImplementation(async (url: string) => new Response(url === second ? "no pdf" : FILE));
+    await expect(launchProduct(APPLY)).rejects.toThrow("no marked copy can be made of this book: the file changed since its SHA-256 was checked");
+    expect(updates).toEqual([]);
+  });
+});
+
 describe("launch_product exit codes", () => {
   it.each<[string, string[], () => void, number, string]>([
     ["launched", [ID, "--apply", "--database", REF], () => {}, 0, "is live"],

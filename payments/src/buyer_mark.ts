@@ -21,7 +21,7 @@ const SHOWN_CODE_RE = new RegExp(`/${FONT_NAME}\\S* \\S+ Tf \\S+ \\S+ Td \\(([0-
 const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
-const holdsContent = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.size() > 0 : kids instanceof PDFDict);
+const holdsContent = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.size() > 0 : kids instanceof PDFDict && kids.keys().length > 0);
 /** What a tagged, accessible book must still have after the edit. */
 const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boolean]> = [
   ["StructTreeRoot", (value) => value instanceof PDFDict && holdsContent(value.lookup(PDFName.of("K")))],

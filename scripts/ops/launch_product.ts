@@ -18,7 +18,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
-import { markForBuyer, readMarks } from "../../payments/src/buyer_mark.ts";
+import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
@@ -102,6 +102,8 @@ async function assertCanBeMarked(url: string, approvedSha256: string): Promise<v
   });
   try {
     const sale = { provider: "trial", saleId: "trial", productId: "trial" };
+    // Before the first look inside: only the approved bytes are opened.
+    if (sha256Hex(pdf) !== approvedSha256) throw new Error("the file changed since its SHA-256 was checked");
     const placementCount = Math.max(placement_count, (await readMarks(pdf)).pageCount);
     await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount });
   } catch (err) {

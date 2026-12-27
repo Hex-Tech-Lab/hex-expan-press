@@ -163,6 +163,12 @@ describe("what is refused", () => {
     await expect(mark(await doc.save())).rejects.toThrow(BuyerMarkError);
   });
 
+  it("a book whose structure tree holds one empty entry", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.catalog.lookup(PDFName.of("StructTreeRoot"), PDFDict).set(PDFName.of("K"), doc.context.obj({}));
+    await expect(mark(await doc.save())).rejects.toThrow(/not fully tagged/);
+  });
+
   it("a book that is encrypted", async () => {
     const doc = await PDFDocument.load(ten, { updateMetadata: false });
     doc.encrypt({ ownerPassword: "owner", userPassword: "" });
