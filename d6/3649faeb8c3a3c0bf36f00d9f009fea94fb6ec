@@ -1,0 +1,27 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_ee8b3b4bd73186 1351
+scripts/ops/__tests__/delete_buyer_data.pairwise.test.ts
+  s_39358bebae2990::t_c9d572b5c48d4d 225-253,305-306
+scripts/ops/ask.ts
+  s_39358bebae2990::t_87c78258142355 1-20
+scripts/ops/delete_buyer_data.ts
+  s_39358bebae2990::t_58cea0ac89ab91 20,67-69,73
+supabase/migrations/20261227210000_delete_buyer_data.sql
+  s_39358bebae2990::t_cb1b8a33a238b3 171-172,208-209,273-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d63649faeb8c3a3c0bf36f00d9f009fea94fb6ec",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
