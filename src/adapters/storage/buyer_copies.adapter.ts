@@ -23,7 +23,7 @@ export class BuyerCopiesAdapter implements CopyStore {
   }
 
   /** The signed address is a secret, so an error carries the method and the status only. */
-  private async send(method: "GET" | "DELETE", key: string): Promise<Response> {
+  private async send(method: "GET" | "HEAD" | "DELETE", key: string): Promise<Response> {
     const url = generateR2PresignedUrl({ ...this.target(key), method });
     try {
       return await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(this.config.timeoutMs) });
@@ -48,6 +48,13 @@ export class BuyerCopiesAdapter implements CopyStore {
     if (res.status === 404) return null;
     if (!res.ok) throw BuyerCopiesAdapter.refused("GET", res);
     return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async exists(key: string): Promise<boolean> {
+    const res = await this.send("HEAD", key);
+    if (res.status === 404) return false;
+    if (!res.ok) throw BuyerCopiesAdapter.refused("HEAD", res);
+    return true;
   }
 
   /** The store answers the same for an object that is not there, so this can be repeated. */
