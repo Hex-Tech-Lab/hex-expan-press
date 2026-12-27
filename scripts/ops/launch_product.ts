@@ -3,7 +3,9 @@
 //   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
 //   3. Downloads both files a buyer can get, the R2 copy and the Supabase file served when R2 cannot, and checks that each has the
 //      approved SHA-256.
-//   4. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
+//   4. When each buyer gets a marked copy (watermark.enabled), makes a trial copy: a book that cannot be marked must be found before it is sold.
+//      Before that setting is turned on, run this for every live book with it on: a live book gets the same checks.
+//   5. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
 //      the consents, the release and the terms again in the database.
 //
 // Dry run by default. --apply also needs --database <project ref>, so a launch cannot reach another database than the one meant.
@@ -14,9 +16,11 @@
 // Exit codes: 0 = launched, already live, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
 // Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref>]
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
+import { markForBuyer } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
+import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
@@ -84,6 +88,19 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
     .createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
   if (!fallbackUrl) throw new Error("Supabase Storage gave no link to the release file; the lines above say why");
   await assertApprovedBytes("Supabase Storage", fallbackUrl, approved);
+  if (GLOBAL.watermark.enabled) await assertCanBeMarked(fallbackUrl, approved as string);
+}
+
+/** The key is random: whether a book can be marked depends on the file alone, and the site's own key stays on the site. */
+async function assertCanBeMarked(url: string, approvedSha256: string): Promise<void> {
+  const { max_source_mb, placement_count } = GLOBAL.watermark;
+  try {
+    const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms);
+    const sale = { provider: "trial", saleId: "trial", productId: "trial" };
+    await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount: placement_count });
+  } catch (err) {
+    throw new Error(`no marked copy can be made of this book: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
+  }
 }
 
 async function assertApprovedBytes(store: string, url: string, approved: string | undefined): Promise<void> {

@@ -9,6 +9,8 @@ vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
   SupabaseStorageAdapter: class { createSignedDownloadUrl = m.signFallback; },
 }));
 
+import { PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
@@ -219,6 +221,48 @@ describe("launchProduct", () => {
   it("reports the database trigger's refusal", async () => {
     updateError = { message: "launch blocked for product" };
     await expect(launchProduct(APPLY)).rejects.toThrow("the database refused the launch: launch blocked for product");
+  });
+});
+
+/** A tagged book of this many pages. */
+async function taggedBook(pages: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  for (let i = 0; i < pages; i++) doc.addPage([400, 600]);
+  for (const name of ["StructTreeRoot", "MarkInfo", "Lang", "Metadata"]) doc.catalog.set(PDFName.of(name), doc.context.obj({}));
+  return doc.save();
+}
+
+describe("a trial copy before the launch", () => {
+  const files: Array<[string, () => Promise<Uint8Array>, string | null]> = [
+    ["a tagged book", () => taggedBook(4), null],
+    ["a book that is too short", () => taggedBook(2), "cannot carry 3 codes"],
+    ["a file that is no PDF", async () => new TextEncoder().encode("no pdf"), "cannot be read as a PDF"],
+    ["a book that is too large", async () => new Uint8Array(1024 * 1024 + 1), "larger than 1048576 bytes"],
+  ];
+  const runs: Array<[string, string, typeof APPLY | { productId: string; apply: false }]> = [
+    ["a dry run", "gated", { productId: ID, apply: false }],
+    ["a launch", "gated", APPLY],
+    ["a check of a live book", "live", { productId: ID, apply: false }],
+  ];
+  const cases = files.flatMap(([file, make, reason]) => runs.flatMap(([run, mode, args]) => [true, false].map((enabled) => ({ file, make, reason, run, mode, args, enabled }))));
+
+  it.each(cases)("$file, $run, switch on: $enabled", async ({ make, reason, mode, args, enabled }) => {
+    const before = { ...GLOBAL.watermark };
+    onTestFinished(() => void Object.assign(GLOBAL.watermark, before));
+    Object.assign(GLOBAL.watermark, { enabled, max_source_mb: 1 });
+    const bytes = await make();
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.pdf`, checkout_mode: mode });
+    m.fetch.mockImplementation(async () => new Response(bytes.slice()));
+    const refused = await launchProduct(args).then(() => null, (err: Error) => err.message);
+    if (enabled && reason) {
+      expect(refused).toContain("no marked copy can be made of this book");
+      expect(refused).toContain(reason);
+      expect(updates).toEqual([]);
+    } else {
+      expect(refused).toBeNull();
+      expect(updates).toHaveLength(args.apply ? 1 : 0);
+    }
   });
 });
 

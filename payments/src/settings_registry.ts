@@ -442,6 +442,15 @@ product_slug: { min_length: number; max_length: number; separator: string };
     /** Hosted QStash address the schedule is registered at, so QSTASH_URL in a shell cannot send it to a development server. */
     qstash_url: string;
   };
+  /** The buyer's own marked copy (payments/src/buyer_mark.ts, ADR 0104). */
+  watermark: {
+    /** On: each buyer gets a marked copy, and a book that cannot be marked is not launched. Off: every buyer gets the same file. */
+    enabled: boolean;
+    /** Pages that carry the code. The last page and the page before it always do. */
+    placement_count: number;
+    /** Largest book that is marked, in MiB. The whole file is held in memory while it is marked. */
+    max_source_mb: number;
+  };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
 }
@@ -1030,6 +1039,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     purge_schedule_id: "retention-purge-buyer-data",
     qstash_url: "https://qstash.upstash.io",
   },
+  watermark: { enabled: false, placement_count: 3, max_source_mb: 25 },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
     model: "qwen3-tts",
@@ -1809,6 +1819,7 @@ export function loadGlobalFrom(raw: unknown): GlobalSettings {
     consent: loadConsentSection(g.consent),
     usage_watch: loadUsageWatchSection(g.usage_watch as Record<string, unknown> | undefined),
     retention: loadRetentionSection(g.retention as Record<string, unknown> | undefined),
+    watermark: loadWatermarkSection(g.watermark),
     voice_narration: loadVoiceNarrationSection(g.voice_narration as Record<string, unknown> | undefined),
   };
 }
@@ -2051,6 +2062,28 @@ const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/
 
 /** A hosted QStash origin (the default one or a regional one). The token is sent here. */
 const QSTASH_HOSTED = /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io$/;
+
+/** Bounds of the watermark numbers. Below 3 pages, a buyer who drops the last two has a copy without a code. */
+export const WATERMARK_LIMITS = { placement_count: { min: 3, max: 10 }, max_source_mb: { min: 1, max: 100 } } as const;
+
+/** watermark: a section that is there must say whether the mark is on. A value that is missing or not allowed is reported, and the committed one is used. */
+export function loadWatermarkSection(raw: unknown): GlobalSettings["watermark"] {
+  const defaults = DEFAULT_GLOBAL.watermark;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...sectionFallback("watermark", raw, defaults) };
+  const record = raw as Record<string, unknown>;
+  const out = { ...defaults };
+  const fallbacks: string[] = [];
+  if (typeof record.enabled === "boolean") out.enabled = record.enabled;
+  else fallbacks.push("enabled");
+  for (const key of ["placement_count", "max_source_mb"] as const) {
+    const value = record[key];
+    if (value === undefined) continue;
+    if (intInRange(value, WATERMARK_LIMITS[key].min, WATERMARK_LIMITS[key].max)) out[key] = value;
+    else fallbacks.push(key);
+  }
+  if (fallbacks.length > 0) faultFallback("global.json", `invalid watermark values for ${fallbacks.join(", ")}`);
+  return out;
+}
 
 /** retention: bounded integer window, cron-shaped schedule and non-empty trimmed purge settings; invalid values report and fall back. */
 export function loadRetentionSection(raw: Record<string, unknown> | undefined): GlobalSettings["retention"] {
