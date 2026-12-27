@@ -881,6 +881,7 @@ describe("WhopAdapter", () => {
       [true, "only an inquiry"],
       ["true", "inquiry mark unreadable, sale not ended"],
       [0, "inquiry mark unreadable, sale not ended"],
+      [null, "inquiry mark unreadable, sale not ended"],
     ])("an inquiry never ends a sale, whatever its status, nor does a mark that cannot be read, and the person is told: %j", async (inquiry, told) => {
       expect((await send("dispute.updated", { id: "dspt_1", status: "lost", inquiry, payment: { id: "pay_1" }, amount: 9, currency: "usd" })).refund).toBeUndefined();
       expect(reported()[0][0].message).toContain(told);

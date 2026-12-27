@@ -30,10 +30,10 @@ async function callPurge(now: Date) {
   try {
     const supabase = await getSupabaseAdmin();
     if (!supabase) throw new RetentionStoreError("retention: Supabase service client is not configured");
-    return await supabase.rpc("purge_expired_sale_contacts", {
-      p_retention_days: GLOBAL.retention.buyer_contact_days,
-      p_now: now.toISOString(),
-    });
+    // Bounded, because the refund check of the daily job waits for it.
+    return await supabase
+      .rpc("purge_expired_sale_contacts", { p_retention_days: GLOBAL.retention.buyer_contact_days, p_now: now.toISOString() })
+      .abortSignal(AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms));
   } catch (err) {
     if (err instanceof RetentionStoreError) throw err;
     throw new RetentionStoreError(`retention: purge_expired_sale_contacts threw (${err instanceof Error ? err.name : "unknown"})`);
