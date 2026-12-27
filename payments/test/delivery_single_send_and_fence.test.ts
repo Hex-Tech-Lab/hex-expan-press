@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync as readFsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
 const redisState = vi.hoisted(() => ({
   nowMs: 1_700_000_000_000,
@@ -274,6 +274,8 @@ import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGeneration
 import { revokeDownloadLinks } from "../src/link_revocation.ts";
 import { listStuckDeliveryClaims } from "../src/delivery_sends_store.ts";
 import { appendSale, appendRefund, type SaleRecord } from "../src/ledger.ts";
+import { markSaleRefunded } from "../src/refund_mark.ts";
+import { recordRefund } from "../../scripts/ops/record_refund.ts";
 import { EmailSendError } from "../src/email.ts";
 import { GLOBAL } from "../src/settings_registry.ts";
 
@@ -913,5 +915,53 @@ describe("a refunded sale never keeps a working download link", () => {
     await refund();
     await refund();
     expect((await pg.query("select details from public.audit_log where event = 'SALE_REFUNDED'")).rows).toEqual([{ details: { provider: "whop", sale_id: SALE.saleId } }]);
+  });
+});
+
+describe("record_refund next to a refund notice", () => {
+  const SALE = { provider: "whop", sale_id: "pay_race" };
+  const args = { provider: SALE.provider, saleId: SALE.sale_id, apply: true, database: "unittest" };
+  const refundRows = async () =>
+    (await pg.query("select provider_adjustment_id, occurred_at, fence::int from public.orders where sale_id = $1 and event_type = 'refund'", [SALE.sale_id])).rows;
+
+  /** Books the refund of a notice right before the script's first write: after its check, before its row. */
+  function noticeBeforeTheWrite(amountUsd: number, fence: number) {
+    const real = pg.query.bind(pg);
+    let booked = false;
+    const spy = vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (!booked && /^(insert into|update) public\."orders"/.test(sql.trim())) {
+        booked = true;
+        await real(
+          `insert into public.orders (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, provider_adjustment_id, occurred_at, fence)
+           values ('whop', 'pay_race', 'alias-1', 'c1', $1, 50, -4.5, -4.5, 'USD', 'refund', 'adj_1', '2026-12-27T09:00:00Z', $2)`,
+          [amountUsd, fence],
+        );
+      }
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv("SUPABASE_URL", "https://unittest.supabase.co");
+    await appendSale({ ts: "2026-12-26T12:00:00.000Z", ...SALE, product_id: "alias-1", amount_usd: 9, creator_id: "c1", creator_split_pct: 50, creator_split_usd: 4.5, our_split_usd: 4.5, currency: "USD" }, join(tmpDir, "sales.jsonl"), 1);
+    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, SALE.provider, SALE.sale_id, AbortSignal.timeout(5000));
+  });
+
+  it("books the refund when no notice comes", async () => {
+    await expect(recordRefund(args)).resolves.toContain("is booked in unittest");
+    expect(await refundRows()).toEqual([expect.objectContaining({ provider_adjustment_id: null, fence: 0 })]);
+  });
+
+  it.each([
+    ["the same refund, no fence", 9, 0, true],
+    ["the same refund with a fence", 9, 3, false],
+    ["another amount", 5, 0, false],
+  ])("keeps what a notice booked between the check and the write: %s", async (_case, amount, fence, passes) => {
+    noticeBeforeTheWrite(amount, fence);
+    const run = recordRefund(args);
+    await (passes ? expect(run).resolves.toContain("is booked") : expect(run).rejects.toThrow(/may be booked or not.*Run it again without --apply/));
+    expect(await refundRows()).toEqual([{ provider_adjustment_id: "adj_1", occurred_at: new Date("2026-12-27T09:00:00Z"), fence }]);
+    await expect(recordRefund({ ...args, apply: false })).resolves.toContain("already booked");
   });
 });

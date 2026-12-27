@@ -19,10 +19,11 @@ const APPLY = { provider: "whop", saleId: SALE_ID, apply: true, database: REF };
 const DRY = { provider: "whop", saleId: SALE_ID, apply: false };
 type Row = Record<string, unknown>;
 let tables: { orders: Row[]; audit_log: Row[] };
-let failing: { table: string; verb: "select" | "upsert" } | null;
+let failing: { table: string; verb: "select" | "insert" } | null;
 let dropWrites: boolean;
+let loseAnswer: boolean;
 
-/** Two tables behind the calls the ledger makes: a select with equal filters, and an upsert on its conflict columns. */
+/** Two tables behind the calls the ledger makes: a select with equal filters, an update that finds no row, and an insert. */
 function client() {
   return {
     from: (table: "orders" | "audit_log") => {
@@ -39,11 +40,11 @@ function client() {
       };
       return {
         select: () => chain,
-        upsert: async (row: Row, { onConflict }: { onConflict: string }) => {
-          if (error("upsert")) return { error: error("upsert") };
-          if (dropWrites) return { error: null };
-          const keys = onConflict.split(",");
-          tables[table] = [...tables[table].filter((old) => !keys.every((key) => old[key] === row[key])), row];
+        update: () => ({ eq: function () { return this; }, lte: function () { return this; }, select: async () => ({ data: [], error: null }) }),
+        insert: async (row: Row) => {
+          if (error("insert")) return { error: error("insert") };
+          if (!dropWrites) tables[table] = [...tables[table], row];
+          if (loseAnswer) return { error: { message: "connection lost" } };
           return { error: null };
         },
       };
@@ -63,6 +64,7 @@ beforeEach(() => {
   tables = { orders: [sale()], audit_log: [mark()] };
   failing = null;
   dropWrites = false;
+  loseAnswer = false;
   m.admin.mockReset().mockImplementation(async () => client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -99,6 +101,17 @@ describe("recordRefund", () => {
     expect(tables.orders).toHaveLength(2);
   });
 
+  it("names the currency of the sale", async () => {
+    tables.orders = [sale({ currency: "eur" })];
+    await expect(recordRefund(DRY)).resolves.toContain("of 9.00 EUR");
+  });
+
+  it("does not say that nothing was booked when the answer of the database is lost", async () => {
+    loseAnswer = true;
+    await expect(recordRefund(APPLY)).rejects.toThrow(/may be booked or not: .*connection lost. Run it again without --apply to see/);
+    await expect(recordRefund(DRY)).resolves.toContain("already booked");
+  });
+
   it("changes nothing in a dry run", async () => {
     await expect(recordRefund(DRY)).resolves.toContain("Dry run: nothing was changed");
     expect(refunds()).toEqual([]);
@@ -116,7 +129,7 @@ describe("recordRefund", () => {
     ["no key", () => m.admin.mockResolvedValue(null), /SUPABASE_SECRET_KEY is not set/],
     ["a sale lookup that fails", () => (failing = { table: "orders", verb: "select" }), /db down/],
     ["a mark lookup that fails", () => (failing = { table: "audit_log", verb: "select" }), /db down/],
-    ["a write that fails", () => (failing = { table: "orders", verb: "upsert" }), /db down/],
+    ["a write that fails", () => (failing = { table: "orders", verb: "insert" }), /db down/],
     ["a write that left no row", () => (dropWrites = true), /not in the database after the write/],
   ])("books nothing with %s", async (_case, arrange, reason) => {
     arrange();

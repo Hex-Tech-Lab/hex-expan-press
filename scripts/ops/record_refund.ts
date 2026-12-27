@@ -42,7 +42,10 @@ export function parseRefundArgs(argv: readonly string[]): RefundArgs | null {
   return { provider, saleId, apply: true, database };
 }
 
-const describeSale = (sale: SaleRecord): string => `${sale.provider} sale ${sale.sale_id} of ${sale.amount_usd.toFixed(2)} USD`;
+const describeSale = (sale: SaleRecord): string => `${sale.provider} sale ${sale.sale_id} of ${sale.amount_usd.toFixed(2)} ${sale.currency.toUpperCase()}`;
+
+/** The lowest fence: a refund booked by a notice between the check and the write keeps its own data. */
+const LOWEST_FENCE = 0;
 
 /** Checks the sale and its mark, then books the refund when asked. Returns the line to print. Throws when it is refused. */
 export async function recordRefund(args: RefundArgs): Promise<string> {
@@ -64,13 +67,18 @@ export async function recordRefund(args: RefundArgs): Promise<string> {
     const at = await refundedInFullAt(sb, provider, saleId, AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms));
     if (!at) throw new Error(`${describeSale(sale)} has no mark SALE_REFUNDED in ${ref}: a full refund is not proven`);
     if (!args.apply) return `the refund of ${describeSale(sale)}, marked ${at}, can be booked in ${ref}. Dry run: nothing was changed.`;
-    await appendRefund({ provider, sale_id: saleId, ts: at }, noFile);
+    try {
+      await appendRefund({ provider, sale_id: saleId, ts: at }, noFile, LOWEST_FENCE);
+    } catch (err) {
+      // The database can have saved the row although its answer was lost.
+      throw new Error(`the write did not finish, so the refund may be booked or not: ${err instanceof Error ? err.message : String(err)}. Run it again without --apply to see`, { cause: err });
+    }
   } finally {
     rmSync(noFile, { force: true });
   }
   // Read back from the database, because the local file is gone.
   const row = await booked();
-  if (!row) throw new Error("the refund row is not in the database after the write; run it again");
+  if (!row) throw new Error("the refund row is not in the database after the write. Run it again");
   return `the refund of ${describeSale(row)} is booked in ${ref}.`;
 }
 
@@ -85,7 +93,7 @@ export async function runCli(argv: readonly string[]): Promise<0 | 1 | 2> {
     console.log(await recordRefund(args));
     return 0;
   } catch (err) {
-    console.error(`refund not booked: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`record_refund: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   }
 }
