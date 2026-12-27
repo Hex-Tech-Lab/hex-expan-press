@@ -1,0 +1,23 @@
+/** Reads a file from a signed address into memory, and stops as soon as it is larger than allowed. The address is a secret: no error names it. */
+export async function readAtMost(url: string, maxBytes: number, timeoutMs: number): Promise<Uint8Array> {
+  let parts: Uint8Array[];
+  try {
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
+    }
+    if (!res.body) throw new Error("the answer holds no file");
+    parts = [];
+    let size = 0;
+    // Counted while it is read: the size a server states in its headers can be missing or wrong.
+    for await (const part of res.body) {
+      size += part.byteLength;
+      if (size > maxBytes) throw new Error(`the file is larger than ${maxBytes} bytes`);
+      parts.push(part);
+    }
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message.replaceAll(url, "[address]") : "unknown error");
+  }
+  return new Uint8Array(Buffer.concat(parts));
+}
