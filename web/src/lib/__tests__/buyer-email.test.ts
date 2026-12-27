@@ -62,8 +62,19 @@ describe("buyerEmailsMatch", () => {
     expect(buyerEmailsMatch("ann@example.com", "ann@example.com ")).toBe(true);
   });
 
-  it("does not match a case-only difference", () => {
-    expect(buyerEmailsMatch("ann@example.com", "Ann@example.com")).toBe(false);
+  // Sandbox sale, 27 Dec 2026: a saved address with a capital letter kept the buy button off.
+  it.each([
+    ["Ann@example.com", "ann@example.com"],
+    ["ann@example.com", "Ann@example.com"],
+    ["ann@Example.COM", "ann@example.com"],
+    [" ANN@EXAMPLE.COM ", "ann@example.com"],
+  ])("matches %s with %s: only capitals and spaces differ", (email, confirm) => {
+    expect(buyerEmailsMatch(email, confirm)).toBe(true);
+    expect(buyerEmailState(email, confirm, { domains: DOMAINS, maxLength: MAX }).canBuy).toBe(true);
+  });
+
+  it.each(["anna@example.com", "ann@example.co", "a.nn@example.com", "ann+1@example.com"])("does not match %s", (confirm) => {
+    expect(buyerEmailsMatch("Ann@example.com", confirm)).toBe(false);
   });
 
   it("never matches an empty pair", () => {

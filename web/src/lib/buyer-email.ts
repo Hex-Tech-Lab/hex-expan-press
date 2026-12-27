@@ -18,10 +18,13 @@ export function isValidBuyerEmail(email: string, maxLength: number): boolean {
   return z.email().max(maxLength).safeParse(email.trim()).success;
 }
 
-/** The confirm field must equal the email field after trimming. An empty pair never matches. */
+/**
+ * The confirm field must equal the email field, without regard to capital letters or surrounding spaces: a browser may fill in a
+ * saved "Ann@example.com". The email field is sent as typed. An empty pair never matches.
+ */
 export function buyerEmailsMatch(email: string, confirm: string): boolean {
-  const first = email.trim();
-  return first !== "" && first === confirm.trim();
+  const first = email.trim().toLowerCase();
+  return first !== "" && first === confirm.trim().toLowerCase();
 }
 
 export interface BuyerEmailState {
