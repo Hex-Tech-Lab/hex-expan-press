@@ -159,9 +159,10 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   await assertLaunchConsents(args.productId);
   const unmarked = await assertServedFiles(sb, product);
   if (unmarked) console.warn(unmarked);
-  if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; every check passes.`;
-  if (!args.apply) return `${args.productId} can go live on ${ref}. Dry run: nothing was changed.`;
-  if (unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
+  if (args.apply && unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
+  const checks = unmarked ? `every other check passes, but ${unmarked}` : "every check passes";
+  if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; ${checks}.`;
+  if (!args.apply) return `${args.productId} can go live on ${ref}${unmarked ? `, but only with --without-mark: ${unmarked}` : ""}. Dry run: nothing was changed.`;
 
   const update = sb
     .from("products")

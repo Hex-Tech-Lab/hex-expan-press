@@ -262,6 +262,7 @@ describe("a trial copy before the launch", () => {
     ["a launch", "gated", APPLY],
     ["a launch with the mark", "gated", MARKED],
     ["a check of a live book", "live", { productId: ID, apply: false }],
+    ["a second launch with the mark", "live", MARKED],
   ];
   const cases = files.flatMap(([file, make, reason]) => runs.flatMap(([run, mode, args]) => [true, false].map((enabled) => ({ file, make, reason, run, mode, args, enabled }))));
 
@@ -279,7 +280,7 @@ describe("a trial copy before the launch", () => {
       expect(updates).toEqual([]);
     } else {
       expect(refused).toBeNull();
-      expect(updates).toHaveLength(args.apply ? 1 : 0);
+      expect(updates).toHaveLength(args.apply && mode === "gated" ? 1 : 0);
     }
   });
 });
@@ -329,6 +330,12 @@ describe("the download for the trial copy", () => {
     onTestFinished(() => load.mockRestore());
     m.fetch.mockImplementation(async () => new Response(FILE));
     await expect(launchProduct(APPLY)).rejects.toThrow("this computer has not enough memory, or the book is damaged (out of memory)");
+  });
+
+  it.each([["gated", "can go live on abcdefghij, but only with --without-mark: the mark is off"], ["live", "every other check passes, but the mark is off"]])("a dry run of a %s book says what is missing", async (mode, line) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    row!.checkout_mode = mode;
+    expect(await launchProduct({ productId: ID, apply: false })).toContain(line.replace("abcdefghij", REF));
   });
 
   it("says so when the mark is off, so a wrong setting is seen", async () => {
