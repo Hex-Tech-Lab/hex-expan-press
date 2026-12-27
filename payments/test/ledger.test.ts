@@ -417,7 +417,7 @@ describe("payments/src/ledger", () => {
         await expect(appendSale(baseSale, salesFile, 1)).rejects.toBeInstanceOf(StaleFenceError);
         updateErr = { code: "XX000", message: "update db boom" };
         const err = await appendSale(baseSale, salesFile, 1).catch((e: unknown) => e);
-        expect(err).toMatchObject({ code: "XX000", message: expect.stringContaining("update db boom") });
+        expect(err).toMatchObject({ code: "XX000", message: expect.stringContaining("code XX000") });
       } finally {
         vi.doUnmock("@supabase/supabase-js");
       }
@@ -467,7 +467,7 @@ describe("payments/src/ledger", () => {
         retryWins = false;
         checkErr = { code: "42P01", message: "check fence failed" };
         const err = await appendSale({ ...baseSale, sale_id: "sale_check_err" }, salesFile, 2).catch((e: unknown) => e);
-        expect(err).toMatchObject({ code: "42P01", message: expect.stringContaining("check fence failed") });
+        expect(err).toMatchObject({ code: "42P01", message: expect.stringContaining("code 42P01") });
       } finally {
         vi.doUnmock("@supabase/supabase-js");
       }

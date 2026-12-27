@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
+import { dbFault } from "./db_fault.ts";
 import { DEFAULT_PAYMENT_PROVIDERS } from "./settings_registry.ts";
 
 /**
@@ -19,7 +20,7 @@ export async function markSaleRefunded(sb: SupabaseClient, provider: string, sal
       { onConflict: "idempotency_key", ignoreDuplicates: true },
     )
     .abortSignal(signal);
-  if (error) throw new Error(`refund mark: write failed: ${error.message}`);
+  if (error) throw new Error(`refund mark: write failed: ${dbFault(error)}`);
 }
 
 /**
@@ -35,14 +36,14 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
     .in("idempotency_key", providers.map((name) => markKey(name, saleId)))
     .limit(1)
     .abortSignal(signal);
-  if (error) throw Object.assign(new Error(`refund mark: lookup failed: ${error.message}`), { code: error.code });
+  if (error) throw new Error(`refund mark: lookup failed: ${dbFault(error)}`);
   return (data ?? []).length > 0;
 }
 
 /** When the sale was marked as refunded in full, or null without the mark. Throws on a database fault. */
 export async function refundedInFullAt(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<string | null> {
   const { data, error } = await sb.from("audit_log").select("at").eq("event", REFUNDED_EVENT).eq("idempotency_key", markKey(provider, saleId)).abortSignal(signal).maybeSingle();
-  if (error) throw Object.assign(new Error(`refund mark: lookup failed: ${error.message}`), { code: error.code });
+  if (error) throw new Error(`refund mark: lookup failed: ${dbFault(error)}`);
   return (data as { at: string } | null)?.at ?? null;
 }
 
@@ -65,7 +66,7 @@ export async function* refundMarkPages(sb: SupabaseClient, signal: AbortSignal):
       .order("id", { ascending: true })
       .limit(MARKS_PER_PAGE)
       .abortSignal(signal);
-    if (error) throw new Error(`refund mark: list failed (${error.code || "no code"})`);
+    if (error) throw new Error(`refund mark: list failed: ${dbFault(error)}`);
     const rows = (data ?? []) as Array<{ id: number; details: { provider: string; sale_id: string } }>;
     if (rows.length > 0) yield rows.map(({ details }) => ({ provider: details.provider, saleId: details.sale_id }));
     if (rows.length < MARKS_PER_PAGE) return;
@@ -147,7 +148,7 @@ export async function recordRefundPart(sb: SupabaseClient, provider: string, sal
       { onConflict: "idempotency_key", ignoreDuplicates: true },
     )
     .abortSignal(signal);
-  if (error) throw new Error(`refund part: write failed: ${error.message}`);
+  if (error) throw new Error(`refund part: write failed: ${dbFault(error)}`);
 }
 
 /** Every settled refund, or every lost dispute, recorded for a sale, each id once; with onlyId, just that one. The event column is indexed. Throws on a database fault. */
@@ -159,7 +160,7 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
     .eq("details->>provider", provider)
     .eq("details->>sale_id", saleId)
     .abortSignal(signal);
-  if (error) throw new Error(`refund part: lookup failed: ${error.message}`);
+  if (error) throw new Error(`refund part: lookup failed: ${dbFault(error)}`);
   const byRefund = new Map<string, RecordedPart[]>();
   for (const row of data ?? []) {
     const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };

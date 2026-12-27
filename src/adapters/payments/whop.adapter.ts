@@ -192,8 +192,8 @@ const WhopDisputeNoticeSchema = z.object({
     response_due_at: z.string().nullish().catch(undefined),
     due_date: z.string().nullish().catch(undefined),
     // An inquiry comes before a dispute and moves no money. An alert says whether Whop has already refunded the payment.
-    // One that cannot be read counts as an inquiry: a sale is ended only when it is certain.
-    inquiry: z.boolean().nullish().catch(true),
+    // A mark that cannot be read ends no sale either, and the person is told so.
+    inquiry: z.union([z.boolean(), z.literal("unreadable")]).nullish().catch("unreadable"),
     auto_refunded: z.boolean().nullish().catch(undefined),
     // A case only: who won, and whose money went back. "platform" means Whop paid and the seller keeps the money.
     outcome: z.string().nullish().catch(undefined),
@@ -227,10 +227,11 @@ function disputeNotice(type: string, verified: unknown): DisputeNotice {
     data?.outcome && `outcome ${data.outcome}`,
     data?.refund && `refund by ${data.refund}`,
     money && `${money.amount} ${money.currency.toUpperCase()}`,
+    data?.inquiry && (data.inquiry === true ? "only an inquiry" : "inquiry mark unreadable, sale not ended"),
     data?.auto_refunded && "already refunded by Whop",
     due && `answer by ${due}`,
   ];
-  const lost = type.startsWith("dispute.") && data?.inquiry !== true && DISPUTE_MONEY_BACK.has(data?.status ?? "");
+  const lost = type.startsWith("dispute.") && !data?.inquiry && DISPUTE_MONEY_BACK.has(data?.status ?? "");
   return {
     summary: facts.filter(Boolean).join(", "),
     ...(lost && saleId ? { refund: { saleId, ...(data?.id ? { disputeId: data.id } : {}), ...(money ? { refunded: money } : {}) } } : {}),

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { mkdtempSync, readFileSync as readFsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
@@ -1072,28 +1073,32 @@ describe("a refund books itself", () => {
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0, marks_without_sale: 1 });
   });
 
+  // Postgres quotes a row in the text of some faults, and orders hold the buyer's hash and click id.
   it.each([
-    ["the marks", /audit_log[\s\S]*order by/i],
-    ["the refund rows of a page", /"orders"[^;]*= any/i],
-    ["one sale", /select[^;]*"email_hash"[^;]*"orders"/i],
-  ])("the daily check repeats nothing of what the database says when it cannot read %s", async (_what, failing) => {
+    ["the marks", /audit_log[\s\S]*order by/i, "check"],
+    ["the refund rows of a page", /"orders"[^;]*= any/i, "check"],
+    ["one mark", /select "at"/i, "check"],
+    ["one sale", /select[^;]*"email_hash"[^;]*"orders"/i, "check"],
+    ["one mark, after a notice", /select "at"/i, "notice"],
+    ["one sale, after a notice", /select[^;]*"email_hash"[^;]*"orders"/i, "notice"],
+    ["the refund it writes, after a notice", /insert into public\."orders"/i, "notice"],
+  ])("a fault says the code and never the text of the database: %s", async (_what, failing, from) => {
     await storeSale();
-    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
     rmSync(ownSalesFile, { force: true });
     const real = pg.query.bind(pg);
-    let failed = 0;
     vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
-      if (failing.test(sql)) {
-        failed += 1;
-        throw new Error("row of buyer-sentinel");
-      }
+      if (failing.test(sql)) throw Object.assign(new Error("row of buyer-sentinel"), { code: "22P02" });
       return real(sql, ...(rest as [unknown[]]));
     });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fault = await bookMissedRefunds().catch((err: unknown) => err);
-    expect(failed).toBeGreaterThan(0);
+    const fault = await (from === "check" ? bookMissedRefunds() : bookMarkedRefund(sb, "whop", ID, AbortSignal.timeout(5000))).catch((err: unknown) => err);
+    // inspect follows causes and shows the message of an Error, which JSON leaves out.
+    const said = inspect([fault, log.mock.calls], { depth: 8 });
     expect(fault).toBeInstanceOf(Error);
-    expect(`${String(fault)} ${String((fault as Error).cause)} ${JSON.stringify(log.mock.calls)}`).not.toContain("buyer-sentinel");
+    expect(said).toContain("22P02");
+    expect(said).not.toContain("buyer-sentinel");
   });
 
   it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
@@ -1107,7 +1112,7 @@ describe("a refund books itself", () => {
       return real(sql, ...(rest as [unknown[]]));
     });
     vi.mocked(reportPaymentFault).mockClear();
-    await expect(bookMissedRefunds()).rejects.toThrow("refund mark: list failed (no code)");
+    await expect(bookMissedRefunds()).rejects.toThrow("list failed: connection lost");
     expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(`whop:${ID}`) }), expect.objectContaining({ area: "ledger.refund_check" }));
   });
 
