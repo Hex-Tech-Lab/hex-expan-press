@@ -12,7 +12,7 @@ export interface RefundNotice {
   saleId: string;
   /** The provider's id of this refund. With it, refunds of one sale add up; without it, the notice is judged alone. */
   refundId?: string;
-  /** The provider's id of a lost dispute. It is recorded, but judged alone: a refund notice can be about the same money. */
+  /** The provider's id of a lost dispute. It is judged apart from the refunds: a refund notice can be about the same money. */
   disputeId?: string;
   refunded?: RefundedAmount;
 }
@@ -111,13 +111,15 @@ async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | reado
   return "marked";
 }
 
-/** The refunds to judge: this notice alone, or every recorded refund of the sale once this one is recorded too. */
+/** What to judge: this notice alone, every notice of this dispute, or every recorded refund of the sale. The notice is recorded first. */
 async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RecordedPart[]> {
   const { refunded, refundId, disputeId } = notice;
   if (refunded === "full") return "full";
   if (disputeId) {
     // Recorded for a sale that is stored later (applyRecordedRefunds).
     await recordRefundPart(sb, notice.providerName, notice.saleId, disputeId, typeof refunded === "object" ? refunded : null, signal, "dispute");
+    // Judged by all notices of this dispute, as applyRecordedRefunds does, so the result does not depend on when the sale arrives.
+    return await readRefundParts(sb, notice.providerName, notice.saleId, signal, "dispute", disputeId);
   }
   if (!refundId) return refunded ? [refunded] : [];
   // Written before the sale total is read. A sale writes its total and then reads the refunds, so whichever runs second sees both.

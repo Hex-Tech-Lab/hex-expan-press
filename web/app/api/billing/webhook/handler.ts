@@ -473,7 +473,7 @@ function auditContext(
     };
     const data = parsed?.data;
     const ownId = id(data?.id);
-    // A refund, dispute or complaint notice has its own id and names the payment it refunds. The person reversing the sale needs the payment, so that
+    // A refund, dispute or complaint notice has its own id and names the payment it is about. The person reversing the sale needs the payment, so that
     // is the sale id: Paddle sends transaction_id, Whop payment_id or, in the older shape, a nested payment, and Polar order_id.
     // A refund that names no payment gets no sale id, so its own id is never mistaken for one.
     const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);

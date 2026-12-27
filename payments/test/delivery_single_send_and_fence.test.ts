@@ -1038,6 +1038,20 @@ describe("a refund books itself", () => {
     expect(await refunds()).toHaveLength(rowsWanted);
   });
 
+  it("a dispute whose notices name two amounts is left to a person, before the sale is stored and after; another dispute is judged alone", async () => {
+    await storeSale();
+    expect(await lost(4.5)).toBe("partial_refund");
+    expect(await lost(9)).toBe("amount_unverified");
+    expect(await refunds()).toEqual([]);
+    await applyRecordedRefunds("whop", ID);
+    expect(await refunds()).toEqual([]);
+
+    const second = (amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, disputeId: `dspt_2_${amount}`, refunded: { amount, currency: "usd" } });
+    expect(await second(4.5)).toBe("partial_refund");
+    await second(9);
+    expect(await refunds()).toHaveLength(1);
+  });
+
   it("a repeated notice repairs the local file once when only the database has the row", async () => {
     await storeSale();
     await notice("rf_1", 9);

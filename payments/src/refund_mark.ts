@@ -150,8 +150,8 @@ export async function recordRefundPart(sb: SupabaseClient, provider: string, sal
   if (error) throw new Error(`refund part: write failed: ${error.message}`);
 }
 
-/** Every settled refund, or every lost dispute, recorded for a sale, each id once. The event column is indexed. Throws on a database fault. */
-export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal, kind: MoneyBack = "refund"): Promise<RecordedPart[]> {
+/** Every settled refund, or every lost dispute, recorded for a sale, each id once; with onlyId, just that one. The event column is indexed. Throws on a database fault. */
+export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal, kind: MoneyBack = "refund", onlyId?: string): Promise<RecordedPart[]> {
   const { data, error } = await sb
     .from("audit_log")
     .select("details")
@@ -163,6 +163,7 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
   const byRefund = new Map<string, RecordedPart[]>();
   for (const row of data ?? []) {
     const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };
+    if (onlyId !== undefined && id !== onlyId) continue;
     byRefund.set(id, [...(byRefund.get(id) ?? []), refunded]);
   }
   return [...byRefund.values()].map(combine);
