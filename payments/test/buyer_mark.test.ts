@@ -119,7 +119,7 @@ describe("a buyer's copy", () => {
     expect((await readMarks(pdf)).info).toBe(code);
   });
 
-  it("a lack of memory is not a fault of the book", async () => {
+  it("a RangeError is passed on, because it can be a lack of memory", async () => {
     onTestFinished(() => void vi.restoreAllMocks());
     const full = new RangeError("Array buffer allocation failed");
     vi.spyOn(PDFDocument.prototype, "save").mockRejectedValueOnce(full);
@@ -212,7 +212,23 @@ describe("what is refused", () => {
   });
 
   it.each(["StructTreeRoot", "MarkInfo", "Lang", "Metadata"])("a book without %s, and one where it is there but says nothing", async (name) => {
-    for (const empty of [false, true]) await expect(mark(await book(4, name, empty))).rejects.toThrow(/not fully tagged/);
+    for (const empty of [false, true]) await expect(mark(await book(4, name, empty))).rejects.toThrow(`the book lacks a usable ${name}`);
+  });
+
+  it.each<[string, (doc: PDFDocument) => void]>([
+    ["StructTreeRoot", (doc) => doc.catalog.set(PDFName.of("StructTreeRoot"), doc.context.obj({ K: [{ S: PDFString.of("Document") }] }))],
+    ["Metadata", (doc) => doc.catalog.set(PDFName.of("Metadata"), doc.context.register(doc.context.stream("\0 \0")))],
+  ])("a book whose %s only looks filled", async (name, spoil) => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    spoil(doc);
+    await expect(mark(await doc.save())).rejects.toThrow(`the book lacks a usable ${name}`);
+  });
+
+  it("a file with a stream that does not unpack, also when it is only read", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.catalog.set(PDFName.of("Metadata"), doc.context.register(doc.context.stream("x", { Filter: "NoSuchFilter" })));
+    const pdf = await doc.save();
+    for (const use of [mark, readMarks]) await expect(use(pdf)).rejects.toThrow(BuyerMarkError);
   });
 
   it.each([0, 1.5, Number.NaN])("key version %d", async (keyVersion) => {

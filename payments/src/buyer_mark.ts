@@ -23,14 +23,17 @@ const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
 const textOf = (stream: PDFRawStream): string => Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
 /** An element of the tag tree names its type in S. */
-const isElement = (value: unknown): boolean => value instanceof PDFDict && value.has(PDFName.of("S"));
+const isElement = (value: unknown): boolean => value instanceof PDFDict && value.lookup(PDFName.of("S")) instanceof PDFName;
 const holdsElement = (kids: unknown): boolean => (kids instanceof PDFArray ? kids.asArray().some((_, i) => isElement(kids.lookup(i))) : isElement(kids));
-/** What a tagged, accessible book must still have after the edit. */
+/**
+ * The four entries of a tagged book that the edit must not lose. That they are there does not prove that the pages are tagged, or that the
+ * book is accessible: a PDF/UA-1 validator decides that, before the book is approved.
+ */
 const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boolean]> = [
   ["StructTreeRoot", (value) => value instanceof PDFDict && holdsElement(value.lookup(PDFName.of("K")))],
   ["MarkInfo", (value) => value instanceof PDFDict && value.lookup(PDFName.of("Marked")) === PDFBool.True],
   ["Lang", (value) => (value instanceof PDFString || value instanceof PDFHexString) && value.decodeText().trim() !== ""],
-  ["Metadata", (value) => value instanceof PDFRawStream && textOf(value).trim() !== ""],
+  ["Metadata", (value) => value instanceof PDFRawStream && /[^\s\0]/.test(textOf(value))],
 ];
 const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
@@ -116,8 +119,29 @@ function codesOnPage(page: PDFPage): string[] {
   });
 }
 
+/** The library has errors of its own for a damaged part, such as a page without a size or a stream that does not unpack. */
+async function readable<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    // A RangeError can be a lack of memory, which says nothing about the book, or a damaged number in it. The caller has to allow for both.
+    if (err instanceof BuyerMarkError || err instanceof RangeError) throw err;
+    throw new BuyerMarkError("the file has a part that cannot be read", { cause: err });
+  }
+}
+
+interface Marks {
+  info: string | null;
+  keyVersion: string | null;
+  pages: Map<number, string[]>;
+  tags: string[];
+  pageCount: number;
+}
+
 /** The codes found in a file: the one in the document information, and those on each page. */
-export async function readMarks(pdf: Uint8Array): Promise<{ info: string | null; keyVersion: string | null; pages: Map<number, string[]>; tags: string[]; pageCount: number }> {
+export const readMarks = (pdf: Uint8Array): Promise<Marks> => readable(marksIn(pdf));
+
+async function marksIn(pdf: Uint8Array): Promise<Marks> {
   const doc = await open(pdf);
   const infoText = (name: PDFName): string | null => {
     const entry = infoOf(doc)?.lookup(name);
@@ -141,16 +165,7 @@ export interface MarkInput {
 }
 
 /** Makes the copy for one sale. `approvedSha256` is the hash the book was approved with: other bytes are refused, never marked. */
-export async function markForBuyer(input: MarkInput): Promise<BuyerCopy> {
-  try {
-    return await mark(input);
-  } catch (err) {
-    // The library has errors of its own for a damaged part, such as a page without a size or a stream that does not unpack.
-    // A RangeError can be a lack of memory, which says nothing about the book.
-    if (err instanceof BuyerMarkError || err instanceof RangeError) throw err;
-    throw new BuyerMarkError("the file has a part that cannot be read", { cause: err });
-  }
-}
+export const markForBuyer = (input: MarkInput): Promise<BuyerCopy> => readable(mark(input));
 
 async function mark(input: MarkInput): Promise<BuyerCopy> {
   const { pdf, approvedSha256, sale, key, keyVersion, placementCount } = input;
@@ -159,7 +174,8 @@ async function mark(input: MarkInput): Promise<BuyerCopy> {
   const doc = await open(pdf);
   if (isSigned(doc)) throw new BuyerMarkError("the file has a digital signature, which any edit breaks");
   const tags = tagsOf(doc);
-  if (tags.length !== TAG_ENTRIES.length) throw new BuyerMarkError(`the book is not fully tagged: it has only ${tags.join(", ") || "none"}`);
+  const lacking = TAG_ENTRIES.map(([name]) => name).filter((name) => !tags.includes(name));
+  if (lacking.length > 0) throw new BuyerMarkError(`the book lacks a usable ${lacking.join(", ")}`);
   const code = markCode(key, sale);
   const pageCount = doc.getPageCount();
   const pages = placementPages(key, sale, pageCount, placementCount);

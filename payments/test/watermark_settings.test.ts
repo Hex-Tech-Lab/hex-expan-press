@@ -36,8 +36,9 @@ describe("watermark settings", () => {
     for (const value of [min, max]) expect(loadWatermarkSection({ enabled: true, [key]: value })[key]).toBe(value);
     expect(said).toBe("");
     for (const value of [min - 1, max + 1, min + 0.5, String(min), null]) {
+      said = "";
       expect(loadWatermarkSection({ enabled: true, [key]: value })).toEqual({ ...DEFAULT_GLOBAL.watermark, enabled: true });
+      expect(said).toContain(`invalid watermark values for ${key}`);
     }
-    expect(said).toContain(`invalid watermark values for ${key}`);
   });
 });

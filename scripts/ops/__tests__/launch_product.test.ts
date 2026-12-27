@@ -301,13 +301,13 @@ describe("the download for the trial copy", () => {
     expect(updates).toEqual([]);
   });
 
-  it("a lack of memory is not blamed on the book", async () => {
+  it("a RangeError is not blamed on the book alone", async () => {
     onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));
     GLOBAL.watermark.enabled = true;
     const load = vi.spyOn(PDFDocument, "load").mockRejectedValue(new RangeError("out of memory"));
     onTestFinished(() => load.mockRestore());
     m.fetch.mockImplementation(async () => new Response(FILE));
-    await expect(launchProduct(APPLY)).rejects.toThrow("this computer could not make the trial copy: out of memory");
+    await expect(launchProduct(APPLY)).rejects.toThrow("this computer has not enough memory, or the book is damaged (out of memory)");
   });
 
   it("says so when the mark is off, so a wrong setting is seen", async () => {
