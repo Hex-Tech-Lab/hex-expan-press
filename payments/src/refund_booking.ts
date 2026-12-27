@@ -42,23 +42,27 @@ export async function bookMissedRefunds(signal: AbortSignal = new AbortControlle
   const booked: string[] = [];
   const failed: string[] = [];
   let firstFault: Error | undefined;
-  for await (const { provider, saleId } of listRefundMarks(sb, signal)) {
-    checked += 1;
-    try {
-      if ((await bookMarkedRefund(sb, provider, saleId, signal)) === "booked") booked.push(`${provider}:${saleId}`);
-    } catch (err) {
-      const fault = err instanceof Error ? err : new Error(String(err));
-      console.error(`[refund-booking] daily check of ${provider} sale ${saleId} failed:`, fault.message);
-      failed.push(`${provider}:${saleId}`);
-      firstFault ??= fault;
+  try {
+    for await (const { provider, saleId } of listRefundMarks(sb, signal)) {
+      checked += 1;
+      try {
+        if ((await bookMarkedRefund(sb, provider, saleId, signal)) === "booked") booked.push(`${provider}:${saleId}`);
+      } catch (err) {
+        const fault = err instanceof Error ? err : new Error(String(err));
+        console.error(`[refund-booking] daily check of ${provider} sale ${saleId} failed:`, fault.message);
+        failed.push(`${provider}:${saleId}`);
+        firstFault ??= fault;
+      }
     }
-  }
-  if (booked.length > 0) {
-    reportPaymentFault(new Error(`refunds without their row were booked by the daily check: ${booked.join(", ")}`), {
-      area: "ledger.refund_check",
-      level: "warning",
-      tags: { path: "missed_refund_booked" },
-    });
+  } finally {
+    // Also when a later page of marks cannot be read: what was repaired until then is reported once, here.
+    if (booked.length > 0) {
+      reportPaymentFault(new Error(`refunds without their row were booked by the daily check: ${booked.join(", ")}`), {
+        area: "ledger.refund_check",
+        level: "warning",
+        tags: { path: "missed_refund_booked" },
+      });
+    }
   }
   if (failed.length > 0) throw new Error(`refund check: ${failed.length} of ${checked} refunded sales could not be checked: ${failed.join(", ")}`, { cause: firstFault });
   return { marks_checked: checked, refunds_booked: booked.length };

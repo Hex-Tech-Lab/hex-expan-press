@@ -262,6 +262,11 @@ function makePgliteSupabaseClient(pg: PGlite) {
   };
 }
 
+vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/fault_reporter.ts")>();
+  return { ...real, reportPaymentFault: vi.fn(real.reportPaymentFault) };
+});
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (!pgliteRef.db) throw new Error("PGlite not initialized");
@@ -269,6 +274,7 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+import { reportPaymentFault } from "../src/fault_reporter.ts";
 import { withIdempotencyLock } from "../src/webhook_core.ts";
 import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGenerationForTest, StaleFenceError } from "../src/delivery.ts";
 import { bookMissedRefunds } from "../src/refund_booking.ts";
@@ -1013,6 +1019,21 @@ describe("a refund books itself", () => {
     await expect(bookMissedRefunds()).rejects.toThrow(`1 of 2 refunded sales could not be checked: whop:${ID}`);
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1 });
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0 });
+  });
+
+  it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
+    await storeSale();
+    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 500) n");
+    const real = pg.query.bind(pg);
+    let pages = 0;
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (/audit_log[\s\S]*order by/i.test(sql) && ++pages === 2) throw new Error("connection lost");
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    vi.mocked(reportPaymentFault).mockClear();
+    await expect(bookMissedRefunds()).rejects.toThrow("list failed: connection lost");
+    expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(`whop:${ID}`) }), expect.objectContaining({ area: "ledger.refund_check" }));
   });
 
   it("the daily check reads more marks than one page holds", async () => {
