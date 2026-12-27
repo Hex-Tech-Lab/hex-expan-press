@@ -36,7 +36,7 @@ vi.mock("../src/settings_registry.ts", async (importOriginal) => {
 });
 
 const state = vi.hoisted(() => ({
-  storeMode: "ok" as "ok" | "fails" | "times_out",
+  storeMode: "ok" as "ok" | "fails" | "times_out" | "deleted",
   saleContactReads: 0,
   saleContactUpserts: 0,
   existingContact: null as Record<string, unknown> | null,
@@ -66,6 +66,7 @@ vi.mock("@supabase/supabase-js", () => ({
               state.saleContactUpserts += 1;
               if (state.storeMode === "fails") return { error: { code: "08006", message: "db down" } };
               if (state.storeMode === "times_out") throw new DOMException("timed out", "TimeoutError");
+              if (state.storeMode === "deleted") return { data: null, error: { code: "XBD01", message: "deleted on request" } };
               if (state.existingContact) return { data: [], error: null };
               state.existingContact = { ...row };
               return { data: [{ sale_id: row.sale_id }], error: null };
@@ -167,13 +168,14 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$ select current_user::text $$;
     create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
     create table public.creator_users (user_id uuid, creator_id uuid);
-    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
+    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}', idempotency_key text unique);
   `);
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
   await pg.exec(mig("20261223210000_sale_contacts.sql"));
   await pg.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await pg.exec(mig("20261227160000_hold_lost_disputes.sql"));
+  await pg.exec(mig("20261227210000_delete_buyer_data.sql"));
 });
 
 afterAll(async () => {
@@ -231,6 +233,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
     const cols = headerLine.split("\t");
     const rows = lines.map((line) => Object.fromEntries(line.split("\t").map((v, i) => [cols[i], v])));
     expect(rows.length).toBeGreaterThanOrEqual(9);
+    let refusedAsDeleted = 0;
 
     for (const [idx, row] of rows.entries()) {
       rmSync(sandbox.salesFile, { force: true });
@@ -239,10 +242,11 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
       state.saleContactUpserts = 0;
       state.delivered = 0;
       switchState.enabled = row.switch === "on";
-      state.storeMode = row.contact_store as "ok" | "fails" | "times_out";
+      state.storeMode = row.contact_store as typeof state.storeMode;
 
       const saleId = `pw_sale_${idx}`;
       const past = row.sale_age === "past";
+      const deleted = row.contact_store === "deleted";
       const soldAt = new Date(Date.now() - (past ? WINDOW_DAYS + 1 : 1) * 86_400_000).toISOString();
       if (row.sale === "replayed") {
         state.orderLookup = {
@@ -257,12 +261,12 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
           our_split_usd: "19.5",
           currency: "USD",
           event_type: "sale",
-          email_hash: past ? null : STORED_HASH,
+          email_hash: past || deleted ? null : STORED_HASH,
           attribution_id: null,
           buyer_email_consent: null,
           provider_adjustment_id: null,
         };
-        state.existingContact = past ? null : { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
+        state.existingContact = past || deleted ? null : { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
       } else {
         state.orderLookup = null;
         state.existingContact = null;
@@ -322,6 +326,16 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         continue;
       }
 
+      // The buyer asked for deletion: the repeated event is answered as done, stores nothing and reports nothing.
+      if (deleted) {
+        expect(thrown, label).toBeNull();
+        expect(state.saleContactUpserts, label).toBe(1);
+        expect(state.existingContact, label).toBeNull();
+        expect(faultCalls, label).toHaveLength(0);
+        refusedAsDeleted += 1;
+        continue;
+      }
+
       // Any mismatched orders.email_hash (new or replayed) is caught before DB read, reported, and does not throw.
       if (row.email === "changed") {
         expect(thrown, label).toBeNull();
@@ -359,6 +373,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         expect(faultCalls, label).toHaveLength(0);
       }
     }
+    expect(refusedAsDeleted).toBeGreaterThan(0);
   });
 
   it("satisfies retention and launch-refusal factors for every generated row", async () => {
