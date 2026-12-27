@@ -10,6 +10,8 @@ const OPEN = ["pending", "failed"];
 const TABLE_MISSING = ["PGRST205", "42P01"];
 /** The same for a function. */
 const FUNCTION_MISSING = ["PGRST202", "42883"];
+/** On a built row until its link is sent, so that a job that is killed between the two leaves a sale the daily check lists. */
+export const LINK_NOT_SENT = "link_not_sent";
 const NO_MARK: Record<keyof CopyMark, null> = { code: null, key_version: null, placement_pages: null, object_key: null, copy_sha256: null, copy_bytes: null, tier: null };
 
 export type SoldRelease = Pick<CopyRow, "provider" | "sale_id" | "product_id" | "release_path" | "release_sha256">;
@@ -19,7 +21,7 @@ export interface CopyChores {
   closed: number;
   rows_deleted: number;
   files: { provider: string; sale_id: string; object_key: string; purged_at: string }[];
-  /** "built" is here when its link could not be sent. */
+  /** "built" is here when its link was not sent. */
   unfinished: { provider: string; sale_id: string; status: "pending" | "failed" | "built"; last_error: string | null }[];
 }
 
@@ -35,12 +37,12 @@ export class SaleArtifacts {
     return data as CopyRow | null;
   }
 
-  /** `tableMayBeMissing`: a database without the table has no marked sales. Only while the switch is off: then nothing has to be there. */
-  async exists(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<boolean> {
-    const { data, error } = await this.sb.from(TABLE).select("sale_id").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
-    if (error && tableMayBeMissing && TABLE_MISSING.includes(error.code)) return false;
+  /** Null: this sale has no row. `tableMayBeMissing`: a database without the table has no marked sales. Only while the switch is off: then nothing has to be there. */
+  async status(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<CopyRow["status"] | null> {
+    const { data, error } = await this.sb.from(TABLE).select("status").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
+    if (error && tableMayBeMissing && TABLE_MISSING.includes(error.code)) return null;
     if (error) throw new Error(`sale_artifacts could not be read: ${dbFault(error)}`);
-    return data !== null;
+    return (data?.status as CopyRow["status"] | undefined) ?? null;
   }
 
   /** Writes the row of a sale once. A repeated event changes nothing: the first one pinned the file that was bought. */
@@ -57,7 +59,7 @@ export class SaleArtifacts {
   async recordBuilt(provider: string, saleId: string, objectKey: string, now: Date): Promise<BuiltWrite> {
     const { data, error } = await this.sb
       .from(TABLE)
-      .update({ status: "built", built_at: now.toISOString(), last_error: null })
+      .update({ status: "built", built_at: now.toISOString(), last_error: LINK_NOT_SENT })
       .eq("provider", provider)
       .eq("sale_id", saleId)
       .eq("object_key", objectKey)
@@ -72,7 +74,7 @@ export class SaleArtifacts {
     return row.status === "built" && row.object_key === objectKey ? "ok" : "other_copy";
   }
 
-  /** The buyer has the link, so an earlier fault of sending it is over. */
+  /** The buyer has the link, so LINK_NOT_SENT or an earlier fault of sending it is over. */
   async recordSent(provider: string, saleId: string): Promise<void> {
     const { error } = await this.sb.from(TABLE).update({ last_error: null }).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").abortSignal(this.signal);
     if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
@@ -88,7 +90,7 @@ export class SaleArtifacts {
     return written;
   }
 
-  /** Null: the database has no such function yet. Allowed only while the switch is off, as in exists(). */
+  /** Null: the database has no such function yet. Allowed only while the switch is off, as in status(). */
   async closeEnded(
     limits: { contactDays: number; rowDays: number; alertMinutes: number; atMost: number },
     now: Date,

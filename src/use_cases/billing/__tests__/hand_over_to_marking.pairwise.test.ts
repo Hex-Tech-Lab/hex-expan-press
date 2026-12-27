@@ -28,7 +28,8 @@ const RELEASES: Record<string, { release_path: string | null; release_sha256: st
 };
 const ROW_READ: Record<string, { data: unknown; error: unknown }> = {
   absent: { data: null, error: null },
-  there: { data: { sale_id: "pay_1" }, error: null },
+  there: { data: { status: "pending" }, error: null },
+  purged: { data: { status: "purged" }, error: null },
   table_missing: { data: null, error: { code: "PGRST205", message: "no such table" } },
   read_fails: { data: null, error: { code: "57014", message: "database is down" } },
 };
@@ -36,16 +37,23 @@ const ROW_READ: Record<string, { data: unknown; error: unknown }> = {
 function expected(r: Row): "job" | "ordinary" | "blocked 422" | "blocked 503" | "fault" {
   if (r.Switch === "off" && (r.Event === "first" || r.Row === "absent" || r.Row === "table_missing")) return "ordinary";
   if (r.Row === "read_fails" || r.Row === "table_missing") return "fault";
+  if (r.Row === "purged") return "job";
   if (r.Row === "there" && r.Send === "confirmed") return "job";
   if (r.Send !== "none" || r.Release === "other_format") return "ordinary";
   if (r.Release === "no_file") return "blocked 503";
   if (r.Release === "no_sha256") return "fault";
-  if (r.Contact === "none") {
+  if (r.Contact === "none" || r.Row === "absent") {
     if (r.Email === "missing") return "blocked 422";
     if (r.Capture === "off") return "fault";
-    if (r.Email === "unusable") return "blocked 422";
+    if (r.Email === "unusable" && r.Contact === "none") return "blocked 422";
   }
   return r.RowWrite === "fails" || r.Queue === "fails" ? "fault" : "job";
+}
+
+function stepsToJob(r: Row): string[] {
+  if (r.Row === "purged" || r.Send === "confirmed") return [];
+  if (r.Row === "absent") return ["contact", "row", "queue"];
+  return r.Contact === "stored_before" ? ["queue"] : ["contact", "queue"];
 }
 
 beforeEach(() => {
@@ -100,7 +108,7 @@ describe("handing a sale to the marking job, every pair of the model", () => {
     const end = expected(r);
     expect(outcome).toBe(end);
     // The job may find its row and its buyer as soon as it is queued, so both are written before.
-    if (end === "job") expect(h.steps).toEqual(r.Row === "there" && r.Send === "confirmed" ? [] : r.Contact === "stored_before" ? ["queue"] : r.Row === "there" ? ["contact", "queue"] : ["contact", "row", "queue"]);
+    if (end === "job") expect(h.steps).toEqual(stepsToJob(r));
     if (end === "ordinary") expect(h.steps).toEqual([]);
     if (opened) expect(opened).toEqual({ provider: "whop", sale_id: "pay_1", product_id: "p1", release_path: "release/x/Book.pdf", release_sha256: "a".repeat(64) });
     if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, "webhook", deadlineAt);

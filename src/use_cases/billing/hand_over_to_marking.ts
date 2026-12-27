@@ -24,7 +24,7 @@ interface Handover {
   firstEvent: boolean;
 }
 
-/** True: the job has the sale, and nothing may be sent from here. False: this sale gets the shared file, sent the ordinary way. */
+/** True: the job has the sale, or its copy is closed, and nothing may be sent from here. False: this sale gets the shared file, sent the ordinary way. */
 export async function handOverToMarking(input: Handover): Promise<boolean> {
   const { sale, buyerEmail, deadlineAt } = input;
   // With the switch off, a new sale asks nothing of the tables for marked copies.
@@ -39,7 +39,10 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
 
   // The row decides, not the switch: a sale that began with a marked copy never ends with the shared file.
   let sold: SoldRelease | null = null;
-  if (!(await rows.exists(provider, saleId, { tableMayBeMissing: !GLOBAL.watermark.enabled }))) {
+  const status = await rows.status(provider, saleId, { tableMayBeMissing: !GLOBAL.watermark.enabled });
+  // Refunded or past its time: nothing is sent any more, and no address may be stored again.
+  if (status === "purged") return true;
+  if (!status) {
     if (!GLOBAL.watermark.enabled) return false;
     if (await sendHasBegun(provider, saleId, deadlineAt, signal)) return false;
     const product = await productionDeps(deadlineAt).db.productForAlias(provider, input.productAlias);

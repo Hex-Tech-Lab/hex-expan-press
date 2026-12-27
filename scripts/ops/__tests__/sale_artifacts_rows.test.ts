@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CopyMark } from "../../../payments/src/buyer_copy.ts";
-import { SaleArtifacts } from "../../../payments/src/sale_artifacts.ts";
+import { LINK_NOT_SENT, SaleArtifacts } from "../../../payments/src/sale_artifacts.ts";
 
 const MIGRATION = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../supabase/migrations/20261227030000_sale_artifacts.sql"), "utf8");
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -82,7 +82,7 @@ describe("the row of a sale", () => {
     expect(await row()).toMatchObject({ status: "failed", last_error: "wrong_sha", attempts: 3 });
     expect(await rows().recordMark("whop", "s1", MARK)).toBe("ok");
     expect(await rows().recordBuilt("whop", "s1", MARK.object_key, new Date("2026-12-27T09:00:00.123Z"))).toBe("ok");
-    expect(await row()).toMatchObject({ code: MARK.code, placement_pages: MARK.placement_pages, status: "built", last_error: null, built_at: new Date("2026-12-27T09:00:00.123Z") });
+    expect(await row()).toMatchObject({ code: MARK.code, placement_pages: MARK.placement_pages, status: "built", last_error: LINK_NOT_SENT, built_at: new Date("2026-12-27T09:00:00.123Z") });
     expect(await rows().read("whop", "other")).toMatchObject({ status: "pending", object_key: null });
   });
 
@@ -121,7 +121,14 @@ describe("a row that is closed", () => {
     expect(await rows().recordFailed("whop", "s1", "email_refused", 2)).toBe("ok");
     expect(await row()).toEqual({ ...before, last_error: "email_refused", attempts: 2 });
     await rows().recordSent("whop", "s1");
-    expect(await row()).toEqual({ ...before, attempts: 2 });
+    expect(await row()).toEqual({ ...before, last_error: null, attempts: 2 });
+  });
+
+  it("built: says that its link is not sent, until it is", async () => {
+    await makeBuilt();
+    expect(await row()).toMatchObject({ status: "built", last_error: LINK_NOT_SENT });
+    await rows().recordSent("whop", "s1");
+    expect(await row()).toMatchObject({ status: "built", last_error: null });
   });
 
   it("built with another copy: a late run is told so, and changes nothing", async () => {

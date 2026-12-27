@@ -87,4 +87,9 @@ describe("POST /api/billing/mark-copy", () => {
     for (const retried of [last - 1, last]) await call(JSON.stringify(JOB), { "upstash-retried": String(retried) });
     expect(h.run.mock.calls.map(([, run]) => run)).toEqual([{ tries: last, lastTry: false }, { tries: last + 1, lastTry: true }]);
   });
+
+  it.each(["", "x", "-1", "1.5", "1e3", "NaN"])("counts from the start when QStash sends no whole number: %j", async (retried) => {
+    await call(JSON.stringify(JOB), { "upstash-retried": retried });
+    expect(h.run).toHaveBeenCalledExactlyOnceWith(JOB, { tries: 1, lastTry: false });
+  });
 });

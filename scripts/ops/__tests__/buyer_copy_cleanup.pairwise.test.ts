@@ -10,6 +10,7 @@ vi.mock("../../../src/adapters/storage/buyer_copies.adapter.ts", () => ({ getBuy
 vi.mock("../../../payments/src/fault_reporter.ts", async (original) => ({ ...(await original<object>()), reportPaymentFault: h.report }));
 vi.mock("../../../src/use_cases/billing/marking_setup.ts", () => ({ markingSetupGaps: h.gaps }));
 import { markSaleRefunded } from "../../../payments/src/refund_mark.ts";
+import { LINK_NOT_SENT } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL, WATERMARK_LIMITS } from "../../../payments/src/settings_registry.ts";
 import { cleanUpBuyerCopies } from "../../../src/use_cases/billing/clean_up_buyer_copies.ts";
 
@@ -30,8 +31,8 @@ const AGE: Record<string, number> = { fresh: (ALERT - 1) * MINUTE, past_alert: (
 const CLOSED: Record<string, number> = { today: DAY - MINUTE, yesterday: DAY };
 const ID = "00000000-0000-4000-8000-000000000001";
 const KEY = "sales/x/Book.pdf";
-const FAULTS: Record<string, string> = { failed: "too_large", built_unsent: "email_refused" };
-const statusOf = (r: Row) => (r.Status === "built_unsent" ? "built" : r.Status);
+const FAULTS: Record<string, string> = { failed: "too_large", built_unsent: "email_refused", built_cut_off: LINK_NOT_SENT };
+const statusOf = (r: Row) => (r.Status.startsWith("built") ? "built" : r.Status);
 
 let db: PGlite;
 /** The two requests the clean-up makes. Any other one fails the test. */

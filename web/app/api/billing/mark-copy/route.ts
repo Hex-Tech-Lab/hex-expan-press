@@ -37,7 +37,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return stopJob();
   }
   const about = (path: string) => ({ area: AREA, tags: { path, provider: job.provider }, extra: { saleId: job.saleId } });
-  const retried = Number(request.headers.get("upstash-retried") ?? 0);
+  // Whole numbers only: the count is written to the row, and decides which try is the last.
+  const retried = Number(/^\d+$/.exec(request.headers.get("upstash-retried") ?? "")?.[0] ?? 0);
   const lastTry = retried >= GLOBAL.watermark.job_retries;
   try {
     const outcome = await runMarkCopyJob(job, { tries: retried + 1, lastTry });

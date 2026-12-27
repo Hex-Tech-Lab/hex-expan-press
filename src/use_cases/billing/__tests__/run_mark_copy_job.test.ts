@@ -11,6 +11,7 @@ vi.mock("../../../adapters/storage/r2.adapter.ts", async (original) => ({ ...(aw
 vi.mock("../mark_buyer_copy.ts", async (original) => ({ ...(await original<object>()), markBuyerCopy: h.mark }));
 import { DeliveryPendingError } from "../../../../payments/src/delivery_errors.ts";
 import type { MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
+import { LINK_NOT_SENT } from "../../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { runMarkCopyJob } from "../run_mark_copy_job.ts";
 
@@ -55,6 +56,25 @@ describe("runMarkCopyJob", () => {
       end();
       await vi.advanceTimersByTimeAsync(0);
       expect(released).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a run that is cut off after the copy is built leaves a row the daily check lists", async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: object[] = [];
+      const query = { eq: () => query, in: () => query, select: () => query, abortSignal: async () => ({ data: [{ sale_id: "pay_1" }], error: null }) };
+      h.client.mockResolvedValue({ from: () => ({ update: (values: object) => (writes.push(values), query) }) });
+      h.mark.mockImplementation(async (_job: unknown, deps: MarkBuyerCopyDeps) => {
+        await deps.recordBuilt("sales/x/b.pdf");
+        return new Promise(() => {});
+      });
+      const cut = runMarkCopyJob(JOB, RUN).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(GLOBAL.watermark.job_budget_ms);
+      expect(await cut).toBeInstanceOf(DeliveryPendingError);
+      expect(writes).toEqual([{ status: "built", built_at: expect.any(String), last_error: LINK_NOT_SENT }]);
     } finally {
       vi.useRealTimers();
     }
