@@ -94,8 +94,12 @@ function infoOf(doc: PDFDocument): PDFDict | undefined {
   return info === undefined ? undefined : doc.context.lookupMaybe(info, PDFDict);
 }
 
-/** Any edit breaks a digital signature. Each one is an object of its own with a ByteRange, whatever the form's own flags say. */
-const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => object instanceof PDFDict && object.has(BYTE_RANGE));
+/** Any edit breaks a digital signature. Each one has a ByteRange, in an object of its own or written inside another one. */
+function holdsSignature(object: unknown): boolean {
+  if (object instanceof PDFArray) return object.asArray().some(holdsSignature);
+  return object instanceof PDFDict && (object.has(BYTE_RANGE) || object.values().some(holdsSignature));
+}
+const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => holdsSignature(object));
 
 const tagsOf = (doc: PDFDocument): string[] => TAG_ENTRIES.filter(([name, holds]) => holds(doc.catalog.lookup(PDFName.of(name)))).map(([name]) => name);
 
@@ -121,15 +125,27 @@ export async function readMarks(pdf: Uint8Array): Promise<{ info: string | null;
   return { info: entry instanceof PDFHexString || entry instanceof PDFString ? entry.decodeText() : null, pages, tags: tagsOf(doc), pageCount: doc.getPageCount() };
 }
 
-/** Makes the copy for one sale. `approvedSha256` is the hash the book was approved with: other bytes are refused, never marked. */
-export async function markForBuyer(input: {
+export interface MarkInput {
   pdf: Uint8Array;
   approvedSha256: string;
   sale: MarkedSale;
   key: Uint8Array;
   keyVersion: number;
   placementCount: number;
-}): Promise<BuyerCopy> {
+}
+
+/** Makes the copy for one sale. `approvedSha256` is the hash the book was approved with: other bytes are refused, never marked. */
+export async function markForBuyer(input: MarkInput): Promise<BuyerCopy> {
+  try {
+    return await mark(input);
+  } catch (err) {
+    // The library has errors of its own for a damaged part, such as a page without a size or a stream that does not unpack.
+    if (err instanceof BuyerMarkError) throw err;
+    throw new BuyerMarkError("the file has a part that cannot be read", { cause: err });
+  }
+}
+
+async function mark(input: MarkInput): Promise<BuyerCopy> {
   const { pdf, approvedSha256, sale, key, keyVersion, placementCount } = input;
   if (sha256Hex(pdf) !== approvedSha256) throw new BuyerMarkError("the file is not the approved one: its SHA-256 differs");
   if (!Number.isInteger(keyVersion) || keyVersion < 1) throw new BuyerMarkError(`the key version must be a whole number from 1, not ${keyVersion}`);

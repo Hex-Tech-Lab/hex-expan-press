@@ -141,15 +141,26 @@ describe("bookmarks, links and named places", () => {
 });
 
 describe("what is refused", () => {
-  it("a book with a digital signature, with or without the flag of the form", async () => {
-    for (const flag of [true, false]) {
+  it("a book with a digital signature, with or without the flag of the form, also written inside the field", async () => {
+    for (const [flag, inside] of [[true, false], [false, false], [true, true], [false, true]]) {
       const doc = await PDFDocument.load(ten, { updateMetadata: false });
       const { context, catalog } = doc;
-      const signature = context.register(context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] }));
+      const written = context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] });
+      const signature = inside ? written : context.register(written);
       const field = context.register(context.obj({ FT: "Sig", V: signature }));
       catalog.set(PDFName.of("AcroForm"), context.obj(flag ? { Fields: [field], SigFlags: 3 } : { Fields: [field] }));
       await expect(mark(await doc.save())).rejects.toThrow(/digital signature/);
     }
+  });
+
+  it.each<[string, (doc: PDFDocument) => void]>([
+    ["a page without a size", (doc) => doc.getPages().forEach((page) => page.node.delete(PDFName.of("MediaBox")))],
+    ["a page whose content does not unpack", (doc) => doc.getPage(0).node.set(PDFName.of("Contents"), doc.context.register(doc.context.stream("x", { Filter: "Fl" })))],
+    ["document information that is a list", (doc) => void (doc.context.trailerInfo.Info = doc.context.register(doc.context.obj([1])))],
+  ])("a book with %s, as a fault of the book and not of the library", async (_case, damage) => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    damage(doc);
+    await expect(mark(await doc.save())).rejects.toThrow(BuyerMarkError);
   });
 
   it("a book that is encrypted", async () => {
