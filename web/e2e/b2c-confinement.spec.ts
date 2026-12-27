@@ -89,7 +89,7 @@ test("(b) crawl: links from /books, the first creator page, the first product pa
   await expect(page.locator('[data-checkout-slot="primary"]')).toHaveAttribute("href", PAY_BUY_HREF);
 });
 
-// Live selling is locked in code until the provider's identity check has passed (kyc_passed in payments/config/routing.ts), and trial selling
+// Live selling needs a deployment with live provider settings, which this one does not have, and trial selling
 // needs a real sandbox database, so no buy form can show here. The form itself is covered by the unit tests of BuyerEmailStep and the page.
 // When live selling opens, this test fails: assert the form then (its earlier version is in this file's history).
 test("(b3) checkout page of a live book shows price, legal links and no buy form while live selling is locked", async ({ page }) => {

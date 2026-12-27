@@ -3078,7 +3078,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   whop: {
     // Phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
-    // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
+    // This entry is the sandbox; a deployment that sells live names its live keys and mode in EXPAN_SETTINGS_PROVIDERS. The route is /api/billing/webhook/whop.
     enabled: true,
     route: "whop",
     signature_header: "webhook-signature",
