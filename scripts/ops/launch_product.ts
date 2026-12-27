@@ -84,18 +84,23 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
   }
   await assertApprovedBytes("R2", url, approved);
   // Signed only now: a link made before the first download can expire while a large file is read.
-  const fallbackUrl = await new SupabaseStorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket)
-    .createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
-  if (!fallbackUrl) throw new Error("Supabase Storage gave no link to the release file; the lines above say why");
-  await assertApprovedBytes("Supabase Storage", fallbackUrl, approved);
-  if (GLOBAL.watermark.enabled) await assertCanBeMarked(fallbackUrl, approved as string);
+  const fallback = new SupabaseStorageAdapter(sb as unknown as SupabaseStorageAdmin, GLOBAL.delivery.bucket);
+  const fallbackUrl = async (): Promise<string> => {
+    const signed = await fallback.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
+    if (!signed) throw new Error("Supabase Storage gave no link to the release file; the lines above say why");
+    return signed;
+  };
+  await assertApprovedBytes("Supabase Storage", await fallbackUrl(), approved);
+  if (GLOBAL.watermark.enabled) await assertCanBeMarked(await fallbackUrl(), approved as string);
 }
 
 /** The key is random: whether a book can be marked depends on the file alone, and the site's own key stays on the site. */
 async function assertCanBeMarked(url: string, approvedSha256: string): Promise<void> {
   const { max_source_mb, placement_count } = GLOBAL.watermark;
+  const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms).catch((err: unknown) => {
+    throw new Error(`the book could not be read for a trial copy: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
+  });
   try {
-    const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms);
     const sale = { provider: "trial", saleId: "trial", productId: "trial" };
     await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount: placement_count });
   } catch (err) {

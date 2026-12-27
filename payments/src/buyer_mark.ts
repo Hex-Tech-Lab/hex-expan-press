@@ -10,7 +10,7 @@
  * The same input always gives the same bytes, so a repeated job writes the same copy.
  */
 import { createHash, createHmac } from "node:crypto";
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFString } from "@cantoo/pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFStream, PDFString } from "@cantoo/pdf-lib";
 
 /** The last page, the page before it and one page chosen by the key. */
 export const MIN_PLACEMENTS = 3;
@@ -21,7 +21,12 @@ const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
 const BYTE_RANGE = PDFName.of("ByteRange");
 /** What a tagged, accessible book must still have after the edit. */
-const TAG_ENTRIES = ["StructTreeRoot", "MarkInfo", "Lang", "Metadata"].map((name) => PDFName.of(name));
+const TAG_ENTRIES: ReadonlyArray<[name: string, holds: (value: unknown) => boolean]> = [
+  ["StructTreeRoot", (value) => value instanceof PDFDict && value.has(PDFName.of("K"))],
+  ["MarkInfo", (value) => value instanceof PDFDict && value.lookup(PDFName.of("Marked")) === PDFBool.True],
+  ["Lang", (value) => (value instanceof PDFString || value instanceof PDFHexString) && value.decodeText().trim() !== ""],
+  ["Metadata", (value) => value instanceof PDFStream],
+];
 const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
 const FONT_PT = 6;
@@ -87,10 +92,10 @@ function infoOf(doc: PDFDocument): PDFDict | undefined {
   return info === undefined ? undefined : doc.context.lookupMaybe(info, PDFDict);
 }
 
-/** Any edit breaks a digital signature. Each one is a dictionary with a ByteRange, whatever the form's own flags say. */
+/** Any edit breaks a digital signature. Each one is an object of its own with a ByteRange, whatever the form's own flags say. */
 const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => object instanceof PDFDict && object.has(BYTE_RANGE));
 
-const tagsOf = (doc: PDFDocument): string[] => TAG_ENTRIES.filter((name) => doc.catalog.has(name)).map((name) => name.asString());
+const tagsOf = (doc: PDFDocument): string[] => TAG_ENTRIES.filter(([name, holds]) => holds(doc.catalog.lookup(PDFName.of(name)))).map(([name]) => name);
 
 function codesOnPage(page: PDFPage): string[] {
   const contents = page.node.Contents();

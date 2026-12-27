@@ -1,23 +1,24 @@
 // The per-buyer mark (ADR 0104, option A). The cases of the first version, scripts/__tests__/test_watermark_api.py of 29 Nov 2026, apply here.
 import { beforeAll, describe, expect, it } from "vitest";
-import { PDFArray, PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
 import { BuyerMarkError, markCode, markForBuyer, placementPages, readMarks, sha256Hex, type MarkedSale } from "../src/buyer_mark";
 
 const KEY = new Uint8Array(32).fill(7);
 const OTHER_KEY = new Uint8Array(32).fill(8);
 const SALE: MarkedSale = { provider: "whop", saleId: "pay_1", productId: "00000000-0000-4000-8000-000000000001" };
 
-async function book(pageCount: number, leaveOut?: string): Promise<Uint8Array> {
+async function book(pageCount: number, leaveOut?: string, empty = false): Promise<Uint8Array> {
   const doc = await PDFDocument.create({ updateMetadata: false });
   for (let i = 1; i <= pageCount; i++) doc.addPage([400, 600]).drawText(`Page ${i}`, { x: 50, y: 300 });
   const { context, catalog } = doc;
   const tags: Record<string, Parameters<typeof catalog.set>[1]> = {
-    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot" })),
+    StructTreeRoot: context.register(context.obj({ Type: "StructTreeRoot", K: [] })),
     MarkInfo: context.obj({ Marked: true }),
-    Lang: context.obj("en"),
+    Lang: PDFString.of("en"),
     Metadata: context.register(context.stream("<x/>", { Type: "Metadata", Subtype: "XML" })),
   };
   for (const [name, value] of Object.entries(tags)) if (name !== leaveOut) catalog.set(PDFName.of(name), value);
+  if (leaveOut && empty) catalog.set(PDFName.of(leaveOut), leaveOut === "Lang" ? PDFString.of(" ") : context.obj({ Marked: false }));
   return doc.save();
 }
 
@@ -78,7 +79,7 @@ describe("a buyer's copy", () => {
     expect(copy.sha256).toBe(sha256Hex(copy.pdf));
     expect(found.info).toBe(copy.code);
     expect([...found.pages]).toEqual(copy.pages.map((page) => [page, [copy.code]]));
-    expect(found).toMatchObject({ pageCount: 10, tags: ["/StructTreeRoot", "/MarkInfo", "/Lang", "/Metadata"] });
+    expect(found).toMatchObject({ pageCount: 10, tags: ["StructTreeRoot", "MarkInfo", "Lang", "Metadata"] });
   });
 
   it("is the same file every time, and another file for another sale", async () => {
@@ -157,8 +158,8 @@ describe("what is refused", () => {
     await expect(mark((await mark(ten)).pdf)).rejects.toThrow(/already carries a code/);
   });
 
-  it.each(["StructTreeRoot", "MarkInfo", "Lang", "Metadata"])("a book without %s", async (name) => {
-    await expect(mark(await book(4, name))).rejects.toThrow(/not fully tagged/);
+  it.each(["StructTreeRoot", "MarkInfo", "Lang", "Metadata"])("a book without %s, and one where it is there but says nothing", async (name) => {
+    for (const empty of [false, true]) await expect(mark(await book(4, name, empty))).rejects.toThrow(/not fully tagged/);
   });
 
   it.each([0, 1.5, Number.NaN])("key version %d", async (keyVersion) => {

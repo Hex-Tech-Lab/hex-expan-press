@@ -9,7 +9,7 @@ vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
   SupabaseStorageAdapter: class { createSignedDownloadUrl = m.signFallback; },
 }));
 
-import { PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
@@ -228,16 +228,20 @@ describe("launchProduct", () => {
 async function taggedBook(pages: number): Promise<Uint8Array> {
   const doc = await PDFDocument.create({ updateMetadata: false });
   for (let i = 0; i < pages; i++) doc.addPage([400, 600]);
-  for (const name of ["StructTreeRoot", "MarkInfo", "Lang", "Metadata"]) doc.catalog.set(PDFName.of(name), doc.context.obj({}));
+  const { context, catalog } = doc;
+  catalog.set(PDFName.of("StructTreeRoot"), context.register(context.obj({ K: [] })));
+  catalog.set(PDFName.of("MarkInfo"), context.obj({ Marked: true }));
+  catalog.set(PDFName.of("Lang"), PDFString.of("en"));
+  catalog.set(PDFName.of("Metadata"), context.register(context.stream("<x/>")));
   return doc.save();
 }
 
 describe("a trial copy before the launch", () => {
   const files: Array<[string, () => Promise<Uint8Array>, string | null]> = [
     ["a tagged book", () => taggedBook(4), null],
-    ["a book that is too short", () => taggedBook(2), "cannot carry 3 codes"],
-    ["a file that is no PDF", async () => new TextEncoder().encode("no pdf"), "cannot be read as a PDF"],
-    ["a book that is too large", async () => new Uint8Array(1024 * 1024 + 1), "larger than 1048576 bytes"],
+    ["a book that is too short", () => taggedBook(2), "no marked copy can be made of this book: a book of 2 pages cannot carry 3 codes"],
+    ["a file that is no PDF", async () => new TextEncoder().encode("no pdf"), "no marked copy can be made of this book: the file cannot be read as a PDF"],
+    ["a book that is too large", async () => new Uint8Array(1024 * 1024 + 1), "could not be read for a trial copy: the file is larger than 1048576 bytes"],
   ];
   const runs: Array<[string, string, typeof APPLY | { productId: string; apply: false }]> = [
     ["a dry run", "gated", { productId: ID, apply: false }],
@@ -256,13 +260,25 @@ describe("a trial copy before the launch", () => {
     m.fetch.mockImplementation(async () => new Response(bytes.slice()));
     const refused = await launchProduct(args).then(() => null, (err: Error) => err.message);
     if (enabled && reason) {
-      expect(refused).toContain("no marked copy can be made of this book");
       expect(refused).toContain(reason);
       expect(updates).toEqual([]);
     } else {
       expect(refused).toBeNull();
       expect(updates).toHaveLength(args.apply ? 1 : 0);
     }
+  });
+});
+
+describe("the download for the trial copy", () => {
+  it("has a link of its own, and a fault of the store is not blamed on the book", async () => {
+    onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));
+    GLOBAL.watermark.enabled = true;
+    const second = `${FALLBACK}2`;
+    m.signFallback.mockResolvedValueOnce(FALLBACK).mockResolvedValueOnce(second);
+    m.fetch.mockImplementation(async (url: string) => (url === second ? new Response("busy", { status: 503, statusText: "Service Unavailable" }) : new Response(FILE)));
+    await expect(launchProduct(APPLY)).rejects.toThrow("could not be read for a trial copy: HTTP 503 Service Unavailable");
+    expect(m.fetch.mock.calls.map(([url]) => url)).toEqual([SIGNED, FALLBACK, second]);
+    expect(updates).toEqual([]);
   });
 });
 
