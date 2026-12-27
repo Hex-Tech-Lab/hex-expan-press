@@ -45,7 +45,8 @@ function expected(r: Row): "done" | "closed" | "retry" | { stopped: string } {
   if (r.Contact === "read_fails") return "retry";
   if (r.Contact === "absent") return { stopped: "no_contact" };
   if (r.Refund === "before_email" || r.Email === "sent" || r.Email === "already_sent") return "done";
-  return r.Email === "unknown" ? "retry" : { stopped: "email_refused" };
+  if (r.Email === "unknown") return "retry";
+  return { stopped: r.Email === "product_changed" ? "product_changed" : "email_refused" };
 }
 
 function world(r: Row, lastTry: boolean) {
@@ -114,6 +115,7 @@ function world(r: Row, lastTry: boolean) {
       if (r.Refund === "before_email" || r.Email === "already_sent") return;
       if (r.Email === "unknown") throw new DeliveryPendingError("pay_1", new Error("no answer"));
       if (r.Email === "refused") throw new DeliveryBlockedError("no_email", "pay_1");
+      if (r.Email === "product_changed") throw new DeliveryBlockedError("product_changed", "pay_1");
       log.sent++;
     },
     key: new Uint8Array(32).fill(1),

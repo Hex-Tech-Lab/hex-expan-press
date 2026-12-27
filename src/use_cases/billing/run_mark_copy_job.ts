@@ -43,13 +43,13 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
       recordSent: () => rows.recordSent(provider, saleId),
       recordFailed: (code) => rows.recordFailed(provider, saleId, code, run.tries),
       buyerEmail: () => storedBuyerEmail(provider, saleId, signal),
-      deliver: (buyerEmail) =>
+      deliver: (buyerEmail, productId) =>
         deliverSaleForWebhook({
           provider,
           saleId,
           productAlias: job.productAlias,
           buyerEmail,
-          copyRequired: true,
+          copyOfProduct: productId,
           ...(fence !== undefined ? { fence } : {}),
           deadlineAt: Math.min(deadlineAt, webhookDeadlineAt()),
         }),

@@ -96,10 +96,19 @@ describe("delivery is scoped by provider as well as sale ID", () => {
     expect(f.sendEmail).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, undefined] as const)("the link is written with copyRequired %s, as the caller asked", async (copyRequired) => {
+  const PRODUCT = "11111111-1111-4111-8111-111111111111";
+  it.each([[PRODUCT, true], [undefined, undefined]] as const)("a sale marked for product %s writes a link with copyRequired %s", async (copyOfProduct, copyRequired) => {
     const f = providerScopedDeps();
-    await deliverSale({ provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyRequired }, f.deps);
+    await deliverSale({ provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct }, f.deps);
     expect(vi.mocked(f.deps.db.recordLinkIssued).mock.calls[0][0].copyRequired).toBe(copyRequired);
+  });
+
+  it("a marked sale whose store id names another product now claims nothing and sends nothing", async () => {
+    const f = providerScopedDeps();
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: "another product" };
+    await expect(deliverSale(sale, f.deps)).rejects.toMatchObject({ reason: "product_changed", httpStatus: 422 });
+    expect(f.deps.db.claimDeliverySend).not.toHaveBeenCalled();
+    expect(f.sendEmail).not.toHaveBeenCalled();
   });
 
   it("the confirmation records the provider it was written for", async () => {

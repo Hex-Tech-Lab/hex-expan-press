@@ -21,7 +21,7 @@ beforeEach(() => {
   h.client.mockResolvedValue({});
   h.lock.mockImplementation(async (_key: string, work: (fence?: number) => Promise<unknown>) => work(7));
   h.mark.mockImplementation(async (_job: unknown, deps: MarkBuyerCopyDeps) => {
-    await deps.deliver("a@b.test");
+    await deps.deliver("a@b.test", "p1");
     return "done";
   });
 });
@@ -30,7 +30,7 @@ describe("runMarkCopyJob", () => {
   it("sends the link as one that serves only the buyer's own copy, with the fence of its own lock", async () => {
     const before = Date.now();
     expect(await runMarkCopyJob(JOB, RUN)).toBe("done");
-    expect(h.deliver).toHaveBeenCalledExactlyOnceWith({ ...JOB, buyerEmail: "a@b.test", copyRequired: true, fence: 7, deadlineAt: expect.any(Number) });
+    expect(h.deliver).toHaveBeenCalledExactlyOnceWith({ ...JOB, buyerEmail: "a@b.test", copyOfProduct: "p1", fence: 7, deadlineAt: expect.any(Number) });
     const { deadlineAt } = h.deliver.mock.calls[0][0] as { deadlineAt: number };
     expect(deadlineAt).toBeGreaterThan(before);
     expect(deadlineAt).toBeLessThanOrEqual(Date.now() + GLOBAL.payments.webhook_total_budget_ms);

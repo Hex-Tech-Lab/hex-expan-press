@@ -6,7 +6,7 @@ import { BuyerCopyError, makeBuyerCopy, type BuyerCopyDeps, type CopyRow } from 
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
 import type { MarkCopyJob } from "../../../payments/src/mark_queue.ts";
 
-export type MarkCopyFault = "row_missing" | "no_contact" | "email_refused" | "tries_used_up" | BuyerCopyError["code"];
+export type MarkCopyFault = "row_missing" | "no_contact" | "email_refused" | "product_changed" | "tries_used_up" | BuyerCopyError["code"];
 
 /** Another run gives the same result, so the queue must stop and an operator has to look. */
 export class MarkCopyStoppedError extends Error {
@@ -27,7 +27,7 @@ export interface MarkBuyerCopyDeps extends BuyerCopyDeps {
   /** The stored address of the buyer, or null when there is none. */
   buyerEmail(): Promise<string | null>;
   /** Sends the link once per sale, however often it is called. The link it writes serves only the buyer's own copy. */
-  deliver(buyerEmail: string): Promise<void>;
+  deliver(buyerEmail: string, productId: string): Promise<void>;
   /** The link is sent. Clears a fault an earlier run left on the row. */
   recordSent(): Promise<void>;
   /** True when the queue will not repeat this job after a failure. */
@@ -62,7 +62,7 @@ async function run(job: MarkCopyJob, deps: MarkBuyerCopyDeps): Promise<MarkCopyO
   const email = await deps.buyerEmail();
   if (!email) throw new MarkCopyStoppedError("no_contact", `sale ${job.saleId} has no stored buyer address, so its link cannot be sent`);
   // Asks for a refund again, after the link is written and before anything is sent.
-  await deps.deliver(email);
+  await deps.deliver(email, row.product_id);
   await deps.recordSent();
   return "done";
 }
@@ -70,7 +70,7 @@ async function run(job: MarkCopyJob, deps: MarkBuyerCopyDeps): Promise<MarkCopyO
 function asStopped(err: unknown, lastTry: boolean): MarkCopyStoppedError | null {
   if (err instanceof MarkCopyStoppedError) return err;
   if (err instanceof BuyerCopyError && err.lasting) return new MarkCopyStoppedError(err.code, err.message, { cause: err });
-  if (err instanceof DeliveryBlockedError && err.httpStatus === 422) return new MarkCopyStoppedError("email_refused", err.message, { cause: err });
+  if (err instanceof DeliveryBlockedError && err.httpStatus === 422) return new MarkCopyStoppedError(err.reason === "product_changed" ? "product_changed" : "email_refused", err.message, { cause: err });
   // The queue gives up now. Without this the row would stay pending, and only the daily check would find it.
   if (lastTry) return new MarkCopyStoppedError("tries_used_up", `the last try failed: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
   return null;

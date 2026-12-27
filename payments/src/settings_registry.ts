@@ -2103,7 +2103,8 @@ export const WATERMARK_LIMITS = {
   placement_count: { min: MIN_PLACEMENTS, max: 10 },
   max_source_mb: { min: 1, max: 100 },
   key_version: { min: 1, max: 1_000_000 },
-  job_budget_ms: { min: 10_000, max: 280_000 },
+  // The clean-up can add 30 s for its last request (clean_up_buyer_copies.ts), and it stays under the 300 s of the two routes.
+  job_budget_ms: { min: 10_000, max: 240_000 },
   job_retries: { min: 1, max: 5 },
   // At most the largest payments.webhook_total_budget_ms: the webhook waits for this.
   queue_publish_timeout_ms: { min: 500, max: 4_500 },

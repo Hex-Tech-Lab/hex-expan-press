@@ -1,5 +1,11 @@
 /** Why a sale's buyer delivery cannot happen. */
-export type DeliveryBlockReason = "no_email" | "no_release_file";
+export type DeliveryBlockReason = "no_email" | "no_release_file" | "product_changed";
+
+const BLOCKED: Record<DeliveryBlockReason, { status: number; says: string }> = {
+  no_email: { status: 422, says: "has no buyer email" },
+  no_release_file: { status: 503, says: "has no release file" },
+  product_changed: { status: 422, says: "was for another product than its store id names now" },
+};
 
 /**
  * A sale whose buyer delivery is blocked. `httpStatus` is what the webhook answers: 422 is terminal (the provider
@@ -13,9 +19,9 @@ export class DeliveryBlockedError extends Error {
     readonly reason: DeliveryBlockReason,
     readonly saleId: string,
   ) {
-    super(`delivery blocked: sale ${saleId} ${reason === "no_email" ? "has no buyer email" : "has no release file"}`);
+    super(`delivery blocked: sale ${saleId} ${BLOCKED[reason].says}`);
     this.name = "DeliveryBlockedError";
-    this.httpStatus = reason === "no_email" ? 422 : 503;
+    this.httpStatus = BLOCKED[reason].status;
   }
 }
 

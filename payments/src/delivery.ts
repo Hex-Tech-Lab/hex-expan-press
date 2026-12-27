@@ -489,8 +489,8 @@ export async function deliverSale(
     fence?: number;
     /** Absolute epoch-ms answer deadline for this request. Defaults to the webhook total budget counted from now. */
     deadlineAt?: number;
-    /** Set by the marking job: the link serves only the buyer's own copy (ADR 0104). */
-    copyRequired?: true;
+    /** Set by the marking job to the product that was bought: the link serves only the buyer's own copy of it (ADR 0104). */
+    copyOfProduct?: string;
   },
   deps: DeliveryDeps,
 ): Promise<DeliveryOutcome> {
@@ -530,6 +530,8 @@ export async function deliverSale(
   const product = await runPreSendStep(() => deps.db.productForAlias(input.provider, input.productAlias));
   // Fail closed on a product with no release file: a buyer must never get a link to nothing.
   if (!product || !product.releasePath) return "no_release_file";
+  // The store id can name another product by now. That link would find no copy, and the email would name another book.
+  if (input.copyOfProduct !== undefined && product.id !== input.copyOfProduct) throw new DeliveryBlockedError("product_changed", input.saleId);
 
   // Option A + Option B: claim the single-send row BEFORE creating any download link or sending email
   // (and before deliveryConfirmed so stale-fence workers are rejected even after completion).
@@ -578,7 +580,7 @@ export async function deliverSale(
     tokenHash: hash,
     expiresAt,
     linkGeneration,
-    ...(input.copyRequired ? { copyRequired: input.copyRequired } : {}),
+    ...(input.copyOfProduct !== undefined ? { copyRequired: true as const } : {}),
   };
 
   let linkInserted = false;
@@ -810,8 +812,8 @@ export async function deliverSaleForWebhook(
     fence?: number;
     /** Absolute epoch-ms answer deadline for this request (payments.webhook_total_budget_ms). */
     deadlineAt?: number;
-    /** Set by the marking job: the link serves only the buyer's own copy (ADR 0104). */
-    copyRequired?: true;
+    /** Set by the marking job to the product that was bought: the link serves only the buyer's own copy of it (ADR 0104). */
+    copyOfProduct?: string;
   },
   deps: DeliveryDeps = productionDeps(input.deadlineAt ?? webhookDeadlineAt()),
 ): Promise<void> {

@@ -4,10 +4,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ client: vi.fn(), store: vi.fn(), remove: vi.fn(), report: vi.fn() }));
+const h = vi.hoisted(() => ({ gaps: vi.fn(), client: vi.fn(), store: vi.fn(), remove: vi.fn(), report: vi.fn() }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: h.client }));
 vi.mock("../../../src/adapters/storage/buyer_copies.adapter.ts", () => ({ getBuyerCopiesAdapter: h.store }));
 vi.mock("../../../payments/src/fault_reporter.ts", async (original) => ({ ...(await original<object>()), reportPaymentFault: h.report }));
+vi.mock("../../../src/use_cases/billing/marking_setup.ts", () => ({ markingSetupGaps: h.gaps }));
 import { markSaleRefunded } from "../../../payments/src/refund_mark.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { cleanUpBuyerCopies } from "../../../src/use_cases/billing/clean_up_buyer_copies.ts";
@@ -99,6 +100,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   GLOBAL.watermark.enabled = false;
+  h.gaps.mockReturnValue([]);
   h.client.mockImplementation(async () => connect(server));
   h.store.mockReturnValue({ remove: h.remove });
   await db.exec("truncate public.sale_artifacts, public.sale_contacts, public.audit_log");
@@ -167,6 +169,16 @@ describe("clean up buyers' copies", () => {
     expect(await cleanUpBuyerCopies(NOW)).toEqual({ copies_closed: 0, copy_files_deleted: 0, copy_rows_deleted: 0, copies_unfinished: 0 });
     GLOBAL.watermark.enabled = true;
     await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("no such function");
+  });
+
+  it("names what the site lacks, only while the switch is on, and still does its work", async () => {
+    h.gaps.mockReturnValue(["QSTASH_TOKEN is not set", "BUYER_MARK_KEY is missing"]);
+    await cleanUpBuyerCopies(NOW);
+    expect(h.report).not.toHaveBeenCalled();
+    GLOBAL.watermark.enabled = true;
+    await sale("a", { ...OTHER, Refund: "full" });
+    expect(await cleanUpBuyerCopies(NOW)).toMatchObject({ copy_files_deleted: 1 });
+    expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("QSTASH_TOKEN is not set; BUYER_MARK_KEY is missing") }), expect.objectContaining({ tags: { path: "marking_setup" } }));
   });
 
   it("throws on any other database fault, and without a database client", async () => {

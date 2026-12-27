@@ -6,11 +6,14 @@ import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
+import { markingSetupGaps } from "./marking_setup.ts";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
 import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapter.ts";
 
 /** Longer than the queue repeats a marking job. A job that was running when the row was closed can still store its file until then. */
 const FILE_CAN_COME_BACK_MS = 86_400_000;
+/** The last delete can start just before the deadline, so it gets this long at most. */
+const LAST_DELETE_MS = 30_000;
 /** Rows of each kind in one run. The rest follows the next day. */
 const AT_MOST = 200;
 
@@ -24,6 +27,7 @@ export interface BuyerCopiesCleaned {
 const names = (rows: { provider: string; sale_id: string }[]): string => rows.map((row) => `${row.provider}:${row.sale_id}`).join(", ");
 
 export async function cleanUpBuyerCopies(now: Date = new Date()): Promise<BuyerCopiesCleaned> {
+  reportSetupGaps();
   const { enabled, job_budget_ms, pending_alert_minutes, row_retention_days } = GLOBAL.watermark;
   const { buyer_contact_days } = GLOBAL.retention;
   const sb = await getSupabaseAdmin();
@@ -43,6 +47,14 @@ export async function cleanUpBuyerCopies(now: Date = new Date()): Promise<BuyerC
   return { copies_closed: chores.closed, copy_files_deleted: chores.files.length, copy_rows_deleted: chores.rows_deleted, copies_unfinished: chores.unfinished.length };
 }
 
+/** Found by the daily check, or by running it by hand right after the switch was turned on, and not by the first buyer. */
+function reportSetupGaps(): void {
+  if (!GLOBAL.watermark.enabled) return;
+  const gaps = markingSetupGaps();
+  if (gaps.length === 0) return;
+  reportPaymentFault(new Error(`marked copies are switched on, but this site is not ready for them: ${gaps.join("; ")}`), { area: "billing.buyer_copies", level: "error", tags: { path: "marking_setup" } });
+}
+
 function reportUnfinished(unfinished: CopyChores["unfinished"]): void {
   if (unfinished.length === 0) return;
   const list = unfinished.map((row) => `${row.provider}:${row.sale_id} ${row.status}${row.last_error ? ` (${row.last_error})` : ""}`).join(", ");
@@ -52,7 +64,7 @@ function reportUnfinished(unfinished: CopyChores["unfinished"]): void {
 /** One file that cannot be deleted does not stop the others. Files that are left at the deadline count as not deleted. Throws at the end, so the scheduler tries again. */
 async function deleteFiles(files: CopyChores["files"], rows: SaleArtifacts, now: Date, deadlineAt: number): Promise<void> {
   if (files.length === 0) return;
-  const store = getBuyerCopiesAdapter(GLOBAL.payments.sync_http_timeout_ms);
+  const store = getBuyerCopiesAdapter(Math.min(GLOBAL.payments.sync_http_timeout_ms, LAST_DELETE_MS));
   const failed: CopyChores["files"] = [];
   let firstFault: unknown;
   for (const file of files) {
