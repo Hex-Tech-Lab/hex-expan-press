@@ -1,6 +1,7 @@
 /** Joins the marking job to the real database, stores, lock and mail (ADR 0104). What the job does is in mark_buyer_copy.ts. */
 import { loadBuyerMarkKey } from "../../../payments/src/buyer_mark.ts";
 import { deliverSaleForWebhook } from "../../../payments/src/delivery.ts";
+import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { storedBuyerEmail } from "../../../payments/src/ledger.ts";
 import type { MarkCopyJob } from "../../../payments/src/mark_queue.ts";
 import { saleIsRefunded } from "../../../payments/src/refund_mark.ts";
@@ -63,7 +64,13 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
   // marked sale is sent from here, so this lock and its fence are the only ones that send needs.
   let outcome: MarkCopyOutcome = "closed";
   await withIdempotencyLock(`${GLOBAL.payments.webhook_lock_sale_prefix}mark:${provider}:${saleId}`, async (fence) => {
-    outcome = await settleByDeadline(work(fence), deadlineAt, () => new Error(`the marking job took longer than ${job_budget_ms} ms`));
+    const run = work(fence);
+    // A run that is cut off here still goes on for a while. The lock is held until it ends, so the next try does not work beside it.
+    const settled = run.then(
+      () => undefined,
+      (err: unknown) => (err instanceof DeliveryPendingError ? err.backgroundWork : undefined),
+    );
+    outcome = await settleByDeadline(run, deadlineAt, () => new DeliveryPendingError(saleId, new Error(`the marking job took longer than ${job_budget_ms} ms`), settled));
     // Without `recorded` the lock is freed at once.
     return { status: 200, payload: { ok: true } };
   });

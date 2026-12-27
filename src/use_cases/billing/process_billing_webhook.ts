@@ -15,7 +15,7 @@ import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
 import { handOverToMarking } from "./hand_over_to_marking.ts";
-import { deliverSaleForWebhook, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
+import { deliverSaleForWebhook, saleDeliveryConfirmed, type DeliveryOutcome } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError, DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
 import { applyRecordedRefunds, revokeDownloadLinks } from "../../../payments/src/link_revocation.ts";
 import { budgetLeftMs, requestSignal, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
@@ -50,7 +50,7 @@ async function withBudgetRead<T>(deadlineAt: number | undefined, saleId: string,
  * (DeliveryPendingError) and the sale is already booked. The send is not aborted, so it may still finish; the provider's retry
  * then takes the duplicate path and resends the stored message under the same idempotency key.
  */
-export function deliverWithinBudget(input: DeliveryInput): Promise<void> {
+export function deliverWithinBudget(input: DeliveryInput): Promise<DeliveryOutcome> {
   if (input.deadlineAt === undefined) return deliverSaleForWebhook(input);
   const work = deliverSaleForWebhook(input);
   // The lock holder keeps the lock until the send still running (if any) settles. A pending error from inside the work carries

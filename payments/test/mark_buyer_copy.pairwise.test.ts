@@ -44,7 +44,8 @@ function expected(r: Row): "done" | "closed" | "retry" | { stopped: string } {
   if (r.Store === "read_back_differs") return { stopped: "read_back_differs" };
   if (r.Contact === "read_fails") return "retry";
   if (r.Contact === "absent") return { stopped: "no_contact" };
-  if (r.Refund === "before_email" || r.Email === "sent" || r.Email === "already_sent") return "done";
+  if (r.Refund === "before_email") return "closed";
+  if (r.Email === "sent" || r.Email === "already_sent") return "done";
   if (r.Email === "unknown") return "retry";
   return { stopped: r.Email === "product_changed" ? "product_changed" : "email_refused" };
 }
@@ -112,11 +113,13 @@ function world(r: Row, lastTry: boolean) {
       return r.Contact === "stored" ? "a@b.test" : null;
     },
     deliver: async () => {
-      if (r.Refund === "before_email" || r.Email === "already_sent") return;
+      if (r.Refund === "before_email") return "refunded";
+      if (r.Email === "already_sent") return "duplicate";
       if (r.Email === "unknown") throw new DeliveryPendingError("pay_1", new Error("no answer"));
       if (r.Email === "refused") throw new DeliveryBlockedError("no_email", "pay_1");
       if (r.Email === "product_changed") throw new DeliveryBlockedError("product_changed", "pay_1");
       log.sent++;
+      return "sent";
     },
     key: new Uint8Array(32).fill(1),
     keyVersion: 1,
@@ -154,7 +157,8 @@ describe("the marking job, every pair of the model", () => {
     if (log.sent > 0) expect(log.built).toBe(true);
     // Only a run that got through may clear the fault of an earlier one.
     expect(log.cleared).toBe(end === "done");
-    if (end === "closed") expect([...objects.keys()]).toEqual([]);
+    // A refund that lands after the marking: the daily clean-up closes the row and deletes the file.
+    if (end === "closed" && r.Refund !== "before_email") expect([...objects.keys()]).toEqual([]);
     // A stored copy always has a row that names it.
     for (const key of objects.keys()) expect(key).toBe(log.mark?.object_key);
   });

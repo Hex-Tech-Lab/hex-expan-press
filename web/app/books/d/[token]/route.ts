@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
+import { dbFault } from "../../../../../payments/src/db_fault";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
@@ -146,7 +147,7 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
     sb.from("download_events").select("*").eq("token_hash", hash).eq("event_type", "link_issued"),
   ).maybeSingle();
   if (linkErr) {
-    return failDownload(request, "link_lookup_failed", `link lookup failed: ${linkErr.message}`);
+    return failDownload(request, "link_lookup_failed", `link lookup failed: ${dbFault(linkErr)}`);
   }
   if (!link) return notFoundDownload(request);
   seen.saleId = link.sale_id as string;
@@ -176,7 +177,7 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
     }),
   );
   if (logErr) {
-    return failDownload(request, "download_log_failed", `download log insert failed: ${logErr.message}`, link.sale_id as string);
+    return failDownload(request, "download_log_failed", `download log insert failed: ${dbFault(logErr)}`, link.sale_id as string);
   }
 
   const res = NextResponse.redirect(file.url, 302);
@@ -197,6 +198,8 @@ async function ownCopy(request: NextRequest, sb: Admin, link: IssuedLink): Promi
   const answer = await buyerCopyUrl(sb, link);
   if ("url" in answer) return answer;
   if ("deleted" in answer) return expiredDownload(request);
+  // A refund during the lookup can take the copy away, and that is no fault.
+  if (await saleIsRefunded(sb, link.sale_id, buyerReadSignal())) return expiredDownload(request);
   return failDownload(request, answer.fault, answer.detail, link.sale_id);
 }
 
@@ -206,7 +209,7 @@ async function sharedFile(request: NextRequest, sb: Admin, link: IssuedLink): Pr
     sb.from("products").select("release_path").eq("id", link.product_id),
   ).maybeSingle();
   if (prodErr) {
-    return failDownload(request, "product_lookup_failed", `product lookup failed: ${prodErr.message}`, link.sale_id);
+    return failDownload(request, "product_lookup_failed", `product lookup failed: ${dbFault(prodErr)}`, link.sale_id);
   }
   if (!product?.release_path) {
     return failDownload(request, "release_file_missing", "product has no release_path", link.sale_id);

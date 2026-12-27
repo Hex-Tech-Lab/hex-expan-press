@@ -120,6 +120,23 @@ describe("delivery is scoped by provider as well as sale ID", () => {
     expect(f.sendEmail).not.toHaveBeenCalled();
   });
 
+  it("a marked copy is still sent when the release file of the book was withdrawn, and a shared file is not", async () => {
+    const f = providerScopedDeps();
+    f.deps.db.productForAlias = async () => ({ id: PRODUCT, title: "Book", releasePath: null });
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com" };
+    expect(await deliverSale(sale, f.deps)).toBe("no_release_file");
+    expect(await deliverSale({ ...sale, copyOfProduct: PRODUCT }, f.deps)).toBe("sent");
+  });
+
+  it("a repeat after the store id lost its book is done when the email is already out", async () => {
+    const f = providerScopedDeps();
+    f.deps.db.productForAlias = async () => null;
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: PRODUCT };
+    expect(await deliverSale(sale, f.deps)).toBe("no_release_file");
+    f.confirmed.add("whop:pay_1");
+    expect(await deliverSale(sale, f.deps)).toBe("duplicate");
+  });
+
   it("the confirmation records the provider it was written for", async () => {
     const f = providerScopedDeps();
     await deliverSale({ provider: "paddle", saleId: "shared-42", productAlias: "a", buyerEmail: "p@example.com" }, f.deps);

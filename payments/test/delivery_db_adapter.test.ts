@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getSupabaseAdmin } from "../src/supabase_admin";
 import { productionDeps, saleDeliveryConfirmed, StaleFenceError } from "../src/delivery";
+import { deliverySendBegun } from "../src/delivery_sends_store";
 import { PAYMENT_PROVIDERS } from "../src/settings_registry";
 
 // The production DB adapter, reached through productionDeps().db. A fake Supabase client records every
@@ -51,6 +52,22 @@ beforeEach(() => {
   results = [];
 });
 
+describe("deliverySendBegun", () => {
+  const send = { provider: "whop", saleId: "s-1", sendKind: "receipt" };
+  it.each([[{ state: "claimed", fence: 5, created_at: "2026-12-27T00:00:00Z" }, true], [{ state: "sent", fence: 1 }, true], [null, false]])("row %j: %s", async (data, begun) => {
+    useClient();
+    results = [{ data, error: null }];
+    expect(await deliverySendBegun(send)).toBe(begun);
+    expect(calls[0].ops.filter(([op]) => op === "eq").map(([, args]) => args)).toEqual([["provider", "whop"], ["sale_id", "s-1"], ["send_kind", "receipt"]]);
+  });
+
+  it("throws when the row cannot be read, and quotes no database text", async () => {
+    useClient();
+    results = [{ data: null, error: { code: "57014", message: "row of buyer-sentinel" } }];
+    await expect(deliverySendBegun(send)).rejects.toThrow(/lookup failed: code 57014$/);
+  });
+});
+
 describe("supabaseDeliveryDb: recordLinkIssued", () => {
   it("inserts a link_issued row and returns true on success", async () => {
     useClient();
@@ -99,7 +116,7 @@ describe("supabaseDeliveryDb: recordLinkIssued", () => {
     results = [{ data: null, error: { code: "08006", message: "connection lost" } }];
     await expect(
       db().recordLinkIssued({ saleId: "s-1", productId: "p-1", tokenHash: "h".repeat(64), expiresAt: EXPIRES }),
-    ).rejects.toThrow(/link insert failed: connection lost/);
+    ).rejects.toThrow(/link insert failed: code 08006$/);
   });
 
   it("throws when the admin client is unavailable", async () => {

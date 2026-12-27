@@ -71,8 +71,10 @@ export interface BuyerCopy {
 
 /** Reads BUYER_MARK_KEY: 32 bytes as base64. The error never shows the value. */
 export function loadBuyerMarkKey(env: Record<string, string | undefined> = process.env): Uint8Array {
-  const key = Buffer.from((env.BUYER_MARK_KEY ?? "").trim(), "base64");
-  if (key.length !== 32) throw new Error("BUYER_MARK_KEY is missing or is not 32 bytes as base64");
+  const text = (env.BUYER_MARK_KEY ?? "").trim();
+  const key = Buffer.from(text, "base64");
+  // Buffer skips a wrong character, and would make another key out of a typing error.
+  if (key.length !== 32 || key.toString("base64") !== text) throw new Error("BUYER_MARK_KEY is missing or is not 32 bytes as base64");
   return new Uint8Array(key);
 }
 

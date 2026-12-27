@@ -3,6 +3,7 @@
  * The row of the sale decides everything here. The settings switch and the product are not asked again: both can have changed since the sale.
  */
 import { BuyerCopyError, makeBuyerCopy, type BuyerCopyDeps, type CopyRow } from "../../../payments/src/buyer_copy.ts";
+import type { DeliveryOutcome } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
 import type { MarkCopyJob } from "../../../payments/src/mark_queue.ts";
 
@@ -27,7 +28,7 @@ export interface MarkBuyerCopyDeps extends BuyerCopyDeps {
   /** The stored address of the buyer, or null when there is none. */
   buyerEmail(): Promise<string | null>;
   /** Sends the link once per sale, however often it is called. The link it writes serves only the buyer's own copy. */
-  deliver(buyerEmail: string, productId: string): Promise<void>;
+  deliver(buyerEmail: string, productId: string): Promise<DeliveryOutcome>;
   /** The link is sent. Clears a fault an earlier run left on the row. */
   recordSent(): Promise<void>;
   /** True when the queue will not repeat this job after a failure. */
@@ -62,7 +63,7 @@ async function run(job: MarkCopyJob, deps: MarkBuyerCopyDeps): Promise<MarkCopyO
   const email = await deps.buyerEmail();
   if (!email) throw new MarkCopyStoppedError("no_contact", `sale ${job.saleId} has no stored buyer address, so its link cannot be sent`);
   // Asks for a refund again, after the link is written and before anything is sent.
-  await deps.deliver(email, row.product_id);
+  if ((await deps.deliver(email, row.product_id)) === "refunded") return "closed";
   await deps.recordSent();
   return "done";
 }

@@ -155,7 +155,7 @@ describe("delivery under the webhook budget", () => {
     const { db, links } = fakeDb();
     await expect(deliverSaleForWebhook({ ...INPUT, deadlineAt: Date.now() + 150 }, depsFor(resend, db))).rejects.toBeInstanceOf(DeliveryPendingError);
     // The retry lands while the first send is still unresolved at the provider.
-    await expect(deliverSaleForWebhook({ ...INPUT, deadlineAt: Date.now() + 1000 }, depsFor(resend, db))).resolves.toBeUndefined();
+    await expect(deliverSaleForWebhook({ ...INPUT, deadlineAt: Date.now() + 1000 }, depsFor(resend, db))).resolves.toBe("sent");
     expect(resend.delivered).toHaveLength(1);
     expect(new Set(resend.attempts.map((a) => a.idempotencyKey))).toEqual(new Set([IDEMPOTENCY_KEY]));
     expect(links).toHaveLength(1);
@@ -164,7 +164,7 @@ describe("delivery under the webhook budget", () => {
   it("a fast send is answered as sent, with one receipt", async () => {
     const resend = fakeResend(0);
     const { db } = fakeDb();
-    await expect(deliverSaleForWebhook({ ...INPUT, deadlineAt: Date.now() + 4000 }, depsFor(resend, db))).resolves.toBeUndefined();
+    await expect(deliverSaleForWebhook({ ...INPUT, deadlineAt: Date.now() + 4000 }, depsFor(resend, db))).resolves.toBe("sent");
     expect(resend.delivered).toHaveLength(1);
   });
 

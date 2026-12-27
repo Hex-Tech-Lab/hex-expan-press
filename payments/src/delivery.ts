@@ -38,6 +38,7 @@
  * A store that failed and was read back as landed nowhere releases its claim, so the retry starts clean.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { dbFault } from "./db_fault.ts";
 import { buyerLinkOrigin, DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn } from "./settings_registry.ts";
 import { EmailSendError, sendEmail as realSendEmail } from "./email.ts";
 import { DeliveryBlockedError, DeliveryPendingError, StaleFenceError } from "./delivery_errors.ts";
@@ -528,14 +529,14 @@ export async function deliverSale(
     }
   };
   const product = await runPreSendStep(() => deps.db.productForAlias(input.provider, input.productAlias));
-  // Fail closed on a product with no release file: a buyer must never get a link to nothing.
-  if (!product || !product.releasePath) return "no_release_file";
+  // A repeat of a marking job whose email went out before the product changed is done, not refused.
+  const changed = input.copyOfProduct !== undefined && product?.id !== input.copyOfProduct;
+  if (changed && (await runPreSendStep(() => deps.db.deliveryConfirmed(input.provider, input.saleId)))) return "duplicate";
+  // Fail closed on a product with no release file: a buyer must never get a link to nothing. A marked copy has its own file, which stays
+  // when the release is withdrawn.
+  if (!product || (!product.releasePath && input.copyOfProduct === undefined)) return "no_release_file";
   // The store id can name another product by now. That link would find no copy, and the email would name another book.
-  if (input.copyOfProduct !== undefined && product.id !== input.copyOfProduct) {
-    // A repeat of a job whose email went out before the change is done, not refused.
-    if (await runPreSendStep(() => deps.db.deliveryConfirmed(input.provider, input.saleId))) return "duplicate";
-    throw new DeliveryBlockedError("product_changed", input.saleId);
-  }
+  if (changed) throw new DeliveryBlockedError("product_changed", input.saleId);
 
   // Option A + Option B: claim the single-send row BEFORE creating any download link or sending email
   // (and before deliveryConfirmed so stale-fence workers are rejected even after completion).
@@ -820,7 +821,7 @@ export async function deliverSaleForWebhook(
     copyOfProduct?: string;
   },
   deps: DeliveryDeps = productionDeps(input.deadlineAt ?? webhookDeadlineAt()),
-): Promise<void> {
+): Promise<DeliveryOutcome> {
   let outcome: DeliveryOutcome;
   try {
     outcome = await deliverSale(input, deps);
@@ -841,6 +842,7 @@ export async function deliverSaleForWebhook(
   if (outcome === "no_email") throw new DeliveryBlockedError("no_email", input.saleId);
   if (outcome === "no_release_file") throw new DeliveryBlockedError("no_release_file", input.saleId);
   if (outcome !== "sent") console.warn(`[delivery] sale ${input.saleId}: ${outcome}`);
+  return outcome;
 }
 
 function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
@@ -860,7 +862,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
       ];
       for (const column of columns) {
         const { data, error } = await bounded(sb.from("products").select("id, title, release_path").eq(column, alias), signal).maybeSingle();
-        if (error) throw new Error(`product lookup failed: ${error.message}`);
+        if (error) throw new Error(`product lookup failed: ${dbFault(error)}`);
         if (!data) continue;
         return { id: data.id as string, title: (data.title as string | null) ?? "your ExpanPress title", releasePath: (data.release_path as string | null) ?? null };
       }
@@ -884,7 +886,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
       const { error } = await bounded(sb.from("download_events").insert(insertPayload), signal);
       if (!error) return true;
       if (error.code === "23505") return false; // generation collision: a webhook retry is a no-op
-      throw new Error(`link insert failed: ${error.message}`);
+      throw new Error(`link insert failed: ${dbFault(error)}`);
     },
     async releaseLinkIssued(row) {
       const sb = await getSupabaseAdmin();
@@ -895,7 +897,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .eq("sale_id", row.saleId)
         .eq("token_hash", row.tokenHash)
         .eq("event_type", "link_issued"), signal);
-      if (error) throw new Error(`link release failed: ${error.message}`);
+      if (error) throw new Error(`link release failed: ${dbFault(error)}`);
     },
     async linkStillIssued(row) {
       const sb = await getSupabaseAdmin();
@@ -909,7 +911,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .eq("event_type", "link_issued")
         .gt("expires_at", row.now.toISOString())
         .limit(1), signal);
-      if (error) throw new Error(`link lookup failed: ${error.message}`);
+      if (error) throw new Error(`link lookup failed: ${dbFault(error)}`);
       return (data ?? []).length > 0;
     },
     async saleRefunded(provider, saleId) {
@@ -931,7 +933,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .eq("details->>provider", provider)
         .order("id", { ascending: true })
         .limit(1), signal);
-      if (error) throw new Error(`delivery confirmation lookup failed: ${error.message}`);
+      if (error) throw new Error(`delivery confirmation lookup failed: ${dbFault(error)}`);
       if ((data ?? []).length > 0) return true;
       // A sale confirmed before details.provider existed is re-sent, so surface it: the buyer gets a second email.
       const { data: legacy, error: legacyError } = await bounded(sb
@@ -941,7 +943,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
         .eq("details->>sale_id", saleId)
         .is("details->>provider", null)
         .limit(1), signal);
-      if (legacyError) throw new Error(`delivery confirmation lookup failed: ${legacyError.message}`);
+      if (legacyError) throw new Error(`delivery confirmation lookup failed: ${dbFault(legacyError)}`);
       if ((legacy ?? []).length > 0) {
         console.warn(`[delivery] legacy confirmation without provider for sale ${saleId}; re-sending (a second buyer email)`);
       }
@@ -956,7 +958,7 @@ function supabaseDeliveryDb(signal?: AbortSignal): DeliveryDb {
           event: DELIVERY_CONFIRMED_EVENT,
           details: { provider: row.provider, sale_id: row.saleId, token_hash: row.tokenHash },
         }), signal);
-      if (error) throw new Error(`delivery confirmation write failed: ${error.message}`);
+      if (error) throw new Error(`delivery confirmation write failed: ${dbFault(error)}`);
     },
     ...createDeliverySendsStore(signal),
   };

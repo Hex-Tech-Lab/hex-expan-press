@@ -3,6 +3,7 @@
  * Extracted from delivery.ts so single-send state transitions and guarded fence parsing live in
  * one focused module.
  */
+import { dbFault } from "./db_fault.ts";
 import { StaleFenceError } from "./delivery_errors.ts";
 import { GLOBAL } from "./settings_registry.ts";
 import { bounded } from "./webhook_budget.ts";
@@ -90,7 +91,7 @@ async function lookupExistingDeliverySend(
     .eq("sale_id", saleId)
     .eq("send_kind", sendKind), signal)
     .maybeSingle();
-  if (selectError) throw new Error(`delivery send lookup failed: ${selectError.message}`);
+  if (selectError) throw new Error(`delivery send lookup failed: ${dbFault(selectError)}`);
   if (!existing) return null;
   const record = existing as { state: unknown; fence: unknown; created_at?: unknown };
   if (record.state !== "claimed" && record.state !== "sent") {
@@ -101,6 +102,11 @@ async function lookupExistingDeliverySend(
     fence: parseFenceValue(record.fence, "delivery_sends lookup"),
     claimedAt: typeof record.created_at === "string" ? record.created_at : undefined,
   };
+}
+
+/** Any row counts, also a claim without a stored message: its email can be out. */
+export async function deliverySendBegun(row: { provider: string; saleId: string; sendKind: string }, signal?: AbortSignal): Promise<boolean> {
+  return (await lookupExistingDeliverySend(row.provider, row.saleId, row.sendKind, signal)) !== null;
 }
 
 /**
@@ -132,7 +138,7 @@ export async function listStuckDeliveryClaims(olderThanMs: number, nowMs: number
     .lte("created_at", cutoff)
     .order("created_at", { ascending: true })
     .limit(GLOBAL.delivery.stuck_claim_list_limit);
-  if (error) throw new Error(`stuck delivery claim lookup failed: ${error.message}`);
+  if (error) throw new Error(`stuck delivery claim lookup failed: ${dbFault(error)}`);
   return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
     provider: String(row.provider),
     saleId: String(row.sale_id),
@@ -164,7 +170,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
             { onConflict: "provider,sale_id,send_kind", ignoreDuplicates: true },
           )
           .select("state, fence"), signal);
-        if (insertError) throw new Error(`delivery send claim failed: ${insertError.message}`);
+        if (insertError) throw new Error(`delivery send claim failed: ${dbFault(insertError)}`);
         if (Array.isArray(inserted) && inserted.length > 0) {
           const row = inserted[0] as { state: string; fence: unknown };
           return { outcome: "claimed", fence: parseFenceValue(row.fence, "delivery_sends insert") };
@@ -182,7 +188,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
           if (updateError.code === "40001") {
             throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, newFence);
           }
-          throw new Error(`delivery send fence update failed: ${updateError.message}`);
+          throw new Error(`delivery send fence update failed: ${dbFault(updateError)}`);
         }
         if (Array.isArray(updated) && updated.length > 0) {
           const row = updated[0] as { state: "claimed" | "sent"; fence: unknown; created_at?: unknown };
@@ -223,7 +229,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
         if (error.code === "40001") {
           throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, fence);
         }
-        throw new Error(`delivery fence check failed: ${error.message}`);
+        throw new Error(`delivery fence check failed: ${dbFault(error)}`);
       }
       if (!Array.isArray(data) || data.length === 0) {
         throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, fence);
@@ -252,7 +258,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
         if (error.code === "40001") {
           throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, fence ?? 0);
         }
-        throw new Error(`delivery send mark sent failed: ${error.message}`);
+        throw new Error(`delivery send mark sent failed: ${dbFault(error)}`);
       }
       if (!Array.isArray(data) || data.length === 0) {
         throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, fence ?? 0);
@@ -272,7 +278,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
         query = query.lte("fence", fence);
       }
       const { error } = await bounded(query, signal);
-      if (error) throw new Error(`delivery send release failed: ${error.message}`);
+      if (error) throw new Error(`delivery send release failed: ${dbFault(error)}`);
     },
     async storeClaimMessage({ provider, saleId, sendKind, fence, ciphertext }) {
       const sb = await getSupabaseAdmin();
@@ -297,7 +303,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
         if (error.code === "40001") {
           throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, bound);
         }
-        throw new Error(`delivery send message store failed: ${error.message}`);
+        throw new Error(`delivery send message store failed: ${dbFault(error)}`);
       }
       if (!Array.isArray(data) || data.length === 0) {
         throw new StaleFenceError("delivery_sends", `${provider}:${saleId}:${sendKind}`, bound);
@@ -313,7 +319,7 @@ export function createDeliverySendsStore(signal?: AbortSignal): DeliverySendsSto
         .eq("sale_id", saleId)
         .eq("send_kind", sendKind), signal)
         .maybeSingle();
-      if (error) throw new Error(`delivery send message lookup failed: ${error.message}`);
+      if (error) throw new Error(`delivery send message lookup failed: ${dbFault(error)}`);
       const value = (data as { link_ciphertext?: unknown } | null)?.link_ciphertext;
       return typeof value === "string" && value !== "" ? value : null;
     },

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { dbFault } from "../../../payments/src/db_fault";
 import { GLOBAL } from "../../../payments/src/settings_registry";
 import { getBuyerCopiesAdapter, type BuyerCopiesAdapter } from "../../../src/adapters/storage/buyer_copies.adapter";
 import { buyerRead } from "./buyer-read";
@@ -15,7 +16,7 @@ export async function buyerCopyUrl(sb: SupabaseClient, link: { sale_id: string; 
   const { data: row, error } = await buyerRead(
     sb.from("sale_artifacts").select("status, object_key").eq("sale_id", link.sale_id).eq("product_id", link.product_id),
   ).maybeSingle();
-  if (error) return { fault: "copy_lookup_failed", detail: `sale_artifacts lookup failed: ${error.message}` };
+  if (error) return { fault: "copy_lookup_failed", detail: `sale_artifacts lookup failed: ${dbFault(error)}` };
   if (!row) return { fault: "copy_row_missing", detail: "the link serves a buyer's own copy, but the sale has no sale_artifacts row" };
   if (row.status === "purged") return { deleted: true };
   if (row.status !== "built" || !row.object_key) return { fault: "copy_not_built", detail: `the buyer's copy is ${row.status}` };

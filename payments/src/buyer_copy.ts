@@ -105,7 +105,10 @@ export async function makeBuyerCopy(row: CopyRow, deps: BuyerCopyDeps): Promise<
   if (!(await stored(key, copy, store))) {
     // The address holds the SHA-256 of the copy, so other bytes there are a damaged write and not another copy.
     await store.remove(key);
-    if (!(await stored(key, copy, store))) throw new BuyerCopyError("read_back_differs", true, "the copy reads back with other bytes, also after it was written again");
+    if (!(await stored(key, copy, store))) {
+      await store.remove(key);
+      throw new BuyerCopyError("read_back_differs", true, "the copy reads back with other bytes, also after it was written again");
+    }
   }
   await finish(key, deps);
 }

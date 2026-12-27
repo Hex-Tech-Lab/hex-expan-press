@@ -2,10 +2,11 @@
  * The webhook's part of a buyer's own copy (ADR 0104): saves the buyer's contact, writes the row that pins the file that was bought, and
  * queues the job that marks it and sends the link. Each step can be repeated, and only all three together may be answered with a 200.
  */
-import { dbFault } from "../../../payments/src/db_fault.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { productionDeps, saleDeliveryConfirmed, type DeliveryDb } from "../../../payments/src/delivery.ts";
+import { dbFault } from "../../../payments/src/db_fault.ts";
+import { productionDeps, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
+import { deliverySendBegun } from "../../../payments/src/delivery_sends_store.ts";
 import { persistSaleContact, saleContactRecorded, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { queueMarkCopy } from "../../../payments/src/mark_queue.ts";
 import { isPdfRelease } from "../../../payments/src/release_key.ts";
@@ -40,16 +41,19 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
   let sold: SoldRelease | null = null;
   if (!(await rows.exists(provider, saleId, { tableMayBeMissing: !GLOBAL.watermark.enabled }))) {
     if (!GLOBAL.watermark.enabled) return false;
-    const db = productionDeps(deadlineAt).db;
-    if (await sendHasBegun(db, provider, saleId, deadlineAt)) return false;
-    const product = await db.productForAlias(provider, input.productAlias);
+    if (await sendHasBegun(provider, saleId, deadlineAt, signal)) return false;
+    const product = await productionDeps(deadlineAt).db.productForAlias(provider, input.productAlias);
     const release = product && (await approvedRelease(sb, product.id, signal));
     if (!product || !release?.path) throw new DeliveryBlockedError("no_release_file", saleId);
     if (!isPdfRelease(release.path)) return false;
     if (!release.sha256) throw new Error(`the product of sale ${saleId} has no release_sha256, so its file cannot be pinned for marking`);
     sold = { provider, sale_id: saleId, product_id: product.id, release_path: release.path, release_sha256: release.sha256.trim().toLowerCase() };
+  } else if (await saleDeliveryConfirmed(provider, saleId, deadlineAt)) {
+    // The buyer has the book. The row is kept longer than the contact, so a late repeat would find no address here.
+    return true;
   }
-  await saveContact(sale, buyerEmail, signal);
+  // A repeated event needs no address when an earlier one has stored it.
+  if (sold || !(await saleContactRecorded(provider, saleId, signal))) await saveContact(sale, buyerEmail, signal);
   if (sold) await rows.open(sold);
   await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, "webhook", deadlineAt);
   return true;
@@ -62,10 +66,10 @@ async function approvedRelease(sb: SupabaseClient, productId: string, signal: Ab
   return { path: data.release_path as string | null, sha256: data.release_sha256 as string | null };
 }
 
-/** An earlier event of this sale, from before the switch was turned on, has sent the shared link or stored it to be sent again. */
-async function sendHasBegun(db: DeliveryDb, provider: string, saleId: string, deadlineAt: number | undefined): Promise<boolean> {
+/** An earlier event of this sale, from before the switch was turned on, has sent the shared link or has begun to. */
+async function sendHasBegun(provider: string, saleId: string, deadlineAt: number | undefined, signal: AbortSignal): Promise<boolean> {
   if (await saleDeliveryConfirmed(provider, saleId, deadlineAt)) return true;
-  return (await db.readClaimMessage({ provider, saleId, sendKind: GLOBAL.delivery.send_kind })) !== null;
+  return await deliverySendBegun({ provider, saleId, sendKind: GLOBAL.delivery.send_kind }, signal);
 }
 
 /** The job reads the buyer from sale_contacts, so here the address is stored before anything is queued. */

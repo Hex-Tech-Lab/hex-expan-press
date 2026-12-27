@@ -34,7 +34,7 @@ function setUp(r: Row, linkRow: Record<string, unknown> = { copy_required: r.Lin
     products: { data: { release_path: "release/Book.pdf" }, error: null },
     sale_artifacts:
       r.Row === "read_fails"
-        ? { data: null, error: { message: "database is down" } }
+        ? { data: null, error: { code: "22P02", message: "row of buyer-sentinel" } }
         : { data: r.Row === "absent" ? null : { status: r.Row, object_key: r.Row === "built" || r.Row === "purged" ? KEY : null }, error: null },
   };
   h.from.mockImplementation((table: string) => {
@@ -70,6 +70,8 @@ describe("which file a link serves, every pair of the model", () => {
       expect([res.status, location]).toEqual([end, ""]);
       expect(h.inserted).toEqual([]);
       expect(h.report).toHaveBeenCalledTimes(end === 500 ? 1 : 0);
+      // What Postgres says can quote a row.
+      expect(JSON.stringify(h.report.mock.calls.map(([err]) => String(err)))).not.toContain("buyer-sentinel");
       if (end === 500 && (r.Copies === "not_configured" || r.Copies === "fails")) expect(h.report.mock.calls[0][1].tags).toMatchObject({ path: "copy_store_failed" });
       return;
     }
@@ -86,6 +88,13 @@ describe("which file a link serves, every pair of the model", () => {
 
   it("a refund answers 410 also when the copy was never built", async () => {
     setUp({ ...plain, Row: "pending", Refund: "full" });
+    expect((await get()).status).toBe(410);
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it("a refund that takes the copy away during the lookup answers 410 and is no fault", async () => {
+    setUp({ ...plain, Copies: "object_missing" });
+    h.refunded.mockResolvedValueOnce(false).mockResolvedValue(true);
     expect((await get()).status).toBe(410);
     expect(h.report).not.toHaveBeenCalled();
   });

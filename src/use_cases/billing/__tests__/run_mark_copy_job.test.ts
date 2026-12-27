@@ -9,6 +9,7 @@ vi.mock("../../../../payments/src/webhook_core.ts", async (original) => ({ ...(a
 vi.mock("../../../adapters/storage/buyer_copies.adapter.ts", () => ({ getBuyerCopiesAdapter: h.store }));
 vi.mock("../../../adapters/storage/r2.adapter.ts", async (original) => ({ ...(await original<object>()), getDeliveryStorageAdapter: () => ({}) }));
 vi.mock("../mark_buyer_copy.ts", async (original) => ({ ...(await original<object>()), markBuyerCopy: h.mark }));
+import { DeliveryPendingError } from "../../../../payments/src/delivery_errors.ts";
 import type { MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { runMarkCopyJob } from "../run_mark_copy_job.ts";
@@ -36,6 +37,27 @@ describe("runMarkCopyJob", () => {
     expect(deadlineAt).toBeLessThanOrEqual(Date.now() + GLOBAL.payments.webhook_total_budget_ms);
     // The webhook's own lock stays taken for minutes after the sale, so this must be another one.
     expect(h.lock.mock.calls[0][0]).toBe(`${GLOBAL.payments.webhook_lock_sale_prefix}mark:whop:pay_1`);
+  });
+
+  it("a run that is cut off at its time limit hands its end to the lock", async () => {
+    vi.useFakeTimers();
+    try {
+      let end = () => {};
+      h.mark.mockReturnValue(new Promise((resolve) => (end = () => resolve("done"))));
+      const cut = runMarkCopyJob(JOB, RUN).catch((err: unknown) => err as DeliveryPendingError);
+      await vi.advanceTimersByTimeAsync(GLOBAL.watermark.job_budget_ms);
+      const err = (await cut) as DeliveryPendingError;
+      expect(err).toBeInstanceOf(DeliveryPendingError);
+      let released = false;
+      void err.backgroundWork?.then(() => (released = true));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(released).toBe(false);
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(released).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

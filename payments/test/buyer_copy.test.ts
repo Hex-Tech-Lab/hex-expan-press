@@ -169,6 +169,7 @@ describe("makeBuyerCopy", () => {
     objects.clear();
     steps = [];
     expect(await fault(makeBuyerCopy(row, deps))).toMatchObject({ code: "read_back_differs", lasting: true });
+    expect(objects.size).toBe(0);
     expect(steps).not.toContain("built");
   });
 
