@@ -6,7 +6,7 @@ import { LEGAL_SETTING_TARGETS, legalSettingValues, syncLegalPages, syncLegalSet
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10", "retention.buyer_contact_days": "200" };
+const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10", "retention.buyer_contact_days": "200 days" };
 
 describe("legal pages follow the settings", () => {
   it("the committed pages match the default settings", () => {
@@ -29,6 +29,11 @@ describe("legal pages follow the settings", () => {
     // The legal withdrawal right stays 14 days whatever refund window we choose.
     expect(text("web/public/books/legal/refund-policy.html")).toContain("legal right to withdraw from a purchase within 14 days");
     expect(syncLegalPages(tmp, true, VALUES)).toEqual([]);
+  });
+
+  it.each([[1_095, "3 years"], [365, "1 year"], [400, "400 days"], [1, "1 day"]])("%i days are written as %s", (days, text) => {
+    const settings = { ...DEFAULT_GLOBAL, retention: { ...DEFAULT_GLOBAL.retention, buyer_contact_days: days } };
+    expect(legalSettingValues(settings)["retention.buyer_contact_days"]).toBe(text);
   });
 
   it("states the same record period on both privacy pages, and no longer seven years", () => {

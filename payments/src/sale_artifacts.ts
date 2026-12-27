@@ -4,8 +4,8 @@ import type { BuiltWrite, CopyMark, CopyRow, RowWrite } from "./buyer_copy.ts";
 import { dbFault } from "./db_fault.ts";
 import { GLOBAL } from "./settings_registry.ts";
 
-/** Days that the row of a buyer's copy, with its hidden code, is kept. At least as long as the contact: the clean-up needs both to know when a sale is over. */
-export const copyRowDays = (): number => Math.max(GLOBAL.watermark.row_retention_days, GLOBAL.retention.buyer_contact_days);
+/** Days that the row of a buyer's copy, with its hidden code, is kept. At least as long as its file, and as the contact: the code is what leads from a leaked copy to the buyer. */
+export const copyRowDays = (): number => Math.max(GLOBAL.watermark.row_retention_days, GLOBAL.watermark.file_retention_days, GLOBAL.retention.buyer_contact_days);
 
 const TABLE = "sale_artifacts";
 const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, status, object_key, copy_sha256";
@@ -96,13 +96,14 @@ export class SaleArtifacts {
 
   /** Null: the database has no such function yet. Allowed only while the switch is off, as in status(). */
   async closeEnded(
-    limits: { contactDays: number; rowDays: number; alertMinutes: number; atMost: number },
+    limits: { fileDays: number; rowDays: number; alertMinutes: number; atMost: number },
     now: Date,
     { functionMayBeMissing }: { functionMayBeMissing: boolean },
   ): Promise<CopyChores | null> {
     const { data, error } = await this.sb
       .rpc("close_buyer_copies", {
-        p_contact_days: limits.contactDays,
+        // The name is from the time when the file went with the contact (20261227230000_copy_file_time.sql).
+        p_contact_days: limits.fileDays,
         p_row_days: limits.rowDays,
         p_alert_minutes: limits.alertMinutes,
         p_now: now.toISOString(),

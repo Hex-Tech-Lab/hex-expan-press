@@ -51,9 +51,9 @@ const describe = (sale: BuyerSale): string => {
     case "free":
       return `${name}: can be deleted`;
     case "held":
-      return `${name}: kept until ${day(sale.held_until ?? "")}, because money went back or was in question`;
+      return `${name}: kept until ${day(sale.held_until ?? "")}, because money went back or was in question. Run this again after that day: nothing deletes it by itself then`;
     case "owed":
-      return `${name}: refused, the buyer has not received the book. Deliver it first, or refund the sale in full; a refund keeps the address for ${GLOBAL.retention.buyer_contact_days} more days, so tell the buyer that date first`;
+      return `${name}: refused, the buyer has not received the book. Deliver it first, or refund the sale in full; a refund keeps the address for ${GLOBAL.retention.deletion_hold_days} more days, so tell the buyer that date first`;
     case "shared":
       return `${name}: refused, another provider has a sale with the same id, so its links cannot be told apart`;
   }
@@ -77,7 +77,7 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     );
   }
   for (const sale of sales) {
-    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. It is deleted after that date, unless you buy from me again before then.`);
+    if (sale.state === "held") lines.push(`For ${sale.sale_id} I keep your address until ${day(sale.held_until ?? "")}, because of a refund or a question about the payment. I will delete it then.`);
     if (sale.state === "shared") lines.push(`I could not delete the data of ${sale.sale_id} yet. I will write to you again about it.`);
     if (sale.state === "owed") lines.push(`For ${sale.sale_id} you have not received your book yet. Please tell me whether you want the book or your money back.`);
   }
@@ -111,7 +111,7 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
         p_provider: args.provider,
         p_sale_id: args.saleId,
         p_email_hash: hashEmail(typed),
-        p_retention_days: GLOBAL.retention.buyer_contact_days,
+        p_hold_days: GLOBAL.retention.deletion_hold_days,
         p_by: userInfo().username,
         p_confirmed: confirmed,
       })

@@ -23,7 +23,7 @@ const REF = "abcdefghij";
 const EMAIL = "buyer@example.test";
 const HASH = hashEmail(EMAIL);
 const DAY = 86_400_000;
-const WINDOW = GLOBAL.retention.buyer_contact_days;
+const HOLD = GLOBAL.retention.deletion_hold_days;
 const NOW = Date.now();
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const PRODUCT = "00000000-0000-4000-8000-000000000001";
@@ -68,11 +68,11 @@ const order = (id: string, kind: string, days: number, hash: string | null = HAS
 
 /** One sale as the webhook and the marking job leave it. */
 async function sale(id: string, r: Pick<Row, "Hold" | "Hash" | "Copy" | "Delivery">): Promise<void> {
-  const soldDaysAgo = r.Hold === "mark_past" ? WINDOW + 20 : 10;
+  const soldDaysAgo = r.Hold === "mark_past" ? HOLD + 20 : 10;
   await order(id, "sale", soldDaysAgo, r.Hash === "order" ? HASH : null);
   await db.query("insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) select 'whop', $1, $2, $3, $4 where $5", [id, EMAIL, HASH, ago(soldDaysAgo), r.Hash !== "cleared"]);
   if (r.Hold === "refund_row") await order(id, "refund", 5, r.Hash === "cleared" ? null : HASH);
-  else if (r.Hold !== "none") await event(HOLD_EVENTS[r.Hold], id, r.Hold === "mark_past" ? WINDOW + 5 : 5);
+  else if (r.Hold !== "none") await event(HOLD_EVENTS[r.Hold], id, r.Hold === "mark_past" ? HOLD + 5 : 5);
   await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext) values ('whop', $1, 'link', $2, $3)", [id, r.Delivery === "sent" ? "sent" : "claimed", r.Delivery === "sent" ? null : "v2:secret"]);
   if (r.Delivery === "sent") await event("DELIVERY_LINK_SENT", id, soldDaysAgo);
   const hex = Buffer.from(id).toString("hex").padEnd(64, "0");
@@ -116,7 +116,6 @@ const everything = async () => {
   const tables = ["sale_contacts", "orders", "delivery_sends", "download_events", "sale_artifacts", "audit_log"];
   return Promise.all(tables.map((t) => text(`select to_jsonb(t) - 'id' as row from public.${t} t order by 1`)));
 };
-const purge = async (at: number) => (await text("select public.purge_expired_sale_contacts($1, $2) as n", [WINDOW, new Date(at).toISOString()]))[0].n;
 
 /** Answers the tool's questions in order, and keeps what it shows. */
 async function run(mode: string, answers = ["yes", EMAIL, "delete"], saleId = "s1") {
@@ -142,7 +141,7 @@ beforeAll(async () => {
     "20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261015120000_download_events.sql", "20261018120000_download_events_link_expiry_check.sql",
     "20261019180000_download_events_generation_key.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql",
     "20261227030000_sale_artifacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227120000_close_buyer_copies.sql", "20261227160000_hold_lost_disputes.sql",
-    "20261227210000_delete_buyer_data.sql",
+    "20261227210000_delete_buyer_data.sql", "20261227230000_copy_file_time.sql",
   ]) await db.exec(migration(name));
 }, 60_000);
 afterAll(() => db.close());
@@ -208,13 +207,20 @@ describe("a buyer asks for deletion", () => {
 describe("what the pairs cannot show", () => {
   const FREE = SECONDS.free;
 
-  it("the date told to the buyer is the day the daily purge deletes a held sale", async () => {
+  it("the date told to the buyer is the day on which a second run deletes a held sale, not before", async () => {
     await sale("s1", SECONDS.held);
-    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
-    const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
-    expect(until).toBe(Date.parse(ago(5)) + WINDOW * DAY);
-    expect(await purge(until)).toBe(0);
-    expect(await purge(until + 1000)).toBe(1);
+    // Saved after the refund, and the buyer bought again: neither moves the date.
+    await db.query("update public.sale_contacts set captured_at = $1", [ago(1)]);
+    await sale("s2", SECONDS.owed);
+    const stateAt = async (at: number) => {
+      const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null, $3) as answer", [HASH, HOLD, new Date(at).toISOString()]);
+      return (answer as { sales: Array<{ state: string; held_until: string }> }).sales[0];
+    };
+    const until = Date.parse(ago(5)) + HOLD * DAY;
+    expect(await stateAt(NOW)).toMatchObject({ state: "held" });
+    expect(Date.parse((await stateAt(NOW)).held_until)).toBe(until);
+    expect((await stateAt(until)).state).toBe("held");
+    expect((await stateAt(until + 1000)).state).toBe("free");
   });
 
   it("refuses a transaction that would not see a deletion it waited for", async () => {
@@ -225,16 +231,6 @@ describe("what the pairs cannot show", () => {
     } finally {
       await db.exec("rollback");
     }
-  });
-
-  it("a contact saved after the refund moves the date, because the purge counts from it", async () => {
-    await sale("s1", SECONDS.held);
-    await db.query("update public.sale_contacts set captured_at = $1", [ago(1)]);
-    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
-    const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
-    expect(until).toBe(Date.parse(ago(1)) + WINDOW * DAY);
-    expect(await purge(until)).toBe(0);
-    expect(await purge(until + 1000)).toBe(1);
   });
 
   it.each([
@@ -256,19 +252,6 @@ describe("what the pairs cannot show", () => {
     expect(await everything()).toEqual(before);
   });
 
-  it.each(["order", "contact_only"])("a newer sale that is kept moves the date, because the purge waits for it too: address in %s", async (Hash) => {
-    await sale("s1", SECONDS.held);
-    await sale("s2", { ...SECONDS.owed, Hash });
-    await db.query("update public.orders set occurred_at = $1 where sale_id = 's2'", [ago(2)]);
-    const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
-    const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
-    expect(until).toBe(Date.parse(ago(2)) + WINDOW * DAY);
-    await purge(until);
-    expect(await traces("s1")).toMatchObject({ contacts: 1 });
-    await purge(until + 1000);
-    expect(await traces("s1")).toMatchObject({ contacts: 0, hashes: 0 });
-  });
-
   it("takes the locks of the sales in one order, whichever sale is named", async () => {
     await sale("s1", FREE);
     await sale("s2", FREE);
@@ -277,7 +260,7 @@ describe("what the pairs cannot show", () => {
     const [{ body }] = await text("select pg_get_functiondef('public.buyer_data_deleted'::regproc) as body");
     await db.exec(String(body).replace("  perform pg_catalog.pg_advisory_xact_lock", "  insert into public.lock_order (sale_id) values (p_sale_id);\n  perform pg_catalog.pg_advisory_xact_lock"));
     try {
-      await text("select public.delete_buyer_data('whop', 's2', $1, $2, 'me', null)", [HASH, WINDOW]);
+      await text("select public.delete_buyer_data('whop', 's2', $1, $2, 'me', null)", [HASH, HOLD]);
       expect((await text("select sale_id from public.lock_order order by n")).map((r) => r.sale_id)).toEqual(["s1", "s2"]);
     } finally {
       await db.exec(String(body));
@@ -350,7 +333,7 @@ describe("what the pairs cannot show", () => {
   it("the code is kept at least as long as the address", async () => {
     vi.spyOn(GLOBAL.watermark, "row_retention_days", "get").mockReturnValue(30);
     await sale("s1", FREE);
-    expect((await run("apply")).text).toContain("I keep that code for 365 days after the sale.");
+    expect((await run("apply")).text).toContain("I keep that code for 1095 days after the sale.");
   });
 
   it.each(["none", "pending"])("the draft does not speak of a hidden code when the copy is %s", async (Copy) => {

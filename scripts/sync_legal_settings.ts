@@ -20,12 +20,18 @@ export const LEGAL_SETTING_TARGETS: ReadonlyArray<{ path: string; expected: Part
 export type LegalSettingKey = "storefront.seller_name" | "delivery.refund_window_days" | "delivery.link_ttl_days" | "retention.buyer_contact_days";
 export type LegalSettingValues = Record<LegalSettingKey, string>;
 
+/** Whole years as years, everything else as days, so that the page says "3 years" and not "1095 days". */
+const periodText = (days: number): string => {
+  if (days % 365 !== 0) return `${days} ${days === 1 ? "day" : "days"}`;
+  return `${days / 365} ${days === 365 ? "year" : "years"}`;
+};
+
 export function legalSettingValues(settings: Pick<typeof GLOBAL, "storefront" | "delivery" | "retention"> = GLOBAL): LegalSettingValues {
   return {
     "storefront.seller_name": settings.storefront.seller_name,
     "delivery.refund_window_days": String(settings.delivery.refund_window_days),
     "delivery.link_ttl_days": String(settings.delivery.link_ttl_days),
-    "retention.buyer_contact_days": String(settings.retention.buyer_contact_days),
+    "retention.buyer_contact_days": periodText(settings.retention.buyer_contact_days),
   };
 }
 

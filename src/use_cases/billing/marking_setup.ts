@@ -19,8 +19,8 @@ export function markingSetupGaps(env: Record<string, string | undefined> = proce
   }
   if (!saleContactsCaptureOn()) gaps.push("payments.sale_contacts_capture_enabled is off");
   // Each of these is allowed by itself.
-  const { retention, delivery, watermark, payments } = GLOBAL;
-  if (retention.buyer_contact_days <= delivery.link_ttl_days) gaps.push("retention.buyer_contact_days must be above delivery.link_ttl_days, or a copy is deleted while its link still works");
+  const { delivery, watermark, payments } = GLOBAL;
+  if (watermark.file_retention_days <= delivery.link_ttl_days) gaps.push("watermark.file_retention_days must be above delivery.link_ttl_days, or a copy is deleted while its link still works");
   if (watermark.job_budget_ms >= payments.webhook_lock_ttl_seconds * 1000) gaps.push("watermark.job_budget_ms must be below payments.webhook_lock_ttl_seconds, or two runs of one job can overlap");
   return gaps;
 }

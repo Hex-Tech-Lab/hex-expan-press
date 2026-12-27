@@ -25,7 +25,7 @@ describe("watermark settings", () => {
       job_retries: 3,
       queue_publish_timeout_ms: 2_000,
       pending_alert_minutes: 30,
-      row_retention_days: 800,
+      file_retention_days: 400, row_retention_days: 800,
     };
     expect(loadGlobalFrom({ watermark }).watermark).toEqual(watermark);
     expect(said).not.toContain("watermark");

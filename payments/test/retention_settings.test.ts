@@ -9,33 +9,36 @@ describe("retention settings loader (GLOBAL.retention)", () => {
 
   it("uses the registry defaults when the section is absent", () => {
     const r = loadRetentionSection(undefined);
-    expect(r.buyer_contact_days).toBe(365);
+    expect(r.buyer_contact_days).toBe(1_095);
+    expect(r.deletion_hold_days).toBe(365);
     expect(r.purge_cron).toBe("0 1 * * *");
     expect(r.purge_schedule_id).toBe("retention-purge-buyer-data");
     expect(r.qstash_url).toBe("https://qstash.upstash.io");
-    expect(GLOBAL.retention.buyer_contact_days).toBe(365);
+    expect(GLOBAL.retention.buyer_contact_days).toBe(1_095);
   });
 
   it("keeps valid overrides and trims string settings", () => {
     const r = loadRetentionSection({
       buyer_contact_days: 730,
+      deletion_hold_days: 180,
       purge_cron: " 0 2 * * * ",
       purge_schedule_id: " custom-schedule ",
       qstash_url: " https://qstash-us-east-1.upstash.io ",
     });
     expect(r.buyer_contact_days).toBe(730);
+    expect(r.deletion_hold_days).toBe(180);
     expect(r.purge_cron).toBe("0 2 * * *");
     expect(r.qstash_url).toBe("https://qstash-us-east-1.upstash.io");
     expect(r.purge_schedule_id).toBe("custom-schedule");
   });
 
   it.each([0, -5, 36_501, 2_147_483_648, 365.5, "365", null, NaN, Infinity])(
-    "rejects invalid buyer_contact_days (%s), warns via console.error, and falls back to default",
+    "rejects invalid day counts (%s), warns via console.error, and falls back to the defaults",
     (bad) => {
       const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const r = loadRetentionSection({ buyer_contact_days: bad as number });
-      expect(r.buyer_contact_days).toBe(365);
-      expect(err).toHaveBeenCalledWith(expect.stringContaining("buyer_contact_days"));
+      const r = loadRetentionSection({ buyer_contact_days: bad as number, deletion_hold_days: bad as number });
+      expect(r).toMatchObject({ buyer_contact_days: 1_095, deletion_hold_days: 365 });
+      expect(err).toHaveBeenCalledWith(expect.stringContaining("buyer_contact_days, deletion_hold_days"));
     },
   );
 
@@ -83,14 +86,14 @@ describe("retention settings loader (GLOBAL.retention)", () => {
   it("warns and falls back when the retention section is not a plain object", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = loadRetentionSection("bad" as unknown as Record<string, unknown>);
-    expect(r.buyer_contact_days).toBe(365);
+    expect(r.buyer_contact_days).toBe(1_095);
     expect(err).toHaveBeenCalledWith(expect.stringContaining("retention"));
   });
 
   it("wires loadRetentionSection into loadGlobalFrom and validates invalid values", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(loadGlobalFrom({ retention: { buyer_contact_days: 500 } }).retention.buyer_contact_days).toBe(500);
-    expect(loadGlobalFrom({ retention: { buyer_contact_days: -1 } }).retention.buyer_contact_days).toBe(365);
+    expect(loadGlobalFrom({ retention: { buyer_contact_days: -1 } }).retention.buyer_contact_days).toBe(1_095);
     expect(err).toHaveBeenCalledWith(expect.stringContaining("buyer_contact_days"));
   });
 });
