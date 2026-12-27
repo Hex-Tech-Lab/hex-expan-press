@@ -1,0 +1,78 @@
+/** Joins the marking job to the real database, stores, lock and mail (ADR 0104). What the job does is in mark_buyer_copy.ts. */
+import { loadBuyerMarkKey } from "../../../payments/src/buyer_mark.ts";
+import { deliverSaleForWebhook } from "../../../payments/src/delivery.ts";
+import { DeliveryPendingError } from "../../../payments/src/delivery_errors.ts";
+import { storedBuyerEmail } from "../../../payments/src/ledger.ts";
+import type { MarkCopyJob } from "../../../payments/src/mark_queue.ts";
+import { saleIsRefunded } from "../../../payments/src/refund_mark.ts";
+import { readAtMost } from "../../../payments/src/release_bytes.ts";
+import { SaleArtifacts } from "../../../payments/src/sale_artifacts.ts";
+import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
+import { budgetLeftMs, settleByDeadline, webhookDeadlineAt } from "../../../payments/src/webhook_budget.ts";
+import { withIdempotencyLock } from "../../../payments/src/webhook_core.ts";
+import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapter.ts";
+import { getDeliveryStorageAdapter } from "../../adapters/storage/r2.adapter.ts";
+import { markBuyerCopy, type MarkCopyOutcome } from "./mark_buyer_copy.ts";
+
+const MIB = 1024 * 1024;
+
+export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; lastTry: boolean }): Promise<MarkCopyOutcome> {
+  const { job_budget_ms, max_source_mb, key_version, placement_count } = GLOBAL.watermark;
+  const deadlineAt = Date.now() + job_budget_ms;
+  const key = loadBuyerMarkKey();
+  const store = getBuyerCopiesAdapter(job_budget_ms);
+  const sb = await getSupabaseAdmin();
+  if (!sb) throw new Error("the marking job has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
+  const { provider, saleId } = job;
+  const signal = AbortSignal.timeout(job_budget_ms);
+  const rows = new SaleArtifacts(sb, signal);
+  const releases = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
+
+  const work = (fence: number | undefined): Promise<MarkCopyOutcome> =>
+    markBuyerCopy(job, {
+      readRow: () => rows.read(provider, saleId),
+      saleRefunded: () => saleIsRefunded(sb, saleId, signal, provider),
+      readRelease: async (path) => {
+        const url = await releases.createSignedDownloadUrl(path, GLOBAL.delivery.signed_url_seconds);
+        if (!url) throw new Error("the release file has no address to read it from");
+        return readAtMost(url, max_source_mb * MIB, budgetLeftMs(deadlineAt));
+      },
+      store,
+      recordMark: (mark) => rows.recordMark(provider, saleId, mark),
+      recordBuilt: (objectKey) => rows.recordBuilt(provider, saleId, objectKey, new Date()),
+      recordSent: () => rows.recordSent(provider, saleId),
+      recordFailed: (code) => rows.recordFailed(provider, saleId, code, run.tries),
+      buyerEmail: () => storedBuyerEmail(provider, saleId, signal),
+      deliver: (buyerEmail, productId) =>
+        deliverSaleForWebhook({
+          provider,
+          saleId,
+          productAlias: job.productAlias,
+          buyerEmail,
+          copyOfProduct: productId,
+          ...(fence !== undefined ? { fence } : {}),
+          deadlineAt: Math.min(deadlineAt, webhookDeadlineAt()),
+        }),
+      key,
+      keyVersion: key_version,
+      placementCount: placement_count,
+      lastTry: run.lastTry,
+    });
+
+  // Not the webhook's lock: that one stays taken for minutes after a sale is booked, and the job would wait for it. Every link of a
+  // marked sale is sent from here, so this lock and its fence are the only ones that send needs.
+  let outcome: MarkCopyOutcome = "closed";
+  await withIdempotencyLock(`${GLOBAL.payments.webhook_lock_sale_prefix}mark:${provider}:${saleId}`, async (fence) => {
+    const run = work(fence);
+    // A run that is cut off here still goes on for a while. The lock is held until it ends, so the next try does not work beside it.
+    const settled = run.then(
+      () => undefined,
+      (err: unknown) => (err instanceof DeliveryPendingError ? err.backgroundWork : undefined),
+    );
+    outcome = await settleByDeadline(run, deadlineAt, () => new DeliveryPendingError(saleId, new Error(`the marking job took longer than ${job_budget_ms} ms`), settled));
+    // Without `recorded` the lock is freed at once.
+    return { status: 200, payload: { ok: true } };
+  });
+  return outcome;
+}

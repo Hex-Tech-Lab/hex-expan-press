@@ -846,6 +846,20 @@ export async function saleContactRecorded(provider: string, saleId: string, sign
   }
 }
 
+/** The buyer's stored address, or null when there is none: never saved, or deleted. Throws a retryable error on a database fault. */
+export async function storedBuyerEmail(provider: string, saleId: string, signal?: AbortSignal): Promise<string | null> {
+  const supabase = await saleContactClient("confirm", provider, saleId);
+  if (!supabase) throw new Error("ledger: sale contact store unavailable");
+  try {
+    const query = supabase.from("sale_contacts").select("buyer_email").eq("provider", provider).eq("sale_id", saleId);
+    const { data, error } = await bounded(query, signal).maybeSingle();
+    if (error) throw error;
+    return (data?.buyer_email as string | undefined) ?? null;
+  } catch (err) {
+    throw reportAndBuildRetryableContactError("confirm", provider, saleId, err, signal);
+  }
+}
+
 /**
  * Saves buyer email beside an already-durable sale in public.sale_contacts (ADR-0067, Part 1).
  * Never overwrites a stored contact and never leaks the buyer email in logs, Sentry, or errors.

@@ -25,3 +25,6 @@ export function saleContactsTable(rows: SaleContactRow[]) {
     },
   };
 }
+
+/** public.sale_artifacts of a shop that marks nothing: every read finds no row. */
+export const noMarkedSales = () => ({ select: saleContactsTable([]).select });

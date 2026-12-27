@@ -451,6 +451,18 @@ product_slug: { min_length: number; max_length: number; separator: string };
     placement_count: number;
     /** Largest book that is marked, in MiB. The whole file is held in memory while it is marked. */
     max_source_mb: number;
+    /** Written beside each code and raised by one when BUYER_MARK_KEY is replaced, so that a code found later is checked with the right key. */
+    key_version: number;
+    /** Longest time (ms) one run of the marking job may take. Under the function limit of the site. */
+    job_budget_ms: number;
+    /** How often QStash repeats a job that failed for a passing reason. */
+    job_retries: number;
+    /** Longest time (ms) the sale webhook waits for QStash to accept the job. The webhook's own deadline ends the wait sooner. */
+    queue_publish_timeout_ms: number;
+    /** A copy that is still not made after this many minutes is reported by the daily check. */
+    pending_alert_minutes: number;
+    /** Days a sale's row is kept after the sale. It outlives the copy, because a leaked file is compared with it. */
+    row_retention_days: number;
   };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
@@ -1040,7 +1052,17 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     purge_schedule_id: "retention-purge-buyer-data",
     qstash_url: "https://qstash.upstash.io",
   },
-  watermark: { enabled: false, placement_count: 3, max_source_mb: 25 },
+  watermark: {
+    enabled: false,
+    placement_count: 3,
+    max_source_mb: 25,
+    key_version: 1,
+    job_budget_ms: 120_000,
+    job_retries: 4,
+    queue_publish_timeout_ms: 2_000,
+    pending_alert_minutes: 60,
+    row_retention_days: 1_095,
+  },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
     model: "qwen3-tts",
@@ -2056,6 +2078,18 @@ export function retentionPurgeUrl(): string {
   return `${GLOBAL.delivery.download_origin}${RETENTION_PURGE_PATH}`;
 }
 
+const MARK_COPY_PATH = "/api/billing/mark-copy";
+
+/**
+ * The full address of the marking job (ADR 0104). QStash signs it, so the publisher and the signature check must use the same string.
+ * Same rule as a buyer's link: a sandbox site without an address of its own never sends its job to the live site.
+ */
+export function markCopyUrl(): string {
+  const origin = buyerLinkOrigin();
+  if (origin === null) throw new Error("this sandbox deployment has no address of its own (set DELIVERY_DOWNLOAD_ORIGIN); no marking job is sent to the live site");
+  return `${origin}${MARK_COPY_PATH}`;
+}
+
 /** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
 export const RETENTION_MAX_DAYS = 36_500;
 /** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */
@@ -2065,7 +2099,18 @@ const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/
 const QSTASH_HOSTED = /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io$/;
 
 /** Bounds of the watermark numbers. Below 3 pages, a buyer who drops the last two has a copy without a code. */
-export const WATERMARK_LIMITS = { placement_count: { min: MIN_PLACEMENTS, max: 10 }, max_source_mb: { min: 1, max: 100 } } as const;
+export const WATERMARK_LIMITS = {
+  placement_count: { min: MIN_PLACEMENTS, max: 10 },
+  max_source_mb: { min: 1, max: 100 },
+  key_version: { min: 1, max: 1_000_000 },
+  // Under the 300 s of the marking route. In the daily route other steps come first, so there the clean-up gets what they leave (endBy).
+  job_budget_ms: { min: 10_000, max: 240_000 },
+  job_retries: { min: 1, max: 5 },
+  // At most the largest payments.webhook_total_budget_ms: the webhook waits for this.
+  queue_publish_timeout_ms: { min: 500, max: 4_500 },
+  pending_alert_minutes: { min: 5, max: 10_080 },
+  row_retention_days: { min: 1, max: RETENTION_MAX_DAYS },
+} as const;
 
 /** watermark: a section that is there must say whether the mark is on. A value that is missing or not allowed is reported, and the committed one is used. */
 export function loadWatermarkSection(raw: unknown): GlobalSettings["watermark"] {
@@ -2076,7 +2121,7 @@ export function loadWatermarkSection(raw: unknown): GlobalSettings["watermark"] 
   const fallbacks: string[] = [];
   if (typeof record.enabled === "boolean") out.enabled = record.enabled;
   else fallbacks.push("enabled");
-  for (const key of ["placement_count", "max_source_mb"] as const) {
+  for (const key of Object.keys(WATERMARK_LIMITS) as (keyof typeof WATERMARK_LIMITS)[]) {
     const value = record[key];
     if (value === undefined) continue;
     if (intInRange(value, WATERMARK_LIMITS[key].min, WATERMARK_LIMITS[key].max)) out[key] = value;

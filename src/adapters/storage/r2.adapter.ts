@@ -432,7 +432,8 @@ export async function putR2ObjectIf(options: PutR2ObjectIfOptions): Promise<PutR
     }
     return { status: "written" };
   } catch (err) {
-    return { status: "failed", reason: err instanceof Error ? err.message : String(err) };
+    // The signed address lets anybody who reads it write to the bucket until it expires, and a reason ends in a log.
+    return { status: "failed", reason: (err instanceof Error ? err.message : String(err)).replaceAll(/https?:\/\/\S+/g, "[address]") };
   }
 }
 

@@ -5,7 +5,7 @@ import { WebhookValidationError } from "../../../domain/webhook/webhook_errors.t
 // double payout); a lock held by an unpersisted in-flight delivery is retryable (Wave 7).
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bookingSwitchesOn } from "./support/booking_switches";
-import { type SaleContactRow, saleContactsTable } from "./support/sale_contacts_table";
+import { noMarkedSales, type SaleContactRow, saleContactsTable } from "./support/sale_contacts_table";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { appendSale, SaleRecord } from "../../../../payments/src/ledger.ts";
 import { DeliveryBlockedError } from "../../../../payments/src/delivery_errors.ts";
@@ -177,6 +177,7 @@ vi.mock("@supabase/supabase-js", () => ({
       return { data: supa.conflicts.get(key)!.id, error: null };
     },
     from: (table: string) => {
+      if (table === "sale_artifacts") return noMarkedSales();
       if (table === "sale_contacts") {
         if (supa.contactsDown) throw new Error("sale_contacts unavailable");
         return saleContactsTable(supa.contacts);

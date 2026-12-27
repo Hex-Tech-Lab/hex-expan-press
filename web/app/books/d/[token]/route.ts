@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../../payments/src/supabase_admin";
+import { dbFault } from "../../../../../payments/src/db_fault";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { TOKEN_RE, tokenHash } from "../../../../../payments/src/delivery";
 import { getDeliveryStorageAdapter } from "../../../../../src/adapters/storage/r2.adapter";
@@ -7,6 +8,7 @@ import { acceptsHtml, renderBrandedB2cHtml } from "../../../../src/lib/branded-h
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { saleIsRefunded } from "../../../../../payments/src/refund_mark";
 import { buyerRead, buyerReadSignal, withBuyerDeadline } from "../../../../src/lib/buyer-read";
+import { buyerCopyUrl } from "../../../../src/lib/buyer-copy";
 import { takeReportSlot } from "../../../../src/lib/download-faults";
 
 export const runtime = "nodejs";
@@ -118,7 +120,7 @@ function failDownload(request: NextRequest, reason: string, detail: string, sale
 
 /**
  * GET /books/d/{token} (buyer delivery, ADR 0061 origin expanpress.com). Validates the hash and expiry of an
- * issued link, logs download_completed, and 302s to a short-lived signed URL for the release file.
+ * issued link, logs download_completed, and 302s to a short-lived signed URL: the release file, or the buyer's own copy of it.
  * Fail closed: the redirect happens only after the server-side log row is written, so an unlogged
  * download is never served. The token is never logged.
  */
@@ -141,10 +143,11 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
 
   const hash = tokenHash(token);
   const { data: link, error: linkErr } = await buyerRead(
-    sb.from("download_events").select("sale_id, product_id, expires_at").eq("token_hash", hash).eq("event_type", "link_issued"),
+    // All columns: copy_required is missing on a database that has never had marked copies, and naming it there would fail every download.
+    sb.from("download_events").select("*").eq("token_hash", hash).eq("event_type", "link_issued"),
   ).maybeSingle();
   if (linkErr) {
-    return failDownload(request, "link_lookup_failed", `link lookup failed: ${linkErr.message}`);
+    return failDownload(request, "link_lookup_failed", `link lookup failed: ${dbFault(linkErr)}`);
   }
   if (!link) return notFoundDownload(request);
   seen.saleId = link.sale_id as string;
@@ -157,27 +160,8 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
     return expiredDownload(request);
   }
 
-  const { data: product, error: prodErr } = await buyerRead(
-    sb.from("products").select("release_path").eq("id", link.product_id as string),
-  ).maybeSingle();
-  if (prodErr) {
-    return failDownload(request, "product_lookup_failed", `product lookup failed: ${prodErr.message}`, link.sale_id as string);
-  }
-  if (!product?.release_path) {
-    return failDownload(request, "release_file_missing", "product has no release_path", link.sale_id as string);
-  }
-
-  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
-  const signed = await withBuyerDeadline(
-    storage.createSignedDownloadUrl(product.release_path as string, GLOBAL.delivery.signed_url_seconds),
-  );
-  if (signed.timedOut) {
-    return failDownload(request, "signed_url_timeout", "signed download URL exceeded the buyer deadline", link.sale_id as string);
-  }
-  const signedUrl = signed.value;
-  if (!signedUrl) {
-    return failDownload(request, "signed_url_failed", "signed download URL could not be created", link.sale_id as string);
-  }
+  const file = link.copy_required === true ? await ownCopy(request, sb, link) : await sharedFile(request, sb, link);
+  if (file instanceof NextResponse) return file;
 
   // Asked last, after every slower step, so a refund that lands while this request runs is still seen. A link issued around the
   // time of a refund may not have been expired. A lookup fault throws, so nothing is served (failDownload).
@@ -193,12 +177,55 @@ async function serveDownload(request: NextRequest, token: string, seen: { saleId
     }),
   );
   if (logErr) {
-    return failDownload(request, "download_log_failed", `download log insert failed: ${logErr.message}`, link.sale_id as string);
+    return failDownload(request, "download_log_failed", `download log insert failed: ${dbFault(logErr)}`, link.sale_id as string);
   }
 
-  const res = NextResponse.redirect(signedUrl, 302);
+  const res = NextResponse.redirect(file.url, 302);
   for (const [k, v] of Object.entries(downloadHeaders())) res.headers.set(k, v);
   return res;
+}
+
+type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
+/** The columns the two kinds of file need from the link row. */
+interface IssuedLink {
+  sale_id: string;
+  product_id: string;
+}
+
+/** The buyer's own marked copy (ADR 0104), or the page to answer with. A refunded sale has no copy to miss, so its refund is asked first. */
+async function ownCopy(request: NextRequest, sb: Admin, link: IssuedLink): Promise<{ url: string } | NextResponse> {
+  if (await saleIsRefunded(sb, link.sale_id, buyerReadSignal())) return expiredDownload(request);
+  const answer = await buyerCopyUrl(sb, link);
+  if ("url" in answer) return answer;
+  if ("deleted" in answer) return expiredDownload(request);
+  // A refund during the lookup can take the copy away, and that is no fault.
+  if (await saleIsRefunded(sb, link.sale_id, buyerReadSignal())) return expiredDownload(request);
+  return failDownload(request, answer.fault, answer.detail, link.sale_id);
+}
+
+/** The release file every buyer of the product gets, or the page to answer with. */
+async function sharedFile(request: NextRequest, sb: Admin, link: IssuedLink): Promise<{ url: string } | NextResponse> {
+  const { data: product, error: prodErr } = await buyerRead(
+    sb.from("products").select("release_path").eq("id", link.product_id),
+  ).maybeSingle();
+  if (prodErr) {
+    return failDownload(request, "product_lookup_failed", `product lookup failed: ${dbFault(prodErr)}`, link.sale_id);
+  }
+  if (!product?.release_path) {
+    return failDownload(request, "release_file_missing", "product has no release_path", link.sale_id);
+  }
+
+  const storage = getDeliveryStorageAdapter(sb, GLOBAL.delivery.bucket);
+  const signed = await withBuyerDeadline(
+    storage.createSignedDownloadUrl(product.release_path as string, GLOBAL.delivery.signed_url_seconds),
+  );
+  if (signed.timedOut) {
+    return failDownload(request, "signed_url_timeout", "signed download URL exceeded the buyer deadline", link.sale_id);
+  }
+  if (!signed.value) {
+    return failDownload(request, "signed_url_failed", "signed download URL could not be created", link.sale_id);
+  }
+  return { url: signed.value };
 }
 
 /**

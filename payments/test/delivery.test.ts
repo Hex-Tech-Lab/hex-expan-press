@@ -259,7 +259,7 @@ describe("deliverSaleForWebhook (webhook entry point)", () => {
 
   it("resolves when delivery succeeds", async () => {
     const f = fakes();
-    await expect(deliverSaleForWebhook(sale, f.deps)).resolves.toBeUndefined();
+    await expect(deliverSaleForWebhook(sale, f.deps)).resolves.toBe("sent");
     expect(f.sendEmail).toHaveBeenCalledTimes(1);
   });
 });
@@ -317,7 +317,7 @@ describe("deliverSaleForWebhook never acknowledges an unconfirmed sale", () => {
     expect(rows.size).toBe(1);
     expect(confirmed.has("s-1")).toBe(false);
 
-    await expect(deliverSaleForWebhook(sale, f.deps)).resolves.toBeUndefined();
+    await expect(deliverSaleForWebhook(sale, f.deps)).resolves.toBe("sent");
     expect(f.sendEmail).toHaveBeenCalledTimes(2);
     expect(confirmed.has("s-1")).toBe(true);
     // Non-destructive: both link generation rows survive the retry

@@ -1,0 +1,3 @@
+Switch	Event	Row	Send	Release	Contact	Email	Capture	RowWrite	Queue
+on	first	absent	none	pdf	none	given	on	ok	ok
+on	repeated	there	confirmed	pdf	none	given	on	ok	ok

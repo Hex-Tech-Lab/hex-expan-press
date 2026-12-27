@@ -96,6 +96,47 @@ describe("delivery is scoped by provider as well as sale ID", () => {
     expect(f.sendEmail).toHaveBeenCalledTimes(1);
   });
 
+  const PRODUCT = "11111111-1111-4111-8111-111111111111";
+  it.each([[PRODUCT, true], [undefined, undefined]] as const)("a sale marked for product %s writes a link with copyRequired %s", async (copyOfProduct, copyRequired) => {
+    const f = providerScopedDeps();
+    await deliverSale({ provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct }, f.deps);
+    expect(vi.mocked(f.deps.db.recordLinkIssued).mock.calls[0][0].copyRequired).toBe(copyRequired);
+  });
+
+  it("a marked sale whose store id names another product now claims nothing and sends nothing", async () => {
+    const f = providerScopedDeps();
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: "another product" };
+    await expect(deliverSale(sale, f.deps)).rejects.toMatchObject({ reason: "product_changed", httpStatus: 422 });
+    expect(f.deps.db.claimDeliverySend).not.toHaveBeenCalled();
+    expect(f.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("a repeat after the store id changed is done when the email is already out, and touches no claim", async () => {
+    const f = providerScopedDeps();
+    f.confirmed.add("whop:pay_1");
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: "another product" };
+    expect(await deliverSale(sale, f.deps)).toBe("duplicate");
+    expect(f.deps.db.claimDeliverySend).not.toHaveBeenCalled();
+    expect(f.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("a marked copy is still sent when the release file of the book was withdrawn, and a shared file is not", async () => {
+    const f = providerScopedDeps();
+    f.deps.db.productForAlias = async () => ({ id: PRODUCT, title: "Book", releasePath: null });
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com" };
+    expect(await deliverSale(sale, f.deps)).toBe("no_release_file");
+    expect(await deliverSale({ ...sale, copyOfProduct: PRODUCT }, f.deps)).toBe("sent");
+  });
+
+  it("a repeat after the store id lost its book is done when the email is already out", async () => {
+    const f = providerScopedDeps();
+    f.deps.db.productForAlias = async () => null;
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: PRODUCT };
+    expect(await deliverSale(sale, f.deps)).toBe("no_release_file");
+    f.confirmed.add("whop:pay_1");
+    expect(await deliverSale(sale, f.deps)).toBe("duplicate");
+  });
+
   it("the confirmation records the provider it was written for", async () => {
     const f = providerScopedDeps();
     await deliverSale({ provider: "paddle", saleId: "shared-42", productAlias: "a", buyerEmail: "p@example.com" }, f.deps);
