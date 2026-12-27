@@ -8,6 +8,7 @@ const h = vi.hoisted(() => {
     verify: vi.fn(),
     receiverConfig: vi.fn(),
     purge: vi.fn(),
+    copies: vi.fn(),
     captureException: vi.fn(),
   };
 });
@@ -28,6 +29,8 @@ vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../payments/src/retention")>();
   return { ...actual, purgeExpiredBuyerData: h.purge };
 });
+
+vi.mock("../../../../../src/use_cases/billing/clean_up_buyer_copies", () => ({ cleanUpBuyerCopies: h.copies }));
 
 import { POST } from "../retention-purge/route";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
@@ -67,6 +70,7 @@ describe("POST /api/privacy/retention-purge", () => {
   it("200 with contacts_deleted after verifying against the registry origin and path", async () => {
     h.verify.mockResolvedValueOnce(true);
     h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
+    h.copies.mockResolvedValueOnce({ copies_closed: 1 });
     const before = Date.now();
     const res = await POST(purgeReq({ "upstash-signature": "sig" }));
     // The purge counts back from now. A later time would delete contacts too early.
@@ -76,7 +80,9 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.verify).toHaveBeenCalledWith({ signature: "sig", body: "{}", url: PURGE_URL });
     expect(h.receiverConfig).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ devMode: false }));
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2 });
+    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2, copies_closed: 1 });
+    // One time for both, so that a contact deleted now counts for its copy.
+    expect(h.copies).toHaveBeenCalledExactlyOnceWith(h.purge.mock.calls[0]?.[0]);
   });
 
   it("500 retryable on store failure, reports to Sentry, and emits no email address", async () => {
@@ -90,5 +96,17 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(text).not.toContain("@");
     expect(h.captureException).toHaveBeenCalledTimes(1);
     expect(errSpy.mock.calls.flat().join(" ")).not.toContain("@");
+  });
+
+  it("500 retryable when the check of the copies fails, and says that the contacts were deleted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
+    const fault = new Error("buyer copies: 1 of 1 files could not be deleted");
+    h.copies.mockRejectedValueOnce(fault);
+    const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ ok: false, error: "Internal Server Error", contacts_deleted: 2 });
+    expect(h.captureException).toHaveBeenCalledExactlyOnceWith(fault, { tags: { surface: "privacy", reason: "buyer_copies_check_failed" } });
   });
 });

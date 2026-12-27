@@ -7,9 +7,19 @@ const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, st
 const OPEN = ["pending", "failed"];
 /** The codes of the API and of Postgres for a table that is not there. */
 const TABLE_MISSING = ["PGRST205", "42P01"];
+/** The same for a function. */
+const FUNCTION_MISSING = ["PGRST202", "42883"];
 const NO_MARK: Record<keyof CopyMark, null> = { code: null, key_version: null, placement_pages: null, object_key: null, copy_sha256: null, copy_bytes: null, tier: null };
 
 export type SoldRelease = Pick<CopyRow, "provider" | "sale_id" | "product_id" | "release_path" | "release_sha256">;
+
+/** What the daily run has to do, from public.close_buyer_copies. */
+export interface CopyChores {
+  closed: number;
+  rows_deleted: number;
+  files: { provider: string; sale_id: string; object_key: string; purged_at: string }[];
+  unfinished: { provider: string; sale_id: string; status: "pending" | "failed"; last_error: string | null }[];
+}
 
 export class SaleArtifacts {
   constructor(
@@ -48,6 +58,32 @@ export class SaleArtifacts {
   /** `attempts`: how often the job ran for this sale, as the queue counts it. */
   recordFailed(provider: string, saleId: string, code: string, attempts: number): Promise<RowWrite> {
     return this.change(provider, saleId, { status: "failed", last_error: code, attempts });
+  }
+
+  /** Null: the database has no such function yet. Allowed only while the switch is off, as in exists(). */
+  async closeEnded(
+    limits: { contactDays: number; rowDays: number; alertMinutes: number; atMost: number },
+    now: Date,
+    { functionMayBeMissing }: { functionMayBeMissing: boolean },
+  ): Promise<CopyChores | null> {
+    const { data, error } = await this.sb
+      .rpc("close_buyer_copies", {
+        p_contact_days: limits.contactDays,
+        p_row_days: limits.rowDays,
+        p_alert_minutes: limits.alertMinutes,
+        p_now: now.toISOString(),
+        p_limit: limits.atMost,
+      })
+      .abortSignal(this.signal);
+    if (error && functionMayBeMissing && FUNCTION_MISSING.includes(error.code)) return null;
+    if (error) throw new Error(`close_buyer_copies failed: ${error.message}`);
+    return data as CopyChores;
+  }
+
+  /** The file of a closed row is gone for good, so the daily run no longer deletes it. */
+  async recordFileDeleted(provider: string, saleId: string, now: Date): Promise<void> {
+    const { error } = await this.sb.from(TABLE).update({ object_deleted_at: now.toISOString() }).eq("provider", provider).eq("sale_id", saleId).eq("status", "purged").abortSignal(this.signal);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
   }
 
   /** Only an open row is changed. A row that is built stays as it is, which is what the caller wanted. */

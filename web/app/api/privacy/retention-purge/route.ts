@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import { Receiver, SignatureError } from "@upstash/qstash";
 import { purgeExpiredBuyerData } from "../../../../../payments/src/retention";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
+import { cleanUpBuyerCopies } from "../../../../../src/use_cases/billing/clean_up_buyer_copies";
 
 export const runtime = "nodejs";
 
@@ -10,6 +11,7 @@ export const runtime = "nodejs";
  * POST /api/privacy/retention-purge: daily retention purge invoked by an Upstash QStash schedule.
  * Verifies the QStash signature with the official SDK against the registry origin and path.
  * Register the schedule only after the sale_contacts migration is applied: until then every call fails and is reported.
+ * The same run cleans up buyers' own copies of books and reports the ones that are still not made (ADR 0104).
  * Never logs or returns buyer email addresses.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -38,8 +40,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const purged = await purgeExpiredBuyerData(new Date());
-    return NextResponse.json({ ok: true, ...purged }, { status: 200 });
+    const now = new Date();
+    const purged = await purgeExpiredBuyerData(now);
+    // After the contacts, because a copy goes when its buyer's contact is gone.
+    const copies = await cleanUpBuyerCopies(now).catch((err: unknown) => {
+      console.error("[privacy] buyer copies check failed:", err instanceof Error ? err.name : "unknown");
+      Sentry.captureException(err, { tags: { surface: "privacy", reason: "buyer_copies_check_failed" } });
+      return null;
+    });
+    if (!copies) return NextResponse.json({ ok: false, error: "Internal Server Error", ...purged }, { status: 500 });
+    return NextResponse.json({ ok: true, ...purged, ...copies }, { status: 200 });
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     console.error("[privacy] retention purge failed:", error.name);

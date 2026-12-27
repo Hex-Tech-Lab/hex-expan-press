@@ -461,6 +461,8 @@ product_slug: { min_length: number; max_length: number; separator: string };
     queue_publish_timeout_ms: number;
     /** A copy that is still not made after this many minutes is reported by the daily check. */
     pending_alert_minutes: number;
+    /** Days a sale's row is kept after the sale. It outlives the copy, because a leaked file is compared with it. */
+    row_retention_days: number;
   };
   /** Pre-baked preview narration settings for scripts/narrate_book_preview.ts (Voice Creator Pro Cloud API). */
   voice_narration: VoiceNarrationSettings;
@@ -1059,6 +1061,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     job_retries: 4,
     queue_publish_timeout_ms: 3_500,
     pending_alert_minutes: 60,
+    row_retention_days: 1_095,
   },
   voice_narration: {
     env_key_name: "VOICECREATOR_API_KEY",
@@ -2104,6 +2107,7 @@ export const WATERMARK_LIMITS = {
   job_retries: { min: 1, max: 5 },
   queue_publish_timeout_ms: { min: 500, max: 10_000 },
   pending_alert_minutes: { min: 5, max: 10_080 },
+  row_retention_days: { min: 1, max: RETENTION_MAX_DAYS },
 } as const;
 
 /** watermark: a section that is there must say whether the mark is on. A value that is missing or not allowed is reported, and the committed one is used. */
