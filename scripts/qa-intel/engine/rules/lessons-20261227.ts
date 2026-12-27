@@ -5,19 +5,26 @@
 import type { SourceFile } from "ts-morph";
 import type { Rule } from "../domain/Rule";
 import { normalizePosixPath } from "../infra/PosixPath";
+import { emptySqlStrings, stripSqlComments } from "./lessons-20261201";
 
 /** Migrations from this day on. Earlier ones are applied and cannot be changed. */
 const SINCE = "20261227";
-const FUNCTION_BODY = /\bcreate\s+(?:or\s+replace\s+)?function\s+([\w."]+)[\s\S]*?\bas\s+(\$\w*\$)([\s\S]*?)\2/gi;
+/** Up to its body a function has no `;` once strings are empty, so a function without a `$` body cannot take the next one's. */
+const FUNCTION_BODY = /\bcreate\s+(?:or\s+replace\s+)?function\s+([\w."]+)[^;]*?\bas\s+(\$\w*\$)([\s\S]*?)\2/gi;
 const TAKES_A_LOCK = /\bfor\s+(?:no\s+key\s+)?update\b|\bfor\s+(?:key\s+)?share\b|\block\s+table\b|\bpg_(?:try_)?advisory_(?:xact_)?lock\b/i;
 const CHANGES_ON_ABSENCE = /\b(update|delete\s+from)\s+(?:only\s+)?([\w."]+)[^;]*?\bnot\s+exists\s*\(/i;
-const STATES_THE_RACE = /--[^\n]*\bno lock\b/i;
+/** A comment that starts with the words and goes on for three more at least. "No lock" alone and "TODO: no lock yet" say nothing about the cost. The end of a block comment stays, so that it still closes. */
+const RACE_NOTE = /--[ \t]*no lock\b(?=(?:[^\n\w]+\w+){3})[^\n]*?(?=\*\/|\n|$)/gi;
+const NOTED = "race_is_stated_here";
+
+/** The code without comments and string contents, with a word in place of each race note. */
+const readSql = (text: string): string => stripSqlComments(emptySqlStrings(text).replace(RACE_NOTE, ` ${NOTED} `));
 
 /**
  * An update or delete that depends on a row not being there, in a function that takes no lock: the row can arrive between the check and
- * the end of the transaction. That can be harmless, so the rule asks for a decision and not for a lock: a comment with the words
- * "No lock" that says what a late row costs.
- * Misses: a check and a write in two statements, `not in`, a count compared with zero, an insert, dynamic SQL, and an isolation level set by
+ * the end of the transaction. That can be harmless, so the rule asks for a decision and not for a lock: a comment that starts
+ * with "No lock", in the function or right before it, and says what a late row costs.
+ * Misses: a check and a write in two statements, `not in`, a count compared with zero, an insert, dynamic SQL, a body in single quotes or `begin atomic`, and an isolation level set by
  * the caller. A lock on some other row silences it too. It cannot judge whether the stated harm is right; the review does that.
  */
 export const SqlAbsenceCheckWithoutLockRule: Rule = {
@@ -27,12 +34,15 @@ export const SqlAbsenceCheckWithoutLockRule: Rule = {
     const file = normalizePosixPath(ctx.filePath);
     const date = /supabase\/migrations\/(\d{8})\d*_[^/]*\.sql$/.exec(file)?.[1];
     if (date === undefined || date < SINCE) return [];
-    const text = (ctx.ast as SourceFile).getFullText();
-    if (STATES_THE_RACE.test(text)) return [];
-    return [...text.matchAll(FUNCTION_BODY)].flatMap(([, name, , body]) => {
-      const code = body.replace(/--[^\n]*/g, "");
-      const change = CHANGES_ON_ABSENCE.exec(code);
-      if (!change || TAKES_A_LOCK.test(code)) return [];
+    const sql = readSql((ctx.ast as SourceFile).getFullText());
+    return [...sql.matchAll(FUNCTION_BODY)].flatMap((match) => {
+      const [, name, , body] = match;
+      // The note stands in the function or in the comment right before it, and speaks for that function only.
+      const before = sql.slice(sql.lastIndexOf(";", match.index) + 1, match.index);
+      if (`${before} ${body}`.includes(NOTED)) return [];
+      const change = CHANGES_ON_ABSENCE.exec(body);
+      // `create policy … for update` names a command, not a lock.
+      if (!change || TAKES_A_LOCK.test(body.replace(/\bcreate\s+policy\b[^;]*/gi, ""))) return [];
       return [{
         file,
         severity: "high" as const,

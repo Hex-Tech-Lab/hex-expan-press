@@ -223,6 +223,11 @@ export function stripSqlComments(sql: string): string {
   return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
 }
 
+/** Empty the strings and keep everything else, comments and function bodies included. */
+export function emptySqlStrings(sql: string): string {
+  return scanSql(sql, { stripComments: false, stripOrdinaryStrings: true });
+}
+
 /**
  * What a migration runs when it is applied: comments and the bodies of functions are gone, the bodies of DO blocks stay, and strings
  * are empty (the reload message and JSON key names excepted), so that no word, `;` or `$$` inside one is read as SQL. SQL that a DO block builds as a string (`execute '…'`) is not seen.

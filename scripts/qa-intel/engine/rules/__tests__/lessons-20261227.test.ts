@@ -18,6 +18,16 @@ describe("SqlAbsenceCheckWithoutLockRule (PR #277)", () => {
     ["a lock only in a comment", fn(`-- for update\n${PURGE}`), 1],
     ["two functions, one of them with a lock", fn(PURGE) + fn(`lock table public.orders in share mode; ${PURGE}`, "public.g"), 1],
     ["two functions without one", fn(PURGE) + fn(PURGE, "public.g"), 2],
+    ["a lock only in a block comment", fn(`/* for update */ ${PURGE}`), 1],
+    ["a lock only in a message", fn(`raise notice 'locked for update'; ${PURGE}`), 1],
+    ["a policy for update", fn(`create policy p on public.t for update using (true); ${PURGE}`), 1],
+    ["a string with -- or ; before the check", fn("update public.o set a = '--', b = 'x;y' where not exists (select 1 from public.x);"), 1],
+    ["a note that decides nothing", fn(`-- TODO: no lock yet\n${PURGE}`), 1],
+    ["a note without a reason", fn(`-- No lock on orders.\n${PURGE}`), 1],
+    ["a note in a string", fn(`raise notice '\n-- No lock: a late row costs nothing\n'; ${PURGE}`), 1],
+    ["a note in a block comment", fn(`/* -- No lock: a late row costs nothing */ ${PURGE}`), 1],
+    ["a note for another function", fn(`-- No lock: a late row costs nothing.\n${PURGE}`) + fn(PURGE, "public.g"), 1],
+    ["a note before another function", `-- No lock: a late row costs nothing.\n${fn(PURGE)}${fn(PURGE, "public.g")}`, 1],
     ["a named dollar quote", `create function public.f() returns void language sql as $body$ ${PURGE} $body$;`, 1],
   ])("flags %s", (_name, sql, count) => expect(run(sql)).toHaveLength(count));
 
@@ -30,10 +40,15 @@ describe("SqlAbsenceCheckWithoutLockRule (PR #277)", () => {
     ["it is not a function", "drop table if exists public.t; delete from public.t where not exists (select 1 from public.u);"],
   ])("is silent when %s", (_name, sql) => expect(run(sql)).toEqual([]));
 
+  it.each([
+    ["a comment", "-- create function public.old() returns void\n"],
+    ["a function in another language", "create function public.c_fn() returns void language c as 'lib', 'sym';\n"],
+  ])("names the right function after %s", (_name, before) => expect(run(before + fn(PURGE)).map((f) => f.title)).toEqual([expect.stringMatching(/^public\.f changes/)]));
+
   it.each(["supabase/migrations/20261226000000_x.sql", "docs/20261227000000_x.sql"])("does not look at %s", (path) => expect(run(fn(PURGE), path)).toEqual([]));
 
   it("finds the purge as it is on main once its words about the race are gone, and not before", () => {
-    const real = readFileSync(new URL("../../../../../supabase/migrations/20261223210000_sale_contacts.sql", import.meta.url), "utf8");
+    const real = readFileSync(new URL("../../../../../supabase/migrations/20261227050000_unlink_expired_buyers.sql", import.meta.url), "utf8");
     expect(run(real)).toEqual([]);
     expect(run(real.replace(/No lock/g, "Note"))).toEqual([expect.objectContaining({ title: expect.stringContaining("public.purge_expired_sale_contacts changes public.sale_contacts") })]);
   });

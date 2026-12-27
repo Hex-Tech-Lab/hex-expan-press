@@ -359,7 +359,7 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 
 - **What happened.** An outside review found that a purchase can land while the daily purge clears an old sale. The race is real. The report gave it a level but not the harm, which is one expired link; a lock would have made buyers wait.
 - **Origin.** cubic with the version 4 prompt, run by the founder on 2026-12-27, and his follow-up questions: which test covers it, which lock or constraint stops it, does the writer of the other row take the same lock.
-- **Lesson or rule.** Rule `SqlAbsenceCheckWithoutLockRule`: a function that changes rows because another row is absent takes a lock or states the race ("No lock: ..."). The review asks four things of every such finding: what stops it, does the other side take part, which test would fail, what does it cost and who repairs it.
+- **Lesson or rule.** Rule `SqlAbsenceCheckWithoutLockRule`: a function that changes rows because another row is absent takes a lock or states the race ("-- No lock: ..."), in the function or right before it. The first version of the rule read the raw text, against P53: one note silenced the whole file, and a block comment counted as a lock. The next reviewer found it (PR #280). The review asks four things of every such finding: what stops it, does the other side take part, which test would fail, what does it cost and who repairs it.
 
 ## P55. One random try stood for every page (PR #276)
 
