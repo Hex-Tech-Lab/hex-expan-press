@@ -1,0 +1,29 @@
+payments/test/buyer_mark.test.ts
+  s_39358bebae2990::t_ae0f3cb2df71d1 1-128
+payments/src/buyer_mark.ts
+  s_39358bebae2990::t_ab2d0f86d2c998 1-161
+package.json
+  s_39358bebae2990::t_a23e991831f077 46
+pnpm-workspace.yaml
+  s_39358bebae2990::t_4466a997d3f994 22
+pnpm-lock.yaml
+  s_39358bebae2990::t_490c9c42ae30db 202,208-210,492-496,1456,1463,3447-3450,3869-3871,4059-4061,4749-4751,5930-5937,6470,6590,6592,7553,7555,8101-8102,8430-8431,9089-9090,9277-9278,9903-9906
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_eab2208fa02c5a 1290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0ca262e8ee5864a9b7ff3e5160a61b7a35a4475f",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
