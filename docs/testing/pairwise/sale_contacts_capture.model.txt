@@ -2,7 +2,8 @@
 # Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/sale_contacts_capture.model.txt > docs/testing/pairwise/sale_contacts_capture.rows.tsv
 
 switch: off, on
-contact_store: ok, fails, times_out
+# deleted: the buyer asked for deletion, so the database refuses the contact with its own code (20261227210000).
+contact_store: ok, fails, times_out, deleted
 sale: new, replayed
 email: same, changed, missing
 # past: older than the retention period. A replayed sale has then lost its contact and its email hash.
@@ -12,6 +13,9 @@ latest_purchase: none, inside, exact, past
 adjustment_hold: none, inside, exact, past
 adjustment_record: none, orders, refund_mark, webhook_reject
 launch_contacts: ok, missing, unreadable
+
+# The database is asked only for such a sale. In every other one this answer could not show, and no row would reach its check.
+IF [contact_store] = "deleted" THEN [sale] = "replayed" AND [switch] = "on" AND [email] <> "missing" AND [sale_age] = "inside";
 
 # A record exists exactly when there is an adjustment.
 IF [adjustment_hold] = "none" THEN [adjustment_record] = "none" ELSE [adjustment_record] <> "none";

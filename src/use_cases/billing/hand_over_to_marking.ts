@@ -7,7 +7,7 @@ import { dbFault } from "../../../payments/src/db_fault.ts";
 import { productionDeps, saleDeliveryConfirmed } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
 import { deliverySendBegun } from "../../../payments/src/delivery_sends_store.ts";
-import { persistSaleContact, saleContactRecorded, type SaleRecord } from "../../../payments/src/ledger.ts";
+import { persistSaleContact, saleContactRecorded, type SaleContactWriteOutcome, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { queueMarkCopy } from "../../../payments/src/mark_queue.ts";
 import { isPdfRelease } from "../../../payments/src/release_key.ts";
 import { SaleArtifacts, type SoldRelease } from "../../../payments/src/sale_artifacts.ts";
@@ -56,7 +56,13 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
     return true;
   }
   // A repeated event needs no address when an earlier one has stored it.
-  if (input.firstEvent || !(await saleContactRecorded(provider, saleId, signal))) await saveContact(sale, buyerEmail, signal);
+  if (input.firstEvent || !(await saleContactRecorded(provider, saleId, signal))) {
+    const outcome = await saveContact(sale, buyerEmail, signal);
+    // Past its time, or deleted because the buyer asked: like a closed row.
+    if (outcome === "expired" && !input.firstEvent) return true;
+    // The event that books a sale never ends this quietly: that buyer is owed a book.
+    if (outcome === "expired") throw new DeliveryBlockedError("no_email", saleId);
+  }
   if (sold) await rows.open(sold);
   // The status is part of the trigger: an event that is sent again by hand after the job gave up must not be dropped as a repeat.
   await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, `webhook:${status ?? "new"}`, deadlineAt);
@@ -77,10 +83,12 @@ async function sendHasBegun(provider: string, saleId: string, deadlineAt: number
 }
 
 /** The job reads the buyer from sale_contacts, so here the address is stored before anything is queued. */
-async function saveContact(sale: SaleRecord, buyerEmail: string | undefined, signal: AbortSignal): Promise<void> {
+async function saveContact(sale: SaleRecord, buyerEmail: string | undefined, signal: AbortSignal): Promise<SaleContactWriteOutcome> {
   if (!buyerEmail) throw new DeliveryBlockedError("no_email", sale.sale_id);
   if (!saleContactsCaptureOn()) throw new Error("a marked copy needs payments.sale_contacts_capture_enabled, which is off");
-  await persistSaleContact({ sale, buyerEmail, signal });
+  const outcome = await persistSaleContact({ sale, buyerEmail, signal });
+  if (outcome === "expired") return outcome;
   // An address that cannot be stored was reported there. An earlier event can have stored a good one.
   if (!(await saleContactRecorded(sale.provider, sale.sale_id, signal))) throw new DeliveryBlockedError("no_email", sale.sale_id);
+  return outcome;
 }
