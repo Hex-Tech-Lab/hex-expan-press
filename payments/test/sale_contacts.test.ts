@@ -184,6 +184,7 @@ import {
   saleContactRecorded,
 } from "../src/ledger.ts";
 import type { SaleRecord } from "../src/ledger.ts";
+import { GLOBAL } from "../src/settings_registry.ts";
 import { WebhookValidationError } from "../../src/domain/webhook/webhook_errors.ts";
 import { WebhookInFlightError } from "../src/webhook_core.ts";
 import { processBillingWebhookUseCase } from "../../src/use_cases/billing/process_billing_webhook.ts";
