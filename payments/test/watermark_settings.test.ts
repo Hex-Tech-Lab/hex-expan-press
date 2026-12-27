@@ -16,7 +16,16 @@ describe("watermark settings", () => {
   });
 
   it("are read from the settings of a site", () => {
-    const watermark = { enabled: true, placement_count: 5, max_source_mb: 40 };
+    const watermark = {
+      enabled: true,
+      placement_count: 5,
+      max_source_mb: 40,
+      key_version: 2,
+      job_budget_ms: 60_000,
+      job_retries: 3,
+      queue_publish_timeout_ms: 2_000,
+      pending_alert_minutes: 30,
+    };
     expect(loadGlobalFrom({ watermark }).watermark).toEqual(watermark);
     expect(said).not.toContain("watermark");
   });
@@ -31,7 +40,7 @@ describe("watermark settings", () => {
     expect(said).toContain("section watermark is not an object");
   });
 
-  it.each(["placement_count", "max_source_mb"] as const)("keep %s inside its bounds", (key) => {
+  it.each(Object.keys(WATERMARK_LIMITS) as (keyof typeof WATERMARK_LIMITS)[])("keep %s inside its bounds", (key) => {
     const { min, max } = WATERMARK_LIMITS[key];
     for (const value of [min, max]) expect(loadWatermarkSection({ enabled: true, [key]: value })[key]).toBe(value);
     expect(said).toBe("");
