@@ -2256,6 +2256,12 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
     expect(loc.searchParams.get("reference_id")).toBe("ig");
   });
 
+  it("accepts a POST whose two addresses differ only in capitals, and sends the address as typed", async () => {
+    const res = await POST(postForm({ product: PID, buyer_email: "Ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: "false" }));
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.get("location")!).searchParams.get("user_email")).toBe("Ann@example.com");
+  });
+
   it("enforces buyerEmailsMatch and valid email on POST with 400", async () => {
     const mismatchRes = await POST(postForm({
       product: PID,

@@ -122,6 +122,18 @@ describe("BuyerEmailStep carries the labelled rail to the route (merchant-of-rec
   });
 });
 
+describe("BuyerEmailStep with a saved address that starts with a capital", () => {
+  it("turns the buy button on and shows no mismatch", () => {
+    const el = mount();
+    const button = el.querySelector('button[type="submit"]') as HTMLButtonElement;
+    setInput(el.querySelector("#buyer-email")!, "Buyer@example.com");
+    expect(button.disabled).toBe(true);
+    setInput(el.querySelector("#buyer-email-confirm")!, "buyer@example.com");
+    expect(button.disabled).toBe(false);
+    expect(el.textContent).not.toContain("do not match");
+  });
+});
+
 describe("BuyerEmailStep client overlay & redirect flows", () => {
   it("submits confirmed email + consent as JSON and opens the Paddle overlay on paddle_overlay response", async () => {
     const payload = {
