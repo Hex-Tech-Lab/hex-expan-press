@@ -33,7 +33,9 @@ beforeAll(async () => {
   `);
   await db.exec(mig("20260927000200_orders_ledger.sql"));
   await db.exec(mig("20261003000200_orders_refund_reversal.sql"));
+  await db.exec(mig("20261116170055_delivery_single_send_guard.sql"));
   await db.exec(mig("20261223210000_sale_contacts.sql"));
+  await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
 });
 
 afterAll(async () => {
@@ -167,7 +169,7 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     expect(await purge()).toBe(held ? 0 : 1);
   });
 
-  it("keeps two buyers independent and never clears orders.email_hash", async () => {
+  it("keeps two buyers independent: the expired one loses contact and link, the sale itself stays", async () => {
     await addOrder("a1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 30));
     await addContact("a1", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 30));
     await addOrder("b1", "sale", BUYER_B, atAgeDays(10));
@@ -176,10 +178,11 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     expect(await purge()).toBe(1);
     expect(await remainingContacts()).toEqual(["b1"]);
 
-    const { rows } = await db.query<{ email_hash: string | null }>(
-      "select email_hash from public.orders where sale_id = 'a1'",
-    );
-    expect(rows[0].email_hash).toBe(BUYER_A);
+    const { rows } = await db.query("select sale_id, email_hash, amount_usd::float as amount, product_id from public.orders order by sale_id");
+    expect(rows).toEqual([
+      { sale_id: "a1", email_hash: null, amount: 39, product_id: "p1" },
+      { sale_id: "b1", email_hash: BUYER_B, amount: 39, product_id: "p1" },
+    ]);
   });
 
   it("refuses null or non-positive retention windows", async () => {
@@ -248,5 +251,65 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     } finally {
       await db.exec("reset role");
     }
+  });
+});
+
+/** Every combination of what can hold a sale. "expired" is one second past the window, "recent" is exactly at its edge, which still counts. */
+describe("the link between an expired sale and its buyer", () => {
+  type Age = "none" | "expired" | "recent";
+  const at = (age: Age) => atAgeMs(WINDOW_DAYS * DAY_MS + (age === "expired" ? 1000 : 0));
+  const ages: Age[] = ["none", "expired", "recent"];
+  const cases = (["expired", "recent"] as const).flatMap((sale) =>
+    ages.flatMap((refund) => ages.flatMap((audit) => ages.flatMap((contact) => ages.map((otherSale) => ({ sale, refund, audit, contact, otherSale }))))));
+
+  it.each(cases)("sale $sale, refund $refund, audit $audit, contact $contact, other sale $otherSale", async (c) => {
+    await addOrder("s1", "sale", BUYER_A, at(c.sale));
+    if (c.refund !== "none") await addOrder("s1", "refund", BUYER_A, at(c.refund));
+    if (c.audit !== "none") {
+      await db.query("insert into public.audit_log (at, event, details) values ($1, 'SALE_REFUNDED', $2)", [at(c.audit), JSON.stringify({ provider: "polar", sale_id: "s1" })]);
+    }
+    if (c.contact !== "none") await addContact("s1", "buyer-a@example.test", BUYER_A, at(c.contact));
+    if (c.otherSale !== "none") await addOrder("s2", "sale", BUYER_A, at(c.otherSale));
+
+    const held = [c.sale, c.refund, c.audit, c.otherSale].includes("recent");
+    const linked = held || c.contact === "recent";
+    expect(await purge()).toBe(c.contact === "expired" && !held ? 1 : 0);
+    const { rows } = await db.query<{ event_type: string; email_hash: string | null }>("select event_type, email_hash from public.orders where sale_id = 's1'");
+    expect(rows).toHaveLength(c.refund === "none" ? 1 : 2);
+    expect(rows.map((row) => row.email_hash)).toEqual(rows.map(() => (linked ? BUYER_A : null)));
+  });
+
+  it.each([
+    ["mail:click123", "mail"],
+    ["mail:a:b", "mail"],
+    [":click123", null],
+    ["mail", "mail"],
+    [null, null],
+  ])("of an expired sale also loses its click id: %s becomes %s, with or without an email hash; a recent sale keeps it", async (from, to) => {
+    for (const [id, hash, age] of [["s1", BUYER_A, "expired"], ["s2", null, "expired"], ["s3", BUYER_B, "recent"]] as const) await addOrder(id, "sale", hash, at(age));
+    await db.query("update public.orders set attribution_id = $1", [from]);
+    await purge();
+    const { rows } = await db.query("select attribution_id from public.orders order by sale_id");
+    expect(rows).toEqual([{ attribution_id: to }, { attribution_id: to }, { attribution_id: from }]);
+  });
+
+  it("the same sale id at another provider neither holds the link nor loses its own", async () => {
+    await addOrder("s1", "sale", BUYER_A, at("expired"), "whop");
+    await addOrder("s1", "sale", BUYER_B, at("recent"), "paddle");
+    await addContact("s1", "buyer-b@example.test", BUYER_B, at("recent"), "paddle");
+    await purge();
+    const { rows } = await db.query("select provider, email_hash from public.orders order by provider");
+    expect(rows).toEqual([{ provider: "paddle", email_hash: BUYER_B }, { provider: "whop", email_hash: null }]);
+  });
+
+  it("an unlinked sale can still be refunded, and that refund is unlinked once it has expired too", async () => {
+    await addOrder("s1", "sale", BUYER_A, at("expired"));
+    await purge();
+    await addOrder("s1", "refund", BUYER_A, atAgeDays(0));
+    await purge();
+    const hashes = async () => (await db.query<{ email_hash: string | null }>("select email_hash from public.orders order by event_type")).rows.map((row) => row.email_hash);
+    expect(await hashes()).toEqual([BUYER_A, null]);
+    await purge(WINDOW_DAYS, new Date(NOW.getTime() + WINDOW_DAYS * DAY_MS + 1000));
+    expect(await hashes()).toEqual([null, null]);
   });
 });
