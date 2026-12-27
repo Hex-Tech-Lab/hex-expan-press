@@ -56,6 +56,8 @@ export const PAYMENT_ROUTING: PaymentRouting = {
   distribute: { weights: [{ provider: "whop", weight: 100 }] },
   cascade: { order: ["whop"] },
   two_d: { weights: [{ provider: "whop", weight: 100 }], cascade: [] },
-  kyc_passed: { whop: false, paddle: false },
+  // Whop confirmed our identity check on 27 December 2026. This alone sells nothing: a live sale also needs the deployment's own live
+  // provider settings (EXPAN_SETTINGS_PROVIDERS), the live keys, a live rail, and PAYMENTS_LIVE_BOOKING_ENABLED.
+  kyc_passed: { whop: true, paddle: false },
   breaker_down_ms: 15 * 60 * 1000,
 };
