@@ -35,14 +35,14 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
     .in("idempotency_key", providers.map((name) => markKey(name, saleId)))
     .limit(1)
     .abortSignal(signal);
-  if (error) throw new Error(`refund mark: lookup failed: ${error.message}`);
+  if (error) throw Object.assign(new Error(`refund mark: lookup failed: ${error.message}`), { code: error.code });
   return (data ?? []).length > 0;
 }
 
 /** When the sale was marked as refunded in full, or null without the mark. Throws on a database fault. */
 export async function refundedInFullAt(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<string | null> {
   const { data, error } = await sb.from("audit_log").select("at").eq("event", REFUNDED_EVENT).eq("idempotency_key", markKey(provider, saleId)).abortSignal(signal).maybeSingle();
-  if (error) throw new Error(`refund mark: lookup failed: ${error.message}`);
+  if (error) throw Object.assign(new Error(`refund mark: lookup failed: ${error.message}`), { code: error.code });
   return (data as { at: string } | null)?.at ?? null;
 }
 
@@ -65,7 +65,7 @@ export async function* refundMarkPages(sb: SupabaseClient, signal: AbortSignal):
       .order("id", { ascending: true })
       .limit(MARKS_PER_PAGE)
       .abortSignal(signal);
-    if (error) throw new Error(`refund mark: list failed: ${error.message}`);
+    if (error) throw new Error(`refund mark: list failed (${error.code || "no code"})`);
     const rows = (data ?? []) as Array<{ id: number; details: { provider: string; sale_id: string } }>;
     if (rows.length > 0) yield rows.map(({ details }) => ({ provider: details.provider, saleId: details.sale_id }));
     if (rows.length < MARKS_PER_PAGE) return;

@@ -94,6 +94,22 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "ledger", reason: "refund_check_failed" } });
   });
 
+  it("the refund check waits for the purge, so that it copies no buyer hash the purge is clearing", async () => {
+    h.verify.mockResolvedValueOnce(true);
+    let purged = false;
+    h.purge.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      purged = true;
+      return { contacts_deleted: 0 };
+    });
+    h.refunds.mockImplementationOnce(async () => {
+      expect(purged).toBe(true);
+      return { marks_checked: 0, refunds_booked: 0 };
+    });
+    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(200);
+    expect(h.refunds).toHaveBeenCalledTimes(1);
+  });
+
   it("the refund check also runs when the report of the first fault throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     h.verify.mockResolvedValueOnce(true);

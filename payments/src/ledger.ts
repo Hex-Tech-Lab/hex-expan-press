@@ -363,7 +363,7 @@ async function queryOrderRowFromSupabase(
     const { data, error } = await bounded(query, signal).maybeSingle();
     // Fail CLOSED: a lookup error is not "not found" — treating it as such would
     // let a duplicate delivery through. The route 500s and the provider retries.
-    if (error) throw new Error(`ledger: Supabase ${errorContext} failed: ${error.message}`);
+    if (error) throw Object.assign(new Error(`ledger: Supabase ${errorContext} failed: ${error.message}`), { code: error.code });
 
     if (!data) return null;
 

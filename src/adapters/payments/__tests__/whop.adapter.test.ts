@@ -877,8 +877,8 @@ describe("WhopAdapter", () => {
       expect(reported()[0][0].message).toBe("Whop needs a look: resolution_center_case.decided reso_1, sale pay_1, status closed, outcome customer_won, refund by platform, 9 USD");
     });
 
-    it("an inquiry never ends a sale, whatever its status", async () => {
-      expect((await send("dispute.updated", { id: "dspt_1", status: "lost", inquiry: true, payment: { id: "pay_1" }, amount: 9, currency: "usd" })).refund).toBeUndefined();
+    it.each([true, "true", 1])("an inquiry never ends a sale, whatever its status, nor does one that cannot be read: %j", async (inquiry) => {
+      expect((await send("dispute.updated", { id: "dspt_1", status: "lost", inquiry, payment: { id: "pay_1" }, amount: 9, currency: "usd" })).refund).toBeUndefined();
     });
 
     it("says when Whop has refunded an alerted payment, and reads the older name of the last day", async () => {

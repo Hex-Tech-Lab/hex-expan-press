@@ -1072,6 +1072,30 @@ describe("a refund books itself", () => {
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0, marks_without_sale: 1 });
   });
 
+  it.each([
+    ["the marks", /audit_log[\s\S]*order by/i],
+    ["the refund rows of a page", /"orders"[^;]*= any/i],
+    ["one sale", /select[^;]*"email_hash"[^;]*"orders"/i],
+  ])("the daily check repeats nothing of what the database says when it cannot read %s", async (_what, failing) => {
+    await storeSale();
+    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
+    rmSync(ownSalesFile, { force: true });
+    const real = pg.query.bind(pg);
+    let failed = 0;
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (failing.test(sql)) {
+        failed += 1;
+        throw new Error("row of buyer-sentinel");
+      }
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fault = await bookMissedRefunds().catch((err: unknown) => err);
+    expect(failed).toBeGreaterThan(0);
+    expect(fault).toBeInstanceOf(Error);
+    expect(`${String(fault)} ${String((fault as Error).cause)} ${JSON.stringify(log.mock.calls)}`).not.toContain("buyer-sentinel");
+  });
+
   it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
     await storeSale();
     await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
@@ -1083,7 +1107,7 @@ describe("a refund books itself", () => {
       return real(sql, ...(rest as [unknown[]]));
     });
     vi.mocked(reportPaymentFault).mockClear();
-    await expect(bookMissedRefunds()).rejects.toThrow("list failed: connection lost");
+    await expect(bookMissedRefunds()).rejects.toThrow("refund mark: list failed (no code)");
     expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(`whop:${ID}`) }), expect.objectContaining({ area: "ledger.refund_check" }));
   });
 

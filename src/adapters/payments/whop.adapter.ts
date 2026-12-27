@@ -192,7 +192,8 @@ const WhopDisputeNoticeSchema = z.object({
     response_due_at: z.string().nullish().catch(undefined),
     due_date: z.string().nullish().catch(undefined),
     // An inquiry comes before a dispute and moves no money. An alert says whether Whop has already refunded the payment.
-    inquiry: z.boolean().nullish().catch(undefined),
+    // One that cannot be read counts as an inquiry: a sale is ended only when it is certain.
+    inquiry: z.boolean().nullish().catch(true),
     auto_refunded: z.boolean().nullish().catch(undefined),
     // A case only: who won, and whose money went back. "platform" means Whop paid and the seller keeps the money.
     outcome: z.string().nullish().catch(undefined),
