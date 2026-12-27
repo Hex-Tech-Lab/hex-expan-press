@@ -1,0 +1,115 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_b0d6a4315fd8ae 1307-1330,1343
+docs/lessons/PROJECT_LESSONS_HEX_EXPAN.md
+  s_39358bebae2990::t_73d847970f905d 358-369
+docs/testing/pairwise/refund_booking.model.txt
+  s_39358bebae2990::t_9cd53a2a72c7c5 1-22
+docs/testing/pairwise/refund_booking.rows.tsv
+  s_39358bebae2990::t_65ee29b4c00786 1-23
+docs/testing/pairwise/whop_dispute_notice.model.txt
+  s_39358bebae2990::t_26df359445d560 1-10
+docs/testing/pairwise/whop_dispute_notice.rows.tsv
+  s_39358bebae2990::t_f675ef6467df42 1-49
+payments/README.md
+  s_39358bebae2990::t_950ea6503f0541 22
+payments/config/routing.ts
+  s_39358bebae2990::t_13bfadbb23800d 59-61
+payments/src/db_fault.ts
+  s_39358bebae2990::t_164ae95ae9cb77 1-11
+payments/src/delivery.ts
+  s_39358bebae2990::t_4a4ae6c9a7b944 534-538
+payments/src/ledger.ts
+  s_39358bebae2990::t_d1970eb1f9da84 5,199,232,243,256,263,367,542,592,599,606,1001-1002,1017,1021
+payments/src/link_revocation.ts
+  s_39358bebae2990::t_9a77eec6f96738 2,4,16-17,74,81,115,117,119-124,135,154-156,162,169-171
+payments/src/refund_booking.ts
+  s_39358bebae2990::t_02de158af4ca34 1-96
+payments/src/refund_mark.ts
+  s_39358bebae2990::t_027c791ac8cf89 3,23,39,43-76,79-82,142-143,147,151,154-155,159,163,167
+payments/src/retention.ts
+  s_39358bebae2990::t_1f5080f417d909 33-36
+payments/src/sale_artifacts.ts
+  s_39358bebae2990::t_89cddda51ce49a 4,34,42,49,67,78,87,107,114,120
+payments/src/settings_registry.ts
+  s_39358bebae2990::t_df96fcdb104377 250,2106,2995-2996,3126,3134
+payments/test/delivery_provider_scope.test.ts
+  s_39358bebae2990::t_f92629a54beecb 114-122
+payments/test/delivery_single_send_and_fence.test.ts
+  s_39358bebae2990::t_04cd68aeb59ea1 5,10,12,125,129,233-234,270-281,289,292-293,296-297,939-1199
+payments/test/ledger.test.ts
+  s_39358bebae2990::t_b8ce892d5df725 420,470
+payments/test/ledger_fence_and_local_dedupe.test.ts
+  s_39358bebae2990::t_9902b965f58c8e 61,63
+payments/test/retention.test.ts
+  s_39358bebae2990::t_40f97dcfa847a2 6,12-19,31,55-69
+payments/test/sale_contacts_capture.pairwise.test.ts
+  s_39358bebae2990::t_34bf78c522ef09 176
+scripts/__tests__/whop-sandbox-setup.test.ts
+  s_39358bebae2990::t_bb536ccaf5c089 99,132
+scripts/ops/__tests__/buyer_copy_cleanup.pairwise.test.ts
+  s_39358bebae2990::t_86407c6a443604 13,159-175,188,203
+scripts/ops/__tests__/record_refund.test.ts
+  s_39358bebae2990::t_605f86911873a9 1-171
+scripts/ops/__tests__/sale_artifacts_rows.test.ts
+  s_39358bebae2990::t_be313089d037c3 92,155-157
+scripts/ops/__tests__/sale_contacts_hold_writers.test.ts
+  s_39358bebae2990::t_a6b552c6ea83e1 57,98
+scripts/ops/__tests__/sale_contacts_retention.test.ts
+  s_39358bebae2990::t_15cd354f38338e 39
+scripts/ops/record_refund.ts
+  s_39358bebae2990::t_b3ae7366fbb86d 1-100
+scripts/qa-intel/engine/rules/__tests__/lessons-20261227.test.ts
+  s_39358bebae2990::t_37805bef13f31d 1-70
+scripts/qa-intel/engine/rules/index.ts
+  s_39358bebae2990::t_ef40dd90d3327f 68
+scripts/qa-intel/engine/rules/lessons-20261201.ts
+  s_39358bebae2990::t_4ce19050fd78aa 96-97,112,135,204-206,229-236
+scripts/qa-intel/engine/rules/lessons-20261227.ts
+  s_39358bebae2990::t_dbf9368418c43a 1-60
+scripts/whop-sandbox-setup.ts
+  s_39358bebae2990::t_7043baa99f6d7d 18-20
+src/adapters/payments/__tests__/whop.adapter.test.ts
+  s_39358bebae2990::t_941d75506c7264 1-3,837-912
+src/adapters/payments/whop.adapter.ts
+  s_39358bebae2990::t_87f81cc59b530a 26-27,180-240,550-554,637-648
+src/domain/payments/payments.port.ts
+  s_39358bebae2990::t_f6f492ac3ca0a1 246-247
+src/use_cases/billing/clean_up_buyer_copies.ts
+  s_39358bebae2990::t_2c166d4626e1ff 29-30,36-37
+src/use_cases/billing/hand_over_to_marking.ts
+  s_39358bebae2990::t_d7e5d0ec53d25b 5,61
+supabase/migrations/20261227120000_close_buyer_copies.sql
+  s_39358bebae2990::t_59f1a02d3457a6 15-16
+supabase/migrations/20261227160000_hold_lost_disputes.sql
+  s_39358bebae2990::t_bc4843740a37a7 1-99
+web/app/api/billing/checkout/__tests__/whop_live_settings.test.ts
+  s_39358bebae2990::t_12f204d4647d62 1-67
+web/app/api/billing/webhook/__tests__/refund_ends_link.test.ts
+  s_39358bebae2990::t_fcb1ea0807b12b 22,143-146
+web/app/api/billing/webhook/handler.ts
+  s_39358bebae2990::t_ffe5d5f8f87d21 476,481
+web/app/api/privacy/__tests__/retention-purge-sentry.test.ts
+  s_39358bebae2990::t_f2b9eb68961c49 28-32,72-75
+web/app/api/privacy/__tests__/retention-purge.test.ts
+  s_39358bebae2990::t_37053727b52e5d 12,35,37,47-48,87,89-148,172
+web/app/api/privacy/retention-purge/route.ts
+  s_39358bebae2990::t_13148f68dc1283 5,10,12-13,16-18,24,49-67,69,72-74
+web/e2e/b2c-confinement.spec.ts
+  s_39358bebae2990::t_c099e66fd13127 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "39cd3695beca5436efb832924a3914482b43b130",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
