@@ -239,9 +239,11 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
       state.storeMode = row.contact_store as "ok" | "fails" | "times_out";
 
       const saleId = `pw_sale_${idx}`;
+      const past = row.sale_age === "past";
+      const soldAt = new Date(Date.now() - (past ? WINDOW_DAYS + 1 : 1) * 86_400_000).toISOString();
       if (row.sale === "replayed") {
         state.orderLookup = {
-          occurred_at: "2026-12-23T00:00:00.000Z",
+          occurred_at: soldAt,
           sale_id: saleId,
           provider: "polar",
           product_id: "p1",
@@ -252,12 +254,12 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
           our_split_usd: "19.5",
           currency: "USD",
           event_type: "sale",
-          email_hash: STORED_HASH,
+          email_hash: past ? null : STORED_HASH,
           attribution_id: null,
           buyer_email_consent: null,
           provider_adjustment_id: null,
         };
-        state.existingContact = { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
+        state.existingContact = past ? null : { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
       } else {
         state.orderLookup = null;
         state.existingContact = null;
@@ -274,7 +276,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         // For new + changed, orders.email_hash holds STORED_HASH while the email is CHANGED_EMAIL (hash mismatch).
         buyerEmailHash: STORED_HASH,
         buyerEmail,
-        occurredAt: "2026-12-23T00:00:00.000Z",
+        occurredAt: soldAt,
         providerMode: "live",
         rawPayload: null,
       };
@@ -307,6 +309,15 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
 
       // Switch on: delivery always runs before contact write.
       expect(state.delivered, label).toBe(1);
+
+      // Past the retention period the buyer is not stored again, whatever the store would answer.
+      if (past) {
+        expect(thrown, label).toBeNull();
+        expect(state.saleContactReads, label).toBe(0);
+        expect(state.saleContactUpserts, label).toBe(0);
+        expect(faultCalls, label).toHaveLength(0);
+        continue;
+      }
 
       // Any mismatched orders.email_hash (new or replayed) is caught before DB read, reported, and does not throw.
       if (row.email === "changed") {

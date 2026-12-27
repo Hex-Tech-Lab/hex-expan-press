@@ -5,6 +5,8 @@ switch: off, on
 contact_store: ok, fails, times_out
 sale: new, replayed
 email: same, changed, missing
+# past: older than the retention period. A replayed sale has then lost its contact and its email hash.
+sale_age: inside, past
 contact_age: inside, exact, past
 latest_purchase: none, inside, exact, past
 adjustment_hold: none, inside, exact, past

@@ -279,6 +279,20 @@ describe("the link between an expired sale and its buyer", () => {
     expect(rows.map((row) => row.email_hash)).toEqual(rows.map(() => (linked ? BUYER_A : null)));
   });
 
+  it.each([
+    ["mail:click123", "mail"],
+    ["mail:a:b", "mail"],
+    [":click123", null],
+    ["mail", "mail"],
+    [null, null],
+  ])("of an expired sale also loses its click id: %s becomes %s, with or without an email hash; a recent sale keeps it", async (from, to) => {
+    for (const [id, hash, age] of [["s1", BUYER_A, "expired"], ["s2", null, "expired"], ["s3", BUYER_B, "recent"]] as const) await addOrder(id, "sale", hash, at(age));
+    await db.query("update public.orders set attribution_id = $1", [from]);
+    await purge();
+    const { rows } = await db.query("select attribution_id from public.orders order by sale_id");
+    expect(rows).toEqual([{ attribution_id: to }, { attribution_id: to }, { attribution_id: from }]);
+  });
+
   it("the same sale id at another provider neither holds the link nor loses its own", async () => {
     await addOrder("s1", "sale", BUYER_A, at("expired"), "whop");
     await addOrder("s1", "sale", BUYER_B, at("recent"), "paddle");

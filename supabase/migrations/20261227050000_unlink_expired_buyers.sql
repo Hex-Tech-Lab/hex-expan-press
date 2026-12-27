@@ -1,5 +1,6 @@
 -- ADR-0092 decision 2 and its amendment 1: when a buyer's contact expires, the sale also loses its link to the person. Until now the
 -- purge deleted sale_contacts and left orders.email_hash, and a hash of an email address can be matched by anyone who knows the address.
+-- The same goes for the click id in orders.attribution_id (<source>:<click id>): the source stays, for the totals.
 -- The sale itself stays: product, amounts, time, creator split.
 --
 -- Same signature and same result (the number of contacts deleted), so the daily job works before and after this migration.
@@ -63,8 +64,9 @@ begin
   -- After the contacts, so that a contact deleted just now no longer holds its sale. Every row of the sale is cleared: a refund and a
   -- reversal carry a copy of the hash. same_sale includes the row itself, so a row inside the window is never cleared.
   update public.orders o
-  set email_hash = null
-  where o.email_hash is not null
+  set email_hash = null,
+      attribution_id = nullif(split_part(o.attribution_id, ':', 1), '')
+  where (o.email_hash is not null or o.attribution_id like '%:%')
     and not exists (
       select 1
       from public.orders recent

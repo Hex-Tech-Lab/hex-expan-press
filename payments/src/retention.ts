@@ -1,5 +1,6 @@
 /**
- * Buyer retention purge (ADR-0092 decision 2): deletes the expired contact and clears the sale's link to the buyer, orders.email_hash.
+ * Buyer retention purge (ADR-0092 decision 2): deletes the expired contact and clears the sale's links to the buyer:
+ * orders.email_hash, and the click id in orders.attribution_id.
  * The sale itself stays.
  * Window comes from GLOBAL.retention.buyer_contact_days. Store failures throw RetentionStoreError loudly.
  */

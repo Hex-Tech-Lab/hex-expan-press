@@ -70,7 +70,12 @@ beforeEach(async () => {
   vi.stubEnv("SUPABASE_SECRET_KEY", "test-only-not-a-secret");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  await db.exec("truncate public.sale_contacts, public.audit_log");
+  await db.exec("truncate public.sale_contacts, public.audit_log, public.orders");
+  await db.query(
+    `insert into public.orders (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, email_hash, occurred_at)
+     values ('whop', $1, 'p1', 'c1', 9, 50, 4.5, 4.5, $2, now() - make_interval(days => $3))`,
+    [SALE, "a".repeat(64), DAYS + 1],
+  );
   await db.query(
     "insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) values ('whop', $1, 'buyer@example.test', $2, now() - make_interval(days => $3))",
     [SALE, "a".repeat(64), DAYS + 1],
@@ -79,9 +84,12 @@ beforeEach(async () => {
 
 const purge = async () => (await db.query<{ n: number }>("select public.purge_expired_sale_contacts($1) as n", [DAYS])).rows[0].n;
 
-describe("the rows our own code writes hold the buyer's contact", () => {
-  it("control: with no row, the expired contact is deleted", async () => {
+const link = async () => (await db.query<{ email_hash: string | null }>("select email_hash from public.orders")).rows.map((row) => row.email_hash);
+
+describe("the rows our own code writes hold the buyer's contact and the sale's link to the buyer", () => {
+  it("control: with no row, the expired contact is deleted, and so is the link", async () => {
     expect(await purge()).toBe(1);
+    expect(await link()).toEqual([null]);
   });
 
   it.each([
@@ -101,5 +109,6 @@ describe("the rows our own code writes hold the buyer's contact", () => {
     expect(rows.map((row) => row.event)).toEqual([event]);
     for (const row of rows) await db.query("insert into public.audit_log (event, details) values ($1, $2)", [row.event, JSON.stringify(row.details)]);
     expect(await purge()).toBe(0);
+    expect(await link()).toEqual(["a".repeat(64)]);
   });
 });

@@ -8,6 +8,7 @@ import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { StaleFenceError } from "./delivery_errors.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
 import { hashEmail } from "./provider.ts";
+import { retentionCutoffIso } from "./retention.ts";
 
 export { StaleFenceError };
 
@@ -713,7 +714,8 @@ export const SaleContactUpsertSchema = z.strictObject({
   email_hash: z.string().regex(/^[0-9a-f]{64}$/, { message: "email_hash must be 64 lowercase hex characters" }),
 });
 
-export type SaleContactWriteOutcome = "inserted" | "unchanged" | "conflict" | "skipped";
+/** "expired": the sale is past the retention period, so its contact is not stored again. */
+export type SaleContactWriteOutcome = "inserted" | "unchanged" | "conflict" | "skipped" | "expired";
 
 function isContactTimeoutError(err: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true;
@@ -853,6 +855,8 @@ export async function persistSaleContact(input: {
     return "conflict";
   }
   const { provider, sale_id: saleId } = contact;
+  // A provider can repeat a sale notice at any time. After the purge that would store the buyer again, for another whole period.
+  if (Date.parse(input.sale.ts) < Date.parse(retentionCutoffIso(new Date(), GLOBAL.retention.buyer_contact_days))) return "expired";
   // A sale booked before its email arrived (deferred buyer email) has no hash to compare, so its contact is still saved.
   if (input.sale.email_hash && input.sale.email_hash !== contact.email_hash) {
     reportSaleContactConflict(provider, saleId, "hash_mismatch");
