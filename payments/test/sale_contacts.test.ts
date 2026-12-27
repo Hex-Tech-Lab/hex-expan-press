@@ -412,7 +412,7 @@ describe("sale_contacts persistence & webhook ordering (ADR-0067 Part 1)", () =>
 
   it("contended lock past the retention period: acknowledged without a contact, because none is stored any more", async () => {
     state.lockAcquired = false;
-    state.orderLookup = { ...orderRow(), occurred_at: "2025-12-01T00:00:00.000Z" };
+    state.orderLookup = { ...orderRow(), occurred_at: new Date(Date.now() - (GLOBAL.retention.buyer_contact_days + 1) * 86_400_000).toISOString() };
     state.deliveredSales.add("polar:sale_contact_1");
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter(makeSale())])).resolves.toBeUndefined();
     expect(state.saleContactReads).toBe(0);

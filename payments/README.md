@@ -14,7 +14,7 @@ Adapter interface (src/provider.ts):
   CheckoutProvider { name; parseWebhook(headers, rawBody, secret) -> {ok:true,sale} | {ok:false,status,error} }
   SaleEvent { sale_id, provider, product_id, amount_usd, ts, email_hash }
   email_hash = sha256(lowercased+trimmed email); the ledger never holds the raw email.
-  The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 365 days after the last purchase,
+  The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 3 years after the last purchase (`retention.buyer_contact_days`),
   or after a later refund, refund reversal or dispute of that sale. A webhook of that sale that needs a person (refused, sent to manual
   review, or for a switched-off provider) counts the same way when its record names the sale; a switched-off Creem delivery does not yet
   (Creem is not in use, ADR 0099). The same daily run then clears `email_hash` on the rows of that sale, so the sale stays but no longer

@@ -29,13 +29,13 @@ const names = (rows: { provider: string; sale_id: string }[]): string => rows.ma
 /** `endBy` (epoch ms): when the caller has to be done, its last delete included. The clean-up takes watermark.job_budget_ms or what is left until then. */
 export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number = Infinity): Promise<BuyerCopiesCleaned> {
   reportSetupGaps();
-  const { enabled, job_budget_ms, pending_alert_minutes } = GLOBAL.watermark;
+  const { enabled, file_retention_days, job_budget_ms, pending_alert_minutes } = GLOBAL.watermark;
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("buyer copies: the daily check has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
   const deadlineAt = Math.min(Date.now() + job_budget_ms, endBy - LAST_DELETE_MS);
   const rows = new SaleArtifacts(sb, AbortSignal.timeout(budgetLeftMs(deadlineAt)));
   const chores = await rows.closeEnded(
-    { contactDays: GLOBAL.retention.buyer_contact_days, rowDays: copyRowDays(), alertMinutes: pending_alert_minutes, atMost: AT_MOST },
+    { fileDays: file_retention_days, rowDays: copyRowDays(), alertMinutes: pending_alert_minutes, atMost: AT_MOST },
     now,
     { functionMayBeMissing: !enabled },
   );

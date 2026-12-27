@@ -117,6 +117,13 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     expect(await purge()).toBe(deleted);
   });
 
+  it("a newer purchase whose address is only in its contact keeps the older contact too", async () => {
+    await addContact("old", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 50));
+    await addOrder("later", "sale", null, atAgeDays(2));
+    await addContact("later", "buyer-a@example.test", BUYER_A, atAgeDays(2));
+    expect(await purge()).toBe(0);
+  });
+
   it("keeps a contact when its own captured_at is inside the window even if orders.occurred_at is older", async () => {
     await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 20));
     await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(10));

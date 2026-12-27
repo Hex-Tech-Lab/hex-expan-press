@@ -30,16 +30,15 @@ describe("what a site needs for marked copies", () => {
   });
 
   it.each([
-    ["retention.buyer_contact_days", 7, 1],
-    ["retention.buyer_contact_days", 8, 0],
+    ["watermark.file_retention_days", 7, 1],
+    ["watermark.file_retention_days", 8, 0],
     ["watermark.job_budget_ms", 300_000, 1],
     ["watermark.job_budget_ms", 299_999, 0],
   ] as const)("%s of %i gives %i gaps beside a link of 7 days and a lock of 300 s", (name, value, count) => {
     capture(true);
     vi.spyOn(GLOBAL.delivery, "link_ttl_days", "get").mockReturnValue(7);
     vi.spyOn(GLOBAL.payments, "webhook_lock_ttl_seconds", "get").mockReturnValue(300);
-    if (name === "retention.buyer_contact_days") vi.spyOn(GLOBAL.retention, "buyer_contact_days", "get").mockReturnValue(value);
-    else vi.spyOn(GLOBAL.watermark, "job_budget_ms", "get").mockReturnValue(value);
+    vi.spyOn(GLOBAL.watermark, name === "watermark.job_budget_ms" ? "job_budget_ms" : "file_retention_days", "get").mockReturnValue(value);
     const gaps = markingSetupGaps(READY);
     expect(gaps).toHaveLength(count);
     if (count) expect(gaps[0]).toContain(name);

@@ -40,7 +40,7 @@ revoke all on function public.buyer_hold_since(text, text) from public, anon, au
 grant execute on function public.buyer_hold_since(text, text) to service_role;
 
 -- True when this buyer bought something since that time. A sale can be booked before its address arrives: then only its contact has the hash.
--- The daily purge keeps an older contact for such a buyer, and delete_buyer_data promises a date that counts on it.
+-- The daily purge keeps an older contact for such a buyer.
 create or replace function public.buyer_bought_since(p_email_hash text, p_since timestamptz)
 returns boolean
 language sql
@@ -188,8 +188,8 @@ create trigger orders_unlink_deleted before insert or update of email_hash, attr
 
 -- Every sale of the buyer who made the named sale, and what a deletion does with each:
 --   free     nothing holds it. Deleted when it is confirmed.
---   held     money went back or was in question inside the contact time. Kept until held_until, when
---            the daily purge deletes it, unless the buyer buys again before.
+--   held     money went back or was in question in the last p_hold_days. Kept until held_until, and then a person
+--            runs this again. The daily purge keeps the address for the longer time of a sale nobody asked about.
 --   owed     paid, but the link was never sent. The address is the only way to deliver the book, so it stays.
 --   shared   another provider sold under the same sale id, and download_events names no provider: ending the links could end the other's.
 -- p_confirmed: null only looks. Otherwise the free sales that a person has seen and confirmed, [{"provider", "sale_id"}, ...]. When the free
@@ -199,7 +199,7 @@ create or replace function public.delete_buyer_data(
   p_provider       text,
   p_sale_id        text,
   p_email_hash     text,
-  p_retention_days integer,
+  p_hold_days      integer,
   p_by             text,
   p_confirmed      jsonb,
   p_now            timestamptz default now()
@@ -218,11 +218,11 @@ declare
 begin
   if p_provider is null or p_sale_id is null or p_now is null
      or p_email_hash is null or p_email_hash !~ '^[0-9a-f]{64}$'
-     or p_retention_days is null or p_retention_days <= 0
+     or p_hold_days is null or p_hold_days <= 0
      or p_by is null or length(btrim(p_by)) = 0 then
     raise exception 'delete_buyer_data: a value is missing or wrong';
   end if;
-  v_cutoff := p_now - (interval '86400 seconds' * p_retention_days);
+  v_cutoff := p_now - (interval '86400 seconds' * p_hold_days);
 
   if not exists (select 1 from public.orders o where o.provider = p_provider and o.sale_id = p_sale_id and o.event_type = 'sale') then
     return jsonb_build_object('status', 'no_sale');
@@ -274,11 +274,7 @@ begin
       'sold_at', v_sale.occurred_at,
       'state', v_state,
       'marked', exists (select 1 from public.sale_artifacts sa where sa.provider = v_sale.provider and sa.sale_id = v_sale.sale_id and sa.code is not null),
-      -- The purge waits for the hold and for the day the contact was saved, which can be later than both sale and refund.
-      'held_until', case when v_state = 'held' then greatest(
-        v_since,
-        (select sc.captured_at from public.sale_contacts sc where sc.provider = v_sale.provider and sc.sale_id = v_sale.sale_id)
-      ) + (interval '86400 seconds' * p_retention_days) end
+      'held_until', case when v_state = 'held' then v_since + (interval '86400 seconds' * p_hold_days) end
     );
     continue when v_state <> 'free' or p_confirmed is null;
 
@@ -316,22 +312,6 @@ begin
   if v_sales = '[]'::jsonb then
     return jsonb_build_object('status', 'already_deleted');
   end if;
-
-  -- The purge keeps every contact of an address that bought something inside the contact time. A kept sale that is newer than the hold
-  -- therefore moves the date. The free sales do not count: their coded address goes with this deletion.
-  select v_sales_dated.sales into v_sales
-  from (
-    select jsonb_agg(
-      case when s.sale ->> 'state' = 'held' then
-        s.sale || jsonb_build_object('held_until', greatest(
-          (s.sale ->> 'held_until')::timestamptz,
-          (select max((k.sale ->> 'sold_at')::timestamptz) from jsonb_array_elements(v_sales) k(sale) where k.sale ->> 'state' <> 'free') + interval '86400 seconds' * p_retention_days
-        ))
-      else s.sale end
-      order by s.n
-    ) as sales
-    from jsonb_array_elements(v_sales) with ordinality s(sale, n)
-  ) v_sales_dated;
 
   return jsonb_build_object(
     'status', 'found',

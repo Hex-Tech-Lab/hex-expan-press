@@ -23,11 +23,10 @@ const migration = (name: string) => readFileSync(new URL(`supabase/migrations/${
 const NOW = new Date("2027-12-27T01:00:00.000Z");
 const MINUTE = 60_000;
 const DAY = 86_400_000;
-const { pending_alert_minutes: ALERT, row_retention_days: ROWS } = GLOBAL.watermark;
-const CONTACTS = GLOBAL.retention.buyer_contact_days;
+const { pending_alert_minutes: ALERT, file_retention_days: FILES, row_retention_days: ROWS } = GLOBAL.watermark;
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 // Each age is just past its own limit.
-const AGE: Record<string, number> = { fresh: (ALERT - 1) * MINUTE, past_alert: (ALERT + 1) * MINUTE, past_contact: CONTACTS * DAY + MINUTE, past_rows: ROWS * DAY + MINUTE };
+const AGE: Record<string, number> = { fresh: (ALERT - 1) * MINUTE, past_alert: (ALERT + 1) * MINUTE, past_file: FILES * DAY + MINUTE, past_rows: ROWS * DAY + MINUTE };
 const CLOSED: Record<string, number> = { today: DAY - MINUTE, yesterday: DAY };
 const ID = "00000000-0000-4000-8000-000000000001";
 const KEY = "sales/x/Book.pdf";
@@ -82,19 +81,19 @@ async function sale(id: string, r: Row): Promise<void> {
   if (r.Refund === "full") await db.query("insert into public.audit_log values ($1)", [await refundKey(id)]);
 }
 
-const OTHER: Row = { Status: "built", Refund: "none", Contact: "stored", Age: "past_rows", Closed: "not_yet", File: "there", Store: "ok" };
+const OTHER: Row = { Status: "built", Refund: "none", Contact: "stored", Age: "past_alert", Closed: "not_yet", File: "there", Store: "ok" };
 const rowOf = async (id: string) => (await db.query<{ status: string; object_deleted_at: Date | null }>("select status, object_deleted_at from public.sale_artifacts where sale_id = $1", [id])).rows[0];
 
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin;
     create table public.products (id uuid primary key); insert into public.products values ('${ID}');
-    create table public.download_events (id int);
+    create table public.download_events (sale_id text, event_type text, expires_at timestamptz);
     create table public.sale_contacts (provider text, sale_id text);
     create table public.audit_log (idempotency_key text unique);`);
   await db.exec(migration("20261227030000_sale_artifacts.sql"));
   // Twice, because a migration must be repeatable.
-  for (let i = 0; i < 2; i++) await db.exec(migration("20261227120000_close_buyer_copies.sql"));
+  for (const name of ["20261227120000_close_buyer_copies.sql", "20261227230000_copy_file_time.sql"]) for (let i = 0; i < 2; i++) await db.exec(migration(name));
 });
 afterAll(() => db.close());
 beforeEach(async () => {
@@ -104,19 +103,19 @@ beforeEach(async () => {
   h.gaps.mockReturnValue([]);
   h.client.mockImplementation(async () => connect(server));
   h.store.mockReturnValue({ remove: h.remove });
-  await db.exec("truncate public.sale_artifacts, public.sale_contacts, public.audit_log");
+  await db.exec("truncate public.sale_artifacts, public.sale_contacts, public.audit_log, public.download_events");
 });
 
 describe("clean up buyers' copies", () => {
   it.each(cases)("$Status, refund $Refund, contact $Contact, $Age, closed $Closed, file $File, store $Store", async (r) => {
     await sale("s1", r);
-    // An old sale whose buyer is still known. Nothing may touch it.
+    // Somebody else's sale whose time is not over. Nothing may touch it.
     await sale("other", OTHER);
     if (r.Store === "fails") h.remove.mockRejectedValue(new Error("buyer copies: DELETE answered 503 Service Unavailable"));
 
-    const closes = r.Status !== "purged" && (r.Refund === "full" || (r.Contact === "gone" && (r.Age === "past_contact" || r.Age === "past_rows")));
+    const closes = r.Status !== "purged" && (r.Refund === "full" || ((r.Age === "past_file" || r.Age === "past_rows") && (r.Contact === "gone" || r.Status === "built")));
     const closed = closes || r.Status === "purged";
-    const deletesRow = closed && r.Age === "past_rows" && r.File !== "there";
+    const deletesRow = closed && r.Age === "past_rows" && r.File !== "there" && r.Contact === "gone";
     const deletesFile = closed && r.File === "there";
     const waits = !closed && (r.Status === "failed" || r.Status === "built_unsent" || ((r.Status === "pending" || r.Status === "built_cut_off") && r.Age !== "fresh"));
 
@@ -135,6 +134,12 @@ describe("clean up buyers' copies", () => {
     expect(h.report).toHaveBeenCalledTimes(Number(waits));
     if (waits) expect(h.report.mock.calls[0][0].message).toContain(`whop:s1 ${statusOf(r)}${FAULTS[r.Status] ? ` (${FAULTS[r.Status]})` : ""}`);
     expect((await rowOf("other")).status).toBe("built");
+  });
+
+  it.each([[1, 0], [0, 1]])("a link that works for %i more minutes: %i copies past their time are closed", async (minutes, closed) => {
+    await sale("s1", { ...OTHER, Age: "past_file" });
+    await db.query("insert into public.download_events values ('s1', 'link_issued', $1)", [ago(-minutes * MINUTE)]);
+    expect(await cleanUpBuyerCopies(NOW)).toMatchObject({ copies_closed: closed });
   });
 
   it("goes on after a file that cannot be deleted, and names it", async () => {

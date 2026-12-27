@@ -1,5 +1,5 @@
 # The daily clean-up of buyers' own copies (ADR 0104): public.close_buyer_copies, then src/use_cases/billing/clean_up_buyer_copies.ts.
-# Age is the age of the sale: past the alert, past the contact time, past the row time. Closed: how long ago the row was closed.
+# Age is the age of the sale: past the alert, past the time of the file, past the time of the row. Contact: whether the buyer's address is still stored. It keeps the copy of a buyer who does not have the book yet, and every row with its code. Closed: how long ago the row was closed.
 # Status "built_unsent" = the copy is there, but its link could not be sent. "built_cut_off" = the job was killed between the copy and the email.
 # File: none = no copy was ever named, there = still to delete, deleted = recorded as gone. Store "fails" = the file cannot be deleted.
 # The seed row pins a refunded sale whose copy goes the same day.
@@ -7,7 +7,7 @@
 Status:   pending, failed, built, built_unsent, built_cut_off, purged
 Refund:   none, full
 Contact:  stored, gone
-Age:      fresh, past_alert, past_contact, past_rows
+Age:      fresh, past_alert, past_file, past_rows
 Closed:   not_yet, today, yesterday
 File:     none, there, deleted
 Store:    ok, fails

@@ -297,7 +297,7 @@ export interface GlobalSettings {
      *  gate can be switched back on without re-entering it. Founder decision 2026-12-17: default off. */
     buyer_country_gate_enabled: boolean;
     /** Switch for saving the buyer's email in public.sale_contacts (ADR-0067, Part 1). On since 2026-12-24 (founder): the privacy notice
-     *  states the 365 days and the table exists in test and production. Off (false) makes zero calls to sale_contacts.
+     *  states how long the address is kept and the table exists in test and production. Off (false) makes zero calls to sale_contacts.
      *  A value that is not true or false is reported and means off. */
     sale_contacts_capture_enabled: boolean;
     /** Minutes a creator_terms row must already have been in force before the TS launch gate allows launch (ADR 0100 (private register)). */
@@ -434,8 +434,10 @@ product_slug: { min_length: number; max_length: number; separator: string };
   usage_watch: UsageWatchSettings;
   /** Buyer contact retention (payments/src/retention.ts). */
   retention: {
-    /** Days a buyer's email (sale_contacts) is kept after the buyer's last purchase (or capture if later). */
+    /** Days a buyer's email (sale_contacts) is kept after the buyer's last purchase (or capture if later): for tax records, disputes and leaked copies. Never for marketing. */
     buyer_contact_days: number;
+    /** Days after a refund or a dispute of a sale in which a buyer's request does not delete its data (scripts/ops/delete_buyer_data.ts). At most buyer_contact_days. */
+    deletion_hold_days: number;
     /** Upstash QStash cron for the retention purge (evaluated in UTC). */
     purge_cron: string;
     /** Upstash QStash schedule id for the retention purge. */
@@ -461,6 +463,8 @@ product_slug: { min_length: number; max_length: number; separator: string };
     queue_publish_timeout_ms: number;
     /** A copy that is still not made after this many minutes is reported by the daily check. */
     pending_alert_minutes: number;
+    /** Days the file of a buyer's copy is kept after the sale. Its row stays longer. */
+    file_retention_days: number;
     /** Days a sale's row is kept after the sale. It outlives the copy, because a leaked file is compared with it. */
     row_retention_days: number;
   };
@@ -1047,7 +1051,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     upstash: { monthly_commands: 500000, monthly_bandwidth_bytes: 214748364800, memory_bytes: 3221225472 },
   },
   retention: {
-    buyer_contact_days: 365,
+    buyer_contact_days: 1_095,
+    deletion_hold_days: 365,
     purge_cron: "0 1 * * *",
     purge_schedule_id: "retention-purge-buyer-data",
     qstash_url: "https://qstash.upstash.io",
@@ -1061,6 +1066,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     job_retries: 4,
     queue_publish_timeout_ms: 2_000,
     pending_alert_minutes: 60,
+    file_retention_days: 365,
     row_retention_days: 1_095,
   },
   voice_narration: {
@@ -2090,7 +2096,7 @@ export function markCopyUrl(): string {
   return `${origin}${MARK_COPY_PATH}`;
 }
 
-/** Upper bound of retention.buyer_contact_days (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
+/** Upper bound of the day counts for buyer data (100 years): fits the SQL integer parameter and keeps the cutoff a valid timestamp. */
 export const RETENTION_MAX_DAYS = 36_500;
 /** Five cron fields, with the optional CRON_TZ prefix QStash accepts. Shape only; QStash validates the ranges. */
 const CRON_SHAPE = /^(?:CRON_TZ=\S+ +)?[\dA-Za-z*,/-]+(?: +[\dA-Za-z*,/-]+){4}$/;
@@ -2109,6 +2115,7 @@ export const WATERMARK_LIMITS = {
   // At most the largest payments.webhook_total_budget_ms: the webhook waits for this.
   queue_publish_timeout_ms: { min: 500, max: 4_500 },
   pending_alert_minutes: { min: 5, max: 10_080 },
+  file_retention_days: { min: 1, max: RETENTION_MAX_DAYS },
   row_retention_days: { min: 1, max: RETENTION_MAX_DAYS },
 } as const;
 
@@ -2139,11 +2146,19 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
   }
   const record = raw as Record<string, unknown>;
   const fallbacks: string[] = [];
-  let buyerContactDays = defaults.buyer_contact_days;
-  if (record.buyer_contact_days !== undefined) {
-    const v = record.buyer_contact_days;
-    if (intInRange(v, 1, RETENTION_MAX_DAYS)) buyerContactDays = v;
-    else fallbacks.push("buyer_contact_days");
+  const days = (key: "buyer_contact_days" | "deletion_hold_days"): number => {
+    const v = record[key];
+    if (v === undefined) return defaults[key];
+    if (intInRange(v, 1, RETENTION_MAX_DAYS)) return v;
+    fallbacks.push(key);
+    return defaults[key];
+  };
+  const contactDays = days("buyer_contact_days");
+  let holdDays = days("deletion_hold_days");
+  // The purge would delete a held address before the date that the buyer was told.
+  if (holdDays > contactDays) {
+    fallbacks.push("deletion_hold_days");
+    holdDays = contactDays;
   }
   const matchingText = (key: "purge_cron" | "purge_schedule_id" | "qstash_url", shape: RegExp): string => {
     if (record[key] === undefined) return defaults[key];
@@ -2153,7 +2168,8 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     return defaults[key];
   };
   const out = {
-    buyer_contact_days: buyerContactDays,
+    buyer_contact_days: contactDays,
+    deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
     purge_schedule_id: matchingText("purge_schedule_id", /\S/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
