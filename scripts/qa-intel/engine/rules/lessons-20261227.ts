@@ -5,7 +5,7 @@
 import type { SourceFile } from "ts-morph";
 import type { Rule } from "../domain/Rule";
 import { normalizePosixPath } from "../infra/PosixPath";
-import { emptySqlStrings, stripSqlComments } from "./lessons-20261201";
+import { sqlWithBodies } from "./lessons-20261201";
 
 /** Migrations from this day on. Earlier ones are applied and cannot be changed. */
 const SINCE = "20261227";
@@ -13,12 +13,9 @@ const SINCE = "20261227";
 const FUNCTION_BODY = /\bcreate\s+(?:or\s+replace\s+)?function\s+([\w."]+)[^;]*?\bas\s+(\$\w*\$)([\s\S]*?)\2/gi;
 const TAKES_A_LOCK = /\bfor\s+(?:no\s+key\s+)?update\b|\bfor\s+(?:key\s+)?share\b|\block\s+table\b|\bpg_(?:try_)?advisory_(?:xact_)?lock\b/i;
 const CHANGES_ON_ABSENCE = /\b(update|delete\s+from)\s+(?:only\s+)?([\w."]+)[^;]*?\bnot\s+exists\s*\(/i;
-/** A comment that starts with the words and goes on for three more at least. "No lock" alone and "TODO: no lock yet" say nothing about the cost. The end of a block comment stays, so that it still closes. */
-const RACE_NOTE = /--[ \t]*no lock\b(?=(?:[^\n\w]+\w+){3})[^\n]*?(?=\*\/|\n|$)/gi;
-const NOTED = "race_is_stated_here";
-
-/** The code without comments and string contents, with a word in place of each race note. */
-const readSql = (text: string): string => stripSqlComments(emptySqlStrings(text).replace(RACE_NOTE, ` ${NOTED} `));
+/** A comment that starts with the words and goes on for three more at least: "No lock on public.orders" gives no reason. */
+const RACE_NOTE = /^--\s*no lock\b\W*(?:\S+\s+){2,}\S/i;
+const NOTED = " race_is_stated_here ";
 
 /**
  * An update or delete that depends on a row not being there, in a function that takes no lock: the row can arrive between the check and
@@ -34,7 +31,7 @@ export const SqlAbsenceCheckWithoutLockRule: Rule = {
     const file = normalizePosixPath(ctx.filePath);
     const date = /supabase\/migrations\/(\d{8})\d*_[^/]*\.sql$/.exec(file)?.[1];
     if (date === undefined || date < SINCE) return [];
-    const sql = readSql((ctx.ast as SourceFile).getFullText());
+    const sql = sqlWithBodies((ctx.ast as SourceFile).getFullText(), (comment) => (RACE_NOTE.test(comment) ? NOTED : " "));
     return [...sql.matchAll(FUNCTION_BODY)].flatMap((match) => {
       const [, name, , body] = match;
       // The note stands in the function or in the comment right before it, and speaks for that function only.
