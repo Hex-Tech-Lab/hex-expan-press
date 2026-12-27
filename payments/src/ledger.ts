@@ -716,7 +716,6 @@ export const SaleContactUpsertSchema = z.strictObject({
   email_hash: z.string().regex(/^[0-9a-f]{64}$/, { message: "email_hash must be 64 lowercase hex characters" }),
 });
 
-/** "expired": the sale is past the retention period, so its contact is not stored again. */
 /** Raised by the sale_contacts trigger for a sale whose buyer data was deleted on request (20261227210000_delete_buyer_data.sql). */
 const BUYER_DATA_DELETED_CODE = "XBD01";
 
