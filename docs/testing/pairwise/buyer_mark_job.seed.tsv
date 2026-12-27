@@ -1,2 +1,2 @@
-Signature	Body	Row	Refund	Contact	Source	Store	RowWrite	Email
-valid	ok	pending	none	stored	approved	written	ok	sent
+Signature	Body	Switch	Row	Product	Refund	Contact	Source	Store	RowWrite	Email
+valid	ok	on	pending	same_release	none	stored	approved	written	ok	sent

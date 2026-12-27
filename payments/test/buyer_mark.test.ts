@@ -1,6 +1,6 @@
 // The per-buyer mark (ADR 0104, option A). The cases of the first version, scripts/__tests__/test_watermark_api.py of 29 Nov 2026, apply here.
 import { beforeAll, describe, expect, it } from "vitest";
-import { PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
 import { BuyerMarkError, markCode, markForBuyer, placementPages, readMarks, sha256Hex, type MarkedSale } from "../src/buyer_mark";
 
 const KEY = new Uint8Array(32).fill(7);
@@ -100,7 +100,55 @@ describe("a buyer's copy", () => {
   });
 });
 
+describe("bookmarks, links and named places", () => {
+  it("are the same in the copy, and still point at the same pages", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    const { context, catalog } = doc;
+    const place = (page: number) => [doc.getPage(page - 1).ref, "XYZ", 0, 600, null];
+    const outlines = context.nextRef();
+    const entry = context.register(context.obj({ Parent: outlines, Dest: place(5) }));
+    context.assign(outlines, context.obj({ Type: "Outlines", First: entry, Last: entry, Count: 1 }));
+    catalog.set(PDFName.of("Outlines"), outlines);
+    catalog.set(PDFName.of("Dests"), context.obj({ Chapter: place(9) }));
+    // The last page always carries a code, so its link is the one most at risk.
+    doc.getPage(9).node.set(PDFName.of("Annots"), context.obj([{ Type: "Annot", Subtype: "Link", Rect: [0, 0, 9, 9], Dest: "Chapter" }]));
+
+    const seen = async (pdf: Uint8Array) => {
+      const read = await PDFDocument.load(pdf, { updateMetadata: false });
+      const at = (dest: PDFArray) => [read.getPages().findIndex((page) => page.ref === dest.get(0)) + 1, dest.toString()];
+      const outline = read.catalog.lookup(PDFName.of("Outlines"), PDFDict).lookup(PDFName.of("First"), PDFDict);
+      return {
+        bookmark: at(outline.lookup(PDFName.of("Dest"), PDFArray)),
+        named: at(read.catalog.lookup(PDFName.of("Dests"), PDFDict).lookup(PDFName.of("Chapter"), PDFArray)),
+        link: read.getPage(9).node.Annots()?.toString(),
+      };
+    };
+    const linked = await doc.save();
+    const before = await seen(linked);
+    expect([before.bookmark[0], before.named[0]]).toEqual([5, 9]);
+    expect(before.link).toContain("Chapter");
+    expect(await seen((await mark(linked)).pdf)).toEqual(before);
+  });
+});
+
 describe("what is refused", () => {
+  it("a book with a digital signature, with or without the flag of the form", async () => {
+    for (const flag of [true, false]) {
+      const doc = await PDFDocument.load(ten, { updateMetadata: false });
+      const { context, catalog } = doc;
+      const signature = context.register(context.obj({ Type: "Sig", Filter: "Adobe.PPKLite", ByteRange: [0, 1, 2, 3] }));
+      const field = context.register(context.obj({ FT: "Sig", V: signature }));
+      catalog.set(PDFName.of("AcroForm"), context.obj(flag ? { Fields: [field], SigFlags: 3 } : { Fields: [field] }));
+      await expect(mark(await doc.save())).rejects.toThrow(/digital signature/);
+    }
+  });
+
+  it("a book that is encrypted", async () => {
+    const doc = await PDFDocument.load(ten, { updateMetadata: false });
+    doc.encrypt({ ownerPassword: "owner", userPassword: "" });
+    await expect(mark(await doc.save())).rejects.toThrow(BuyerMarkError);
+  });
+
   it("a file that is not the approved one", async () => {
     await expect(mark(ten, { approvedSha256: "0".repeat(64) })).rejects.toThrow(/not the approved one/);
   });

@@ -19,12 +19,14 @@ const CODE_RE = /^[0-9a-f]{64}$/;
 const SHOWN_CODE_RE = /\(([0-9a-f]{64})\) Tj/g;
 const INFO_CODE = PDFName.of("ExpanPressCode");
 const INFO_KEY_VERSION = PDFName.of("ExpanPressKeyVersion");
+const BYTE_RANGE = PDFName.of("ByteRange");
 /** What a tagged, accessible book must still have after the edit. */
 const TAG_ENTRIES = ["StructTreeRoot", "MarkInfo", "Lang", "Metadata"].map((name) => PDFName.of(name));
 const MARGIN_X_PT = 18;
 const MARGIN_Y_PT = 12;
 const FONT_PT = 6;
 
+/** Every one of these is about the file, the sale or the key, so a second try with the same input fails the same way. */
 export class BuyerMarkError extends Error {
   override name = "BuyerMarkError";
 }
@@ -85,6 +87,9 @@ function infoOf(doc: PDFDocument): PDFDict | undefined {
   return info === undefined ? undefined : doc.context.lookupMaybe(info, PDFDict);
 }
 
+/** Any edit breaks a digital signature. Each one is a dictionary with a ByteRange, whatever the form's own flags say. */
+const isSigned = (doc: PDFDocument): boolean => doc.context.enumerateIndirectObjects().some(([, object]) => object instanceof PDFDict && object.has(BYTE_RANGE));
+
 const tagsOf = (doc: PDFDocument): string[] => TAG_ENTRIES.filter((name) => doc.catalog.has(name)).map((name) => name.asString());
 
 function codesOnPage(page: PDFPage): string[] {
@@ -122,6 +127,7 @@ export async function markForBuyer(input: {
   if (sha256Hex(pdf) !== approvedSha256) throw new BuyerMarkError("the file is not the approved one: its SHA-256 differs");
   if (!Number.isInteger(keyVersion) || keyVersion < 1) throw new BuyerMarkError(`the key version must be a whole number from 1, not ${keyVersion}`);
   const doc = await open(pdf);
+  if (isSigned(doc)) throw new BuyerMarkError("the file has a digital signature, which any edit breaks");
   const tags = tagsOf(doc);
   if (tags.length !== TAG_ENTRIES.length) throw new BuyerMarkError(`the book is not fully tagged: it has only ${tags.join(", ") || "none"}`);
   const code = markCode(key, sale);

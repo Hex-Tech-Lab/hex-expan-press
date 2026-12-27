@@ -1,0 +1,14 @@
+# Which file GET /books/d/{token} serves for a valid link (ADR 0104, amendment of 27 Dec 2026). The link says whether a buyer's copy is due.
+# A factor after the step that ends the request is pinned to its first value: nothing reads it. The link itself: download_link.model.txt.
+# The seed row pins the plain success path.
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_copy_download.model.txt /e:docs/testing/pairwise/buyer_copy_download.seed.tsv > docs/testing/pairwise/buyer_copy_download.rows.tsv
+Link:     copy_required, shared_file
+Switch:   on, off
+Row:      built, pending, failed, purged, absent, read_fails
+Refund:   none, full
+Copies:   ok, not_configured, object_missing, fails
+
+IF [Link] = "shared_file" THEN [Row] = "absent" AND [Copies] = "ok";
+IF [Row] <> "built" THEN [Copies] = "ok";
+IF [Link] = "copy_required" AND [Row] <> "built" THEN [Refund] = "none";
+IF [Copies] <> "ok" THEN [Refund] = "none";
