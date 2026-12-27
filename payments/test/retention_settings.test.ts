@@ -42,6 +42,12 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     },
   );
 
+  it("a hold longer than the address is kept is reported, and ends with the address", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(loadRetentionSection({ buyer_contact_days: 180 })).toMatchObject({ buyer_contact_days: 180, deletion_hold_days: 180 });
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("deletion_hold_days"));
+  });
+
   it("accepts the largest window", () => {
     expect(loadRetentionSection({ buyer_contact_days: 36_500 }).buyer_contact_days).toBe(36_500);
   });

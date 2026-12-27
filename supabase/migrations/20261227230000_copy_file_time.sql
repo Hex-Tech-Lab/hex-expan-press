@@ -1,9 +1,13 @@
 -- The file of a buyer's own copy has its own time (watermark.file_retention_days). Until now it went with the buyer's email address,
 -- which is kept longer from now on (ADR 0092, amendment 3).
--- Needs 20261227120000. Same function, same answer, with one rule changed: a row is closed when its sale is older than p_contact_days,
--- whether or not the contact is still there. The parameter keeps its old name, so that the code before and after this change can call it.
+-- Needs 20261227120000. Same function, same answer, with one rule changed: the copy of a buyer who has the book is closed when its
+-- sale is older than p_contact_days, although the contact is still there. A buyer who is still owed the book keeps the row, and the daily
+-- report, as long as the contact is there. The parameter keeps its old name, so that the code before and after this change can call it.
 -- Until this is applied, a file stays as long as the contact.
-
+--
+-- No lock: a contact is written before the row of its copy, so a contact that lands during the run belongs to a repeated event of an old
+-- sale. A new link that lands during the run belongs to a sale older than a year. Either can only cost a copy whose time is over: its link
+-- answers 410 Gone, and a person sends the book again.
 create or replace function public.close_buyer_copies(
   p_contact_days  integer,
   p_row_days      integer,
@@ -31,7 +35,17 @@ begin
     and (
       -- The mark that also ends the download link (payments/src/refund_mark.ts).
       exists (select 1 from public.audit_log al where al.idempotency_key = 'SALE_REFUNDED:' || sa.provider || ':' || sa.sale_id)
-      or sa.created_at < p_now - interval '86400 seconds' * p_contact_days
+      or (
+        sa.created_at < p_now - interval '86400 seconds' * p_contact_days
+        and (
+          not exists (select 1 from public.sale_contacts sc where sc.provider = sa.provider and sc.sale_id = sa.sale_id)
+          or (
+            -- The buyer has the book: the copy is built and its link was sent (no last_error), and no link to it still works.
+            sa.status = 'built' and sa.last_error is null
+            and not exists (select 1 from public.download_events de where de.sale_id = sa.sale_id and de.event_type = 'link_issued' and de.expires_at > p_now)
+          )
+        )
+      )
     );
   get diagnostics v_closed = row_count;
 

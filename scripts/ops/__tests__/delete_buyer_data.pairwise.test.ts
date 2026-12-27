@@ -326,6 +326,7 @@ describe("what the pairs cannot show", () => {
     expect(draft).toContain("30 days after each was sent");
     expect(draft).toContain("My link service keeps technical data of clicks");
     expect(draft).toContain("For s2 I keep your address until");
+    expect(draft).toMatch(/TO DO, put it in your calendar: after .* run this again with whop s2\./);
     expect(draft).toContain("For s4 you have not received your book yet");
     expect(draft).toContain("Whop processed your payment");
   });

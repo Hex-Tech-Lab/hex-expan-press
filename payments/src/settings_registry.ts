@@ -436,7 +436,7 @@ product_slug: { min_length: number; max_length: number; separator: string };
   retention: {
     /** Days a buyer's email (sale_contacts) is kept after the buyer's last purchase (or capture if later): for tax records, disputes and leaked copies. Never for marketing. */
     buyer_contact_days: number;
-    /** Days after a refund or a dispute of a sale in which a buyer's request does not delete its data (scripts/ops/delete_buyer_data.ts). */
+    /** Days after a refund or a dispute of a sale in which a buyer's request does not delete its data (scripts/ops/delete_buyer_data.ts). At most buyer_contact_days. */
     deletion_hold_days: number;
     /** Upstash QStash cron for the retention purge (evaluated in UTC). */
     purge_cron: string;
@@ -2153,6 +2153,13 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     fallbacks.push(key);
     return defaults[key];
   };
+  const contactDays = days("buyer_contact_days");
+  let holdDays = days("deletion_hold_days");
+  // The purge would delete a held address before the date that the buyer was told.
+  if (holdDays > contactDays) {
+    fallbacks.push("deletion_hold_days");
+    holdDays = contactDays;
+  }
   const matchingText = (key: "purge_cron" | "purge_schedule_id" | "qstash_url", shape: RegExp): string => {
     if (record[key] === undefined) return defaults[key];
     const v = record[key];
@@ -2161,8 +2168,8 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     return defaults[key];
   };
   const out = {
-    buyer_contact_days: days("buyer_contact_days"),
-    deletion_hold_days: days("deletion_hold_days"),
+    buyer_contact_days: contactDays,
+    deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
     purge_schedule_id: matchingText("purge_schedule_id", /\S/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),

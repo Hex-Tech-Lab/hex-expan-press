@@ -88,7 +88,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin;
     create table public.products (id uuid primary key); insert into public.products values ('${ID}');
-    create table public.download_events (id int);
+    create table public.download_events (sale_id text, event_type text, expires_at timestamptz);
     create table public.sale_contacts (provider text, sale_id text);
     create table public.audit_log (idempotency_key text unique);`);
   await db.exec(migration("20261227030000_sale_artifacts.sql"));
@@ -103,7 +103,7 @@ beforeEach(async () => {
   h.gaps.mockReturnValue([]);
   h.client.mockImplementation(async () => connect(server));
   h.store.mockReturnValue({ remove: h.remove });
-  await db.exec("truncate public.sale_artifacts, public.sale_contacts, public.audit_log");
+  await db.exec("truncate public.sale_artifacts, public.sale_contacts, public.audit_log, public.download_events");
 });
 
 describe("clean up buyers' copies", () => {
@@ -113,7 +113,7 @@ describe("clean up buyers' copies", () => {
     await sale("other", OTHER);
     if (r.Store === "fails") h.remove.mockRejectedValue(new Error("buyer copies: DELETE answered 503 Service Unavailable"));
 
-    const closes = r.Status !== "purged" && (r.Refund === "full" || r.Age === "past_file" || r.Age === "past_rows");
+    const closes = r.Status !== "purged" && (r.Refund === "full" || ((r.Age === "past_file" || r.Age === "past_rows") && (r.Contact === "gone" || r.Status === "built")));
     const closed = closes || r.Status === "purged";
     const deletesRow = closed && r.Age === "past_rows" && r.File !== "there";
     const deletesFile = closed && r.File === "there";
@@ -134,6 +134,12 @@ describe("clean up buyers' copies", () => {
     expect(h.report).toHaveBeenCalledTimes(Number(waits));
     if (waits) expect(h.report.mock.calls[0][0].message).toContain(`whop:s1 ${statusOf(r)}${FAULTS[r.Status] ? ` (${FAULTS[r.Status]})` : ""}`);
     expect((await rowOf("other")).status).toBe("built");
+  });
+
+  it.each([[1, 0], [0, 1]])("a link that works for %i more minutes: %i copies past their time are closed", async (minutes, closed) => {
+    await sale("s1", { ...OTHER, Age: "past_file" });
+    await db.query("insert into public.download_events values ('s1', 'link_issued', $1)", [ago(-minutes * MINUTE)]);
+    expect(await cleanUpBuyerCopies(NOW)).toMatchObject({ copies_closed: closed });
   });
 
   it("goes on after a file that cannot be deleted, and names it", async () => {
