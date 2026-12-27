@@ -29,7 +29,7 @@ beforeAll(async () => {
     create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
     create table public.creator_users (user_id uuid, creator_id uuid);
     -- The columns of 20260926000000_creator_portal.sql that the purge reads.
-    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
+    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}', idempotency_key text unique);
   `);
   await db.exec(mig("20260927000200_orders_ledger.sql"));
   await db.exec(mig("20261003000200_orders_refund_reversal.sql"));
@@ -37,6 +37,8 @@ beforeAll(async () => {
   await db.exec(mig("20261223210000_sale_contacts.sql"));
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
+  // Twice, because a migration must be repeatable.
+  for (let i = 0; i < 2; i++) await db.exec(mig("20261227210000_delete_buyer_data.sql"));
 });
 
 afterAll(async () => {

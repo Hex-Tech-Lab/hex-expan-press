@@ -19,7 +19,7 @@ Adapter interface (src/provider.ts):
   review, or for a switched-off provider) counts the same way when its record names the sale; a switched-off Creem delivery does not yet
   (Creem is not in use, ADR 0099). The same daily run then clears `email_hash` on the rows of that sale, so the sale stays but no longer
   leads to a person (ADR 0092). The exact rule is `purge_expired_sale_contacts` in
-  `supabase/migrations/20261227160000_hold_lost_disputes.sql`.
+  `supabase/migrations/20261227210000_delete_buyer_data.sql`. When a buyer asks for deletion, `scripts/ops/delete_buyer_data.ts` does it.
 
 Per-product settings (config.example.json -> copy to config.json): product_id, title, price_usd,
 creator_id, creator_split_pct, provider, checkout_url, pdf_file, currency. The checkout_url must

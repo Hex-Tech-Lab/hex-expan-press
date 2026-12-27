@@ -717,6 +717,10 @@ export const SaleContactUpsertSchema = z.strictObject({
 });
 
 /** "expired": the sale is past the retention period, so its contact is not stored again. */
+/** Raised by the sale_contacts trigger for a sale whose buyer data was deleted on request (20261227210000_delete_buyer_data.sql). */
+const BUYER_DATA_DELETED_CODE = "XBD01";
+
+/** expired: past the retention period, or deleted because the buyer asked. Nothing is stored and nothing is wrong. */
 export type SaleContactWriteOutcome = "inserted" | "unchanged" | "conflict" | "skipped" | "expired";
 
 function isContactTimeoutError(err: unknown, signal?: AbortSignal): boolean {
@@ -917,6 +921,7 @@ export async function persistSaleContact(input: {
         supabase.from("sale_contacts").upsert(contact, { onConflict: "provider,sale_id", ignoreDuplicates: true }).select("sale_id"),
         input.signal,
       );
+      if (error?.code === BUYER_DATA_DELETED_CODE) return "expired";
       if (error) throw error;
       if ((data ?? []).length > 0) return "inserted";
     } catch (err) {

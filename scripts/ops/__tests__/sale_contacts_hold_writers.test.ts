@@ -52,9 +52,9 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$ select current_user::text $$;
     create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
     create table public.creator_users (user_id uuid, creator_id uuid);
-    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
+    create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}', idempotency_key text unique);
   `);
-  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql"]) {
+  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql", "20261227210000_delete_buyer_data.sql"]) {
     await db.exec(migration(name));
   }
 });
