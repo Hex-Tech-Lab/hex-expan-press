@@ -79,4 +79,15 @@ describe("queueMarkCopy", () => {
     await vi.advanceTimersByTimeAsync(GLOBAL.watermark.queue_publish_timeout_ms);
     await outcome;
   });
+
+  it("gives up at the caller's deadline when that comes first", async () => {
+    vi.useFakeTimers();
+    h.publishJSON.mockReturnValue(new Promise(() => {}));
+    let ended = false;
+    const outcome = expect(queueMarkCopy(JOB, "webhook", Date.now() + 50).finally(() => (ended = true))).rejects.toThrow("in time");
+    await vi.advanceTimersByTimeAsync(49);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await outcome;
+  });
 });

@@ -29,6 +29,8 @@ const AGE: Record<string, number> = { fresh: (ALERT - 1) * MINUTE, past_alert: (
 const CLOSED: Record<string, number> = { today: DAY - MINUTE, yesterday: DAY };
 const ID = "00000000-0000-4000-8000-000000000001";
 const KEY = "sales/x/Book.pdf";
+const FAULTS: Record<string, string> = { failed: "too_large", built_unsent: "email_refused" };
+const statusOf = (r: Row) => (r.Status === "built_unsent" ? "built" : r.Status);
 
 let db: PGlite;
 /** The two requests the clean-up makes. Any other one fails the test. */
@@ -61,6 +63,7 @@ async function refundKey(id: string): Promise<string> {
 
 async function sale(id: string, r: Row): Promise<void> {
   const purged = r.Status === "purged";
+  const built = r.Status.startsWith("built");
   const named = r.File !== "none";
   const hex = Buffer.from(id).toString("hex").padEnd(64, "0");
   await db.query(
@@ -68,7 +71,7 @@ async function sale(id: string, r: Row): Promise<void> {
        code, key_version, placement_pages, object_key, copy_sha256, copy_bytes, tier, object_deleted_at)
      values ('whop', $1, $2, 'release/Book.pdf', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     [
-      id, ID, hex, r.Status, r.Status === "failed" ? "too_large" : null, ago(AGE[r.Age]), r.Status === "built" ? ago(0) : null, purged ? ago(CLOSED[r.Closed]) : null,
+      id, ID, hex, statusOf(r), FAULTS[r.Status] ?? null, ago(AGE[r.Age]), built ? ago(0) : null, purged ? ago(CLOSED[r.Closed]) : null,
       ...(named ? [hex, 1, [2, 9, 10], KEY, hex, 9, "r2"] : Array(7).fill(null)),
       r.File === "deleted" ? ago(0) : null,
     ],
@@ -94,6 +97,7 @@ beforeAll(async () => {
 afterAll(() => db.close());
 beforeEach(async () => {
   vi.resetAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   GLOBAL.watermark.enabled = false;
   h.client.mockImplementation(async () => connect(server));
   h.store.mockReturnValue({ remove: h.remove });
@@ -111,7 +115,7 @@ describe("clean up buyers' copies", () => {
     const closed = closes || r.Status === "purged";
     const deletesRow = closed && r.Age === "past_rows" && r.File !== "there";
     const deletesFile = closed && r.File === "there";
-    const waits = !closed && (r.Status === "failed" || (r.Status === "pending" && r.Age !== "fresh"));
+    const waits = !closed && (FAULTS[r.Status] !== undefined || (r.Status === "pending" && r.Age !== "fresh"));
 
     const run = cleanUpBuyerCopies(NOW);
     if (deletesFile && r.Store === "fails") await expect(run).rejects.toThrow("1 of 1 files could not be deleted: whop:s1");
@@ -122,11 +126,11 @@ describe("clean up buyers' copies", () => {
     const after = await rowOf("s1");
     if (deletesRow) expect(after).toBeUndefined();
     else {
-      expect(after.status).toBe(closed ? "purged" : r.Status);
+      expect(after.status).toBe(closed ? "purged" : statusOf(r));
       expect(after.object_deleted_at !== null).toBe(r.File === "deleted" || (deletesFile && r.Closed === "yesterday" && r.Store === "ok"));
     }
     expect(h.report).toHaveBeenCalledTimes(Number(waits));
-    if (waits) expect(h.report.mock.calls[0][0].message).toContain(`whop:s1 ${r.Status}${r.Status === "failed" ? " (too_large)" : ""}`);
+    if (waits) expect(h.report.mock.calls[0][0].message).toContain(`whop:s1 ${statusOf(r)}${FAULTS[r.Status] ? ` (${FAULTS[r.Status]})` : ""}`);
     expect((await rowOf("other")).status).toBe("built");
   });
 
@@ -137,6 +141,17 @@ describe("clean up buyers' copies", () => {
     h.remove.mockRejectedValueOnce(new Error("no answer"));
     await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow(/^buyer copies: 1 of 2 files could not be deleted: whop:[ab]$/);
     expect(h.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops at its deadline, and the files it did not reach count as not deleted", async () => {
+    await sale("a", { ...OTHER, Refund: "full" });
+    await sale("b", { ...OTHER, Refund: "full" });
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    h.remove.mockImplementation(async () => void clock.mockReturnValue(start + GLOBAL.watermark.job_budget_ms));
+    await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("1 of 2 files could not be deleted");
+    clock.mockRestore();
+    expect(h.remove).toHaveBeenCalledTimes(1);
   });
 
   it("reports a waiting buyer also when the store is not set up", async () => {

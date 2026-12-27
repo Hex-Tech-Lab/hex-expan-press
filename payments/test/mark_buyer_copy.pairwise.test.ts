@@ -50,7 +50,7 @@ function expected(r: Row): "done" | "closed" | "retry" | { stopped: string } {
 
 function world(r: Row, lastTry: boolean) {
   const objects = new Map<string, Uint8Array>();
-  const log = { sent: 0, failed: [] as string[], mark: null as CopyMark | null, built: r.Row === "built" };
+  const log = { sent: 0, failed: [] as string[], mark: null as CopyMark | null, built: r.Row === "built", cleared: false };
   const source = books[r.Source] ?? books.approved;
   const closed = r.Refund === "after_a_stop";
   if (closed) objects.set("sales/old/b.pdf", new Uint8Array([1]));
@@ -105,6 +105,7 @@ function world(r: Row, lastTry: boolean) {
       return "ok";
     },
     recordFailed: async (code) => void log.failed.push(code),
+    recordSent: async () => void (log.cleared = true),
     buyerEmail: async () => {
       if (r.Contact === "read_fails") throw new Error("database is down");
       return r.Contact === "stored" ? "a@b.test" : null;
@@ -149,6 +150,8 @@ describe("the marking job, every pair of the model", () => {
     }
     expect(log.sent).toBe(end === "done" && r.Refund === "none" && r.Email === "sent" ? 1 : 0);
     if (log.sent > 0) expect(log.built).toBe(true);
+    // Only a run that got through may clear the fault of an earlier one.
+    expect(log.cleared).toBe(end === "done");
     if (end === "closed") expect([...objects.keys()]).toEqual([]);
     // A stored copy always has a row that names it.
     for (const key of objects.keys()) expect(key).toBe(log.mark?.object_key);

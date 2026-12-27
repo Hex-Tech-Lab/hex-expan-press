@@ -70,6 +70,7 @@ describe("which file a link serves, every pair of the model", () => {
       expect([res.status, location]).toEqual([end, ""]);
       expect(h.inserted).toEqual([]);
       expect(h.report).toHaveBeenCalledTimes(end === 500 ? 1 : 0);
+      if (end === 500 && (r.Copies === "not_configured" || r.Copies === "fails")) expect(h.report.mock.calls[0][1].tags).toMatchObject({ path: "copy_store_failed" });
       return;
     }
     expect(res.status).toBe(302);

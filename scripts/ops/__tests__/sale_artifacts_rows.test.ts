@@ -81,7 +81,7 @@ describe("the row of a sale", () => {
     expect(await rows().recordFailed("whop", "s1", "wrong_sha", 3)).toBe("ok");
     expect(await row()).toMatchObject({ status: "failed", last_error: "wrong_sha", attempts: 3 });
     expect(await rows().recordMark("whop", "s1", MARK)).toBe("ok");
-    expect(await rows().recordBuilt("whop", "s1", new Date("2026-12-27T09:00:00.123Z"))).toBe("ok");
+    expect(await rows().recordBuilt("whop", "s1", MARK.object_key, new Date("2026-12-27T09:00:00.123Z"))).toBe("ok");
     expect(await row()).toMatchObject({ code: MARK.code, placement_pages: MARK.placement_pages, status: "built", last_error: null, built_at: new Date("2026-12-27T09:00:00.123Z") });
     expect(await rows().read("whop", "other")).toMatchObject({ status: "pending", object_key: null });
   });
@@ -100,9 +100,13 @@ describe("a row that is closed", () => {
   const writes: [string, () => Promise<unknown>][] = [
     ["mark", () => rows().recordMark("whop", "s1", MARK)],
     ["clear", () => rows().recordMark("whop", "s1", null)],
-    ["built", () => rows().recordBuilt("whop", "s1", new Date())],
+    ["built", () => rows().recordBuilt("whop", "s1", MARK.object_key, new Date())],
     ["failed", () => rows().recordFailed("whop", "s1", "wrong_sha", 1)],
   ];
+  const makeBuilt = async () => {
+    await rows().recordMark("whop", "s1", MARK);
+    await rows().recordBuilt("whop", "s1", MARK.object_key, new Date());
+  };
 
   it.each(writes)("purged: %s writes nothing and says so", async (_name, write) => {
     await db.exec("update public.sale_artifacts set status = 'purged', purged_at = now() where sale_id = 's1'");
@@ -111,9 +115,30 @@ describe("a row that is closed", () => {
     expect(await row()).toEqual(before);
   });
 
-  it.each(writes)("built: %s changes nothing", async (_name, write) => {
+  it("built: a fault of sending is written beside it, and goes when the link is sent", async () => {
+    await makeBuilt();
+    const before = await row();
+    expect(await rows().recordFailed("whop", "s1", "email_refused", 2)).toBe("ok");
+    expect(await row()).toEqual({ ...before, last_error: "email_refused", attempts: 2 });
+    await rows().recordSent("whop", "s1");
+    expect(await row()).toEqual({ ...before, attempts: 2 });
+  });
+
+  it("built with another copy: a late run is told so, and changes nothing", async () => {
+    await makeBuilt();
+    const before = await row();
+    expect(await rows().recordBuilt("whop", "s1", "sales/late/b.pdf", new Date())).toBe("other_copy");
+    expect(await row()).toEqual(before);
+  });
+
+  it("open with another copy: a late run does not call that one built", async () => {
     await rows().recordMark("whop", "s1", MARK);
-    await rows().recordBuilt("whop", "s1", new Date());
+    expect(await rows().recordBuilt("whop", "s1", "sales/late/b.pdf", new Date())).toBe("other_copy");
+    expect(await row()).toMatchObject({ status: "pending", object_key: MARK.object_key });
+  });
+
+  it.each(writes.slice(0, 3))("built: %s changes nothing", async (_name, write) => {
+    await makeBuilt();
     const before = await row();
     expect(await write()).toBe("ok");
     expect(await row()).toEqual(before);
@@ -129,5 +154,5 @@ it("a fault of the database is an error in every method", async () => {
   broken = true;
   await expect(rows().read("whop", "s1")).rejects.toThrow(/could not be read: database is down/);
   await expect(rows().open(SOLD)).rejects.toThrow(/could not be written: database is down/);
-  await expect(rows().recordBuilt("whop", "s1", new Date())).rejects.toThrow(/could not be changed: database is down/);
+  await expect(rows().recordBuilt("whop", "s1", MARK.object_key, new Date())).rejects.toThrow(/could not be changed: database is down/);
 });

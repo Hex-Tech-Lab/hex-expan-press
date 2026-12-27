@@ -39,7 +39,8 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
       },
       store,
       recordMark: (mark) => rows.recordMark(provider, saleId, mark),
-      recordBuilt: () => rows.recordBuilt(provider, saleId, new Date()),
+      recordBuilt: (objectKey) => rows.recordBuilt(provider, saleId, objectKey, new Date()),
+      recordSent: () => rows.recordSent(provider, saleId),
       recordFailed: (code) => rows.recordFailed(provider, saleId, code, run.tries),
       buyerEmail: () => storedBuyerEmail(provider, saleId, signal),
       deliver: (buyerEmail) =>

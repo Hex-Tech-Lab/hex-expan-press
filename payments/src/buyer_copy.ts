@@ -37,6 +37,8 @@ export interface CopyStore {
 
 /** "purged": the row was closed meanwhile, by a refund or an erasure, and nothing was written. */
 export type RowWrite = "ok" | "purged";
+/** "other_copy": another run of the job has made its own copy, and the row names that one. */
+export type BuiltWrite = RowWrite | "other_copy";
 
 export interface BuyerCopyDeps {
   store: CopyStore;
@@ -44,8 +46,8 @@ export interface BuyerCopyDeps {
   readRelease(path: string): Promise<Uint8Array>;
   /** Records the mark, or clears it with null. Called before the copy is stored, so that a stored copy always has a row that names it. */
   recordMark(mark: CopyMark | null): Promise<RowWrite>;
-  /** Sets the row to built. */
-  recordBuilt(): Promise<RowWrite>;
+  /** Sets the row to built, if it still names this copy. */
+  recordBuilt(objectKey: string): Promise<BuiltWrite>;
   key: Uint8Array;
   keyVersion: number;
   placementCount: number;
@@ -118,11 +120,17 @@ async function stored(key: string, copy: { pdf: Uint8Array; sha256: string }, st
 
 const purged = () => new BuyerCopyError("copy_purged", true, "the copy of this sale was deleted and is not made again");
 
-/** The purge may have run while the copy was being stored. It could not delete an object that was not there yet, so that is done here. */
+/**
+ * The purge may have run while the copy was being stored, or a second run of the job may have named another copy. Neither could delete an
+ * object that was not there yet, so that is done here.
+ */
 async function finish(key: string, deps: BuyerCopyDeps): Promise<void> {
-  if ((await deps.recordBuilt()) === "ok") return;
+  const written = await deps.recordBuilt(key);
+  if (written === "ok") return;
   await deps.store.remove(key);
-  throw purged();
+  if (written === "purged") throw purged();
+  // Worth another try: the next run finds the copy that the row names.
+  throw new Error("another run of the marking job made the copy of this sale");
 }
 
 async function mark(row: CopyRow, deps: BuyerCopyDeps): ReturnType<typeof markForBuyer> {

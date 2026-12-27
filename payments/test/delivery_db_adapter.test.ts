@@ -76,6 +76,17 @@ describe("supabaseDeliveryDb: recordLinkIssued", () => {
     expect(insertWithoutGen.link_generation).toBeUndefined();
   });
 
+  it("writes copy_required for a marked sale only: a database without the column still takes every other link", async () => {
+    useClient();
+    results = [{ data: null, error: null }, { data: null, error: null }];
+    const link = { saleId: "s-1", productId: "p-1", tokenHash: "h".repeat(64), expiresAt: EXPIRES };
+    await db().recordLinkIssued({ ...link, copyRequired: true });
+    await db().recordLinkIssued(link);
+    const [marked, plain] = calls.map((c) => c.ops.find(([op]) => op === "insert")![1][0] as Record<string, unknown>);
+    expect(marked.copy_required).toBe(true);
+    expect(plain).not.toHaveProperty("copy_required");
+  });
+
   it("returns false on unique violation 23505 (one link per sale)", async () => {
     useClient();
     results = [{ data: null, error: { code: "23505", message: "duplicate key" } }];

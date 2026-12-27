@@ -28,6 +28,8 @@ export interface MarkBuyerCopyDeps extends BuyerCopyDeps {
   buyerEmail(): Promise<string | null>;
   /** Sends the link once per sale, however often it is called. The link it writes serves only the buyer's own copy. */
   deliver(buyerEmail: string): Promise<void>;
+  /** The link is sent. Clears a fault an earlier run left on the row. */
+  recordSent(): Promise<void>;
   /** True when the queue will not repeat this job after a failure. */
   lastTry: boolean;
 }
@@ -61,6 +63,7 @@ async function run(job: MarkCopyJob, deps: MarkBuyerCopyDeps): Promise<MarkCopyO
   if (!email) throw new MarkCopyStoppedError("no_contact", `sale ${job.saleId} has no stored buyer address, so its link cannot be sent`);
   // Asks for a refund again, after the link is written and before anything is sent.
   await deps.deliver(email);
+  await deps.recordSent();
   return "done";
 }
 

@@ -1,6 +1,6 @@
 /** The rows of public.sale_artifacts: one per sale that is owed its own copy (ADR 0104). The table's trigger keeps what was sold and what the mark says. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CopyMark, CopyRow, RowWrite } from "./buyer_copy.ts";
+import type { BuiltWrite, CopyMark, CopyRow, RowWrite } from "./buyer_copy.ts";
 
 const TABLE = "sale_artifacts";
 const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, status, object_key, copy_sha256";
@@ -18,7 +18,8 @@ export interface CopyChores {
   closed: number;
   rows_deleted: number;
   files: { provider: string; sale_id: string; object_key: string; purged_at: string }[];
-  unfinished: { provider: string; sale_id: string; status: "pending" | "failed"; last_error: string | null }[];
+  /** "built" is here when its link could not be sent. */
+  unfinished: { provider: string; sale_id: string; status: "pending" | "failed" | "built"; last_error: string | null }[];
 }
 
 export class SaleArtifacts {
@@ -51,13 +52,39 @@ export class SaleArtifacts {
     return this.change(provider, saleId, mark ?? NO_MARK);
   }
 
-  recordBuilt(provider: string, saleId: string, now: Date): Promise<RowWrite> {
-    return this.change(provider, saleId, { status: "built", built_at: now.toISOString(), last_error: null });
+  /** Only while the row still names this copy. Another run of the job can have made its own meanwhile, and then this one is of no use. */
+  async recordBuilt(provider: string, saleId: string, objectKey: string, now: Date): Promise<BuiltWrite> {
+    const { data, error } = await this.sb
+      .from(TABLE)
+      .update({ status: "built", built_at: now.toISOString(), last_error: null })
+      .eq("provider", provider)
+      .eq("sale_id", saleId)
+      .eq("object_key", objectKey)
+      .in("status", OPEN)
+      .select("sale_id")
+      .abortSignal(this.signal);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (data.length === 1) return "ok";
+    const row = await this.read(provider, saleId);
+    if (!row) throw new Error("sale_artifacts: the row of this sale is missing");
+    if (row.status === "purged") return "purged";
+    return row.status === "built" && row.object_key === objectKey ? "ok" : "other_copy";
   }
 
-  /** `attempts`: how often the job ran for this sale, as the queue counts it. */
-  recordFailed(provider: string, saleId: string, code: string, attempts: number): Promise<RowWrite> {
-    return this.change(provider, saleId, { status: "failed", last_error: code, attempts });
+  /** The buyer has the link, so an earlier fault of sending it is over. */
+  async recordSent(provider: string, saleId: string): Promise<void> {
+    const { error } = await this.sb.from(TABLE).update({ last_error: null }).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").abortSignal(this.signal);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+  }
+
+  /** `attempts`: how often the job ran for this sale, as the queue counts it. A copy that is built stays built: only its link was not sent. */
+  async recordFailed(provider: string, saleId: string, code: string, attempts: number): Promise<RowWrite> {
+    const fault = { last_error: code, attempts };
+    const written = await this.change(provider, saleId, { status: "failed", ...fault });
+    if (written === "purged") return written;
+    const { error } = await this.sb.from(TABLE).update(fault).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").abortSignal(this.signal);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    return written;
   }
 
   /** Null: the database has no such function yet. Allowed only while the switch is off, as in exists(). */

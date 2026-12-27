@@ -1,5 +1,10 @@
 import type { CopyStore } from "../../../payments/src/buyer_copy.ts";
+import { readBody } from "../../../payments/src/release_bytes.ts";
+import { WATERMARK_LIMITS } from "../../../payments/src/settings_registry.ts";
 import { generateR2PresignedUrl, putR2ObjectIf } from "./r2.adapter.ts";
+
+/** No copy is larger: the largest book any site may mark, and room for the mark. */
+const MAX_COPY_BYTES = (WATERMARK_LIMITS.max_source_mb.max + 1) * 1024 * 1024;
 
 export interface BuyerCopiesConfig {
   accountId: string;
@@ -47,7 +52,7 @@ export class BuyerCopiesAdapter implements CopyStore {
     if (!res.ok) await res.body?.cancel();
     if (res.status === 404) return null;
     if (!res.ok) throw BuyerCopiesAdapter.refused("GET", res);
-    return new Uint8Array(await res.arrayBuffer());
+    return readBody(res, MAX_COPY_BYTES);
   }
 
   async exists(key: string): Promise<boolean> {

@@ -1,9 +1,10 @@
 # The daily clean-up of buyers' own copies (ADR 0104): public.close_buyer_copies, then src/use_cases/billing/clean_up_buyer_copies.ts.
 # Age is the age of the sale: past the alert, past the contact time, past the row time. Closed: how long ago the row was closed.
+# Status "built_unsent" = the copy is there, but its link could not be sent.
 # File: none = no copy was ever named, there = still to delete, deleted = recorded as gone. Store "fails" = the file cannot be deleted.
 # The seed row pins a refunded sale whose copy goes the same day.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_copy_cleanup.model.txt /e:docs/testing/pairwise/buyer_copy_cleanup.seed.tsv > docs/testing/pairwise/buyer_copy_cleanup.rows.tsv
-Status:   pending, failed, built, purged
+Status:   pending, failed, built, built_unsent, purged
 Refund:   none, full
 Contact:  stored, gone
 Age:      fresh, past_alert, past_contact, past_rows
@@ -13,6 +14,6 @@ Store:    ok, fails
 
 IF [Status] = "purged" THEN [Closed] <> "not_yet" ELSE [Closed] = "not_yet";
 IF [Status] <> "purged" THEN [File] <> "deleted";
-IF [Status] = "built" THEN [File] = "there";
+IF [Status] IN {"built", "built_unsent"} THEN [File] = "there";
 IF [Closed] = "today" THEN [File] <> "deleted";
 IF [File] <> "there" THEN [Store] = "ok";

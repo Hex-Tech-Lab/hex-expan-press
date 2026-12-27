@@ -50,7 +50,7 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
   }
   await saveContact(sale, buyerEmail, signal);
   if (sold) await rows.open(sold);
-  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, "webhook");
+  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, "webhook", deadlineAt);
   return true;
 }
 

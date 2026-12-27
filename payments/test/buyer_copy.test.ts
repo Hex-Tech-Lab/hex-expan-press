@@ -133,6 +133,13 @@ describe("makeBuyerCopy", () => {
     expect(objects.size).toBe(0);
   });
 
+  it("a second run that named another copy meanwhile leaves only that one, and the job is tried again", async () => {
+    objects.set("sales/other/b.pdf", new Uint8Array([1]));
+    deps.recordBuilt = async () => "other_copy";
+    expect(await fault(makeBuyerCopy(row, deps))).toMatchObject({ code: undefined, message: expect.stringContaining("another run") });
+    expect([...objects.keys()]).toEqual(["sales/other/b.pdf"]);
+  });
+
   it.each<[string, () => void, string, boolean]>([
     ["another file than the one bought", () => (row.release_sha256 = "0".repeat(64)), "wrong_sha", true],
     ["a file that is too large", () => (deps.readRelease = async () => { throw new FileTooLargeError("too large"); }), "too_large", true],

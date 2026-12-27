@@ -76,6 +76,12 @@ describe("POST /api/billing/mark-copy", () => {
     expect(h.report).not.toHaveBeenCalled();
   });
 
+  it.each([["a held lock", () => new WebhookInFlightError("k")], ["a site that is not set up", () => new Error("BUYER_MARK_KEY is missing")]])("reports %s on the last try as an error", async (_name, fault) => {
+    h.run.mockRejectedValue(fault());
+    expect((await call(JSON.stringify(JOB), { "upstash-retried": String(GLOBAL.watermark.job_retries) })).status).toBe(503);
+    expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.any(Error), expect.objectContaining({ level: "error", tags: { path: "last_try_failed", provider: "whop" } }));
+  });
+
   it("knows its last try from the count QStash sends", async () => {
     const last = GLOBAL.watermark.job_retries;
     for (const retried of [last - 1, last]) await call(JSON.stringify(JOB), { "upstash-retried": String(retried) });

@@ -13,9 +13,9 @@ export interface MarkCopyJob {
 
 /**
  * Resolves only when QStash has accepted the job. `trigger` names the event that asks for it: QStash drops a second message with the
- * same id for a while, so a new event for the same sale needs another trigger.
+ * same id for a while, so a new event for the same sale needs another trigger. `deadlineAt`: when the caller has to answer its provider.
  */
-export async function queueMarkCopy(job: MarkCopyJob, trigger: string): Promise<void> {
+export async function queueMarkCopy(job: MarkCopyJob, trigger: string, deadlineAt: number = Infinity): Promise<void> {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error("QSTASH_TOKEN is not set: the marking job cannot be queued");
   const { job_retries, queue_publish_timeout_ms } = GLOBAL.watermark;
@@ -29,5 +29,6 @@ export async function queueMarkCopy(job: MarkCopyJob, trigger: string): Promise<
     deduplicationId: `mark-${createHash("sha256").update(JSON.stringify([job.provider, job.saleId, trigger])).digest("hex")}`,
   });
   // The SDK takes no deadline. When this one passes, the job may still arrive; a second run of the same job is harmless.
-  await settleByDeadline(published, Date.now() + queue_publish_timeout_ms, () => new Error(`QStash did not accept the marking job within ${queue_publish_timeout_ms} ms`));
+  const until = Math.min(deadlineAt, Date.now() + queue_publish_timeout_ms);
+  await settleByDeadline(published, until, () => new Error("QStash did not accept the marking job in time"));
 }

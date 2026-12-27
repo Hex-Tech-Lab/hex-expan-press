@@ -13,7 +13,8 @@ create index if not exists sale_artifacts_file_left_idx on public.sale_artifacts
 -- 1. Closes the row of a sale that was refunded in full, or whose contact is gone after the contact time. A missing contact alone is not
 --    enough: a young sale without one is a fault, and its buyer is still owed the book.
 -- 2. Deletes closed rows after the row time, but never one that still names a file: nothing else would find that file.
--- 3. Returns the files to delete, and the sales whose copy is still not made.
+-- 3. Returns the files to delete, in any order, so that files that cannot be deleted never keep the others waiting. And the sales whose
+--    buyer has no book yet: the copy is not made, or it is built and its link could not be sent (last_error).
 create or replace function public.close_buyer_copies(
   p_contact_days  integer,
   p_row_days      integer,
@@ -58,12 +59,12 @@ begin
     'closed', v_closed,
     'rows_deleted', v_deleted,
     'files', (
-      select coalesce(jsonb_agg(to_jsonb(f) order by f.purged_at), '[]'::jsonb)
+      select coalesce(jsonb_agg(to_jsonb(f)), '[]'::jsonb)
       from (
         select sa.provider, sa.sale_id, sa.object_key, sa.purged_at
         from public.sale_artifacts sa
         where sa.status = 'purged' and sa.object_key is not null and sa.object_deleted_at is null
-        order by sa.purged_at
+        order by random()
         limit p_limit
       ) f
     ),
@@ -72,7 +73,8 @@ begin
       from (
         select sa.provider, sa.sale_id, sa.status, sa.last_error, sa.created_at
         from public.sale_artifacts sa
-        where sa.status = 'failed' or (sa.status = 'pending' and sa.created_at < p_now - interval '1 minute' * p_alert_minutes)
+        where sa.status = 'failed' or (sa.status = 'built' and sa.last_error is not null)
+          or (sa.status = 'pending' and sa.created_at < p_now - interval '1 minute' * p_alert_minutes)
         order by sa.created_at
         limit p_limit
       ) u

@@ -81,8 +81,10 @@ describe("handing a sale to the marking job, every pair of the model", () => {
       if (r.Queue === "fails") throw new Error("quota");
     });
 
+    const deadlineAt = Date.now() + 60_000;
     const outcome = await handOverToMarking({
       sale: SALE,
+      deadlineAt,
       productAlias: "prod_1",
       firstEvent: r.Event === "first",
       ...(r.Email === "missing" ? {} : { buyerEmail: "a@b.test" }),
@@ -97,7 +99,7 @@ describe("handing a sale to the marking job, every pair of the model", () => {
     if (end === "job") expect(h.steps).toEqual(r.Row === "there" ? ["contact", "queue"] : ["contact", "row", "queue"]);
     if (end === "ordinary") expect(h.steps).toEqual([]);
     if (opened) expect(opened).toEqual({ provider: "whop", sale_id: "pay_1", product_id: "p1", release_path: "release/x/Book.pdf", release_sha256: "a".repeat(64) });
-    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, "webhook");
+    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, "webhook", deadlineAt);
     // With the switch off, a new sale reaches no table at all.
     if (r.Switch === "off" && r.Event === "first") expect(h.from).not.toHaveBeenCalled();
   });

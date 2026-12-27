@@ -96,6 +96,12 @@ describe("delivery is scoped by provider as well as sale ID", () => {
     expect(f.sendEmail).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, undefined] as const)("the link is written with copyRequired %s, as the caller asked", async (copyRequired) => {
+    const f = providerScopedDeps();
+    await deliverSale({ provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyRequired }, f.deps);
+    expect(vi.mocked(f.deps.db.recordLinkIssued).mock.calls[0][0].copyRequired).toBe(copyRequired);
+  });
+
   it("the confirmation records the provider it was written for", async () => {
     const f = providerScopedDeps();
     await deliverSale({ provider: "paddle", saleId: "shared-42", productAlias: "a", buyerEmail: "p@example.com" }, f.deps);

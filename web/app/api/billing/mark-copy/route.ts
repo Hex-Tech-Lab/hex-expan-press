@@ -17,8 +17,9 @@ const Job = z.object({ provider: z.string().min(1), saleId: z.string().min(1), p
 function parseJob(body: string): z.infer<typeof Job> | null {
   try {
     return Job.safeParse(JSON.parse(body)).data ?? null;
-  } catch {
-    // Not JSON. The caller reports it like any other body that is not a job.
+  } catch (err) {
+    // The caller reports it to Sentry, like any other body that is not a job.
+    console.error("[billing.mark_copy] the body is not JSON:", err instanceof Error ? err.name : "unknown error");
     return null;
   }
 }
@@ -37,16 +38,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
   const about = (path: string) => ({ area: AREA, tags: { path, provider: job.provider }, extra: { saleId: job.saleId } });
   const retried = Number(request.headers.get("upstash-retried") ?? 0);
+  const lastTry = retried >= GLOBAL.watermark.job_retries;
   try {
-    const outcome = await runMarkCopyJob(job, { tries: retried + 1, lastTry: retried >= GLOBAL.watermark.job_retries });
+    const outcome = await runMarkCopyJob(job, { tries: retried + 1, lastTry });
     return NextResponse.json({ ok: true, outcome });
   } catch (err) {
     if (err instanceof MarkCopyStoppedError) {
       reportPaymentFault(err, { ...about(err.code), level: "error" });
       return stopJob();
     }
-    // Another run of this job holds the lock. It does the work, so this is no fault.
-    if (!(err instanceof WebhookInFlightError)) reportPaymentFault(err, { ...about("try_failed"), level: "warning" });
+    // Another run of this job holds the lock. It does the work, so this is no fault, unless nothing comes after it to finish the job.
+    if (lastTry) reportPaymentFault(err, { ...about("last_try_failed"), level: "error" });
+    else if (!(err instanceof WebhookInFlightError)) reportPaymentFault(err, { ...about("try_failed"), level: "warning" });
     return NextResponse.json({ ok: false, error: "Service Unavailable" }, { status: 503 });
   }
 }

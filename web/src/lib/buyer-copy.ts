@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GLOBAL } from "../../../payments/src/settings_registry";
-import { getBuyerCopiesAdapter } from "../../../src/adapters/storage/buyer_copies.adapter";
+import { getBuyerCopiesAdapter, type BuyerCopiesAdapter } from "../../../src/adapters/storage/buyer_copies.adapter";
 import { buyerRead } from "./buyer-read";
 
 /** "deleted": the copy's time is over or the sale was refunded. "fault": the buyer is owed the copy and cannot have it now. */
@@ -19,7 +19,15 @@ export async function buyerCopyUrl(sb: SupabaseClient, link: { sale_id: string; 
   if (!row) return { fault: "copy_row_missing", detail: "the link serves a buyer's own copy, but the sale has no sale_artifacts row" };
   if (row.status === "purged") return { deleted: true };
   if (row.status !== "built" || !row.object_key) return { fault: "copy_not_built", detail: `the buyer's copy is ${row.status}` };
-  const store = getBuyerCopiesAdapter(GLOBAL.payments.buyer_db_read_timeout_ms);
-  if (!(await store.exists(row.object_key))) return { fault: "copy_object_missing", detail: "the row says the copy is built, but the store has no such object" };
+  let store: BuyerCopiesAdapter;
+  let there: boolean;
+  try {
+    store = getBuyerCopiesAdapter(GLOBAL.payments.buyer_db_read_timeout_ms);
+    there = await store.exists(row.object_key);
+  } catch (err) {
+    // The store's errors never hold the signed address (buyer_copies.adapter.ts).
+    return { fault: "copy_store_failed", detail: err instanceof Error ? err.message : "unknown error" };
+  }
+  if (!there) return { fault: "copy_object_missing", detail: "the row says the copy is built, but the store has no such object" };
   return { url: store.downloadUrl(row.object_key, GLOBAL.delivery.signed_url_seconds) };
 }

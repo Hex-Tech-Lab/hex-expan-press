@@ -457,7 +457,7 @@ product_slug: { min_length: number; max_length: number; separator: string };
     job_budget_ms: number;
     /** How often QStash repeats a job that failed for a passing reason. */
     job_retries: number;
-    /** Longest time (ms) the sale webhook waits for QStash to accept the job. */
+    /** Longest time (ms) the sale webhook waits for QStash to accept the job. The webhook's own deadline ends the wait sooner. */
     queue_publish_timeout_ms: number;
     /** A copy that is still not made after this many minutes is reported by the daily check. */
     pending_alert_minutes: number;
@@ -1059,7 +1059,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     key_version: 1,
     job_budget_ms: 120_000,
     job_retries: 4,
-    queue_publish_timeout_ms: 3_500,
+    queue_publish_timeout_ms: 2_000,
     pending_alert_minutes: 60,
     row_retention_days: 1_095,
   },
@@ -2105,7 +2105,8 @@ export const WATERMARK_LIMITS = {
   key_version: { min: 1, max: 1_000_000 },
   job_budget_ms: { min: 10_000, max: 280_000 },
   job_retries: { min: 1, max: 5 },
-  queue_publish_timeout_ms: { min: 500, max: 10_000 },
+  // At most the largest payments.webhook_total_budget_ms: the webhook waits for this.
+  queue_publish_timeout_ms: { min: 500, max: 4_500 },
   pending_alert_minutes: { min: 5, max: 10_080 },
   row_retention_days: { min: 1, max: RETENTION_MAX_DAYS },
 } as const;

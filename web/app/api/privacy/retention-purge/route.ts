@@ -6,6 +6,8 @@ import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry
 import { cleanUpBuyerCopies } from "../../../../../src/use_cases/billing/clean_up_buyer_copies";
 
 export const runtime = "nodejs";
+// Next.js reads this as a literal. watermark.job_budget_ms, which bounds the clean-up of copies, is below it (WATERMARK_LIMITS).
+export const maxDuration = 300;
 
 /**
  * POST /api/privacy/retention-purge: daily retention purge invoked by an Upstash QStash schedule.

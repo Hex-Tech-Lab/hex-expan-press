@@ -5,6 +5,7 @@
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { SaleArtifacts, type CopyChores } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { budgetLeftMs } from "../../../payments/src/webhook_budget.ts";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
 import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapter.ts";
 
@@ -27,6 +28,7 @@ export async function cleanUpBuyerCopies(now: Date = new Date()): Promise<BuyerC
   const { buyer_contact_days } = GLOBAL.retention;
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("buyer copies: the daily check has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
+  const deadlineAt = Date.now() + job_budget_ms;
   const rows = new SaleArtifacts(sb, AbortSignal.timeout(job_budget_ms));
   // A row is kept at least as long as the contact: the clean-up needs both to know when a sale is over.
   const chores = await rows.closeEnded(
@@ -37,27 +39,29 @@ export async function cleanUpBuyerCopies(now: Date = new Date()): Promise<BuyerC
   if (!chores) return { copies_closed: 0, copy_files_deleted: 0, copy_rows_deleted: 0, copies_unfinished: 0 };
   // First, so that a store that is down does not hide a buyer who waits for a book.
   reportUnfinished(chores.unfinished);
-  await deleteFiles(chores.files, rows, now, job_budget_ms);
+  await deleteFiles(chores.files, rows, now, deadlineAt);
   return { copies_closed: chores.closed, copy_files_deleted: chores.files.length, copy_rows_deleted: chores.rows_deleted, copies_unfinished: chores.unfinished.length };
 }
 
 function reportUnfinished(unfinished: CopyChores["unfinished"]): void {
   if (unfinished.length === 0) return;
   const list = unfinished.map((row) => `${row.provider}:${row.sale_id} ${row.status}${row.last_error ? ` (${row.last_error})` : ""}`).join(", ");
-  reportPaymentFault(new Error(`${unfinished.length} paid sales have no copy of their book yet: ${list}`), { area: "billing.buyer_copies", level: "error", tags: { path: "copy_unfinished" } });
+  reportPaymentFault(new Error(`${unfinished.length} paid sales whose buyer does not have the book yet: ${list}`), { area: "billing.buyer_copies", level: "error", tags: { path: "copy_unfinished" } });
 }
 
-/** One file that cannot be deleted does not stop the others. Throws at the end, so the scheduler tries again. */
-async function deleteFiles(files: CopyChores["files"], rows: SaleArtifacts, now: Date, timeoutMs: number): Promise<void> {
+/** One file that cannot be deleted does not stop the others. Files that are left at the deadline count as not deleted. Throws at the end, so the scheduler tries again. */
+async function deleteFiles(files: CopyChores["files"], rows: SaleArtifacts, now: Date, deadlineAt: number): Promise<void> {
   if (files.length === 0) return;
-  const store = getBuyerCopiesAdapter(timeoutMs);
+  const store = getBuyerCopiesAdapter(GLOBAL.payments.sync_http_timeout_ms);
   const failed: CopyChores["files"] = [];
   let firstFault: unknown;
   for (const file of files) {
     try {
+      if (budgetLeftMs(deadlineAt) === 0) throw new Error("no time was left for this file");
       await store.remove(file.object_key);
       if (now.getTime() - Date.parse(file.purged_at) >= FILE_CAN_COME_BACK_MS) await rows.recordFileDeleted(file.provider, file.sale_id, now);
     } catch (err) {
+      console.error(`[buyer-copies] the file of ${names([file])} was not deleted:`, err instanceof Error ? err.message : "unknown error");
       failed.push(file);
       firstFault ??= err;
     }
