@@ -7,6 +7,7 @@ import { productionDeps, saleDeliveryConfirmed, type DeliveryDb } from "../../..
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
 import { persistSaleContact, saleContactRecorded, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { queueMarkCopy } from "../../../payments/src/mark_queue.ts";
+import { isPdfRelease } from "../../../payments/src/release_key.ts";
 import { SaleArtifacts, type SoldRelease } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL, saleContactsCaptureOn } from "../../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
@@ -43,8 +44,7 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
     const product = await db.productForAlias(provider, input.productAlias);
     const release = product && (await approvedRelease(sb, product.id, signal));
     if (!product || !release?.path) throw new DeliveryBlockedError("no_release_file", saleId);
-    // Only a PDF can carry the mark.
-    if (!/\.pdf$/i.test(release.path)) return false;
+    if (!isPdfRelease(release.path)) return false;
     if (!release.sha256) throw new Error(`the product of sale ${saleId} has no release_sha256, so its file cannot be pinned for marking`);
     sold = { provider, sale_id: saleId, product_id: product.id, release_path: release.path, release_sha256: release.sha256.trim().toLowerCase() };
   }

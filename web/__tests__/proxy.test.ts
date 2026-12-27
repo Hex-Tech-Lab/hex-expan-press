@@ -763,6 +763,8 @@ describe("B2C/B2B routing matrix: host x path", () => {
     ["/checkout/abc", { pay: "pass", main: "redirect", www: "redirect" }],
     ["/api/billing/checkout", { pay: "pass", main: "redirect", www: "redirect" }],
     ["/books/d/tok", { pay: "404", main: "pass", www: "pass" }],
+    // The queue calls the marking job on the origin of the buyer links, which is never a pay host.
+    ["/api/billing/mark-copy", { pay: "404", main: "pass", www: "pass" }],
     ["/creator/signin", { pay: "404", main: "pass", www: "pass" }],
     ["/", { pay: "pass", main: "pass", www: "pass" }],
   ];

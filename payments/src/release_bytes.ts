@@ -25,5 +25,7 @@ export async function readAtMost(url: string, maxBytes: number, timeoutMs: numbe
     if (err instanceof FileTooLargeError) throw err;
     throw new Error(err instanceof Error ? err.message.replaceAll(url, "[address]") : "unknown error");
   }
-  return new Uint8Array(Buffer.concat(parts));
+  // A view, because a second copy of a large book would need its memory again.
+  const file = Buffer.concat(parts);
+  return new Uint8Array(file.buffer, file.byteOffset, file.byteLength);
 }

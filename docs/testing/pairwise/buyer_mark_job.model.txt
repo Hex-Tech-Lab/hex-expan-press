@@ -4,6 +4,7 @@
 # Row "built" = an earlier run stored the copy and stopped before the email. Refund "while_storing" = the purge
 # closes the row while the copy is being stored, so the job deletes what it stored. "after_a_stop" = the same, but the job died after
 # the store, so the next run finds a closed row that still names an object, and deletes it. "before_email" = it lands after the marking.
+# Source "range_error" = the library ran out of memory or met a damaged number; it is tried again, because the first passes.
 # A row whose file, store or row write fails must end without an email, and with no copy the buyer can reach; the pinned Email value is not its result.
 # The seed row pins the plain success path, which PICT does not generate on its own.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_mark_job.model.txt /e:docs/testing/pairwise/buyer_mark_job.seed.tsv > docs/testing/pairwise/buyer_mark_job.rows.tsv
@@ -13,8 +14,8 @@ Switch:    on, off_since_sale
 Row:       pending, failed, built, absent, read_fails
 Product:   same_release, new_release_since_sale
 Refund:    none, before_mark, while_storing, after_a_stop, before_email
-Contact:   stored, absent
-Source:    approved, wrong_sha, too_large, too_short, untagged, signed, encrypted, read_fails
+Contact:   stored, absent, read_fails
+Source:    approved, wrong_sha, too_large, too_short, untagged, signed, encrypted, read_fails, range_error
 Store:     written, same_there, other_there, fails, read_back_differs
 RowWrite:  ok, fails
 Email:     sent, already_sent, unknown, refused
@@ -23,9 +24,9 @@ IF [Signature] <> "valid" THEN [Body] = "ok";
 IF [Signature] <> "valid" OR [Body] <> "ok" THEN [Row] = "pending" AND [Switch] = "on";
 IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"absent", "read_fails"} THEN [Refund] = "none" AND [Product] = "same_release";
 IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"absent", "read_fails"} OR [Refund] = "before_mark" THEN [Contact] = "stored";
-IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"built", "absent", "read_fails"} OR [Refund] = "before_mark" OR [Contact] = "absent" THEN [Source] = "approved" AND [Store] = "written" AND [RowWrite] = "ok";
+IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"built", "absent", "read_fails"} OR [Refund] = "before_mark" OR [Contact] <> "stored" THEN [Source] = "approved" AND [Store] = "written" AND [RowWrite] = "ok";
 IF [Source] <> "approved" THEN [Store] = "written";
 IF [Source] <> "approved" OR [Store] IN {"other_there", "fails", "read_back_differs"} THEN [RowWrite] = "ok" AND [Email] = "sent" AND [Refund] = "none";
 IF [RowWrite] = "fails" THEN [Email] = "sent" AND [Refund] = "none";
-IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"absent", "read_fails"} OR [Refund] <> "none" OR [Contact] = "absent" THEN [Email] = "sent";
+IF [Signature] <> "valid" OR [Body] <> "ok" OR [Row] IN {"absent", "read_fails"} OR [Refund] <> "none" OR [Contact] <> "stored" THEN [Email] = "sent";
 IF [Refund] IN {"while_storing", "after_a_stop"} THEN [Row] IN {"pending", "failed"} AND [Contact] = "stored" AND [Source] = "approved" AND [Store] IN {"written", "same_there"} AND [RowWrite] = "ok";

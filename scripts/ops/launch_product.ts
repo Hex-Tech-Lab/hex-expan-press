@@ -3,7 +3,7 @@
 //   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
 //   3. Downloads both files a buyer can get, the R2 copy and the Supabase file served when R2 cannot, and checks that each has the
 //      approved SHA-256.
-//   4. When each buyer gets a marked copy (watermark.enabled), makes a trial copy: a book that cannot be marked must be found before it is sold.
+//   4. When each buyer gets a marked copy (watermark.enabled) and the release is a PDF, makes a trial copy: a book that cannot be marked must be found before it is sold.
 //      Before that setting is turned on, run this for every live book with it on: a live book gets the same checks.
 //   5. With --apply, sets checkout_mode to live for the exact release that was checked. The products_launch_gate trigger checks
 //      the consents, the release and the terms again in the database.
@@ -21,7 +21,7 @@ import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin 
 import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
-import { releaseKeyFingerprint } from "../../payments/src/release_key.ts";
+import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
 import { GLOBAL } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { isDirectRun } from "./stuck_report.ts";
@@ -91,8 +91,9 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
     return signed;
   };
   await assertApprovedBytes("Supabase Storage", await fallbackUrl(), approved);
-  if (GLOBAL.watermark.enabled) await assertCanBeMarked(await fallbackUrl(), approved as string);
-  else console.warn("the mark is off (watermark.enabled): no trial copy was made");
+  if (!GLOBAL.watermark.enabled) console.warn("the mark is off (watermark.enabled): no trial copy was made");
+  else if (!isPdfRelease(path)) console.warn("this release is not a PDF: it is sold without a mark, and no trial copy was made");
+  else await assertCanBeMarked(await fallbackUrl(), approved as string);
 }
 
 /** Marks every page, because a buyer's key can choose any of them. The key is random: the site's own key stays on the site. */

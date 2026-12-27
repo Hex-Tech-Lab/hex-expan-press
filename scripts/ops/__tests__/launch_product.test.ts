@@ -279,6 +279,20 @@ describe("a trial copy before the launch", () => {
   });
 });
 
+it("a release that is not a PDF is launched without a trial copy, and says so", async () => {
+  const before = { ...GLOBAL.watermark };
+  onTestFinished(() => void Object.assign(GLOBAL.watermark, before));
+  GLOBAL.watermark.enabled = true;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const bytes = new TextEncoder().encode("an epub");
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.epub`, checkout_mode: "gated" });
+  m.fetch.mockImplementation(async () => new Response(bytes.slice()));
+  await launchProduct(APPLY);
+  expect(updates).toHaveLength(1);
+  expect(warn.mock.calls.flat().join(" ")).toContain("not a PDF");
+});
+
 describe("the download for the trial copy", () => {
   it("has a link of its own, and a fault of the store is not blamed on the book", async () => {
     onTestFinished(() => void Object.assign(GLOBAL.watermark, { enabled: false }));

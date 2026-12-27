@@ -40,8 +40,9 @@ function expected(r: Row): "done" | "closed" | "retry" | { stopped: string } {
   if (r.Row === "absent") return { stopped: "row_missing" };
   if (r.Refund !== "none" && r.Refund !== "before_email") return "closed";
   if (LASTING[r.Source]) return { stopped: LASTING[r.Source] };
-  if (r.Source === "read_fails" || r.Store === "fails" || r.RowWrite === "fails") return "retry";
+  if (r.Source === "read_fails" || r.Source === "range_error" || r.Store === "fails" || r.RowWrite === "fails") return "retry";
   if (r.Store === "read_back_differs") return { stopped: "read_back_differs" };
+  if (r.Contact === "read_fails") return "retry";
   if (r.Contact === "absent") return { stopped: "no_contact" };
   if (r.Refund === "before_email" || r.Email === "sent" || r.Email === "already_sent") return "done";
   return r.Email === "unknown" ? "retry" : { stopped: "email_refused" };
@@ -73,6 +74,8 @@ function world(r: Row, lastTry: boolean) {
     readRelease: async () => {
       if (r.Source === "read_fails") throw new Error("HTTP 503 Service Unavailable");
       if (r.Source === "too_large") throw new FileTooLargeError("the file is larger than allowed");
+      // The library throws it in the same step. That marking passes it on is tested in buyer_mark.test.ts.
+      if (r.Source === "range_error") throw new RangeError("Array buffer allocation failed");
       return source;
     },
     store: {
@@ -102,7 +105,10 @@ function world(r: Row, lastTry: boolean) {
       return "ok";
     },
     recordFailed: async (code) => void log.failed.push(code),
-    buyerEmail: async () => (r.Contact === "stored" ? "a@b.test" : null),
+    buyerEmail: async () => {
+      if (r.Contact === "read_fails") throw new Error("database is down");
+      return r.Contact === "stored" ? "a@b.test" : null;
+    },
     deliver: async () => {
       if (r.Refund === "before_email" || r.Email === "already_sent") return;
       if (r.Email === "unknown") throw new DeliveryPendingError("pay_1", new Error("no answer"));
