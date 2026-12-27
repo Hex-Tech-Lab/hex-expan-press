@@ -1,0 +1,22 @@
+# PICT pairwise model: does a sale refunded in full get exactly one refund row in the ledger (payments/src/refund_booking.ts, link_revocation.ts)?
+# Expected: one row that takes the whole sale back, dated when the refund was marked. No row for half a refund, or when two providers sold under one id.
+# A row the provider's own refund event wrote keeps its data.
+# Run: /usr/local/bin/pict docs/testing/pairwise/refund_booking.model.txt > docs/testing/pairwise/refund_booking.rows.tsv
+
+# checked_full: the ledger already compared the amount. two_halves: two refunds that cover the sale together.
+notice: checked_full, whole_amount, two_halves, half
+sale: stored, comes_later
+refund_row: none, by_provider_notice
+# lost_answer: the row is saved, but the answer of the database never arrives.
+write: ok, fails, lost_answer
+other_provider: none, same_id
+# What runs afterwards, twice.
+heal: nothing, same_notice, sale_notice, daily_check
+
+# A refund row needs its sale, and with one there is no write that could fail.
+IF [sale] = "comes_later" THEN [refund_row] = "none" AND [write] = "ok" AND [heal] <> "nothing";
+IF [refund_row] = "by_provider_notice" THEN [write] = "ok" AND [other_provider] = "none" AND [notice] <> "half";
+# Nothing is written for these.
+IF [notice] = "half" OR [other_provider] = "same_id" THEN [write] = "ok";
+# A failed write needs something that repeats it.
+IF [write] = "fails" THEN [heal] <> "nothing";

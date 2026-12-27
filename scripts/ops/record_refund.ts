@@ -1,6 +1,6 @@
 // record_refund.ts: books the refund of a sale that was refunded in full at Whop.
-// A Whop refund notice ends the buyer's link and leaves the mark SALE_REFUNDED in audit_log, but writes no refund row in orders, so the
-// sale would still count as income. This adds that row: the full reversal of the sale, dated when the refund was marked.
+// For repairs only: the refund notice and the daily check book this row by themselves (payments/src/refund_booking.ts). This adds it by
+// hand for a sale marked SALE_REFUNDED in audit_log: the full reversal of the sale, dated when the refund was marked.
 // Without the mark nothing is booked: the mark is the only proof here that the whole amount went back (ADR 0103).
 //
 // Dry run by default. --apply also needs --database <project ref>, so a refund cannot be booked in another database than the one meant.
@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { appendRefund, findRefundAsync, findSaleAsync, type SaleRecord } from "../../payments/src/ledger.ts";
+import { LOWEST_FENCE } from "../../payments/src/refund_booking.ts";
 import { refundedInFullAt } from "../../payments/src/refund_mark.ts";
 import { DEFAULT_PAYMENT_PROVIDERS, GLOBAL } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
@@ -42,9 +43,6 @@ export function parseRefundArgs(argv: readonly string[]): RefundArgs | null {
 }
 
 const describeSale = (sale: SaleRecord): string => `${sale.provider} sale ${sale.sale_id} of ${sale.amount_usd.toFixed(2)} ${sale.currency.toUpperCase()}`;
-
-/** The lowest fence: a refund booked by a notice between the check and the write keeps its own data. */
-const LOWEST_FENCE = 0;
 
 /** Checks the sale and its mark, then books the refund when asked. Returns the line to print. Throws when it is refused. */
 export async function recordRefund(args: RefundArgs): Promise<string> {
