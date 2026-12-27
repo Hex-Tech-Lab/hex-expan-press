@@ -39,6 +39,13 @@ export async function saleIsRefunded(sb: SupabaseClient, saleId: string, signal:
   return (data ?? []).length > 0;
 }
 
+/** When the sale was marked as refunded in full, or null without the mark. Throws on a database fault. */
+export async function refundedInFullAt(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<string | null> {
+  const { data, error } = await sb.from("audit_log").select("at").eq("event", REFUNDED_EVENT).eq("idempotency_key", markKey(provider, saleId)).abortSignal(signal).maybeSingle();
+  if (error) throw new Error(`refund mark: lookup failed: ${error.message}`);
+  return (data as { at: string } | null)?.at ?? null;
+}
+
 /** Settled refunds of a sale, one audit_log row per refund id and amount, so a sale's refunds can be added up. */
 const PART_EVENT = "SALE_REFUND_PART";
 
