@@ -29,6 +29,9 @@ describe("SqlAbsenceCheckWithoutLockRule (PR #277)", () => {
     ["a lock in a dollar string", fn(`raise notice $m$locked for update$m$; ${PURGE}`), 1],
     ["a note in a dollar string", fn(`raise notice $m$\n-- No lock: a late row costs nothing\n$m$; ${PURGE}`), 1],
     ["a policy with a ; in a dollar string", fn(`create policy p on public.t using (x = $q$; for update$q$); ${PURGE}`), 1],
+    ["a check in a with", fn("with gone as (select 1 from public.c where not exists (select 1 from public.o)) delete from public.c using gone;"), 1],
+    ["a lock that is only tried", fn(`perform pg_try_advisory_xact_lock(1); ${PURGE}`), 1],
+    ["a function in a do block with a note on something else", `do -- No lock: a note on the tmp table\n$$ begin delete from public.tmp; ${fn(PURGE).replaceAll("$$", "$b$")} end $$;`, 1],
     ["a note in a name", fn(`select 1 as "-- No lock: a late row costs nothing"; ${PURGE}`), 1],
     ["a function after a note with block comment signs", `${fn(`-- No lock: see /* x */ /* y\n${PURGE}`)}\n${fn(PURGE, "public.g")}`, 1],
     ["a note in a block comment", fn(`/* -- No lock: a late row costs nothing */ ${PURGE}`), 1],
@@ -42,6 +45,7 @@ describe("SqlAbsenceCheckWithoutLockRule (PR #277)", () => {
     ["the rows are locked", fn(`perform 1 from public.orders for update; ${PURGE}`)],
     ["an advisory lock is taken", fn(`perform pg_advisory_xact_lock(1); ${PURGE}`)],
     ["the check is in another statement", fn("if not exists (select 1 from public.t) then return; end if; delete from public.t where id = 1;")],
+    ["a with has its check in another statement", fn("with g as (select 1) select 1 from g; perform 1 where not exists (select 1 from public.u); delete from public.t where id = 1;")],
     ["nothing is changed", fn("perform 1 where not exists (select 1 from public.t);")],
     ["it is not a function", "drop table if exists public.t; delete from public.t where not exists (select 1 from public.u);"],
   ])("is silent when %s", (_name, sql) => expect(run(sql)).toEqual([]));
