@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 /**
  * POST /api/privacy/retention-purge: the daily job, invoked by an Upstash QStash schedule. It purges expired buyer data, then books
- * refunds whose ledger row is missing. Both can be repeated, so a failure of the second answers 500 and the whole job runs again.
+ * refunds whose ledger row is missing. Every step can be repeated, so a failure of any answers 500 and the whole job runs again.
  * Verifies the QStash signature with the official SDK against the registry origin and path.
  * Register the schedule only after the sale_contacts migration is applied: until then every call fails and is reported.
  * Never logs or returns buyer email addresses.
@@ -39,19 +39,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
   }
 
+  // Each step stands alone: a fault in one is reported and does not keep the others from running.
+  const steps = [
+    await runStep("retention purge", { surface: "privacy", reason: "retention_purge_failed" }, () => purgeExpiredBuyerData(new Date())),
+    await runStep("refund check", { surface: "ledger", reason: "refund_check_failed" }, () => bookMissedRefunds()),
+  ];
+  const done = Object.assign({}, ...steps);
+  if (steps.includes(null)) return NextResponse.json({ ok: false, error: "Internal Server Error", ...done }, { status: 500 });
+  return NextResponse.json({ ok: true, ...done }, { status: 200 });
+}
+
+/** Runs one step of the daily job. Null when it failed; the fault is reported here, and only its name is logged. */
+async function runStep(name: string, tags: Record<string, string>, step: () => Promise<Record<string, number>>): Promise<Record<string, number> | null> {
   try {
-    const purged = await purgeExpiredBuyerData(new Date());
-    const refunds = await bookMissedRefunds().catch((err: unknown) => {
-      console.error("[privacy] refund check failed:", err instanceof Error ? err.name : "unknown");
-      Sentry.captureException(err, { tags: { surface: "ledger", reason: "refund_check_failed" } });
-      return null;
-    });
-    if (!refunds) return NextResponse.json({ ok: false, error: "Internal Server Error", ...purged }, { status: 500 });
-    return NextResponse.json({ ok: true, ...purged, ...refunds }, { status: 200 });
+    return await step();
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
-    console.error("[privacy] retention purge failed:", error.name);
-    Sentry.captureException(error, { tags: { surface: "privacy", reason: "retention_purge_failed" } });
-    return NextResponse.json({ ok: false, error: "Internal Server Error" }, { status: 500 });
+    console.error(`[privacy] ${name} failed:`, error.name);
+    Sentry.captureException(error, { tags });
+    return null;
   }
 }

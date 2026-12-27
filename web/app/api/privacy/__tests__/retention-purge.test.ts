@@ -94,12 +94,15 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "ledger", reason: "refund_check_failed" } });
   });
 
-  it("no refund check when the purge fails: the job runs again anyway", async () => {
+  it("the refund check also runs when the purge fails, and the job still answers 500", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     h.verify.mockResolvedValueOnce(true);
     h.purge.mockRejectedValueOnce(new RetentionStoreError("down"));
-    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(500);
-    expect(h.refunds).not.toHaveBeenCalled();
+    h.refunds.mockResolvedValueOnce({ marks_checked: 3, refunds_booked: 1 });
+    const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ ok: false, error: "Internal Server Error", marks_checked: 3, refunds_booked: 1 });
+    expect(h.captureException).toHaveBeenCalledTimes(1);
   });
 
   it("500 retryable on store failure, reports to Sentry, and emits no email address", async () => {
