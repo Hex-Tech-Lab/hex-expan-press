@@ -108,6 +108,7 @@ describe("recordRefund", () => {
     ["no mark", () => (tables.audit_log = []), /has no mark SALE_REFUNDED/],
     ["the mark of another provider", () => (tables.audit_log = [mark("paddle")]), /has no mark SALE_REFUNDED/],
     ["the mark of another sale", () => (tables.audit_log = [mark("whop", "pay_2")]), /has no mark SALE_REFUNDED/],
+    ["another event under the key of the mark", () => (tables.audit_log = [{ ...mark(), event: "SALE_REFUND_PART" }]), /has no mark SALE_REFUNDED/],
     ["no such sale", () => (tables.orders = [sale({ sale_id: "pay_2" })]), /no whop sale pay_1/],
     ["the sale at another provider", () => (tables.orders = [sale({ provider: "paddle" })]), /no whop sale pay_1/],
     ["another database than the one named", () => vi.stubEnv("SUPABASE_URL", "https://other.supabase.co"), /is not the configured database other/],
