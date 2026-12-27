@@ -355,6 +355,18 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **Origin.** An independent review of PR #237 with the version 3 prompt, on 2026-12-26. The author's own review had passed it.
 - **Lesson or rule.** Use `executedSql()` for every check that reads a migration: DO blocks count, function bodies and strings do not. After a change to such a reader, compare its result over all migrations with the old one.
 
+## P54. A race was found, and nobody said what it costs (PR #277)
+
+- **What happened.** An outside review found that a purchase can land while the daily purge clears an old sale. The race is real. The report gave it a level but not the harm, which is one expired link; a lock would have made buyers wait.
+- **Origin.** cubic with the version 4 prompt, run by the founder on 2026-12-27, and his follow-up questions: which test covers it, which lock or constraint stops it, does the writer of the other row take the same lock.
+- **Lesson or rule.** Rule `SqlAbsenceCheckWithoutLockRule`: a function that changes rows because another row is absent takes a lock or states the race ("No lock: ..."). The review asks four things of every such finding: what stops it, does the other side take part, which test would fail, what does it cost and who repairs it.
+
+## P55. One random try stood for every page (PR #276)
+
+- **What happened.** The launch marked three random pages of a book to prove that any buyer's copy can be made. A buyer's key can choose another page. In the same change, unapproved bytes were opened before their SHA-256 was compared, an empty entry counted as a tag, and any 64 hex digits counted as our own code.
+- **Origin.** cubic and CodeRabbit on PR #276, 2026-12-26 and 27. Two of the four were in the fix for the first.
+- **Lesson or rule.** Depends on meaning, so it goes into the prompt: does a check cover every value the later use can take, is input proven before it is parsed, does "present" also mean "not empty", and is our own mark told apart from text that looks like it. A fix is reviewed like new code.
+
 ## How the review learns (2026-12-25)
 
 1. Every serious finding goes into `review_cases.jsonl` with the commit that had it and a class. Of the 86 from PRs #200 to #234, 21 fit the five classes "fencing, idempotency, credential mode, test harness, bounded work". The largest classes are others: money, the shape of input, and faults in our own checks. One reader sorted them, so read the numbers as an estimate.
