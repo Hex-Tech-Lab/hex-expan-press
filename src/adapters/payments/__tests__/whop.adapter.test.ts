@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 // Native WhopAdapter tests: payloads are signed with standardwebhooks (matching Whop's wire format),
 // and @whop/sdk paymentQuotes.retrieve is mocked with vi.fn (zero network calls).
@@ -833,6 +835,12 @@ describe("WhopAdapter", () => {
   });
 
   describe("a notice about a dispute or a complaint case", () => {
+    it("the committed rows are what PICT makes of the model", () => {
+      const file = (name: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/${name}`, import.meta.url));
+      const made = execFileSync("/usr/local/bin/pict", [file("whop_dispute_notice.model.txt")], { encoding: "utf8" });
+      expect(readFileSync(file("whop_dispute_notice.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
+    });
+
     type DisputeRow = Record<"event" | "status" | "payment" | "amount" | "due", string>;
     const [head, ...lines] = readFileSync(new URL("../../../../docs/testing/pairwise/whop_dispute_notice.rows.tsv", import.meta.url), "utf8").trim().split(/\r?\n/).map((line) => line.split("\t"));
     const rows = lines.map((cells) => Object.fromEntries(head.map((name, i) => [name, cells[i]])) as DisputeRow);

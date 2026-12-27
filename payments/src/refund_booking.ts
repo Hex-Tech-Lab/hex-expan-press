@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { reportPaymentFault } from "./fault_reporter.ts";
-import { appendRefund, findRefundAsync, findSaleAsync } from "./ledger.ts";
+import { appendRefund, findRefundAsync, findSaleAsync, mirrorToLocalLedger } from "./ledger.ts";
 import { listRefundMarks, refundedInFullAt } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
@@ -17,14 +17,21 @@ export type BookingResult = "booked" | "already_booked" | "not_marked" | "no_sal
 export async function bookMarkedRefund(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<BookingResult> {
   const at = await refundedInFullAt(sb, provider, saleId, signal);
   if (!at) return "not_marked";
-  if (await findRefundAsync(provider, saleId)) return "already_booked";
+  const isBooked = async (): Promise<boolean> => {
+    const row = await findRefundAsync(provider, saleId, undefined, signal);
+    // The database can hold the row while the local file missed it. This writes nothing when the file has it.
+    if (row) await mirrorToLocalLedger(row);
+    return row !== null;
+  };
+  if (await isBooked()) return "already_booked";
   if (!(await findSaleAsync(provider, saleId, undefined, signal))) return "no_sale";
   try {
+    // The write takes no signal: a write that is cut off leaves it open whether the row was saved.
     await appendRefund({ provider, sale_id: saleId, ts: at }, undefined, LOWEST_FENCE);
   } catch (err) {
     console.error(`[refund-booking] write for ${provider} sale ${saleId} failed:`, err instanceof Error ? err.message : String(err));
     // Another notice can have booked it in between, or the answer to our own write was lost. The row decides.
-    if (await findRefundAsync(provider, saleId)) return "already_booked";
+    if (await isBooked()) return "already_booked";
     throw err;
   }
   return "booked";

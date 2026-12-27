@@ -14,7 +14,7 @@ other_provider: none, same_id
 heal: nothing, same_notice, sale_notice, daily_check
 
 # A refund row needs its sale, and with one there is no write that could fail.
-IF [sale] = "comes_later" THEN [refund_row] = "none" AND [write] = "ok" AND [heal] <> "nothing" AND [other_provider] = "none";
+IF [sale] = "comes_later" THEN [refund_row] = "none" AND [write] = "ok" AND [heal] <> "nothing";
 IF [refund_row] = "by_provider_notice" THEN [write] = "ok" AND [other_provider] = "none" AND [notice] <> "half";
 # Nothing is written for these.
 IF [notice] = "half" OR [other_provider] = "same_id" THEN [write] = "ok";

@@ -2,6 +2,7 @@
 // public.delivery_sends) + Option B (monotonic Redis INCR fencing token across webhook_core,
 // delivery, and ledger). Runs in-memory PGlite with the real SQL migration and mocks Redis
 // and email — zero network calls, zero .env, zero external DB/Resend/Upstash writes.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtempSync, readFileSync as readFsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -931,6 +932,12 @@ const [bookingHead, ...bookingLines] = readFileSync(join(import.meta.dirname, ".
 const bookingRows = bookingLines.map((cells) => Object.fromEntries(bookingHead.map((name, i) => [name, cells[i]])) as BookingRow);
 
 describe("a refund books itself", () => {
+  it("the committed rows are what PICT makes of the model", () => {
+    const file = (name: string) => join(import.meta.dirname, "../../docs/testing/pairwise", name);
+    const made = execFileSync("/usr/local/bin/pict", [file("refund_booking.model.txt")], { encoding: "utf8" });
+    expect(readFileSync(file("refund_booking.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
+  });
+
   const ID = "pay_books";
   const record = (provider: string): SaleRecord => ({ ts: "2026-12-26T12:00:00.000Z", sale_id: ID, provider, product_id: "alias-1", amount_usd: 9, creator_id: "c1", creator_split_pct: 50, creator_split_usd: 4.5, our_split_usd: 4.5, currency: "USD" });
   // The ledger's local file is this process's own and would remember the row of an earlier case.
@@ -1008,6 +1015,15 @@ describe("a refund books itself", () => {
     for (const part of refundedBefore) await notice("rf_1", part);
     await revokeDownloadLinks({ providerName: "whop", saleId: ID, refunded: { amount, currency: "usd" } });
     expect(await refunds()).toHaveLength(rowsWanted);
+  });
+
+  it("a repeated notice repairs the local file once when only the database has the row", async () => {
+    await storeSale();
+    await notice("rf_1", 9);
+    rmSync(GLOBAL.paths.sales_ledger, { force: true });
+    for (let i = 0; i < 2; i += 1) await notice("rf_1", 9);
+    const rows = readFileSync(GLOBAL.paths.sales_ledger, "utf8").trim().split("\n").map((line) => JSON.parse(line) as SaleRecord);
+    expect(rows.filter((row) => row.event_type === "refund" && row.sale_id === ID)).toHaveLength(1);
   });
 
   it("the daily check books and reports only what is missing, and one sale that fails does not stop the others", async () => {

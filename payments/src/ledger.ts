@@ -595,13 +595,14 @@ export async function recordWebhookConflict(incoming: WebhookConflictIncoming, f
 }
 
 /** Asynchronously finds a refund, falling back to Supabase public.orders if not found in local file. */
-export async function findRefundAsync(provider: string, saleId: string, salesFile: string = SALES_FILE): Promise<SaleRecord | null> {
+export async function findRefundAsync(provider: string, saleId: string, salesFile: string = SALES_FILE, signal?: AbortSignal): Promise<SaleRecord | null> {
   const local = findRefund(provider, saleId, salesFile);
   if (local) return local;
 
   return queryOrderRowFromSupabase(
     { provider, sale_id: saleId, event_type: "refund" },
     "refund lookup",
+    signal,
   );
 }
 
