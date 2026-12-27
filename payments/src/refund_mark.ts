@@ -46,8 +46,39 @@ export async function refundedInFullAt(sb: SupabaseClient, provider: string, sal
   return (data as { at: string } | null)?.at ?? null;
 }
 
+/** Small enough that the sale ids of one page fit into the address of the lookup that follows. */
+const MARKS_PER_PAGE = 100;
+
+export interface RefundMark {
+  provider: string;
+  saleId: string;
+}
+
+/** Every sale that carries the mark, oldest first, page by page. Throws on a database fault. */
+export async function* refundMarkPages(sb: SupabaseClient, signal: AbortSignal): AsyncGenerator<RefundMark[]> {
+  for (let after = 0; ; ) {
+    const { data, error } = await sb
+      .from("audit_log")
+      .select("id, details")
+      .eq("event", REFUNDED_EVENT)
+      .gt("id", after)
+      .order("id", { ascending: true })
+      .limit(MARKS_PER_PAGE)
+      .abortSignal(signal);
+    if (error) throw new Error(`refund mark: list failed: ${error.message}`);
+    const rows = (data ?? []) as Array<{ id: number; details: { provider: string; sale_id: string } }>;
+    if (rows.length > 0) yield rows.map(({ details }) => ({ provider: details.provider, saleId: details.sale_id }));
+    if (rows.length < MARKS_PER_PAGE) return;
+    after = rows[rows.length - 1].id;
+  }
+}
+
 /** Settled refunds of a sale, one audit_log row per refund id and amount, so a sale's refunds can be added up. */
 const PART_EVENT = "SALE_REFUND_PART";
+/** Disputes that ended with the money going back. Kept apart from the refunds and never added to them: both can be about the same money. */
+const DISPUTE_EVENT = "SALE_DISPUTE_LOST";
+export type MoneyBack = "refund" | "dispute";
+const eventOf = (kind: MoneyBack): string => (kind === "dispute" ? DISPUTE_EVENT : PART_EVENT);
 
 /** What is known of one refund. Null when the provider sent no usable amount: the refund happened, so it must not be forgotten. */
 export type RecordedPart = (RefundPart & {
@@ -107,23 +138,24 @@ function combine(notices: RecordedPart[]): RecordedPart {
  * Records one settled refund. A repeated notice writes nothing; a later notice of the same refund with another amount is kept beside
  * the first, because a later notice can name the money the processor moved when the first did not. Throws on a database fault.
  */
-export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RefundPart | null, signal: AbortSignal): Promise<void> {
+export async function recordRefundPart(sb: SupabaseClient, provider: string, saleId: string, refundId: string, part: RefundPart | null, signal: AbortSignal, kind: MoneyBack = "refund"): Promise<void> {
+  const event = eventOf(kind);
   const { error } = await sb
     .from("audit_log")
     .upsert(
-      { event: PART_EVENT, details: { provider, sale_id: saleId, refund_id: refundId, refunded: part }, idempotency_key: `${PART_EVENT}:${provider}:${saleId}:${refundId}:${money(part ?? undefined)}:${money(part?.original)}` },
+      { event, details: { provider, sale_id: saleId, refund_id: refundId, refunded: part }, idempotency_key: `${event}:${provider}:${saleId}:${refundId}:${money(part ?? undefined)}:${money(part?.original)}` },
       { onConflict: "idempotency_key", ignoreDuplicates: true },
     )
     .abortSignal(signal);
   if (error) throw new Error(`refund part: write failed: ${error.message}`);
 }
 
-/** Every settled refund recorded for a sale, each refund id once. The event column is indexed. Throws on a database fault. */
-export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal): Promise<RecordedPart[]> {
+/** Every settled refund, or every lost dispute, recorded for a sale, each id once; with onlyId, just that one. The event column is indexed. Throws on a database fault. */
+export async function readRefundParts(sb: SupabaseClient, provider: string, saleId: string, signal: AbortSignal, kind: MoneyBack = "refund", onlyId?: string): Promise<RecordedPart[]> {
   const { data, error } = await sb
     .from("audit_log")
     .select("details")
-    .eq("event", PART_EVENT)
+    .eq("event", eventOf(kind))
     .eq("details->>provider", provider)
     .eq("details->>sale_id", saleId)
     .abortSignal(signal);
@@ -131,6 +163,7 @@ export async function readRefundParts(sb: SupabaseClient, provider: string, sale
   const byRefund = new Map<string, RecordedPart[]>();
   for (const row of data ?? []) {
     const { refund_id: id, refunded } = row.details as { refund_id: string; refunded: RecordedPart };
+    if (onlyId !== undefined && id !== onlyId) continue;
     byRefund.set(id, [...(byRefund.get(id) ?? []), refunded]);
   }
   return [...byRefund.values()].map(combine);

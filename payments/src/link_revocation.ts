@@ -1,5 +1,6 @@
 import type { RefundPart } from "../../src/domain/payments/payments.port.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
+import { bookMarkedRefund } from "./refund_booking.ts";
 import { markSaleRefunded, type RecordedPart, readRefundParts, recordRefundPart, saleIsRefunded } from "./refund_mark.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 
@@ -11,6 +12,8 @@ export interface RefundNotice {
   saleId: string;
   /** The provider's id of this refund. With it, refunds of one sale add up; without it, the notice is judged alone. */
   refundId?: string;
+  /** The provider's id of a lost dispute. It is judged apart from the refunds: a refund notice can be about the same money. */
+  disputeId?: string;
   refunded?: RefundedAmount;
 }
 
@@ -108,10 +111,16 @@ async function markIfFull(sb: Admin, notice: RefundNotice, parts: "full" | reado
   return "marked";
 }
 
-/** The refunds to judge: this notice alone, or every recorded refund of the sale once this one is recorded too. */
+/** What to judge: this notice alone, every notice of this dispute, or every recorded refund of the sale. The notice is recorded first. */
 async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal): Promise<"full" | readonly RecordedPart[]> {
-  const { refunded, refundId } = notice;
+  const { refunded, refundId, disputeId } = notice;
   if (refunded === "full") return "full";
+  if (disputeId) {
+    // Recorded for a sale that is stored later (applyRecordedRefunds).
+    await recordRefundPart(sb, notice.providerName, notice.saleId, disputeId, typeof refunded === "object" ? refunded : null, signal, "dispute");
+    // Judged by all notices of this dispute, as applyRecordedRefunds does, so the result does not depend on when the sale arrives.
+    return await readRefundParts(sb, notice.providerName, notice.saleId, signal, "dispute", disputeId);
+  }
   if (!refundId) return refunded ? [refunded] : [];
   // Written before the sale total is read. A sale writes its total and then reads the refunds, so whichever runs second sees both.
   await recordRefundPart(sb, notice.providerName, notice.saleId, refundId, refunded ?? null, signal);
@@ -122,6 +131,7 @@ async function refundsSoFar(sb: Admin, notice: RefundNotice, signal: AbortSignal
  * Marks a fully refunded sale, so no link can be issued or used from now on, and ends its active links by setting their expiry to
  * now. Repeating it is harmless. Refunds of one sale add up; while they do not cover it, the link keeps working. A refund that cannot
  * be compared with the sale, or a sale id shared by two providers, also leaves it working and is reported, because a person must decide.
+ * A sale marked here also gets its refund row in the ledger, if the provider's own refund event has not booked it already.
  * Throws on any database fault, so the webhook answers 503 and the provider sends the notice again.
  */
 export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSignal = new AbortController().signal): Promise<RevocationResult> {
@@ -141,16 +151,21 @@ export async function revokeDownloadLinks(notice: RefundNotice, signal: AbortSig
     .select("id")
     .abortSignal(signal);
   if (error) throw new Error(`link revocation: update failed: ${error.message}`);
+  // Last, so that a fault in the ledger never keeps a link alive. A repeated notice books what an earlier one could not.
+  await bookMarkedRefund(sb, notice.providerName, notice.saleId, signal);
   return (data ?? []).length > 0 ? "revoked" : "no_active_link";
 }
 
 /**
  * Applies refunds that arrived before their sale was recorded. Called once the sale and its total are stored and before delivery,
- * so a sale already refunded in full gets the mark and no link goes out. Throws on a database fault, so the provider retries the sale.
+ * so a sale already refunded in full gets the mark and its refund row, and no link goes out. Throws on a database fault, so the provider retries the sale.
  */
 export async function applyRecordedRefunds(providerName: string, saleId: string, signal: AbortSignal = new AbortController().signal): Promise<void> {
   const sb = await getSupabaseAdmin();
   if (!sb) return; // The snapshot write just before this already refused a money-path runtime without a database.
   const parts = await readRefundParts(sb, providerName, saleId, signal);
   if (parts.length > 0) await markIfFull(sb, { providerName, saleId }, parts, signal);
+  for (const dispute of await readRefundParts(sb, providerName, saleId, signal, "dispute")) await markIfFull(sb, { providerName, saleId }, [dispute], signal);
+  // Also without parts: a notice whose amount was already checked leaves only the mark.
+  await bookMarkedRefund(sb, providerName, saleId, signal);
 }

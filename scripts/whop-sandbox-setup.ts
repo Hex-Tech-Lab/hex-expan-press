@@ -15,9 +15,9 @@ const VARIANT_CURRENCY = "usd";
 // The event name comes from the registry (sale_event), the same value the adapter claims, so setup and parser cannot drift.
 // Missing configuration fails loudly before any provisioning call.
 const WEBHOOK_EVENT: string = paymentProviderSetting("whop")?.sale_event ?? "";
-// Refund notices are subscribed too, so the sandbox exercises the path where the Whop route claims a refund and refuses it
-// for manual review (cubic P2, PR 170). They come from the same registry entry.
-const WEBHOOK_EVENTS: string[] = [WEBHOOK_EVENT, ...(paymentProviderSetting("whop")?.refund_events ?? [])].filter((e) => e !== "");
+// Refund and dispute notices are subscribed too, from the same registry entry, so the sandbox exercises both paths. A refund notice is
+// kept for review, and a full refund ends the link and is booked. A dispute notice is kept and reported; only a lost one goes that way.
+const WEBHOOK_EVENTS: string[] = [WEBHOOK_EVENT, ...(paymentProviderSetting("whop")?.refund_events ?? []), ...(paymentProviderSetting("whop")?.dispute_events ?? [])].filter((e) => e !== "");
 if (WEBHOOK_EVENT === "") {
   reportPaymentFault(new Error("provider not configured: sale_event missing from the settings registry"), {
     area: "whop.sandbox_setup",

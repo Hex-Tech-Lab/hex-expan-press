@@ -243,6 +243,8 @@ export interface RefundPart {
 export interface SettledRefund {
   saleId: string;
   refundId?: string;
+  /** Set for a dispute that is lost or prevented. The provider sends no refund for it. */
+  disputeId?: string;
   refunded?: RefundPart;
 }
 

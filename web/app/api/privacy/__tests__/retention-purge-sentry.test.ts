@@ -27,6 +27,9 @@ vi.mock("@upstash/qstash", () => ({
 }));
 vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ rpc: answer.rpc }) }));
 
+// The refund check has its own tests. Without this, it would fail on the small client above and send a second report.
+vi.mock("../../../../../payments/src/refund_booking", () => ({ bookMissedRefunds: async () => ({}) }));
+
 const BUYER = "buyer-sentinel@example.test";
 const SIGNATURE = "signature-sentinel";
 let server: http.Server;
@@ -65,7 +68,9 @@ it.each([
     expect(JSON.stringify(sent)).toContain(reported); // the real report was captured
   }, 5000);
   const wire = JSON.stringify(sent);
-  expect(wire).toContain("retention_purge_failed");
+  expect(wire).toContain('"reason":"retention_purge_failed"');
+  // As a tag: the report quotes the lines of code around the fault, and those name the other step.
+  expect(wire).not.toContain('"reason":"refund_check_failed"');
   expect(wire).not.toContain(BUYER);
   expect(wire).not.toContain(SIGNATURE);
 });
