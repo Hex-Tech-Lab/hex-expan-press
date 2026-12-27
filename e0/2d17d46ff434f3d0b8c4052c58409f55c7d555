@@ -1,0 +1,27 @@
+docs/agent_ledger.jsonl
+  s_39358bebae2990::t_ffed4fe1615948 1290
+web/__tests__/buyer-email-step.client.test.ts
+  s_39358bebae2990::t_e54b9e87349549 125-136
+web/app/api/billing/checkout/__tests__/route.test.ts
+  s_39358bebae2990::t_35f1840b9a7444 2259-2264
+web/src/lib/__tests__/buyer-email.test.ts
+  s_39358bebae2990::t_b6a00038524784 65-77
+web/src/lib/buyer-email.ts
+  s_39358bebae2990::t_6e61e0ba6b0ceb 21-24,26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e02d17d46ff434f3d0b8c4052c58409f55c7d555",
+  "prompts": {},
+  "sessions": {
+    "s_39358bebae2990": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "508b5174-3df8-4a45-b918-8d4d457936b3",
+        "model": "unknown"
+      },
+      "human_author": "TechHypeXP <104952356+TechHypeXP@users.noreply.github.com>"
+    }
+  }
+}
