@@ -8,7 +8,7 @@
  */
 import { PaymentProviderPort, BillingEvent, SaleCompletedEvent, RefundIssuedEvent, RefundReversedEvent } from "../../domain/payments/payments.port.ts";
 import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webhook/webhook_errors.ts";
-import { persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError, type SaleRecord } from "../../../payments/src/ledger.ts";
+import { contactPeriodOver, persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment, type UnusablePresentment } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
@@ -783,18 +783,20 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
     await underLockOrConfirmed(
       `${saleLockPrefix}${saleEvent.providerName}:${saleEvent.saleId}`,
       async () =>
-        withBudgetRead(deadlineAt, saleEvent.saleId, async () =>
-          Boolean(await findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal)) &&
+        withBudgetRead(deadlineAt, saleEvent.saleId, async () => {
+          const sale = await findSaleAsync(saleEvent.providerName, saleEvent.saleId, undefined, readSignal);
+          return sale !== null &&
           (await saleDeliveryConfirmed(saleEvent.providerName, saleEvent.saleId, deadlineAt)) &&
           // A sale that carries a snapshot is acknowledged only when its snapshot row exists. Otherwise a failed snapshot
           // write would be acknowledged with a 200, the provider would stop retrying, and the row would never be written.
           (!saleEvent.saleSnapshot ||
             (await saleSnapshotRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))) &&
-          // With capture off, no call reaches sale_contacts.
+          // With capture off, no call reaches sale_contacts. Past the retention period no contact is stored, so none is missing.
           (!saleContactsCaptureOn() ||
             !saleEvent.buyerEmail ||
-            (await saleContactRecorded(saleEvent.providerName, saleEvent.saleId, readSignal))),
-        ),
+            contactPeriodOver(sale) ||
+            (await saleContactRecorded(saleEvent.providerName, saleEvent.saleId, readSignal)));
+        }),
       async (fenceToken) => {
         // Fail closed for a sale without a buyer email unless the provider declares `allows_deferred_buyer_email`:
         // otherwise no download link can be sent and retries would loop on 500, so refuse with a final 422.

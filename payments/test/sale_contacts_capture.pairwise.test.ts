@@ -170,6 +170,7 @@ beforeAll(async () => {
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
   await pg.exec(mig("20261223210000_sale_contacts.sql"));
+  await pg.exec(mig("20261227050000_unlink_expired_buyers.sql"));
 });
 
 afterAll(async () => {
@@ -238,9 +239,11 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
       state.storeMode = row.contact_store as "ok" | "fails" | "times_out";
 
       const saleId = `pw_sale_${idx}`;
+      const past = row.sale_age === "past";
+      const soldAt = new Date(Date.now() - (past ? WINDOW_DAYS + 1 : 1) * 86_400_000).toISOString();
       if (row.sale === "replayed") {
         state.orderLookup = {
-          occurred_at: "2026-12-23T00:00:00.000Z",
+          occurred_at: soldAt,
           sale_id: saleId,
           provider: "polar",
           product_id: "p1",
@@ -251,12 +254,12 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
           our_split_usd: "19.5",
           currency: "USD",
           event_type: "sale",
-          email_hash: STORED_HASH,
+          email_hash: past ? null : STORED_HASH,
           attribution_id: null,
           buyer_email_consent: null,
           provider_adjustment_id: null,
         };
-        state.existingContact = { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
+        state.existingContact = past ? null : { buyer_email: STORED_EMAIL, email_hash: STORED_HASH };
       } else {
         state.orderLookup = null;
         state.existingContact = null;
@@ -273,7 +276,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         // For new + changed, orders.email_hash holds STORED_HASH while the email is CHANGED_EMAIL (hash mismatch).
         buyerEmailHash: STORED_HASH,
         buyerEmail,
-        occurredAt: "2026-12-23T00:00:00.000Z",
+        occurredAt: soldAt,
         providerMode: "live",
         rawPayload: null,
       };
@@ -306,6 +309,15 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
 
       // Switch on: delivery always runs before contact write.
       expect(state.delivered, label).toBe(1);
+
+      // Past the retention period the buyer is not stored again, whatever the store would answer.
+      if (past) {
+        expect(thrown, label).toBeNull();
+        expect(state.saleContactReads, label).toBe(0);
+        expect(state.saleContactUpserts, label).toBe(0);
+        expect(faultCalls, label).toHaveLength(0);
+        continue;
+      }
 
       // Any mismatched orders.email_hash (new or replayed) is caught before DB read, reported, and does not throw.
       if (row.email === "changed") {
@@ -401,9 +413,12 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         row.contact_age === "past" && !holds(row.latest_purchase) && !holds(row.adjustment_hold) ? 1 : 0;
       const res = await pg.query<{ n: number }>("select public.purge_expired_sale_contacts($1, $2) as n", [WINDOW_DAYS, PW_NOW.toISOString()]);
       expect(res.rows[0].n, label).toBe(expectedDeleted);
-      // orders.email_hash is never cleared by the purge.
-      const orderHashes = await pg.query<{ email_hash: string | null }>("select email_hash from public.orders");
-      for (const o of orderHashes.rows) expect(o.email_hash, label).toBe(STORED_HASH);
+      // The link to the buyer goes with the last thing that holds the sale. The purchase is another sale, without a contact of its own.
+      const orderHashes = await pg.query<{ event_type: string; email_hash: string | null }>("select event_type, email_hash from public.orders");
+      for (const o of orderHashes.rows) {
+        const kept = holds(row.latest_purchase) || (o.event_type === "refund" && (holds(row.adjustment_hold) || row.contact_age !== "past"));
+        expect(o.email_hash, `${label} ${o.event_type}`).toBe(kept ? STORED_HASH : null);
+      }
     }
   });
 });
