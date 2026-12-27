@@ -17,8 +17,9 @@ Adapter interface (src/provider.ts):
   The buyer's email itself is kept apart, in `public.sale_contacts` (server access only), and deleted 365 days after the last purchase,
   or after a later refund, refund reversal or dispute of that sale. A webhook of that sale that needs a person (refused, sent to manual
   review, or for a switched-off provider) counts the same way when its record names the sale; a switched-off Creem delivery does not yet
-  (Creem is not in use, ADR 0099). The exact rule is `purge_expired_sale_contacts` in
-  `supabase/migrations/20261223210000_sale_contacts.sql`.
+  (Creem is not in use, ADR 0099). The same daily run then clears `email_hash` on the rows of that sale, so the sale stays but no longer
+  leads to a person (ADR 0092). The exact rule is `purge_expired_sale_contacts` in
+  `supabase/migrations/20261227050000_unlink_expired_buyers.sql`.
 
 Per-product settings (config.example.json -> copy to config.json): product_id, title, price_usd,
 creator_id, creator_split_pct, provider, checkout_url, pdf_file, currency. The checkout_url must

@@ -170,6 +170,7 @@ beforeAll(async () => {
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
   await pg.exec(mig("20261223210000_sale_contacts.sql"));
+  await pg.exec(mig("20261227050000_unlink_expired_buyers.sql"));
 });
 
 afterAll(async () => {
@@ -401,9 +402,12 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         row.contact_age === "past" && !holds(row.latest_purchase) && !holds(row.adjustment_hold) ? 1 : 0;
       const res = await pg.query<{ n: number }>("select public.purge_expired_sale_contacts($1, $2) as n", [WINDOW_DAYS, PW_NOW.toISOString()]);
       expect(res.rows[0].n, label).toBe(expectedDeleted);
-      // orders.email_hash is never cleared by the purge.
-      const orderHashes = await pg.query<{ email_hash: string | null }>("select email_hash from public.orders");
-      for (const o of orderHashes.rows) expect(o.email_hash, label).toBe(STORED_HASH);
+      // The link to the buyer goes with the last thing that holds the sale. The purchase is another sale, without a contact of its own.
+      const orderHashes = await pg.query<{ event_type: string; email_hash: string | null }>("select event_type, email_hash from public.orders");
+      for (const o of orderHashes.rows) {
+        const kept = holds(row.latest_purchase) || (o.event_type === "refund" && (holds(row.adjustment_hold) || row.contact_age !== "past"));
+        expect(o.email_hash, `${label} ${o.event_type}`).toBe(kept ? STORED_HASH : null);
+      }
     }
   });
 });

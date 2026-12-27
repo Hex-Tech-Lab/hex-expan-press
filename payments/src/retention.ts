@@ -1,5 +1,6 @@
 /**
- * Buyer contact retention purge (public.sale_contacts only; never clears orders.email_hash).
+ * Buyer retention purge (ADR-0092 decision 2): deletes the expired contact and clears the sale's link to the buyer, orders.email_hash.
+ * The sale itself stays.
  * Window comes from GLOBAL.retention.buyer_contact_days. Store failures throw RetentionStoreError loudly.
  */
 import { getSupabaseAdmin } from "./supabase_admin.ts";
@@ -39,7 +40,8 @@ async function callPurge(now: Date) {
 }
 
 /**
- * Deletes expired buyer contacts via one set-based SQL function (public.purge_expired_sale_contacts).
+ * Deletes expired buyer contacts, and clears the links of those sales, in one set-based SQL function (public.purge_expired_sale_contacts).
+ * The count is that of the contacts.
  * Never logs or includes buyer email addresses in thrown errors.
  */
 export async function purgeExpiredBuyerData(now: Date = new Date()): Promise<{ contacts_deleted: number }> {

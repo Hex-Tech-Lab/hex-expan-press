@@ -54,7 +54,7 @@ beforeAll(async () => {
     create table public.creator_users (user_id uuid, creator_id uuid);
     create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
   `);
-  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql"]) {
+  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql"]) {
     await db.exec(migration(name));
   }
 });
