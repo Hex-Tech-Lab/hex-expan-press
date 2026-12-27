@@ -233,6 +233,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
     const cols = headerLine.split("\t");
     const rows = lines.map((line) => Object.fromEntries(line.split("\t").map((v, i) => [cols[i], v])));
     expect(rows.length).toBeGreaterThanOrEqual(9);
+    let refusedAsDeleted = 0;
 
     for (const [idx, row] of rows.entries()) {
       rmSync(sandbox.salesFile, { force: true });
@@ -331,6 +332,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         expect(state.saleContactUpserts, label).toBe(1);
         expect(state.existingContact, label).toBeNull();
         expect(faultCalls, label).toHaveLength(0);
+        refusedAsDeleted += 1;
         continue;
       }
 
@@ -371,6 +373,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         expect(faultCalls, label).toHaveLength(0);
       }
     }
+    expect(refusedAsDeleted).toBeGreaterThan(0);
   });
 
   it("satisfies retention and launch-refusal factors for every generated row", async () => {

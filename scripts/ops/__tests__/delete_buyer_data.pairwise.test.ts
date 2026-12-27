@@ -256,9 +256,9 @@ describe("what the pairs cannot show", () => {
     expect(await everything()).toEqual(before);
   });
 
-  it("a newer sale that is kept moves the date, because the purge waits for it too", async () => {
+  it.each(["order", "contact_only"])("a newer sale that is kept moves the date, because the purge waits for it too: address in %s", async (Hash) => {
     await sale("s1", SECONDS.held);
-    await sale("s2", SECONDS.owed);
+    await sale("s2", { ...SECONDS.owed, Hash });
     await db.query("update public.orders set occurred_at = $1 where sale_id = 's2'", [ago(2)]);
     const [{ answer }] = await text("select public.delete_buyer_data('whop', 's1', $1, $2, 'me', null) as answer", [HASH, WINDOW]);
     const until = Date.parse((answer as { sales: Array<{ held_until: string }> }).sales[0].held_until);
@@ -289,7 +289,7 @@ describe("what the pairs cannot show", () => {
     await sale("s1", FREE);
     await run("apply");
     const before = await everything();
-    expect((await run("apply")).text).toContain("is already deleted");
+    expect((await run("apply")).text).toMatch(/is already deleted.*run this again with one of those sale ids/);
     expect(await everything()).toEqual(before);
   });
 

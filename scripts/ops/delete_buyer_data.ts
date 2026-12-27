@@ -126,7 +126,10 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   };
 
   const plan = await call(null);
-  if (!plan) return show(`the buyer data of ${args.provider} sale ${args.saleId} is already deleted in ${ref}.`);
+  if (!plan) {
+    // Its address is gone, so the buyer's other sales cannot be found from this sale any more.
+    return show(`the buyer data of ${args.provider} sale ${args.saleId} is already deleted in ${ref}. If the first run listed other sales, run this again with one of those sale ids.`);
+  }
   for (const sale of plan.sales) show(describe(sale));
   if (plan.marketing_opt_in) show("This address is also signed up for marketing email. This tool does not change that: ask the buyer, and record an opt-out if they want it.");
   const free = plan.sales.filter((sale) => sale.state === "free");

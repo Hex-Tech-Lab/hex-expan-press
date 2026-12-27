@@ -8,6 +8,10 @@ create index if not exists audit_log_buyer_hold_idx
   on public.audit_log ((details ->> 'provider'), (details ->> 'sale_id'))
   where event in ('SALE_REFUNDED', 'SALE_REFUND_PART', 'SALE_DISPUTE_LOST', 'MANUAL_REVIEW_REQUIRED_REFUND', 'WEBHOOK_TERMINAL_REJECT', 'WEBHOOK_PROVIDER_SWITCHED_OFF');
 
+-- Both the purge and a request look up every sale of one address.
+create index if not exists orders_email_hash_idx on public.orders (email_hash) where email_hash is not null;
+create index if not exists sale_contacts_email_hash_idx on public.sale_contacts (email_hash);
+
 -- When money of this sale last went back or was in question, or null. The one hold rule, for the daily purge and for a buyer's request.
 create or replace function public.buyer_hold_since(p_provider text, p_sale_id text)
 returns timestamptz
@@ -35,7 +39,33 @@ $$;
 revoke all on function public.buyer_hold_since(text, text) from public, anon, authenticated;
 grant execute on function public.buyer_hold_since(text, text) to service_role;
 
--- The same purge as in 20261227160000, with the hold rule taken from buyer_hold_since.
+-- True when this buyer bought something since that time. A sale can be booked before its address arrives: then only its contact has the hash.
+-- The daily purge keeps an older contact for such a buyer, and delete_buyer_data promises a date that counts on it.
+create or replace function public.buyer_bought_since(p_email_hash text, p_since timestamptz)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.orders o
+    where o.email_hash = p_email_hash
+      and o.event_type = 'sale'
+      and o.occurred_at >= p_since
+  ) or exists (
+    select 1
+    from public.sale_contacts sc
+    join public.orders o on o.provider = sc.provider and o.sale_id = sc.sale_id
+    where sc.email_hash = p_email_hash
+      and o.event_type = 'sale'
+      and o.occurred_at >= p_since
+  );
+$$;
+revoke all on function public.buyer_bought_since(text, timestamptz) from public, anon, authenticated;
+grant execute on function public.buyer_bought_since(text, timestamptz) to service_role;
+
+-- The same purge as in 20261227160000, with the hold rule taken from buyer_hold_since and the newer purchase from buyer_bought_since.
 -- No lock on orders. A purchase landing mid-purge can only cost already expired links of older sales. A refund landing mid-purge
 -- brings its own copy of the hash; it is inside the window, so that sale is held and cleared once the refund has expired.
 create or replace function public.purge_expired_sale_contacts(
@@ -63,13 +93,7 @@ begin
 
   delete from public.sale_contacts sc
   where sc.captured_at < v_cutoff
-    and not exists (
-      select 1
-      from public.orders o
-      where o.email_hash = sc.email_hash
-        and o.event_type = 'sale'
-        and o.occurred_at >= v_cutoff
-    )
+    and not public.buyer_bought_since(sc.email_hash, v_cutoff)
     and coalesce(public.buyer_hold_since(sc.provider, sc.sale_id) < v_cutoff, true);
   get diagnostics v_deleted = row_count;
 
@@ -79,13 +103,7 @@ begin
   set email_hash = null,
       attribution_id = nullif(split_part(o.attribution_id, ':', 1), '')
   where (o.email_hash is not null or o.attribution_id like '%:%')
-    and not exists (
-      select 1
-      from public.orders recent
-      where recent.email_hash = o.email_hash
-        and recent.event_type = 'sale'
-        and recent.occurred_at >= v_cutoff
-    )
+    and not public.buyer_bought_since(o.email_hash, v_cutoff)
     and not exists (
       select 1
       from public.orders same_sale
