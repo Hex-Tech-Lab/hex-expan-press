@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { dbFault } from "./db_fault.ts";
 import { reportPaymentFault } from "./fault_reporter.ts";
 import { appendRefund, findRefundAsync, findSaleAsync, mirrorToLocalLedger } from "./ledger.ts";
 import { type RefundMark, refundedInFullAt, refundMarkPages } from "./refund_mark.ts";
@@ -43,7 +44,7 @@ const keyOf = (provider: string, saleId: string): string => `${provider}:${saleI
 /** The marked sales of one page that have no refund row in the database. One lookup for the whole page. */
 async function withoutRefundRow(sb: SupabaseClient, marks: readonly RefundMark[], signal: AbortSignal): Promise<RefundMark[]> {
   const { data, error } = await sb.from("orders").select("provider, sale_id").eq("event_type", "refund").in("sale_id", marks.map((mark) => mark.saleId)).abortSignal(signal);
-  if (error) throw new Error(`refund check: lookup of refund rows failed: ${error.message}`);
+  if (error) throw new Error(`refund check: lookup of refund rows failed: ${dbFault(error)}`);
   const booked = new Set((data ?? []).map((row) => keyOf(row.provider as string, row.sale_id as string)));
   return marks.filter((mark) => !booked.has(keyOf(mark.provider, mark.saleId)));
 }

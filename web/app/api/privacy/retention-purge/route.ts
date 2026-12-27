@@ -42,12 +42,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   // Each step stands alone: a fault in one is reported and does not keep the others from running. allSettled, because the report of a
-  // fault can fail too.
-  const steps = await Promise.allSettled([
+  // fault can fail too. The purge goes first: a refund booked now copies the buyer's hash from its sale, and must not bring back one
+  // that the purge is clearing.
+  const purge = await Promise.allSettled([
     runStep("retention purge", { surface: "privacy", reason: "retention_purge_failed" }, () => purgeExpiredBuyerData(new Date())),
+  ]);
+  const check = await Promise.allSettled([
     runStep("refund check", { surface: "ledger", reason: "refund_check_failed" }, () => bookMissedRefunds()),
   ]);
-  const results = steps.map((step) => (step.status === "fulfilled" ? step.value : null));
+  const results = [...purge, ...check].map((step) => (step.status === "fulfilled" ? step.value : null));
   const done = Object.assign({}, ...results);
   if (results.includes(null)) return NextResponse.json({ ok: false, error: "Internal Server Error", ...done }, { status: 500 });
   return NextResponse.json({ ok: true, ...done }, { status: 200 });

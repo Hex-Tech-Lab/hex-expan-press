@@ -54,7 +54,7 @@ beforeAll(async () => {
     create table public.creator_users (user_id uuid, creator_id uuid);
     create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}');
   `);
-  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql"]) {
+  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql"]) {
     await db.exec(migration(name));
   }
 });
@@ -95,6 +95,7 @@ describe("the rows our own code writes hold the buyer's contact and the sale's l
   it.each([
     ["SALE_REFUNDED", () => markSaleRefunded(sb, "whop", SALE, signal)],
     ["SALE_REFUND_PART", () => recordRefundPart(sb, "whop", SALE, "rf_1", { amount: 5, currency: "usd" }, signal)],
+    ["SALE_DISPUTE_LOST", () => recordRefundPart(sb, "whop", SALE, "dspt_1", { amount: 9, currency: "usd" }, signal, "dispute")],
     [
       "MANUAL_REVIEW_REQUIRED_REFUND",
       () =>

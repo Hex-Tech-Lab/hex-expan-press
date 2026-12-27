@@ -247,7 +247,7 @@ export interface GlobalSettings {
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
      *  within 5 s, so the default is 3000 (2 s headroom for cold start and the response). Set in the registry, not in code. */
     webhook_total_budget_ms: number;
-    sync_http_timeout_ms: number; // operator CLI (sync_book_identity) calls to Supabase/Paddle
+    sync_http_timeout_ms: number; // operator CLI (sync_book_identity) calls to Supabase/Paddle, and the daily job's deletion of expired buyer data
     review_queue_page_size: number; // listManualReviewRefunds default page/limit
     /** Retry-After seconds sent on 503 webhook responses (in-flight AND generic 503 paths). */
     retry_after_seconds: number;

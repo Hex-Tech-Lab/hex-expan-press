@@ -36,6 +36,7 @@ beforeAll(async () => {
   await db.exec(mig("20261116170055_delivery_single_send_guard.sql"));
   await db.exec(mig("20261223210000_sale_contacts.sql"));
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
+  await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
 });
 
 afterAll(async () => {

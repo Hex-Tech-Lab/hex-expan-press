@@ -132,9 +132,9 @@ describe("recordRefund", () => {
     ["another database than the one named", () => vi.stubEnv("SUPABASE_URL", "https://other.supabase.co"), /is not the configured database other/],
     ["no database address", () => vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:1"), /not a Supabase project address/],
     ["no key", () => m.admin.mockResolvedValue(null), /SUPABASE_SECRET_KEY is not set/],
-    ["a sale lookup that fails", () => (failing = { table: "orders", verb: "select" }), /db down/],
-    ["a mark lookup that fails", () => (failing = { table: "audit_log", verb: "select" }), /db down/],
-    ["a write that fails", () => (failing = { table: "orders", verb: "insert" }), /db down/],
+    ["a sale lookup that fails", () => (failing = { table: "orders", verb: "select" }), /code 08006/],
+    ["a mark lookup that fails", () => (failing = { table: "audit_log", verb: "select" }), /code 08006/],
+    ["a write that fails", () => (failing = { table: "orders", verb: "insert" }), /code 08006/],
     ["a write that left no row", () => (dropWrites = true), /not in the database after the write/],
   ])("books nothing with %s", async (_case, arrange, reason) => {
     arrange();

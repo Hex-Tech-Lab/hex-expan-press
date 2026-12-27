@@ -2,6 +2,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync } fr
 import { dirname, join, basename } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { dbFault } from "./db_fault.ts";
 import { bounded } from "./webhook_budget.ts";
 import { GLOBAL, isMoneyPath } from "./settings_registry.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
@@ -195,7 +196,7 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
       const { error } = await supabase.from("orders").upsert(parsed.data, { onConflict: "provider,sale_id,event_type" });
       if (error) {
         // Keep the Postgres code: callers tell a replay (23505 on the adjustment-id index) from a real failure.
-        throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${error.message}`), { code: error.code });
+        throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${dbFault(error)}`), { code: error.code });
       }
       return;
     }
@@ -228,7 +229,7 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
         if (error.code === "40001") {
           throw new StaleFenceError("orders", keyLabel, fence);
         }
-        throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${error.message}`), { code: error.code });
+        throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${dbFault(error)}`), { code: error.code });
       }
       return Array.isArray(data) && data.length > 0;
     };
@@ -239,7 +240,7 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
     if (!insertErr) return;
 
     if (insertErr.code !== "23505" || isAdjustmentIdUniqueViolation(insertErr)) {
-      throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${insertErr.message}`), { code: insertErr.code });
+      throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${dbFault(insertErr)}`), { code: insertErr.code });
     }
 
     if (await runFenceUpdate()) return;
@@ -252,14 +253,14 @@ async function persistToSupabaseOrder(record: SaleRecord, fence?: number): Promi
       .eq("event_type", parsed.data.event_type)
       .maybeSingle();
     if (checkErr) {
-      throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${checkErr.message}`), { code: checkErr.code });
+      throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${dbFault(checkErr)}`), { code: checkErr.code });
     }
     // A row that exists but carries no usable fence is corrupt: parseStoredFence throws, so nothing is written.
     const storedFence = stored ? parseStoredFence((stored as { fence?: unknown }).fence) : undefined;
     if (storedFence !== undefined && storedFence > fence) {
       throw new StaleFenceError("orders", keyLabel, fence, storedFence);
     }
-    throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${insertErr.message}`), { code: insertErr.code });
+    throw Object.assign(new Error(`ledger: Supabase orders upsert failed: ${dbFault(insertErr)}`), { code: insertErr.code });
   } catch (err) {
     if (
       err instanceof OrderSchemaError ||
@@ -363,7 +364,7 @@ async function queryOrderRowFromSupabase(
     const { data, error } = await bounded(query, signal).maybeSingle();
     // Fail CLOSED: a lookup error is not "not found" — treating it as such would
     // let a duplicate delivery through. The route 500s and the provider retries.
-    if (error) throw new Error(`ledger: Supabase ${errorContext} failed: ${error.message}`);
+    if (error) throw new Error(`ledger: Supabase ${errorContext} failed: ${dbFault(error)}`);
 
     if (!data) return null;
 
@@ -538,7 +539,7 @@ export async function flagRefundForManualReview(input: ManualReviewRefund): Prom
       { onConflict: "idempotency_key", ignoreDuplicates: true },
     );
   // ignoreDuplicates swallows the duplicate case; any other error is a real failure.
-  if (error) throw new Error(`ledger: manual-review flag write failed: ${error.message}`);
+  if (error) throw new Error(`ledger: manual-review flag write failed: ${dbFault(error)}`);
 }
 
 /**
@@ -588,7 +589,7 @@ export async function recordWebhookConflict(incoming: WebhookConflictIncoming, f
     p_conflicting_currency: details.conflicting_currency ?? null,
     p_flag_details: details,
   });
-  if (error) throw new Error(`ledger: webhook conflict write failed: ${error.message}`);
+  if (error) throw new Error(`ledger: webhook conflict write failed: ${dbFault(error)}`);
   const id = typeof data === "string" ? Number(data) : data;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw new Error("ledger: webhook conflict write returned no id");
   return id;

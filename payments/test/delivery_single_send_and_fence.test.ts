@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { mkdtempSync, readFileSync as readFsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
@@ -1070,6 +1071,34 @@ describe("a refund books itself", () => {
     await expect(bookMissedRefunds()).rejects.toThrow(`1 of 2 refunded sales could not be checked: whop:${ID}`);
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1, marks_without_sale: 1 });
     await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0, marks_without_sale: 1 });
+  });
+
+  // Postgres quotes a row in the text of some faults, and orders hold the buyer's hash and click id.
+  it.each([
+    ["the marks", /audit_log[\s\S]*order by/i, "check"],
+    ["the refund rows of a page", /"orders"[^;]*= any/i, "check"],
+    ["one mark", /select "at"/i, "check"],
+    ["one sale", /select[^;]*"email_hash"[^;]*"orders"/i, "check"],
+    ["one mark, after a notice", /select "at"/i, "notice"],
+    ["one sale, after a notice", /select[^;]*"email_hash"[^;]*"orders"/i, "notice"],
+    ["the refund it writes, after a notice", /insert into public\."orders"/i, "notice"],
+  ])("a fault says the code and never the text of the database: %s", async (_what, failing, from) => {
+    await storeSale();
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    rmSync(ownSalesFile, { force: true });
+    const real = pg.query.bind(pg);
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (failing.test(sql)) throw Object.assign(new Error("row of buyer-sentinel"), { code: "22P02" });
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fault = await (from === "check" ? bookMissedRefunds() : bookMarkedRefund(sb, "whop", ID, AbortSignal.timeout(5000))).catch((err: unknown) => err);
+    // inspect follows causes and shows the message of an Error, which JSON leaves out.
+    const said = inspect([fault, log.mock.calls], { depth: 8 });
+    expect(fault).toBeInstanceOf(Error);
+    expect(said).toContain("22P02");
+    expect(said).not.toContain("buyer-sentinel");
   });
 
   it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
