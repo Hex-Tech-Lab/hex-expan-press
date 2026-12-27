@@ -10,7 +10,7 @@ vi.mock("../../../src/adapters/storage/buyer_copies.adapter.ts", () => ({ getBuy
 vi.mock("../../../payments/src/fault_reporter.ts", async (original) => ({ ...(await original<object>()), reportPaymentFault: h.report }));
 vi.mock("../../../src/use_cases/billing/marking_setup.ts", () => ({ markingSetupGaps: h.gaps }));
 import { markSaleRefunded } from "../../../payments/src/refund_mark.ts";
-import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, WATERMARK_LIMITS } from "../../../payments/src/settings_registry.ts";
 import { cleanUpBuyerCopies } from "../../../src/use_cases/billing/clean_up_buyer_copies.ts";
 
 type Row = Record<"Status" | "Refund" | "Contact" | "Age" | "Closed" | "File" | "Store", string>;
@@ -156,6 +156,23 @@ describe("clean up buyers' copies", () => {
     expect(h.remove).toHaveBeenCalledTimes(1);
   });
 
+  it("with the largest allowed settings, its last delete still ends when the daily job has to be done", async () => {
+    const { job_budget_ms } = GLOBAL.watermark;
+    GLOBAL.watermark.job_budget_ms = WATERMARK_LIMITS.job_budget_ms.max;
+    await sale("a", { ...OTHER, Refund: "full" });
+    await sale("b", { ...OTHER, Refund: "full" });
+    const start = Date.now();
+    const endBy = start + 290_000;
+    // The purge before it took its longest time.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start + 120_000);
+    h.remove.mockImplementation(async () => void clock.mockReturnValue(endBy - 30_000));
+    await expect(cleanUpBuyerCopies(NOW, endBy)).rejects.toThrow("1 of 2 files could not be deleted");
+    clock.mockRestore();
+    GLOBAL.watermark.job_budget_ms = job_budget_ms;
+    expect(h.remove).toHaveBeenCalledTimes(1);
+    expect(h.store.mock.calls[0]?.[0]).toBeLessThanOrEqual(30_000);
+  });
+
   it("reports a waiting buyer also when the store is not set up", async () => {
     await sale("waits", { ...OTHER, Status: "failed", File: "none" });
     await sale("a", { ...OTHER, Refund: "full" });
@@ -168,7 +185,7 @@ describe("clean up buyers' copies", () => {
     h.client.mockImplementation(async () => connect(async () => Response.json({ code: "PGRST202", message: "no such function", details: null, hint: null }, { status: 404 })));
     expect(await cleanUpBuyerCopies(NOW)).toEqual({ copies_closed: 0, copy_files_deleted: 0, copy_rows_deleted: 0, copies_unfinished: 0 });
     GLOBAL.watermark.enabled = true;
-    await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("no such function");
+    await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("close_buyer_copies failed: code PGRST202");
   });
 
   it("names what the site lacks, only while the switch is on, and still does its work", async () => {
@@ -183,7 +200,7 @@ describe("clean up buyers' copies", () => {
 
   it("throws on any other database fault, and without a database client", async () => {
     h.client.mockImplementationOnce(async () => connect(async () => Response.json({ code: "42501", message: "permission denied", details: null, hint: null }, { status: 403 })));
-    await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("permission denied");
+    await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("close_buyer_copies failed: code 42501");
     h.client.mockResolvedValueOnce(null);
     await expect(cleanUpBuyerCopies(NOW)).rejects.toThrow("no database client");
   });

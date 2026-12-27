@@ -2,12 +2,14 @@
 // public.delivery_sends) + Option B (monotonic Redis INCR fencing token across webhook_core,
 // delivery, and ledger). Runs in-memory PGlite with the real SQL migration and mocks Redis
 // and email — zero network calls, zero .env, zero external DB/Resend/Upstash writes.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtempSync, readFileSync as readFsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
 const redisState = vi.hoisted(() => ({
   nowMs: 1_700_000_000_000,
@@ -120,9 +122,11 @@ function makePgliteSupabaseClient(pg: PGlite) {
       let orderSql = "";
       let limitSql = "";
       let wantMaybeSingle = false;
+      let aborter: AbortSignal | undefined;
 
       const exec = async (): Promise<{ data: unknown; error: { code?: string; message: string } | null }> => {
         return runSerialized(async () => {
+        if (aborter?.aborted) return { data: null, error: { message: "AbortError: the request was cut off" } };
         try {
           if (mode === "insert") {
             const cols = Object.keys(payload!);
@@ -226,7 +230,8 @@ function makePgliteSupabaseClient(pg: PGlite) {
           filters.push({ op: "in", col, val });
           return chain;
         },
-        abortSignal() {
+        abortSignal(signal?: AbortSignal) {
+          aborter = signal;
           return chain;
         },
         lte(col: string, val: unknown) {
@@ -262,6 +267,18 @@ function makePgliteSupabaseClient(pg: PGlite) {
   };
 }
 
+// The ledger takes the path of its local file once, when it is loaded. This suite deletes that file, so it has one of its own.
+const ownSalesFile = vi.hoisted(() => `${process.env.TMPDIR ?? "/tmp"}/guard-test-sales-${process.pid}.jsonl`);
+vi.mock("../src/settings_registry.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/settings_registry.ts")>();
+  return { ...real, GLOBAL: { ...real.GLOBAL, paths: { ...real.GLOBAL.paths, sales_ledger: ownSalesFile } } };
+});
+
+vi.mock("../src/fault_reporter.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/fault_reporter.ts")>();
+  return { ...real, reportPaymentFault: vi.fn(real.reportPaymentFault) };
+});
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (!pgliteRef.db) throw new Error("PGlite not initialized");
@@ -269,11 +286,15 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+import { reportPaymentFault } from "../src/fault_reporter.ts";
 import { withIdempotencyLock } from "../src/webhook_core.ts";
 import { deliverSale, deliverSaleForWebhook, productionDeps, resetLastGenerationForTest, StaleFenceError } from "../src/delivery.ts";
-import { revokeDownloadLinks } from "../src/link_revocation.ts";
+import { bookMarkedRefund, bookMissedRefunds } from "../src/refund_booking.ts";
+import { applyRecordedRefunds, revokeDownloadLinks } from "../src/link_revocation.ts";
 import { listStuckDeliveryClaims } from "../src/delivery_sends_store.ts";
 import { appendSale, appendRefund, type SaleRecord } from "../src/ledger.ts";
+import { markSaleRefunded } from "../src/refund_mark.ts";
+import { recordRefund } from "../../scripts/ops/record_refund.ts";
 import { EmailSendError } from "../src/email.ts";
 import { GLOBAL } from "../src/settings_registry.ts";
 
@@ -913,5 +934,266 @@ describe("a refunded sale never keeps a working download link", () => {
     await refund();
     await refund();
     expect((await pg.query("select details from public.audit_log where event = 'SALE_REFUNDED'")).rows).toEqual([{ details: { provider: "whop", sale_id: SALE.saleId } }]);
+  });
+});
+
+/** Rows from docs/testing/pairwise/refund_booking.model.txt (PICT). */
+type BookingRow = Record<"notice" | "sale" | "refund_row" | "write" | "other_provider" | "heal", string>;
+const [bookingHead, ...bookingLines] = readFileSync(join(import.meta.dirname, "../../docs/testing/pairwise/refund_booking.rows.tsv"), "utf8").trim().split(/\r?\n/).map((line) => line.split("\t"));
+const bookingRows = bookingLines.map((cells) => Object.fromEntries(bookingHead.map((name, i) => [name, cells[i]])) as BookingRow);
+
+describe("a refund books itself", () => {
+  it("the committed rows are what PICT makes of the model", () => {
+    const file = (name: string) => join(import.meta.dirname, "../../docs/testing/pairwise", name);
+    const made = execFileSync("/usr/local/bin/pict", [file("refund_booking.model.txt")], { encoding: "utf8" });
+    expect(readFileSync(file("refund_booking.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
+  });
+
+  const ID = "pay_books";
+  const record = (provider: string): SaleRecord => ({ ts: "2026-12-26T12:00:00.000Z", sale_id: ID, provider, product_id: "alias-1", amount_usd: 9, creator_id: "c1", creator_split_pct: 50, creator_split_usd: 4.5, our_split_usd: 4.5, currency: "USD" });
+  // The ledger's local file is this process's own and would remember the row of an earlier case.
+  const storeSale = (provider = "whop") => appendSale(record(provider), join(tmpDir, "sales.jsonl"), 5);
+  const notice = (refundId: string, amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, refundId, refunded: { amount, currency: "usd" } });
+  const refunds = async () =>
+    (await pg.query("select provider, amount_usd::float, creator_split_usd::float, our_split_usd::float, provider_adjustment_id, occurred_at from public.orders where sale_id = $1 and event_type = 'refund'", [ID])).rows as Array<Record<string, unknown>>;
+  const markedAt = async () => (await pg.query<{ at: Date }>("select at from public.audit_log where event = 'SALE_REFUNDED'")).rows[0]?.at;
+
+  /** The first write of a refund row fails, before it or after it reached the table. */
+  function breakFirstWrite(when: "before" | "after") {
+    const real = pg.query.bind(pg);
+    let broken = false;
+    const spy = vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      const isWrite = !broken && /^insert into public\."orders"/.test(sql.trim());
+      if (isWrite) broken = true;
+      if (isWrite && when === "before") throw new Error("connection lost");
+      const result = await real(sql, ...(rest as [unknown[]]));
+      if (isWrite) throw new Error("connection lost");
+      return result;
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await pg.exec(`create table if not exists public.payment_sale_snapshots (provider text, sale_id text, total_usd numeric, presentment_currency text, presentment_total numeric);
+      delete from public.payment_sale_snapshots;
+      insert into public.payment_sale_snapshots values ('whop', '${ID}', 9, null, null);`);
+    rmSync(ownSalesFile, { force: true });
+  });
+  afterEach(() => {
+    rmSync(ownSalesFile, { force: true });
+    vi.restoreAllMocks();
+  });
+
+  it.each(bookingRows)("notice $notice, sale $sale, refund row $refund_row, write $write, other provider $other_provider, healed by $heal", async (row) => {
+    if (row.sale === "stored") await storeSale();
+    if (row.other_provider === "same_id") await storeSale("paddle");
+    if (row.refund_row === "by_provider_notice") await appendRefund({ provider: "whop", sale_id: ID, ts: "2026-12-26T13:00:00.000Z", provider_adjustment_id: "adj_1" }, join(tmpDir, "sales.jsonl"), 7);
+    if (row.write !== "ok") breakFirstWrite(row.write === "lost_answer" ? "after" : "before");
+
+    const send = async () => {
+      if (row.notice === "checked_full") return await revokeDownloadLinks({ providerName: "whop", saleId: ID, refunded: "full" });
+      if (row.notice === "half") return await notice("rf_1", 4.5);
+      if (row.notice === "two_halves") await notice("rf_1", 4.5);
+      return await (row.notice === "two_halves" ? notice("rf_2", 4.5) : notice("rf_1", 9));
+    };
+    if (row.write === "fails") await expect(send()).rejects.toThrow("connection lost");
+    else await send();
+    if (row.sale === "comes_later") {
+      expect(await refunds()).toEqual([]);
+      await storeSale();
+    }
+
+    const once = async () => {
+      if (row.heal === "same_notice") await send();
+      else if (row.heal === "sale_notice") await applyRecordedRefunds("whop", ID);
+      else await bookMissedRefunds();
+    };
+    if (row.heal !== "nothing") for (let i = 0; i < 2; i += 1) await once();
+
+    if (row.notice === "half" || row.other_provider === "same_id") expect(await refunds()).toEqual([]);
+    else if (row.refund_row === "by_provider_notice") expect(await refunds()).toEqual([expect.objectContaining({ provider: "whop", provider_adjustment_id: "adj_1", occurred_at: new Date("2026-12-26T13:00:00.000Z") })]);
+    else expect(await refunds()).toEqual([{ provider: "whop", amount_usd: 9, creator_split_usd: -4.5, our_split_usd: -4.5, provider_adjustment_id: null, occurred_at: await markedAt() }]);
+  });
+
+  const lost = (amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, disputeId: "dspt_1", refunded: { amount, currency: "usd" } });
+  // A lost or prevented dispute is judged alone: a prevented one can follow a refund of the same money.
+  it.each([
+    ["the whole amount", [], 9, 1],
+    ["the whole amount after a refund notice of it", [9], 9, 1],
+    ["one half, after a refund notice of the same half", [4.5], 4.5, 0],
+  ])("a dispute that is over: %s, before the sale is stored and after", async (_case, refundedBefore, amount, rowsWanted) => {
+    await storeSale();
+    for (const part of refundedBefore) await notice("rf_1", part);
+    await lost(amount);
+    expect(await refunds()).toHaveLength(rowsWanted);
+
+    await pg.exec("delete from public.orders; delete from public.audit_log; delete from public.payment_sale_snapshots");
+    rmSync(ownSalesFile, { force: true });
+    for (const part of refundedBefore) await notice("rf_1", part);
+    expect(await lost(amount)).toBe("amount_unverified");
+    await storeSale();
+    await pg.query("insert into public.payment_sale_snapshots values ('whop', $1, 9, null, null)", [ID]);
+    await applyRecordedRefunds("whop", ID);
+    await applyRecordedRefunds("whop", ID);
+    expect(await refunds()).toHaveLength(rowsWanted);
+  });
+
+  it("a dispute whose notices name two amounts is left to a person, before the sale is stored and after; another dispute is judged alone", async () => {
+    await storeSale();
+    expect(await lost(4.5)).toBe("partial_refund");
+    expect(await lost(9)).toBe("amount_unverified");
+    expect(await refunds()).toEqual([]);
+    await applyRecordedRefunds("whop", ID);
+    expect(await refunds()).toEqual([]);
+
+    const second = (amount: number) => revokeDownloadLinks({ providerName: "whop", saleId: ID, disputeId: `dspt_2_${amount}`, refunded: { amount, currency: "usd" } });
+    expect(await second(4.5)).toBe("partial_refund");
+    await second(9);
+    expect(await refunds()).toHaveLength(1);
+  });
+
+  it("a repeated notice repairs the local file once when only the database has the row", async () => {
+    await storeSale();
+    await notice("rf_1", 9);
+    rmSync(ownSalesFile, { force: true });
+    for (let i = 0; i < 2; i += 1) await notice("rf_1", 9);
+    const rows = readFileSync(ownSalesFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as SaleRecord);
+    expect(rows.filter((row) => row.event_type === "refund" && row.sale_id === ID)).toHaveLength(1);
+  });
+
+  it("the daily check books and reports only what is missing, and one sale that fails does not stop the others", async () => {
+    await storeSale();
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", "pay_unknown", AbortSignal.timeout(5000));
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    breakFirstWrite("before");
+    await expect(bookMissedRefunds()).rejects.toThrow(`1 of 2 refunded sales could not be checked: whop:${ID}`);
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 1, marks_without_sale: 1 });
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 2, refunds_booked: 0, marks_without_sale: 1 });
+  });
+
+  // Postgres quotes a row in the text of some faults, and orders hold the buyer's hash and click id.
+  it.each([
+    ["the marks", /audit_log[\s\S]*order by/i, "check"],
+    ["the refund rows of a page", /"orders"[^;]*= any/i, "check"],
+    ["one mark", /select "at"/i, "check"],
+    ["one sale", /select[^;]*"email_hash"[^;]*"orders"/i, "check"],
+    ["one mark, after a notice", /select "at"/i, "notice"],
+    ["one sale, after a notice", /select[^;]*"email_hash"[^;]*"orders"/i, "notice"],
+    ["the refund it writes, after a notice", /insert into public\."orders"/i, "notice"],
+  ])("a fault says the code and never the text of the database: %s", async (_what, failing, from) => {
+    await storeSale();
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    rmSync(ownSalesFile, { force: true });
+    const real = pg.query.bind(pg);
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (failing.test(sql)) throw Object.assign(new Error("row of buyer-sentinel"), { code: "22P02" });
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fault = await (from === "check" ? bookMissedRefunds() : bookMarkedRefund(sb, "whop", ID, AbortSignal.timeout(5000))).catch((err: unknown) => err);
+    // inspect follows causes and shows the message of an Error, which JSON leaves out.
+    const said = inspect([fault, log.mock.calls], { depth: 8 });
+    expect(fault).toBeInstanceOf(Error);
+    expect(said).toContain("22P02");
+    expect(said).not.toContain("buyer-sentinel");
+  });
+
+  it("the daily check reports what it repaired, also when a later page cannot be read", async () => {
+    await storeSale();
+    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, "whop", ID, AbortSignal.timeout(5000));
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 100) n");
+    const real = pg.query.bind(pg);
+    let pages = 0;
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (/audit_log[\s\S]*order by/i.test(sql) && ++pages === 2) throw new Error("connection lost");
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    vi.mocked(reportPaymentFault).mockClear();
+    await expect(bookMissedRefunds()).rejects.toThrow("list failed: connection lost");
+    expect(reportPaymentFault).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining(`whop:${ID}`) }), expect.objectContaining({ area: "ledger.refund_check" }));
+  });
+
+  it("the daily check asks once per page, not once per sale, when nothing is missing", async () => {
+    await pg.exec(`insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'k' || n from generate_series(1, 150) n;
+      insert into public.orders (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, occurred_at)
+      select 'whop', 's' || n, 'alias-1', 'c1', 9, 50, -4.5, -4.5, 'USD', 'refund', now() from generate_series(1, 150) n`);
+    const query = vi.spyOn(pg, "query");
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 150, refunds_booked: 0, marks_without_sale: 0 });
+    expect(query).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([0, 1, 2, 3, 4])("every read before the write stops with the request (cut off after %i reads): nothing is booked", async (reads) => {
+    await storeSale();
+    rmSync(ownSalesFile, { force: true });
+    const sb = makePgliteSupabaseClient(pg) as never;
+    await markSaleRefunded(sb, "whop", ID, AbortSignal.timeout(5000));
+    const request = new AbortController();
+    if (reads === 0) request.abort();
+    const real = pg.query.bind(pg);
+    let done = 0;
+    vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      const result = await real(sql, ...(rest as [unknown[]]));
+      if (++done === reads) request.abort();
+      return result;
+    });
+    await expect(bookMarkedRefund(sb, "whop", ID, request.signal)).rejects.toThrow("cut off");
+    expect(done).toBe(reads); // no further query was sent
+    expect(await refunds()).toEqual([]);
+  });
+
+  it("the daily check reads more marks than one page holds", async () => {
+    await pg.exec("insert into public.audit_log (event, details, idempotency_key) select 'SALE_REFUNDED', jsonb_build_object('provider', 'whop', 'sale_id', 's' || n), 'SALE_REFUNDED:whop:s' || n from generate_series(1, 501) n");
+    await expect(bookMissedRefunds()).resolves.toEqual({ marks_checked: 501, refunds_booked: 0, marks_without_sale: 501 });
+  });
+});
+
+describe("record_refund next to a refund notice", () => {
+  const SALE = { provider: "whop", sale_id: "pay_race" };
+  const args = { provider: SALE.provider, saleId: SALE.sale_id, apply: true, database: "unittest" };
+  const refundRows = async () =>
+    (await pg.query("select provider_adjustment_id, occurred_at, fence::int from public.orders where sale_id = $1 and event_type = 'refund'", [SALE.sale_id])).rows;
+
+  /** Books the refund of a notice right before the script's first write: after its check, before its row. */
+  function noticeBeforeTheWrite(amountUsd: number, fence: number) {
+    const real = pg.query.bind(pg);
+    let booked = false;
+    const spy = vi.spyOn(pg, "query").mockImplementation(async (sql: string, ...rest: unknown[]) => {
+      if (!booked && /^(insert into|update) public\."orders"/.test(sql.trim())) {
+        booked = true;
+        await real(
+          `insert into public.orders (provider, sale_id, product_id, creator_id, amount_usd, creator_split_pct, creator_split_usd, our_split_usd, currency, event_type, provider_adjustment_id, occurred_at, fence)
+           values ('whop', 'pay_race', 'alias-1', 'c1', $1, 50, -4.5, -4.5, 'USD', 'refund', 'adj_1', '2026-12-27T09:00:00Z', $2)`,
+          [amountUsd, fence],
+        );
+      }
+      return real(sql, ...(rest as [unknown[]]));
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv("SUPABASE_URL", "https://unittest.supabase.co");
+    await appendSale({ ts: "2026-12-26T12:00:00.000Z", ...SALE, product_id: "alias-1", amount_usd: 9, creator_id: "c1", creator_split_pct: 50, creator_split_usd: 4.5, our_split_usd: 4.5, currency: "USD" }, join(tmpDir, "sales.jsonl"), 1);
+    await markSaleRefunded(makePgliteSupabaseClient(pg) as never, SALE.provider, SALE.sale_id, AbortSignal.timeout(5000));
+  });
+
+  it("books the refund when no notice comes", async () => {
+    await expect(recordRefund(args)).resolves.toContain("is booked in unittest");
+    expect(await refundRows()).toEqual([expect.objectContaining({ provider_adjustment_id: null, fence: 0 })]);
+  });
+
+  it.each([
+    ["the same refund, no fence", 9, 0, true],
+    ["the same refund with a fence", 9, 3, false],
+    ["another amount", 5, 0, false],
+  ])("keeps what a notice booked between the check and the write: %s", async (_case, amount, fence, passes) => {
+    noticeBeforeTheWrite(amount, fence);
+    const run = recordRefund(args);
+    await (passes ? expect(run).resolves.toContain("is booked") : expect(run).rejects.toThrow(/may be booked or not.*Run it again without --apply/));
+    expect(await refundRows()).toEqual([{ provider_adjustment_id: "adj_1", occurred_at: new Date("2026-12-27T09:00:00Z"), fence }]);
+    await expect(recordRefund({ ...args, apply: false })).resolves.toContain("already booked");
   });
 });

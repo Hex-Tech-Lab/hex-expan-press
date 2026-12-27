@@ -89,7 +89,7 @@ describe("the row of a sale", () => {
   it("gives up its mark before it takes another one", async () => {
     await rows().recordMark("whop", "s1", MARK);
     const next = { ...MARK, code: HEX("e"), object_key: "sales/y/b.pdf" };
-    await expect(rows().recordMark("whop", "s1", next)).rejects.toThrow(/could not be changed: .*cleared before/);
+    await expect(rows().recordMark("whop", "s1", next)).rejects.toThrow(/could not be changed: code P0001$/);
     await rows().recordMark("whop", "s1", null);
     expect(await row()).toMatchObject({ code: null, key_version: null, placement_pages: null, object_key: null, copy_sha256: null, copy_bytes: null, tier: null });
     expect(await rows().recordMark("whop", "s1", next)).toBe("ok");
@@ -152,7 +152,7 @@ describe("a row that is closed", () => {
 
 it("a fault of the database is an error in every method", async () => {
   broken = true;
-  await expect(rows().read("whop", "s1")).rejects.toThrow(/could not be read: database is down/);
-  await expect(rows().open(SOLD)).rejects.toThrow(/could not be written: database is down/);
-  await expect(rows().recordBuilt("whop", "s1", MARK.object_key, new Date())).rejects.toThrow(/could not be changed: database is down/);
+  await expect(rows().read("whop", "s1")).rejects.toThrow(/could not be read: code X$/);
+  await expect(rows().open(SOLD)).rejects.toThrow(/could not be written: code X$/);
+  await expect(rows().recordBuilt("whop", "s1", MARK.object_key, new Date())).rejects.toThrow(/could not be changed: code X$/);
 });

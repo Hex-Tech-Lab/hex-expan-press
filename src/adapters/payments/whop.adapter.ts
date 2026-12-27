@@ -23,7 +23,8 @@
  *    isAllowedCurrency("USD"). totalCents carries the net pre-tax USD amount: total minus tax_amount, so a discount and inclusive
  *    tax are both removed (Whop remits MoR tax). subtotal_usd keeps the pre-discount subtotal for the snapshot record.
  * 6. Event routing in parseAndValidateWebhook: a verified event whose type is in the registry's refund_events is refused
- *    with 422 for manual review and never applied. Emit eventType "sale_completed" only for the registry sale_event;
+ *    with 422 for manual review and never applied. The same goes for its dispute_events, which are also reported one by one; a lost
+ *    dispute names the sale, so that its link ends and its refund is booked. Emit eventType "sale_completed" only for the registry sale_event;
  *    any other string event type logs a line and returns eventType "ignored".
  * 7. canHandleWebhook: verify the registry's signature_header ("webhook-signature") is present as a non-empty string,
  *    then verify the JSON body is an object with a string top-level type (ADR 0069 item 6; identity comes from endpoint +
@@ -174,6 +175,67 @@ function settledRefund(verified: unknown): SettledRefund | undefined {
   const money = settled ?? original;
   // With no usable amount the refund still names its sale: the link is then kept and a person is told.
   return { saleId, ...(id ? { refundId: id } : {}), ...(money ? { refunded: { ...money, ...(original ? { original } : {}) } } : {}) };
+}
+
+// Disputes, dispute alerts and complaint cases share this part. As above, only the status is strict where one is needed.
+const WhopDisputeNoticeSchema = z.object({
+  data: z.object({
+    id: z.string().min(1).nullish().catch(undefined),
+    status: z.string().nullish().catch(undefined),
+    payment_id: z.string().min(1).nullish().catch(undefined),
+    payment: z.object({ id: z.string().min(1) }).nullish().catch(undefined),
+    currency: z.string().trim().nullish().catch(undefined),
+    amount: z.number().nullish().catch(undefined),
+    // The last day to answer: evidence_due_at for a dispute, needs_response_by in the older API, response_due_at (older: due_date) for a case.
+    evidence_due_at: z.string().nullish().catch(undefined),
+    needs_response_by: z.string().nullish().catch(undefined),
+    response_due_at: z.string().nullish().catch(undefined),
+    due_date: z.string().nullish().catch(undefined),
+    // An inquiry comes before a dispute and moves no money. An alert says whether Whop has already refunded the payment.
+    // A mark that cannot be read ends no sale either, and the person is told so.
+    inquiry: z.union([z.boolean(), z.literal("unreadable")]).optional().catch("unreadable"),
+    auto_refunded: z.boolean().nullish().catch(undefined),
+    // A case only: who won, and whose money went back. "platform" means Whop paid and the seller keeps the money.
+    outcome: z.string().nullish().catch(undefined),
+    refund: z.string().nullish().catch(undefined),
+  }),
+});
+
+/** The dispute statuses in which the money goes back to the buyer. "prevented": it went back before any ruling, and settles like lost. */
+const DISPUTE_MONEY_BACK: ReadonlySet<string> = new Set(["lost", "prevented"]);
+
+interface DisputeNotice {
+  /** What a person reads: the kind of notice, its sale, state, amount and last day to answer. No buyer data. */
+  summary: string;
+  /** Set only for a dispute that is lost. Whop sends no refund notice for it, so this is the only sign that the sale is undone. */
+  refund?: SettledRefund;
+}
+
+/**
+ * Reads a verified notice about a dispute, a dispute alert or a complaint case. A lost dispute names its own id, not a refund id: a
+ * prevented dispute can follow a refund notice of the same money, and two refunds of one sale would be added up.
+ */
+function disputeNotice(type: string, verified: unknown): DisputeNotice {
+  const data = WhopDisputeNoticeSchema.safeParse(verified).data?.data;
+  const saleId = data?.payment_id ?? data?.payment?.id;
+  const money = refundMoney(data?.amount, data?.currency);
+  const due = data?.evidence_due_at ?? data?.needs_response_by ?? data?.response_due_at ?? data?.due_date;
+  const facts = [
+    `${type} ${data?.id ?? "without id"}`,
+    `sale ${saleId ?? "not named"}`,
+    data?.status && `status ${data.status}`,
+    data?.outcome && `outcome ${data.outcome}`,
+    data?.refund && `refund by ${data.refund}`,
+    money && `${money.amount} ${money.currency.toUpperCase()}`,
+    data?.inquiry && (data.inquiry === true ? "only an inquiry" : "inquiry mark unreadable, sale not ended"),
+    data?.auto_refunded && "already refunded by Whop",
+    due && `answer by ${due}`,
+  ];
+  const lost = type.startsWith("dispute.") && !data?.inquiry && DISPUTE_MONEY_BACK.has(data?.status ?? "");
+  return {
+    summary: facts.filter(Boolean).join(", "),
+    ...(lost && saleId ? { refund: { saleId, ...(data?.id ? { disputeId: data.id } : {}), ...(money ? { refunded: money } : {}) } } : {}),
+  };
 }
 
 const WhopUsdMoneySchema = z.object({
@@ -485,6 +547,11 @@ export class WhopAdapter implements PaymentProviderPort {
     return new Set(paymentProviderSetting(this.providerName)?.refund_events ?? []);
   }
 
+  /** Notices about disputes and complaint cases, from the registry (dispute_events). */
+  private disputeEvents(): ReadonlySet<string> {
+    return new Set(paymentProviderSetting(this.providerName)?.dispute_events ?? []);
+  }
+
   canHandleWebhook(headers: Record<string, string | string[] | undefined>, body: string): boolean {
     // The header name comes from the registry only. A missing setting refuses the delivery rather than guessing a header.
     const sigHeaderName = paymentProviderSetting(this.providerName)?.signature_header;
@@ -565,6 +632,18 @@ export class WhopAdapter implements PaymentProviderPort {
           httpStatus: 422,
           reported: true,
           refund: settledRefund(verified),
+        };
+      }
+      if (minimal.success && this.disputeEvents().has(minimal.data.type)) {
+        // Kept for a person like a refund notice: Whop decides by itself when nobody answers in time.
+        const { summary, refund } = disputeNotice(minimal.data.type, verified);
+        reportPaymentFault(new Error(`Whop needs a look: ${summary}`), { area: "whop.dispute", level: "error", tags: { path: minimal.data.type } });
+        return {
+          isValid: false,
+          error: `Whop ${minimal.data.type} recorded for manual review`,
+          httpStatus: 422,
+          reported: true,
+          ...(refund ? { refund } : {}),
         };
       }
       // The mode gates run after verification and the refund refusal. An unverified request keeps its 401 and a verified refund

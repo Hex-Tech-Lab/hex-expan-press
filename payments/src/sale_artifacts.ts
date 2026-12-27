@@ -1,6 +1,7 @@
 /** The rows of public.sale_artifacts: one per sale that is owed its own copy (ADR 0104). The table's trigger keeps what was sold and what the mark says. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BuiltWrite, CopyMark, CopyRow, RowWrite } from "./buyer_copy.ts";
+import { dbFault } from "./db_fault.ts";
 
 const TABLE = "sale_artifacts";
 const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, status, object_key, copy_sha256";
@@ -30,7 +31,7 @@ export class SaleArtifacts {
 
   async read(provider: string, saleId: string): Promise<CopyRow | null> {
     const { data, error } = await this.sb.from(TABLE).select(COLUMNS).eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
-    if (error) throw new Error(`sale_artifacts could not be read: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be read: ${dbFault(error)}`);
     return data as CopyRow | null;
   }
 
@@ -38,14 +39,14 @@ export class SaleArtifacts {
   async exists(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<boolean> {
     const { data, error } = await this.sb.from(TABLE).select("sale_id").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
     if (error && tableMayBeMissing && TABLE_MISSING.includes(error.code)) return false;
-    if (error) throw new Error(`sale_artifacts could not be read: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be read: ${dbFault(error)}`);
     return data !== null;
   }
 
   /** Writes the row of a sale once. A repeated event changes nothing: the first one pinned the file that was bought. */
   async open(sold: SoldRelease): Promise<void> {
     const { error } = await this.sb.from(TABLE).upsert(sold, { onConflict: "provider,sale_id", ignoreDuplicates: true }).abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be written: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be written: ${dbFault(error)}`);
   }
 
   recordMark(provider: string, saleId: string, mark: CopyMark | null): Promise<RowWrite> {
@@ -63,7 +64,7 @@ export class SaleArtifacts {
       .in("status", OPEN)
       .select("sale_id")
       .abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
     if (data.length === 1) return "ok";
     const row = await this.read(provider, saleId);
     if (!row) throw new Error("sale_artifacts: the row of this sale is missing");
@@ -74,7 +75,7 @@ export class SaleArtifacts {
   /** The buyer has the link, so an earlier fault of sending it is over. */
   async recordSent(provider: string, saleId: string): Promise<void> {
     const { error } = await this.sb.from(TABLE).update({ last_error: null }).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
   }
 
   /** `attempts`: how often the job ran for this sale, as the queue counts it. A copy that is built stays built: only its link was not sent. */
@@ -83,7 +84,7 @@ export class SaleArtifacts {
     const written = await this.change(provider, saleId, { status: "failed", ...fault });
     if (written === "purged") return written;
     const { error } = await this.sb.from(TABLE).update(fault).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
     return written;
   }
 
@@ -103,20 +104,20 @@ export class SaleArtifacts {
       })
       .abortSignal(this.signal);
     if (error && functionMayBeMissing && FUNCTION_MISSING.includes(error.code)) return null;
-    if (error) throw new Error(`close_buyer_copies failed: ${error.message}`);
+    if (error) throw new Error(`close_buyer_copies failed: ${dbFault(error)}`);
     return data as CopyChores;
   }
 
   /** The file of a closed row is gone for good, so the daily run no longer deletes it. */
   async recordFileDeleted(provider: string, saleId: string, now: Date): Promise<void> {
     const { error } = await this.sb.from(TABLE).update({ object_deleted_at: now.toISOString() }).eq("provider", provider).eq("sale_id", saleId).eq("status", "purged").abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
   }
 
   /** Only an open row is changed. A row that is built stays as it is, which is what the caller wanted. */
   private async change(provider: string, saleId: string, values: object): Promise<RowWrite> {
     const { data, error } = await this.sb.from(TABLE).update(values).eq("provider", provider).eq("sale_id", saleId).in("status", OPEN).select("sale_id").abortSignal(this.signal);
-    if (error) throw new Error(`sale_artifacts could not be changed: ${error.message}`);
+    if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
     if (data.length === 1) return "ok";
     const row = await this.read(provider, saleId);
     if (row?.status === "purged") return "purged";

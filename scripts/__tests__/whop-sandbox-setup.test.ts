@@ -96,7 +96,7 @@ describe("scripts/whop-sandbox-setup.ts", () => {
 
 describe("ensureWebhook event subscription", () => {
   const URL = "https://pay-test.example/api/billing/webhook/whop";
-  const EVENTS = ["payment.succeeded", "refund.created", "refund.updated"];
+  const EVENTS = ["payment.succeeded", "refund.created", "refund.updated", "dispute.created", "dispute.updated", "dispute_alert.created", "resolution_center_case.created", "resolution_center_case.updated", "resolution_center_case.decided"];
 
   function fakeClient(existing: Array<{ id: string; url: string; enabled: boolean; events: string[] }>) {
     const update = vi.fn(async (params: unknown) => ({ id: "wh_updated", params }));
@@ -129,7 +129,7 @@ describe("ensureWebhook event subscription", () => {
     expect(update).toHaveBeenCalledWith({
       id: "wh_1",
       enabled: true,
-      events: ["membership.went_valid", "payment.succeeded", "refund.created", "refund.updated"],
+      events: ["membership.went_valid", ...EVENTS],
     });
   });
 

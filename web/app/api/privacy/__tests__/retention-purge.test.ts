@@ -9,6 +9,7 @@ const h = vi.hoisted(() => {
     receiverConfig: vi.fn(),
     purge: vi.fn(),
     copies: vi.fn(),
+    refunds: vi.fn(),
     captureException: vi.fn(),
   };
 });
@@ -31,8 +32,9 @@ vi.mock("../../../../../payments/src/retention", async (importOriginal) => {
 });
 
 vi.mock("../../../../../src/use_cases/billing/clean_up_buyer_copies", () => ({ cleanUpBuyerCopies: h.copies }));
+vi.mock("../../../../../payments/src/refund_booking", () => ({ bookMissedRefunds: h.refunds }));
 
-import { POST } from "../retention-purge/route";
+import { maxDuration, POST } from "../retention-purge/route";
 import { retentionPurgeUrl } from "../../../../../payments/src/settings_registry";
 import { RetentionStoreError } from "../../../../../payments/src/retention";
 
@@ -42,6 +44,8 @@ const purgeReq = (headers: Record<string, string> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.refunds.mockResolvedValue({ marks_checked: 0, refunds_booked: 0 });
+  h.copies.mockResolvedValue({ copies_closed: 0 });
 });
 
 describe("POST /api/privacy/retention-purge", () => {
@@ -80,9 +84,68 @@ describe("POST /api/privacy/retention-purge", () => {
     expect(h.verify).toHaveBeenCalledWith({ signature: "sig", body: "{}", url: PURGE_URL });
     expect(h.receiverConfig).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ devMode: false }));
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2, copies_closed: 1 });
+    await expect(res.json()).resolves.toEqual({ ok: true, contacts_deleted: 2, marks_checked: 0, refunds_booked: 0, copies_closed: 1 });
     // One time for both, so that a contact deleted now counts for its copy.
-    expect(h.copies).toHaveBeenCalledExactlyOnceWith(h.purge.mock.calls[0]?.[0]);
+    expect(h.copies).toHaveBeenCalledExactlyOnceWith(h.purge.mock.calls[0]?.[0], expect.any(Number));
+    // The end of the job counts from its start and not from the end of the purge, and stays under the limit of the route.
+    const endBy = h.copies.mock.calls[0]?.[1] as number;
+    expect(endBy).toBeGreaterThanOrEqual(before + 290_000);
+    expect(endBy).toBeLessThan(at + maxDuration * 1000);
+  });
+
+  it("500 when the refund check fails, after the purge, so the scheduler runs the job again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockResolvedValueOnce({ contacts_deleted: 2 });
+    h.refunds.mockRejectedValueOnce(new Error("refund check: 1 of 3"));
+    const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toMatchObject({ ok: false, contacts_deleted: 2 });
+    expect(h.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { tags: { surface: "ledger", reason: "refund_check_failed" } });
+  });
+
+  it("the refund check and the clean-up of copies wait for the purge", async () => {
+    h.verify.mockResolvedValueOnce(true);
+    let purged = false;
+    h.purge.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      purged = true;
+      return { contacts_deleted: 0 };
+    });
+    h.refunds.mockImplementationOnce(async () => {
+      expect(purged).toBe(true);
+      return { marks_checked: 0, refunds_booked: 0 };
+    });
+    h.copies.mockImplementationOnce(async () => {
+      expect(purged).toBe(true);
+      return { copies_closed: 0 };
+    });
+    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(200);
+    expect(h.refunds).toHaveBeenCalledTimes(1);
+    expect(h.copies).toHaveBeenCalledTimes(1);
+  });
+
+  it("the other steps also run when the report of the first fault throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockRejectedValueOnce(new RetentionStoreError("down"));
+    h.captureException.mockImplementationOnce(() => {
+      throw new Error("sentry down");
+    });
+    expect((await POST(purgeReq({ "upstash-signature": "sig" }))).status).toBe(500);
+    expect(h.refunds).toHaveBeenCalledTimes(1);
+    expect(h.copies).toHaveBeenCalledTimes(1);
+  });
+
+  it("the other steps also run when the purge fails, and the job still answers 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.verify.mockResolvedValueOnce(true);
+    h.purge.mockRejectedValueOnce(new RetentionStoreError("down"));
+    h.refunds.mockResolvedValueOnce({ marks_checked: 3, refunds_booked: 1 });
+    const res = await POST(purgeReq({ "upstash-signature": "sig" }));
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ ok: false, error: "Internal Server Error", marks_checked: 3, refunds_booked: 1, copies_closed: 0 });
+    expect(h.captureException).toHaveBeenCalledTimes(1);
   });
 
   it("500 retryable on store failure, reports to Sentry, and emits no email address", async () => {
@@ -106,7 +169,7 @@ describe("POST /api/privacy/retention-purge", () => {
     h.copies.mockRejectedValueOnce(fault);
     const res = await POST(purgeReq({ "upstash-signature": "sig" }));
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ ok: false, error: "Internal Server Error", contacts_deleted: 2 });
+    await expect(res.json()).resolves.toEqual({ ok: false, error: "Internal Server Error", contacts_deleted: 2, marks_checked: 0, refunds_booked: 0 });
     expect(h.captureException).toHaveBeenCalledExactlyOnceWith(fault, { tags: { surface: "privacy", reason: "buyer_copies_check_failed" } });
   });
 });

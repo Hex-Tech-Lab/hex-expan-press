@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 // Native WhopAdapter tests: payloads are signed with standardwebhooks (matching Whop's wire format),
 // and @whop/sdk paymentQuotes.retrieve is mocked with vi.fn (zero network calls).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -829,6 +832,82 @@ describe("WhopAdapter", () => {
     const res = await new WhopAdapter().parseAndValidateWebhook({ ...headers, "webhook-signature": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
     expect(res).not.toHaveProperty("refund");
+  });
+
+  describe("a notice about a dispute or a complaint case", () => {
+    it("the committed rows are what PICT makes of the model", () => {
+      const file = (name: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/${name}`, import.meta.url));
+      const made = execFileSync("/usr/local/bin/pict", [file("whop_dispute_notice.model.txt")], { encoding: "utf8" });
+      expect(readFileSync(file("whop_dispute_notice.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
+    });
+
+    type DisputeRow = Record<"event" | "status" | "payment" | "amount" | "due", string>;
+    const [head, ...lines] = readFileSync(new URL("../../../../docs/testing/pairwise/whop_dispute_notice.rows.tsv", import.meta.url), "utf8").trim().split(/\r?\n/).map((line) => line.split("\t"));
+    const rows = lines.map((cells) => Object.fromEntries(head.map((name, i) => [name, cells[i]])) as DisputeRow);
+    const send = async (eventName: string, data: Record<string, unknown>) => {
+      const { raw, headers } = signed({ type: eventName, data });
+      return (await new WhopAdapter().parseAndValidateWebhook(headers, raw)) as { isValid: boolean; httpStatus?: number; refund?: unknown };
+    };
+    const reported = () => reportFaultMock.mock.calls as unknown as Array<[Error, unknown]>;
+
+    it.each(rows)("$event, status $status, payment $payment, amount $amount, due $due", async (row) => {
+      const res = await send(row.event, {
+        id: "dspt_1",
+        ...(row.status === "absent" ? {} : { status: row.status }),
+        ...(row.payment === "payment_id" ? { payment_id: "pay_1" } : row.payment === "nested" ? { payment: { id: "pay_1" } } : {}),
+        ...(row.amount === "absent" ? {} : { amount: row.amount === "whole" ? 10.26 : "a lot", currency: "usd" }),
+        ...(row.due === "absent" ? {} : { [row.due]: "2027-01-03T00:00:00Z" }),
+        buyer: { email: "buyer@example.test", name: "Someone" },
+      });
+      expect(res).toMatchObject({ isValid: false, httpStatus: 422, reported: true });
+      const over = row.event.startsWith("dispute.") && ["lost", "prevented"].includes(row.status) && row.payment !== "absent";
+      expect(res.refund).toEqual(over ? { saleId: "pay_1", disputeId: "dspt_1", ...(row.amount === "whole" ? { refunded: { amount: 10.26, currency: "usd" } } : {}) } : undefined);
+
+      expect(reported()).toHaveLength(1);
+      const [error, context] = reported()[0];
+      expect(context).toEqual({ area: "whop.dispute", level: "error", tags: { path: row.event } });
+      expect(error.message).toContain(`${row.event} dspt_1, sale ${row.payment === "absent" ? "not named" : "pay_1"}`);
+      expect(error.message.includes("answer by 2027-01-03T00:00:00Z")).toBe(row.due !== "absent");
+      expect(error.message).not.toMatch(/buyer@|Someone/);
+    });
+
+    it("says who paid when a case is decided, and never books it: Whop may have paid the buyer itself", async () => {
+      const res = await send("resolution_center_case.decided", { id: "reso_1", status: "closed", outcome: "customer_won", refund: "platform", payment: { id: "pay_1" }, amount: 9, currency: "usd" });
+      expect(res.refund).toBeUndefined();
+      expect(reported()[0][0].message).toBe("Whop needs a look: resolution_center_case.decided reso_1, sale pay_1, status closed, outcome customer_won, refund by platform, 9 USD");
+    });
+
+    it.each([
+      [true, "only an inquiry"],
+      ["true", "inquiry mark unreadable, sale not ended"],
+      [0, "inquiry mark unreadable, sale not ended"],
+      [null, "inquiry mark unreadable, sale not ended"],
+    ])("an inquiry never ends a sale, whatever its status, nor does a mark that cannot be read, and the person is told: %j", async (inquiry, told) => {
+      expect((await send("dispute.updated", { id: "dspt_1", status: "lost", inquiry, payment: { id: "pay_1" }, amount: 9, currency: "usd" })).refund).toBeUndefined();
+      expect(reported()[0][0].message).toContain(told);
+    });
+
+    it("says when Whop has refunded an alerted payment, and reads the older name of the last day", async () => {
+      await send("dispute_alert.created", { id: "dspa_1", payment_id: "pay_1", auto_refunded: true });
+      await send("resolution_center_case.created", { id: "reso_1", payment: { id: "pay_1" }, due_date: "2027-01-03" });
+      expect(reported().map(([error]) => error.message)).toEqual([
+        "Whop needs a look: dispute_alert.created dspa_1, sale pay_1, already refunded by Whop",
+        "Whop needs a look: resolution_center_case.created reso_1, sale pay_1, answer by 2027-01-03",
+      ]);
+    });
+
+    it("an unreadable notice is still kept and reported", async () => {
+      expect(await send("dispute.updated", [] as never)).toMatchObject({ isValid: false, httpStatus: 422 });
+      expect(reported()[0][0].message).toBe("Whop needs a look: dispute.updated without id, sale not named");
+    });
+
+    it("an unverified lost dispute ends nothing", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { raw, headers } = signed({ type: "dispute.updated", data: { id: "dspt_1", status: "lost", payment: { id: "pay_1" } } });
+      const res = await new WhopAdapter().parseAndValidateWebhook({ ...headers, "webhook-signature": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, raw);
+      expect(res).toMatchObject({ isValid: false, httpStatus: 401 });
+      expect(res).not.toHaveProperty("refund");
+    });
   });
 
   it("reports an invalid JSON body as a warning on the invalid_json path and still returns 400", async () => {

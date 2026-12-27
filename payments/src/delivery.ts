@@ -531,7 +531,11 @@ export async function deliverSale(
   // Fail closed on a product with no release file: a buyer must never get a link to nothing.
   if (!product || !product.releasePath) return "no_release_file";
   // The store id can name another product by now. That link would find no copy, and the email would name another book.
-  if (input.copyOfProduct !== undefined && product.id !== input.copyOfProduct) throw new DeliveryBlockedError("product_changed", input.saleId);
+  if (input.copyOfProduct !== undefined && product.id !== input.copyOfProduct) {
+    // A repeat of a job whose email went out before the change is done, not refused.
+    if (await runPreSendStep(() => deps.db.deliveryConfirmed(input.provider, input.saleId))) return "duplicate";
+    throw new DeliveryBlockedError("product_changed", input.saleId);
+  }
 
   // Option A + Option B: claim the single-send row BEFORE creating any download link or sending email
   // (and before deliveryConfirmed so stale-fence workers are rejected even after completion).

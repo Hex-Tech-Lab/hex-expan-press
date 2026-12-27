@@ -247,7 +247,7 @@ export interface GlobalSettings {
      *  (Retry-After) and the provider's retry resends the stored receipt under the same idempotency key. Paddle answers
      *  within 5 s, so the default is 3000 (2 s headroom for cold start and the response). Set in the registry, not in code. */
     webhook_total_budget_ms: number;
-    sync_http_timeout_ms: number; // operator CLI (sync_book_identity) calls to Supabase/Paddle
+    sync_http_timeout_ms: number; // operator CLI (sync_book_identity) calls to Supabase/Paddle, and the daily job's deletion of expired buyer data
     review_queue_page_size: number; // listManualReviewRefunds default page/limit
     /** Retry-After seconds sent on 503 webhook responses (in-flight AND generic 503 paths). */
     retry_after_seconds: number;
@@ -2103,7 +2103,7 @@ export const WATERMARK_LIMITS = {
   placement_count: { min: MIN_PLACEMENTS, max: 10 },
   max_source_mb: { min: 1, max: 100 },
   key_version: { min: 1, max: 1_000_000 },
-  // The clean-up can add 30 s for its last request (clean_up_buyer_copies.ts), and it stays under the 300 s of the two routes.
+  // Under the 300 s of the marking route. In the daily route other steps come first, so there the clean-up gets what they leave (endBy).
   job_budget_ms: { min: 10_000, max: 240_000 },
   job_retries: { min: 1, max: 5 },
   // At most the largest payments.webhook_total_budget_ms: the webhook waits for this.
@@ -2992,6 +2992,8 @@ export interface PaymentProviderSetting {
   sale_event?: string | null;
   sale_events?: string[];
   refund_events?: string[];
+  /** Notices about a dispute or a complaint case. Each one is reported to a person; only a lost dispute ends the sale. */
+  dispute_events?: string[];
   live_gate?: string | null;
   checkout_param?: string;
   secret_env?: string;
@@ -3121,7 +3123,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
   },
   whop: {
     // Phase-one rail (WAP first). Standard Webhooks signature, verified by @whop/sdk/helpers unwrapWebhook.
-    // Sandbox only until the KYC evidence pack is accepted; the route is /api/billing/webhook/whop.
+    // This entry is the sandbox; a deployment that sells live names its live keys and mode in EXPAN_SETTINGS_PROVIDERS. The route is /api/billing/webhook/whop.
     enabled: true,
     route: "whop",
     signature_header: "webhook-signature",
@@ -3129,6 +3131,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     sale_event: "payment.succeeded",
     // Refund notices the Whop route claims and refuses for manual review (never applied automatically).
     refund_events: ["refund.created", "refund.updated"],
+    dispute_events: ["dispute.created", "dispute.updated", "dispute_alert.created", "resolution_center_case.created", "resolution_center_case.updated", "resolution_center_case.decided"],
     secret_env: "WHOP_SANDBOX_WEBHOOK_SECRET",
     api_key_env: "WHOP_SANDBOX_API_KEY",
     base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1", live: "https://api.whop.com/api/v1" },

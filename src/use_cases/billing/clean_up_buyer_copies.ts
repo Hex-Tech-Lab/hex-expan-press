@@ -26,14 +26,15 @@ export interface BuyerCopiesCleaned {
 
 const names = (rows: { provider: string; sale_id: string }[]): string => rows.map((row) => `${row.provider}:${row.sale_id}`).join(", ");
 
-export async function cleanUpBuyerCopies(now: Date = new Date()): Promise<BuyerCopiesCleaned> {
+/** `endBy` (epoch ms): when the caller has to be done, its last delete included. The clean-up takes watermark.job_budget_ms or what is left until then. */
+export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number = Infinity): Promise<BuyerCopiesCleaned> {
   reportSetupGaps();
   const { enabled, job_budget_ms, pending_alert_minutes, row_retention_days } = GLOBAL.watermark;
   const { buyer_contact_days } = GLOBAL.retention;
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("buyer copies: the daily check has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
-  const deadlineAt = Date.now() + job_budget_ms;
-  const rows = new SaleArtifacts(sb, AbortSignal.timeout(job_budget_ms));
+  const deadlineAt = Math.min(Date.now() + job_budget_ms, endBy - LAST_DELETE_MS);
+  const rows = new SaleArtifacts(sb, AbortSignal.timeout(budgetLeftMs(deadlineAt)));
   // A row is kept at least as long as the contact: the clean-up needs both to know when a sale is over.
   const chores = await rows.closeEnded(
     { contactDays: buyer_contact_days, rowDays: Math.max(row_retention_days, buyer_contact_days), alertMinutes: pending_alert_minutes, atMost: AT_MOST },

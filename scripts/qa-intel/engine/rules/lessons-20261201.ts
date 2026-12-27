@@ -93,6 +93,8 @@ function dollarDelimiters(sql: string): { at: Map<number, string>; positions: Ma
 
 /** The text ends where the body of a DO block must follow. */
 const DO_BODY_NEXT = /\bdo\s*(?:language\s*(?:\w+|''|"[^"]*")\s*)?$/i;
+/** The words right before the body of a function. */
+const FUNCTION_BODY_NEXT = /\bas\s*$/i;
 /** The last words written, with a run of white space as one space. */
 function tail(out: string[]): string {
   let text = "";
@@ -107,7 +109,7 @@ function tail(out: string[]): string {
  * An opener with no closer is plain text. Open bodies are kept on a stack, not in recursion, so deep
  * nesting cannot overflow.
  */
-function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean; executedOnly?: boolean }): string {
+function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrings: boolean; executedOnly?: boolean; bodiesOnly?: boolean; lineComment?: (comment: string) => string }): string {
   const out: string[] = [];
   const { at, positions } = dollarDelimiters(sql);
   const open: Array<{ delim: string; outerLimit: number }> = [];
@@ -130,7 +132,7 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       // Read only to the end of the current body: a search of the whole text for each comment would be quadratic.
       let end = Math.min(i + 2, limit);
       while (end < limit && sql[end] !== "\n") end++;
-      out.push(opts.stripComments ? " " : sql.slice(i, end));
+      out.push(opts.lineComment ? opts.lineComment(sql.slice(i, end)) : opts.stripComments ? " " : sql.slice(i, end));
       i = end;
     } else if (c === "/" && sql[i + 1] === "*") {
       let j = i + 2;
@@ -199,8 +201,9 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
       if (delim === undefined || close === undefined || close + delim.length > limit) {
         out.push(c);
         i++;
-      } else if (opts.executedOnly && !DO_BODY_NEXT.test(tail(out))) {
-        out.push(delim, delim);
+      } else if ((opts.executedOnly || (opts.bodiesOnly && !FUNCTION_BODY_NEXT.test(tail(out)))) && !DO_BODY_NEXT.test(tail(out))) {
+        // Two tags side by side (`$m$$m$`) hold a `$$`, which would look like the end of the body around them.
+        out.push(...(opts.bodiesOnly ? ["''"] : [delim, delim]));
         i = close + delim.length;
         fresh = i;
       } else {
@@ -221,6 +224,14 @@ function scanSql(sql: string, opts: { stripComments: boolean; stripOrdinaryStrin
 /** Remove SQL line comments and block comments while preserving string literals. */
 export function stripSqlComments(sql: string): string {
   return scanSql(sql, { stripComments: true, stripOrdinaryStrings: false });
+}
+
+/**
+ * The code with the bodies of its functions: comments are gone and strings are empty, those in dollar quotes too. `lineComment` says
+ * what stands in place of a line comment.
+ */
+export function sqlWithBodies(sql: string, lineComment: (comment: string) => string): string {
+  return scanSql(sql, { stripComments: true, stripOrdinaryStrings: true, bodiesOnly: true, lineComment });
 }
 
 /**

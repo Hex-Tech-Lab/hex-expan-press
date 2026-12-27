@@ -25,7 +25,11 @@ vi.mock("@upstash/qstash", () => ({
   },
   SignatureError: class extends Error {},
 }));
-vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ rpc: answer.rpc }) }));
+vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: async () => ({ rpc: () => ({ abortSignal: () => answer.rpc() }) }) }));
+
+// The other steps have their own tests. Without this, they would fail on the small client above and send more reports.
+vi.mock("../../../../../payments/src/refund_booking", () => ({ bookMissedRefunds: async () => ({}) }));
+vi.mock("../../../../../src/use_cases/billing/clean_up_buyer_copies", () => ({ cleanUpBuyerCopies: async () => ({}) }));
 
 const BUYER = "buyer-sentinel@example.test";
 const SIGNATURE = "signature-sentinel";
@@ -65,7 +69,10 @@ it.each([
     expect(JSON.stringify(sent)).toContain(reported); // the real report was captured
   }, 5000);
   const wire = JSON.stringify(sent);
-  expect(wire).toContain("retention_purge_failed");
+  expect(wire).toContain('"reason":"retention_purge_failed"');
+  // As a tag: the report quotes the lines of code around the fault, and those name the other steps.
+  expect(wire).not.toContain('"reason":"refund_check_failed"');
+  expect(wire).not.toContain('"reason":"buyer_copies_check_failed"');
   expect(wire).not.toContain(BUYER);
   expect(wire).not.toContain(SIGNATURE);
 });

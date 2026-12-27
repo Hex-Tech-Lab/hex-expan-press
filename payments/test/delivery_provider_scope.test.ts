@@ -111,6 +111,15 @@ describe("delivery is scoped by provider as well as sale ID", () => {
     expect(f.sendEmail).not.toHaveBeenCalled();
   });
 
+  it("a repeat after the store id changed is done when the email is already out, and touches no claim", async () => {
+    const f = providerScopedDeps();
+    f.confirmed.add("whop:pay_1");
+    const sale = { provider: "whop", saleId: "pay_1", productAlias: "a", buyerEmail: "p@example.com", copyOfProduct: "another product" };
+    expect(await deliverSale(sale, f.deps)).toBe("duplicate");
+    expect(f.deps.db.claimDeliverySend).not.toHaveBeenCalled();
+    expect(f.sendEmail).not.toHaveBeenCalled();
+  });
+
   it("the confirmation records the provider it was written for", async () => {
     const f = providerScopedDeps();
     await deliverSale({ provider: "paddle", saleId: "shared-42", productAlias: "a", buyerEmail: "p@example.com" }, f.deps);

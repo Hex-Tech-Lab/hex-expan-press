@@ -2,6 +2,7 @@
  * The webhook's part of a buyer's own copy (ADR 0104): saves the buyer's contact, writes the row that pins the file that was bought, and
  * queues the job that marks it and sends the link. Each step can be repeated, and only all three together may be answered with a 200.
  */
+import { dbFault } from "../../../payments/src/db_fault.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { productionDeps, saleDeliveryConfirmed, type DeliveryDb } from "../../../payments/src/delivery.ts";
 import { DeliveryBlockedError } from "../../../payments/src/delivery_errors.ts";
@@ -57,7 +58,7 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
 /** Both in one read: an address and a SHA-256 of two different releases would never fit. */
 async function approvedRelease(sb: SupabaseClient, productId: string, signal: AbortSignal): Promise<{ path: string | null; sha256: string | null }> {
   const { data, error } = await sb.from("products").select("release_path, release_sha256").eq("id", productId).abortSignal(signal).single();
-  if (error) throw new Error(`the release of product ${productId} could not be read: ${error.message}`);
+  if (error) throw new Error(`the release of product ${productId} could not be read: ${dbFault(error)}`);
   return { path: data.release_path as string | null, sha256: data.release_sha256 as string | null };
 }
 
