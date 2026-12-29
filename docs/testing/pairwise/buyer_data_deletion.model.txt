@@ -1,12 +1,13 @@
 # A buyer asks for their data to be deleted (ADR 0092 decision 2): public.delete_buyer_data, then what a provider sends afterwards.
 # Hold: what the records say about money going back, and whether it lies inside the hold time (retention.deletion_hold_days).
 # Hash: where the coded address is. "contact_only" = the sale was booked before its address arrived. "cleared" = the daily purge was here first.
+#   "refund_only" = the sale row has none and there is no contact, but the refund that came later brought it.
 # Delivery "unfinished" = a stored message whose send was never confirmed. Id "shared" = another provider sold under the same sale id.
 # Second: another sale of the same buyer. Later: what arrives for the sale after the deletion.
 # Regenerate: /usr/local/bin/pict docs/testing/pairwise/buyer_data_deletion.model.txt > docs/testing/pairwise/buyer_data_deletion.rows.tsv
 Hold:     none, refund_row, refund_mark, part, dispute, refused_event, mark_past
 Address:  same, other
-Hash:     order, contact_only, cleared
+Hash:     order, contact_only, cleared, refund_only
 Copy:     none, pending, built, purged
 Delivery: sent, unfinished
 Id:       own, shared
@@ -18,3 +19,4 @@ Mode:     dry, apply
 IF [Address] = "other" THEN [Later] = "none";
 IF [Mode] = "dry" THEN [Later] = "none";
 IF [Hash] = "cleared" THEN [Later] = "none";
+IF [Hash] = "refund_only" THEN [Hold] = "refund_row" AND [Later] <> "contact";

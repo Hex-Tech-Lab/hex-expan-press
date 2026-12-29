@@ -179,6 +179,7 @@ beforeAll(async () => {
   await pg.exec(mig("20261227160000_hold_lost_disputes.sql"));
   await pg.exec(mig("20261227210000_delete_buyer_data.sql"));
   await pg.exec(mig("20261229090000_hold_only_for_money_back.sql"));
+  await pg.exec(mig("20261229100000_delete_buyer_data_every_row.sql"));
 });
 
 afterAll(async () => {
