@@ -6,7 +6,7 @@ import { LEGAL_SETTING_TARGETS, legalSettingValues, syncLegalPages, syncLegalSet
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10", "retention.buyer_contact_days": "200 days" };
+const VALUES = { "storefront.seller_name": "Expan & Press LLC", "delivery.refund_window_days": "30", "delivery.link_ttl_days": "10", "retention.buyer_contact_days": "200 days", "watermark.file_retention_days": "100", "watermark.row_retention_days": "5 years" };
 
 describe("legal pages follow the settings", () => {
   it("the committed pages match the default settings", () => {
@@ -26,6 +26,8 @@ describe("legal pages follow the settings", () => {
     expect(terms).toContain("Expan &amp; Press LLC is the seller unless");
     expect(text("web/public/books/legal/refund-policy.html")).toMatch(/30-day refund/);
     expect(text("web/public/books/legal/privacy.html")).toContain("up to 200 days after your last purchase");
+    expect(text("web/public/books/legal/privacy.html")).toContain("we delete the stored file 100 days after your purchase");
+    expect(text("web/public/books/legal/privacy.html")).toContain("links the code to your order for 5 years after the purchase");
     // The legal withdrawal right stays 14 days whatever refund window we choose.
     expect(text("web/public/books/legal/refund-policy.html")).toContain("legal right to withdraw from a purchase within 14 days");
     expect(syncLegalPages(tmp, true, VALUES)).toEqual([]);
@@ -42,6 +44,13 @@ describe("legal pages follow the settings", () => {
       expect(html).toMatch(/Order, tax, accounting, and download records(?::<\/b>| are kept) until three years after we file the tax return for the year they belong to\./);
       expect(html).not.toMatch(/seven years/i);
     }
+  });
+
+  it("buyers are told about the hidden code on both pages", () => {
+    const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
+    expect(read("web/public/books/legal/privacy.html")).toContain("carries a hidden code. Your name and email address are not in the code.");
+    expect(read("web/public/books/legal/privacy.html")).toContain("To find the order a copy came from if the book is shared without permission.");
+    expect(read("web/public/books/legal/terms.html")).toContain("Each PDF copy carries a hidden code that lets us find the order it was sold with.");
   });
 
   it("refuses an unknown key and a page that lost a tagged value", () => {
