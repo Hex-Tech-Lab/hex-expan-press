@@ -10,7 +10,7 @@ vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
 }));
 
 import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
-import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, PAYMENT_PROVIDERS } from "../../../payments/src/settings_registry.ts";
 import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
@@ -171,6 +171,12 @@ describe("launchProduct", () => {
     ["an empty payment address", () => (rails.data![0].checkout_url = ""), "the checkout refuses (invalid_checkout_url)"],
     ["a payment address without https", () => (rails.data![0].checkout_url = "http://whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
     ["the address of the provider's test site", () => (rails.data![0].checkout_url = "https://sandbox.whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
+    ["a provider whose payment notices have no usable address", () => {
+      const registry = PAYMENT_PROVIDERS as unknown as Record<string, { route: unknown }>;
+      const original = registry.whop;
+      registry.whop = { ...original, route: "a/b" };
+      onTestFinished(() => { registry.whop = original; });
+    }, "no active payment rail"],
     ["rails that cannot be read", () => (rails = { data: null, error: { message: "timeout" } }), "payment rail lookup failed: timeout"],
   ])("a book with %s cannot be sold: nothing is launched, and a live book is refused too", async (_case, arrange, reason) => {
     arrange();

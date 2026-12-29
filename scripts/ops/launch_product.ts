@@ -26,8 +26,9 @@ import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mar
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
-import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider, PAYMENT_PROVIDERS } from "../../payments/src/settings_registry.ts";
+import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { verifiedProviderNames } from "../../web/app/api/billing/webhook/verifiers.ts";
 import { resolveCheckoutRails } from "../../web/src/lib/checkout-rails.ts";
 import { railUrlProblem } from "../../web/src/lib/checkout-url.ts";
 import { productPriceUsd } from "../../web/src/lib/product-purchasable.ts";
@@ -97,13 +98,13 @@ async function assertSellable(sb: Admin, id: string, { store_product_id, price_u
   // The checkout's own rules. One rail it cannot use stops the checkout of the whole book.
   const rails = resolveCheckoutRails(data, {
     isEnabledProvider: isEnabledPaymentProvider,
-    verifiedProviders: new Set(Object.keys(PAYMENT_PROVIDERS)),
+    verifiedProviders: verifiedProviderNames(),
     checkoutMode: "live",
     checkoutUrlProblem: (raw, mode) => railUrlProblem(raw, mode, true),
   });
   if (rails.kind === "malformed") throw new Error(`product has an active payment rail that the checkout refuses (${rails.reason}): nobody could buy it`);
   const { usable } = rails;
-  if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
+  if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on and whose payment notices we can receive: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
   return `Compare with the provider: ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }
 
