@@ -20,6 +20,13 @@ const NO_MARK: Record<keyof CopyMark, null> = { code: null, key_version: null, p
 
 export type SoldRelease = Pick<CopyRow, "provider" | "sale_id" | "product_id" | "release_path" | "release_sha256">;
 
+/** How far the copy of a sale is, and what went wrong last. */
+export interface CopyState {
+  status: CopyRow["status"];
+  attempts: number;
+  last_error: string | null;
+}
+
 /** What the daily run has to do, from public.close_buyer_copies. */
 export interface CopyChores {
   closed: number;
@@ -42,11 +49,11 @@ export class SaleArtifacts {
   }
 
   /** Null: this sale has no row. `tableMayBeMissing`: a database without the table has no marked sales. Only while the switch is off: then nothing has to be there. */
-  async status(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<CopyRow["status"] | null> {
-    const { data, error } = await this.sb.from(TABLE).select("status").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
+  async state(provider: string, saleId: string, { tableMayBeMissing }: { tableMayBeMissing: boolean }): Promise<CopyState | null> {
+    const { data, error } = await this.sb.from(TABLE).select("status, attempts, last_error").eq("provider", provider).eq("sale_id", saleId).abortSignal(this.signal).maybeSingle();
     if (error && tableMayBeMissing && TABLE_MISSING.includes(error.code)) return null;
     if (error) throw new Error(`sale_artifacts could not be read: ${dbFault(error)}`);
-    return (data?.status as CopyRow["status"] | undefined) ?? null;
+    return data as CopyState | null;
   }
 
   /** Writes the row of a sale once. A repeated event changes nothing: the first one pinned the file that was bought. */
@@ -84,9 +91,10 @@ export class SaleArtifacts {
     if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
   }
 
-  /** `attempts`: how often the job ran for this sale, as the queue counts it. A copy that is built stays built: only its link was not sent. Once it is sent (last_error null), a late second run writes no fault on it. */
-  async recordFailed(provider: string, saleId: string, code: string, attempts: number): Promise<RowWrite> {
-    const fault = { last_error: code, attempts };
+  /** `tries`: how often the queue ran this job. They are added to those of earlier jobs, so that each failed round leaves another count. A copy that is built stays built: only its link was not sent. Once it is sent (last_error null), a late second run writes no fault on it. */
+  async recordFailed(provider: string, saleId: string, code: string, tries: number): Promise<RowWrite> {
+    const before = await this.state(provider, saleId, { tableMayBeMissing: false });
+    const fault = { last_error: code, attempts: (before?.attempts ?? 0) + tries };
     const written = await this.change(provider, saleId, { status: "failed", ...fault });
     if (written === "purged") return written;
     const { error } = await this.sb.from(TABLE).update(fault).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").not("last_error", "is", null).abortSignal(this.signal);

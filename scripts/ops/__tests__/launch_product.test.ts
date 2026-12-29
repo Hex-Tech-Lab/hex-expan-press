@@ -10,7 +10,7 @@ vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
 }));
 
 import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
-import { GLOBAL } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, PAYMENT_PROVIDERS } from "../../../payments/src/settings_registry.ts";
 import { databaseRef, launchProduct, parseLaunchArgs, runCli } from "../launch_product.ts";
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
@@ -25,14 +25,15 @@ const APPLY = { ...MARKED, withoutMark: true };
 type Row = Record<string, unknown>;
 let row: Row | null;
 let updates: Array<{ set: Row; where: Row }>;
+let rails: { data: Row[] | null; error: { message: string } | null };
 let duringChecks: () => void;
 let updateError: { message: string } | null;
 
-/** A products table with one row: an update changes it only when every filter still matches. */
+/** The rails of the product, and a products table with one row: an update changes it only when every filter still matches. */
 function client() {
   return {
-    from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row && { ...row }, error: null }) }) }),
+    from: (table: string) => ({
+      select: () => table === "product_rails" ? { eq: async (id: string, value: unknown) => (id === "product_id" && value === ID ? rails : { data: [], error: null }) } : ({ eq: () => ({ maybeSingle: async () => ({ data: row && { ...row }, error: null }) }) }),
       update: (set: Row) => {
         const where: Row = {};
         const chain = {
@@ -54,7 +55,8 @@ function client() {
 }
 
 beforeEach(() => {
-  row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated" };
+  row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated", store_product_id: "quiet_v1", price_usd: 9, currency: "USD" };
+  rails = { data: [{ provider: "whop", checkout_url: "https://whop.com/checkout/plan_1", weight: 100, active: true }], error: null };
   updates = [];
   duringChecks = () => {};
   updateError = null;
@@ -109,7 +111,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, store_product_id: "quiet_v1", price_usd: 9, currency: "USD", checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -154,6 +156,43 @@ describe("launchProduct", () => {
     await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(reason);
     row!.checkout_mode = "live";
     await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+  });
+
+  it.each<[string, () => void, string]>([
+    ["no store id", () => (row!.store_product_id = " "), "no store_product_id"],
+    ["no price", () => (row!.price_usd = null), "no price_usd above 0"],
+    ["a price of 0", () => (row!.price_usd = 0), "no price_usd above 0"],
+    ["a price that is no number", () => (row!.price_usd = "nine"), "no price_usd above 0"],
+    ["another currency", () => (row!.currency = "EUR"), "product currency EUR"],
+    ["no currency", () => (row!.currency = null), "product currency is empty"],
+    ["no rail", () => (rails.data = []), "no active payment rail"],
+    ["only a rail of a provider that is switched off", () => (rails.data = [{ provider: "polar", checkout_url: "https://polar.sh/x", weight: 1, active: true }]), "no active payment rail"],
+    ["only a rail that is switched off", () => (rails.data![0].active = false), "no active payment rail"],
+    ["an empty payment address", () => (rails.data![0].checkout_url = ""), "the checkout refuses (invalid_checkout_url)"],
+    ["a payment address without https", () => (rails.data![0].checkout_url = "http://whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
+    ["the address of the provider's test site", () => (rails.data![0].checkout_url = "https://sandbox.whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
+    ["a provider whose payment notices have no usable address", () => {
+      const registry = PAYMENT_PROVIDERS as unknown as Record<string, { route: unknown }>;
+      const original = registry.whop;
+      registry.whop = { ...original, route: "a/b" };
+      onTestFinished(() => { registry.whop = original; });
+    }, "no active payment rail"],
+    ["rails that cannot be read", () => (rails = { data: null, error: { message: "timeout" } }), "payment rail lookup failed: timeout"],
+  ])("a book with %s cannot be sold: nothing is launched, and a live book is refused too", async (_case, arrange, reason) => {
+    arrange();
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(reason);
+    expect(updates).toEqual([]);
+  });
+
+  it("shows price, currency and payment address, so that a person can compare them with the provider", async () => {
+    row!.price_usd = "9.00";
+    row!.currency = "usd";
+    const offer = "Compare with the provider: 9.00 USD at whop https://whop.com/checkout/plan_1";
+    await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain(offer);
+    await expect(launchProduct(APPLY)).resolves.toContain(offer);
+    await expect(launchProduct(APPLY)).resolves.toContain(offer); // already live
   });
 
   it("asks both stores for the product's own release file", async () => {
@@ -216,7 +255,7 @@ describe("launchProduct", () => {
     expect(row?.checkout_mode).toBe("live");
   });
 
-  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id"])("launches nothing when %s changes during the checks", async (column) => {
+  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id", "store_product_id", "price_usd", "currency"])("launches nothing when %s changes during the checks", async (column) => {
     duringChecks = () => (row![column] = "changed");
     await expect(launchProduct(APPLY)).rejects.toThrow("changed during the checks");
     expect(row?.checkout_mode).not.toBe("live");

@@ -134,7 +134,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
     ["a refund that names no payment", { type: "refund.created", data: { id: "rf_1", payment: null } }, { sale_id: undefined, refund_id: "rf_1" }],
     ["a refund with several references", { type: "refund.created", data: { id: "rf_1", transaction_id: "txn_1", payment_id: "pay_1", payment: { id: "pay_2" }, order_id: "ord_3" } }, { sale_id: "txn_1", refund_id: "rf_1" }],
     ["a refund where empty and whitespace refs do not shadow fallback", { type: "refund.created", data: { id: " rf_1 ", transaction_id: "", payment_id: "   ", payment: { id: "pay_2" } } }, { sale_id: "pay_2", refund_id: "rf_1" }],
-    ["a refund with empty id and no payment", { type: "refund.created", data: { id: "   ", payment: null } }, { sale_id: undefined, refund_id: undefined }],
+    ["a refund with empty id and no payment", { type: "refund.created", data: { id: "   ", payment: null } }, { sale_id: undefined, refund_id: null }],
     ["an uppercase refund event with no payment", { type: "REFUND.CREATED", data: { id: "rf_upper", payment: null } }, { sale_id: undefined, refund_id: "rf_upper" }],
     ["an empty type falling back to event_type", { type: "", event_type: "adjustment.created", data: { id: "adj_2", transaction_id: null } }, { sale_id: undefined, refund_id: "adj_2" }],
     ["a refund with array payment shape", { type: "refund.created", data: { id: "rf_arr", payment: [] } }, { sale_id: undefined, refund_id: "rf_arr" }],
@@ -153,7 +153,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
   ])("the audit row names the payment, and the refund beside it: %s", async (_name, body, expected) => {
     await post([rail(refusal())], [], JSON.stringify(body));
     const { sale_id, refund_id } = audit.last?.details ?? {};
-    const want = expected as { sale_id?: string; refund_id?: string };
+    const want = expected as { sale_id?: string; refund_id?: string | null };
     expect({ sale_id, refund_id }).toStrictEqual({ sale_id: want.sale_id, refund_id: want.refund_id });
     // What PostgREST stores: supabase-js sends the row through JSON.stringify, so an undefined id is dropped, not written as null.
     const stored = JSON.parse(JSON.stringify(audit.last?.details ?? {})) as Record<string, unknown>;
@@ -227,7 +227,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
         (r.order_id === "present" ? "ord_1" : undefined);
       const isRefund = r.event_class === "refund_lower" || r.event_class === "refund_upper" || r.event_class === "adjustment";
       const wantSale = isRefund ? paymentId : (paymentId ?? ownId);
-      const wantRefund = isRefund ? ownId : undefined;
+      const wantRefund = isRefund ? (ownId ?? null) : undefined;
 
       expect(Object.hasOwn(stored, "sale_id"), JSON.stringify(r)).toBe(wantSale !== undefined);
       expect(Object.hasOwn(stored, "refund_id"), JSON.stringify(r)).toBe(wantRefund !== undefined);

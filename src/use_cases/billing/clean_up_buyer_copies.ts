@@ -12,8 +12,8 @@ import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapt
 
 /** Longer than the queue repeats a marking job. A job that was running when the row was closed can still store its file until then. */
 const FILE_CAN_COME_BACK_MS = 86_400_000;
-/** The last delete can start just before the deadline, so it gets this long at most. */
-const LAST_DELETE_MS = 30_000;
+/** The last delete can start just before the deadline. It and the write after it get this long at most. */
+const LAST_REMOVAL_MS = 30_000;
 /** Rows of each kind in one run. The rest follows the next day. */
 const AT_MOST = 200;
 
@@ -32,7 +32,7 @@ export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number =
   const { enabled, file_retention_days, job_budget_ms, pending_alert_minutes } = GLOBAL.watermark;
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("buyer copies: the daily check has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
-  const deadlineAt = Math.min(Date.now() + job_budget_ms, endBy - LAST_DELETE_MS);
+  const deadlineAt = Math.min(Date.now() + job_budget_ms, endBy - LAST_REMOVAL_MS);
   const rows = new SaleArtifacts(sb, AbortSignal.timeout(budgetLeftMs(deadlineAt)));
   const chores = await rows.closeEnded(
     { fileDays: file_retention_days, rowDays: copyRowDays(), alertMinutes: pending_alert_minutes, atMost: AT_MOST },
@@ -45,7 +45,9 @@ export async function cleanUpBuyerCopies(now: Date = new Date(), endBy: number =
   const youngest = now.getTime() - pending_alert_minutes * 60_000;
   const unfinished = chores.unfinished.filter((row) => row.last_error !== LINK_NOT_SENT || Date.parse(row.created_at) < youngest);
   reportUnfinished(unfinished);
-  await deleteFiles(chores.files, rows, now, deadlineAt);
+  // A file that is deleted at the last moment must still be written down, so that write has time of its own.
+  const lateRows = new SaleArtifacts(sb, AbortSignal.timeout(budgetLeftMs(deadlineAt) + LAST_REMOVAL_MS));
+  await deleteFiles(chores.files, lateRows, now, deadlineAt);
   return { copies_closed: chores.closed, copy_files_deleted: chores.files.length, copy_rows_deleted: chores.rows_deleted, copies_unfinished: unfinished.length };
 }
 
@@ -66,7 +68,8 @@ function reportUnfinished(unfinished: CopyChores["unfinished"]): void {
 /** One file that cannot be deleted does not stop the others. Files that are left at the deadline count as not deleted. Throws at the end, so the scheduler tries again. */
 async function deleteFiles(files: CopyChores["files"], rows: SaleArtifacts, now: Date, deadlineAt: number): Promise<void> {
   if (files.length === 0) return;
-  const store = getBuyerCopiesAdapter(() => Math.min(GLOBAL.payments.sync_http_timeout_ms, LAST_DELETE_MS));
+  // Half of the time after the deadline is for the last delete, the other half for the write after it.
+  const store = getBuyerCopiesAdapter(() => Math.min(GLOBAL.payments.sync_http_timeout_ms, LAST_REMOVAL_MS / 2));
   const failed: CopyChores["files"] = [];
   let firstFault: unknown;
   for (const file of files) {

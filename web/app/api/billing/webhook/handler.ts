@@ -16,7 +16,7 @@ const WEBHOOK_AUDIT_AREA = "webhook.audit";
 const WEBHOOK_GENERIC_AREA = "webhook.generic";
 const WEBHOOK_SWITCHED_OFF_AREA = "webhook.switched_off";
 
-type AuditContext = { provider?: string; sale_id?: string; refund_id?: string };
+type AuditContext = { provider?: string; sale_id?: string; refund_id?: string | null };
 
 /**
  * Best-effort audit trail for 503 retry responses (event WEBHOOK_503_RETRYING).
@@ -479,7 +479,8 @@ function auditContext(
     const paymentId = id(data?.transaction_id) ?? id(data?.payment_id) ?? id(data?.payment?.id) ?? id(data?.order_id);
     const eventName = id(parsed?.type) ?? id(parsed?.event_type) ?? "";
     const isRefund = /(?:^|[._-])(?:refund(?:ed)?|adjustment|dispute(?:_alert)?|resolution_center_case|return)(?:\.[a-z0-9_.]+)?$/i.test(eventName);
-    return isRefund ? { provider, sale_id: paymentId, refund_id: ownId } : { provider, sale_id: paymentId ?? ownId };
+    // Null when it has no id: the key itself says that this was such a notice, and public.buyer_hold_since asks for it.
+    return isRefund ? { provider, sale_id: paymentId, refund_id: ownId ?? null } : { provider, sale_id: paymentId ?? ownId };
   } catch {
     return { provider };
   }

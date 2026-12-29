@@ -57,7 +57,7 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
 }
 
 const event = (name: string, id: string, days: number, provider = "whop") =>
-  db.query("insert into public.audit_log (event, details, at, idempotency_key) values ($1, $2, $3, $4)", [name, JSON.stringify({ provider, sale_id: id }), ago(days), name === "SALE_REFUNDED" ? `${name}:${provider}:${id}` : null]);
+  db.query("insert into public.audit_log (event, details, at, idempotency_key) values ($1, $2, $3, $4)", [name, JSON.stringify({ provider, sale_id: id, ...(name === "WEBHOOK_TERMINAL_REJECT" ? { refund_id: "rf_1" } : {}) }), ago(days), name === "SALE_REFUNDED" ? `${name}:${provider}:${id}` : null]);
 
 const order = (id: string, kind: string, days: number, hash: string | null = HASH, provider = "whop") =>
   db.query(
@@ -104,7 +104,7 @@ async function traces(id: string) {
     `select (select count(*)::int from public.sale_contacts where sale_id = $1) as contacts,
        (select count(*)::int from public.orders where provider = 'whop' and sale_id = $1 and email_hash is not null) as hashes,
        (select count(*)::int from public.orders where provider = 'whop' and sale_id = $1 and attribution_id <> 'book_1') as clicks,
-       (select count(*)::int from public.delivery_sends where sale_id = $1 and link_ciphertext is not null) as messages,
+       (select count(*)::int from public.delivery_sends where sale_id = $1 and (link_ciphertext is not null or state = 'claimed')) as messages,
        (select count(*)::int from public.download_events where sale_id = $1 and expires_at > now()) as links,
        (select status from public.sale_artifacts where sale_id = $1) as copy,
        (select count(*)::int from public.audit_log where event = 'BUYER_DATA_DELETED' and details ->> 'sale_id' = $1) as lines`,
@@ -141,7 +141,7 @@ beforeAll(async () => {
     "20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261015120000_download_events.sql", "20261018120000_download_events_link_expiry_check.sql",
     "20261019180000_download_events_generation_key.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql",
     "20261227030000_sale_artifacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227120000_close_buyer_copies.sql", "20261227160000_hold_lost_disputes.sql",
-    "20261227210000_delete_buyer_data.sql", "20261227230000_copy_file_time.sql",
+    "20261227210000_delete_buyer_data.sql", "20261227230000_copy_file_time.sql", "20261229090000_hold_only_for_money_back.sql", "20261229090100_sale_artifacts_download_index.sql",
   ]) await db.exec(migration(name));
 }, 60_000);
 afterAll(() => db.close());
@@ -297,6 +297,8 @@ describe("what the pairs cannot show", () => {
     await sale("s1", FREE);
     await db.query("insert into public.marketing_consents (email, decision, at) values ('Buyer@Example.test', $1, $2), ('buyer@example.test', $3, $4)", [latest === "opt_in" ? "opt_out" : "opt_in", ago(9), latest, ago(1)]);
     expect((await run("dry")).text.includes("signed up for marketing")).toBe(told);
+    // The draft for the buyer says it too, or "I have deleted your email address" would promise more than was done.
+    expect((await run("apply")).text.includes("signed up for my book news")).toBe(told);
   });
 
   it.each([
