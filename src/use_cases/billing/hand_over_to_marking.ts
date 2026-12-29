@@ -44,6 +44,11 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
   if (row?.status === "purged") return true;
   if (!row) {
     if (!GLOBAL.watermark.enabled) return false;
+    // Without a store or a key the job cannot make any copy. Then the provider sends the event again until the site is set up.
+    // Loaded only here: it brings the PDF library, which an ordinary sale does not need.
+    const { markingSetupGaps } = await import("./marking_setup.ts");
+    const gaps = markingSetupGaps();
+    if (gaps.length > 0) throw new Error(`marked copies are switched on, but this site is not ready for them: ${gaps.join("; ")}`);
     if (await sendHasBegun(provider, saleId, deadlineAt, signal)) return false;
     const product = await productionDeps(deadlineAt).db.productForAlias(provider, input.productAlias);
     const release = product && (await approvedRelease(sb, product.id, signal));

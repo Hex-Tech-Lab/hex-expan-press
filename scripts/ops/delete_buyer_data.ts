@@ -60,7 +60,7 @@ const describe = (sale: BuyerSale): string => {
 };
 
 /** The draft answer to the buyer. Only what is true for these sales is said. */
-export function draftAnswer(sales: readonly BuyerSale[]): string {
+export function draftAnswer(sales: readonly BuyerSale[], marketingOptIn: boolean): string {
   const deleted = sales.filter((sale) => sale.state === "free");
   const lines: string[] = [];
   if (deleted.length > 0) {
@@ -81,6 +81,8 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     if (sale.state === "shared") lines.push(`I could not delete the data of ${sale.sale_id} yet. I will write to you again about it.`);
     if (sale.state === "owed") lines.push(`For ${sale.sale_id} you have not received your book yet. Please tell me whether you want the book or your money back.`);
   }
+  // Only the stored sign-up is meant. This tool leaves it as it is.
+  if (marketingOptIn) lines.push("Your address is also signed up for my book news. That is separate from your purchase, and I have not changed it. Tell me if I should end it too.");
   for (const provider of new Set(sales.map((sale) => sale.provider))) {
     const name = paymentProviderDisplayName(provider);
     lines.push(sellerIsUs(provider) ? `${name} processed your payment and keeps its own records. Please ask ${name} about those.` : `${name} is the seller of your purchase and keeps its own records. Please ask ${name} about those.`);
@@ -90,8 +92,8 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
 }
 
 /** The draft names the dates of held sales, and only a person keeps them. */
-function showAnswer(sales: readonly BuyerSale[], show: (line: string) => void): void {
-  show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(sales)}`);
+function showAnswer({ sales, marketing_opt_in }: Found, show: (line: string) => void): void {
+  show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(sales, marketing_opt_in)}`);
   for (const sale of sales) {
     if (sale.state === "held") show(`\nTO DO, put it in your calendar: after ${day(sale.held_until ?? "")} run this again with ${sale.provider} ${sale.sale_id}. Nothing else deletes it on that day.`);
   }
@@ -143,7 +145,7 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   const free = plan.sales.filter((sale) => sale.state === "free");
   if (!args.apply) return show(`Dry run in ${ref}: nothing was changed. ${free.length} of ${plan.sales.length} sales can be deleted.`);
   if (free.length === 0) {
-    showAnswer(plan.sales, show);
+    showAnswer(plan, show);
     throw new Error("no sale can be deleted now. Nothing was changed");
   }
   if ((await ask(`Delete the buyer data of ${free.length} sales in ${ref}? This cannot be undone. Type delete: `)).trim() !== "delete") throw new Error("not confirmed. Nothing was changed");
@@ -152,7 +154,7 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   // Null: another run deleted the named sale between the plan and this call.
   if (!done) return show(`the buyer data of ${args.provider} sale ${args.saleId} was deleted by another run in ${ref}.`);
   show(`Deleted in ${ref}: ${done.sales.filter((sale) => sale.state === "free").length} of ${done.sales.length} sales. A marked copy is deleted by the next daily run.`);
-  showAnswer(done.sales, show);
+  showAnswer(done, show);
 }
 
 /** Prints what happened and returns the exit code. */

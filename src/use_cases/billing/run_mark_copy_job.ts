@@ -24,8 +24,7 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: Run): Promise<MarkCo
   const sb = await getSupabaseAdmin();
   if (!sb) throw new Error("the marking job has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
   // Its own time: a run that ends because its time is over must still be able to say so.
-  const recordFailed = (code: string) =>
-    new SaleArtifacts(sb, AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms)).recordFailed(job.provider, job.saleId, code, run.tries);
+  const recordFailed = (code: string) => lateRows(sb).recordFailed(job.provider, job.saleId, code, run.tries);
   try {
     return await runWithDatabase(job, run, sb, recordFailed);
   } catch (err) {
@@ -39,6 +38,9 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: Run): Promise<MarkCo
     throw err;
   }
 }
+
+/** For what is written at the end of a run, when the time of the run itself can be over. */
+const lateRows = (sb: ConstructorParameters<typeof SaleArtifacts>[0]) => new SaleArtifacts(sb, AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms));
 
 async function runWithDatabase(job: MarkCopyJob, run: Run, sb: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>, recordFailed: (code: string) => Promise<unknown>): Promise<MarkCopyOutcome> {
   if (!jobEndsBeforeItsLock()) throw new Error(OVERLAP);
@@ -64,7 +66,7 @@ async function runWithDatabase(job: MarkCopyJob, run: Run, sb: NonNullable<Await
       store,
       recordMark: (mark) => rows.recordMark(provider, saleId, mark),
       recordBuilt: (objectKey) => rows.recordBuilt(provider, saleId, objectKey, new Date()),
-      recordSent: () => rows.recordSent(provider, saleId),
+      recordSent: () => lateRows(sb).recordSent(provider, saleId),
       recordFailed,
       buyerEmail: () => storedBuyerEmail(provider, saleId, signal),
       deliver: (buyerEmail, productId) =>

@@ -5,7 +5,7 @@ import { DeliveryBlockedError } from "../../../../payments/src/delivery_errors.t
 import type { SaleRecord } from "../../../../payments/src/ledger.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 
-const h = vi.hoisted(() => ({ steps: [] as string[], from: vi.fn(), begun: vi.fn(), confirmed: vi.fn(), save: vi.fn(), recorded: vi.fn(), queue: vi.fn() }));
+const h = vi.hoisted(() => ({ steps: [] as string[], from: vi.fn(), begun: vi.fn(), confirmed: vi.fn(), save: vi.fn(), recorded: vi.fn(), queue: vi.fn(), gaps: vi.fn() }));
 vi.mock("../../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: async () => ({ from: h.from }) }));
 vi.mock("../../../../payments/src/delivery.ts", () => ({
   productionDeps: () => ({ db: { productForAlias: async () => ({ id: "p1", title: "T", releasePath: "older/path.pdf" }) } }),
@@ -14,6 +14,7 @@ vi.mock("../../../../payments/src/delivery.ts", () => ({
 vi.mock("../../../../payments/src/delivery_sends_store.ts", () => ({ deliverySendBegun: h.begun }));
 vi.mock("../../../../payments/src/ledger.ts", async (original) => ({ ...(await original<object>()), persistSaleContact: h.save, saleContactRecorded: h.recorded }));
 vi.mock("../../../../payments/src/mark_queue.ts", () => ({ queueMarkCopy: h.queue }));
+vi.mock("../marking_setup.ts", () => ({ markingSetupGaps: h.gaps }));
 import { handOverToMarking } from "../hand_over_to_marking.ts";
 
 type Row = Record<"Switch" | "Event" | "Row" | "Send" | "Release" | "Contact" | "Email" | "Capture" | "RowWrite" | "Queue", string>;
@@ -59,7 +60,18 @@ function stepsToJob(r: Row): string[] {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  h.gaps.mockReturnValue([]);
   h.steps = [];
+});
+
+it("on a site that cannot make copies, a new sale is not taken: nothing is stored or queued, and the provider sends it again", async () => {
+  vi.spyOn(GLOBAL.watermark, "enabled", "get").mockReturnValue(true);
+  h.gaps.mockReturnValue(["R2_COPIES_BUCKET_NAME is not set"]);
+  const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: async () => ({ data: null, error: null }) };
+  const upsert = vi.fn();
+  h.from.mockReturnValue({ ...query, upsert });
+  await expect(handOverToMarking({ sale: SALE, productAlias: "prod_1", buyerEmail: "a@b.test", firstEvent: true })).rejects.toThrow("not ready for them: R2_COPIES_BUCKET_NAME is not set");
+  for (const step of [h.save, h.queue, upsert]) expect(step).not.toHaveBeenCalled();
 });
 
 describe("a sale that has a row already", () => {
