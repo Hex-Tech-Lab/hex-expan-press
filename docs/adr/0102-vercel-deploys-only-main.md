@@ -35,6 +35,14 @@ The first version set `{"**": false, "main": true}`, because the Vercel page say
 true. The merge that carried it (`ce6ef7ed`) got no production deployment and no Vercel status, while the two merges before it
 started one within a minute. The cause inside Vercel was not found. The rule list above replaces it, so `main` depends on no rule.
 
+## Amendment, 2026-12-29: two missing prefixes
+
+- On 29 December Vercel reported that the plan's 10 GB of Function Storage was used up. What fills it was not measured: each
+  deployment adds to it, those from `main` too. `cl/**` and `agy/**` were not on the list, so each push to them built a preview that
+  nobody needed. Both are added. The catch-all rule stays rejected (see the correction above).
+- The merge `eca3a39b` got no production deployment either, without a catch-all rule. So that rule may not have been the cause on
+  23 December. The cause is still not known; the check after each merge (Consequences) stays.
+
 ## Sources
 
 - https://vercel.com/docs/project-configuration/git-configuration (branch patterns, several matching rules)
