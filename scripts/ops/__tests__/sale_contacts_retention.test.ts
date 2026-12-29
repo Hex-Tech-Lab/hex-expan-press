@@ -39,7 +39,7 @@ beforeAll(async () => {
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
   // Twice, because a migration must be repeatable.
-  for (let i = 0; i < 2; i++) for (const name of ["20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql"]) await db.exec(mig(name));
+  for (let i = 0; i < 2; i++) for (const name of ["20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql", "20261229100000_delete_buyer_data_every_row.sql"]) await db.exec(mig(name));
 });
 
 afterAll(async () => {

@@ -70,7 +70,7 @@ const order = (id: string, kind: string, days: number, hash: string | null = HAS
 async function sale(id: string, r: Pick<Row, "Hold" | "Hash" | "Copy" | "Delivery">): Promise<void> {
   const soldDaysAgo = r.Hold === "mark_past" ? HOLD + 20 : 10;
   await order(id, "sale", soldDaysAgo, r.Hash === "order" ? HASH : null);
-  await db.query("insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) select 'whop', $1, $2, $3, $4 where $5", [id, EMAIL, HASH, ago(soldDaysAgo), r.Hash !== "cleared"]);
+  await db.query("insert into public.sale_contacts (provider, sale_id, buyer_email, email_hash, captured_at) select 'whop', $1, $2, $3, $4 where $5", [id, EMAIL, HASH, ago(soldDaysAgo), r.Hash === "order" || r.Hash === "contact_only"]);
   if (r.Hold === "refund_row") await order(id, "refund", 5, r.Hash === "cleared" ? null : HASH);
   else if (r.Hold !== "none") await event(HOLD_EVENTS[r.Hold], id, r.Hold === "mark_past" ? HOLD + 5 : 5);
   await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext) values ('whop', $1, 'link', $2, $3)", [id, r.Delivery === "sent" ? "sent" : "claimed", r.Delivery === "sent" ? null : "v2:secret"]);
@@ -142,6 +142,7 @@ beforeAll(async () => {
     "20261019180000_download_events_generation_key.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql",
     "20261227030000_sale_artifacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227120000_close_buyer_copies.sql", "20261227160000_hold_lost_disputes.sql",
     "20261227210000_delete_buyer_data.sql", "20261227230000_copy_file_time.sql", "20261229090000_hold_only_for_money_back.sql", "20261229090100_sale_artifacts_download_index.sql",
+    "20261229100000_delete_buyer_data_every_row.sql",
   ]) await db.exec(migration(name));
 }, 60_000);
 afterAll(() => db.close());
@@ -189,7 +190,7 @@ describe("a buyer asks for deletion", () => {
     for (const [id, free, copy] of [["s1", state === "free", r.Copy], ["s2", r.Second === "free", "built"]] as const) {
       const now = await traces(id);
       if (free) expect(now).toEqual({ ...GONE, copy: copy === "none" ? null : "purged" });
-      else if (id === "s1" || r.Second !== "none") expect(now).toMatchObject({ contacts: 1, links: 1, lines: 0 });
+      else if (id === "s1" || r.Second !== "none") expect(now).toMatchObject({ contacts: id === "s1" && r.Hash === "refund_only" ? 0 : 1, links: 1, lines: 0 });
     }
     expect(await traces("s3")).toMatchObject({ hashes: 1, clicks: 1, lines: 0 });
 
@@ -221,6 +222,25 @@ describe("what the pairs cannot show", () => {
     expect(Date.parse((await stateAt(NOW)).held_until)).toBe(until);
     expect((await stateAt(until)).state).toBe("held");
     expect((await stateAt(until + 1000)).state).toBe("free");
+  });
+
+  describe("only the refund row holds the coded address", () => {
+    beforeEach(() => sale("s1", { ...SECONDS.held, Hash: "refund_only" }));
+
+    it("the sale is held, and named with its day, whichever sale of the buyer is asked for", async () => {
+      await sale("s2", FREE);
+      const { text: shown, error } = await run("apply", undefined, "s2");
+      expect(error).toBeNull();
+      expect(shown).toContain("For s1 I keep your address until");
+      expect(await traces("s1")).toMatchObject({ hashes: 1, clicks: 2, lines: 0 });
+      expect(await traces("s2")).toMatchObject(GONE);
+    });
+
+    it("once the hold is over, every row of the sale is cleared", async () => {
+      await db.query("update public.orders set occurred_at = $1 where event_type = 'refund'", [ago(HOLD + 1)]);
+      expect((await run("apply")).error).toBeNull();
+      expect(await traces("s1")).toMatchObject(GONE);
+    });
   });
 
   it("refuses a transaction that would not see a deletion it waited for", async () => {

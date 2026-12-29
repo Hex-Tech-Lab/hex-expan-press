@@ -54,7 +54,7 @@ beforeAll(async () => {
     create table public.creator_users (user_id uuid, creator_id uuid);
     create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}', idempotency_key text unique);
   `);
-  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql", "20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql"]) {
+  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql", "20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql", "20261229100000_delete_buyer_data_every_row.sql"]) {
     await db.exec(migration(name));
   }
 });
