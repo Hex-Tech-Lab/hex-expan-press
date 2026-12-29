@@ -4,11 +4,13 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "agy/**": false,
       "backup/**": false,
       "cc/**": false,
       "cct/**": false,
       "chore/**": false,
       "ci/**": false,
+      "cl/**": false,
       "claude/**": false,
       "dependabot/**": false,
       "docs/**": false,
