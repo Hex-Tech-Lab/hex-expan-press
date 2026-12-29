@@ -172,6 +172,8 @@ beforeAll(async () => {
   `);
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
+  await pg.exec(mig("20261116170055_delivery_single_send_guard.sql"));
+  await pg.exec(mig("20261118120000_delivery_claim_link.sql"));
   await pg.exec(mig("20261223210000_sale_contacts.sql"));
   await pg.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await pg.exec(mig("20261227160000_hold_lost_disputes.sql"));

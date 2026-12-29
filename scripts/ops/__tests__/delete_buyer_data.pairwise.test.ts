@@ -338,6 +338,17 @@ describe("what the pairs cannot show", () => {
     expect((await run("apply")).text).toContain("I keep that code for 1095 days after the sale.");
   });
 
+  it("a request that must wait changes nothing, and still gives the answer and the day", async () => {
+    await sale("s1", SECONDS.held);
+    const before = await everything();
+    const { text: shown, error } = await run("apply");
+    expect(error).toContain("no sale can be deleted now");
+    expect(shown).toContain("For s1 I keep your address until");
+    expect(shown).not.toContain("I have deleted");
+    expect(shown).toMatch(/TO DO, put it in your calendar: after .* run this again with whop s1\./);
+    expect(await everything()).toEqual(before);
+  });
+
   it.each(["none", "pending"])("the draft does not speak of a hidden code when the copy is %s", async (Copy) => {
     await sale("s1", { ...FREE, Copy });
     expect((await run("apply")).text).not.toContain("hidden code");

@@ -136,8 +136,8 @@ describe("clean up buyers' copies", () => {
     expect((await rowOf("other")).status).toBe("built");
   });
 
-  it.each([[1, 0], [0, 1]])("a link that works for %i more minutes: %i copies past their time are closed", async (minutes, closed) => {
-    await sale("s1", { ...OTHER, Age: "past_file" });
+  it.each([[1, "stored", 0], [0, "stored", 1], [1, "gone", 0], [0, "gone", 1]])("a link that works for %i more minutes, contact %s: %i copies past their time are closed", async (minutes, Contact, closed) => {
+    await sale("s1", { ...OTHER, Contact, Age: "past_file" });
     await db.query("insert into public.download_events values ('s1', 'link_issued', $1)", [ago(-minutes * MINUTE)]);
     expect(await cleanUpBuyerCopies(NOW)).toMatchObject({ copies_closed: closed });
   });
