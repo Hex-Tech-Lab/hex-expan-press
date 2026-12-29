@@ -31,7 +31,8 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: Run): Promise<MarkCo
   } catch (err) {
     // A stopped job has written its row. When another run holds the lock, that one does.
     if (!run.lastTry || err instanceof MarkCopyStoppedError || err instanceof WebhookInFlightError) throw err;
-    // The queue gives up now, before the work on the row began or because its time was over.
+    // The queue gives up now, before the work on the row began or because its time was over. Work that was cut off can still finish: it may
+    // build and send from a failed row too, and then clears this fault.
     await recordFailed("tries_used_up").catch((cause: unknown) => {
       throw new Error(`${err instanceof Error ? err.message : "unknown error"}; and that could not be written to its row`, { cause });
     });

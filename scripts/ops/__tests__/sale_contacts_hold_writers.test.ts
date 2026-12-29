@@ -113,6 +113,12 @@ describe("the rows our own code writes hold the buyer's contact and the sale's l
     expect(await link()).toEqual(["a".repeat(64)]);
   });
 
+  it("a refund notice without an id of its own holds too", async () => {
+    await deliver({ isValid: false, error: "bad", httpStatus: 422 }, false, { type: "refund.created", data: { id: " ", payment_id: SALE } });
+    for (const row of rows) await db.query("insert into public.audit_log (event, details) values ($1, $2)", [row.event, JSON.stringify(row.details)]);
+    expect(await purge()).toBe(0);
+  });
+
   it.each([
     ["refused", { isValid: false, error: "bad", httpStatus: 422 }, false],
     ["from a provider that is switched off", { isValid: false, error: "bad", httpStatus: 400 }, true],

@@ -619,9 +619,9 @@ describe("B and E: a claim with no stored message is never resent or re-minted (
   });
 
   it.each([
-    ["closed by the daily purge", "sent" as const, AT_CUTOVER],
-    ["from before the change", "claimed" as const, BEFORE_CUTOVER],
-  ])("a refunded sale whose claim was %s ends as refunded: no send, no link, nothing to reconcile", async (_name, state, createdAt) => {
+    ["closed by the daily purge", "sent" as const, AT_CUTOVER, "sent"],
+    ["from before the change", "claimed" as const, BEFORE_CUTOVER, undefined],
+  ])("a refunded sale whose claim was %s ends as refunded: no send, no link, nothing to reconcile, and no open claim", async (_name, state, createdAt, left) => {
     const provider = fakeProvider();
     const { db, claims, links } = fakeDb();
     claims.set(CLAIM, { state, fence: 0, message: null, createdAt });
@@ -632,6 +632,7 @@ describe("B and E: a claim with no stored message is never resent or re-minted (
       await expect(deliverSale(SALE, deps)).resolves.toBe("refunded");
       expect(provider.send).not.toHaveBeenCalled();
       expect(deps.createShortLink).not.toHaveBeenCalled();
+      expect(claims.get(CLAIM)?.state).toBe(left);
       expect(links).toHaveLength(0);
       expect(errSpy).not.toHaveBeenCalled();
     } finally {

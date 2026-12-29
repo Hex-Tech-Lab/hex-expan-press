@@ -567,7 +567,10 @@ export async function deliverSale(
     // an operator to reconcile.
     if (!held || isLegacyClaim(claim.claimedAt)) {
       // Nothing is owed to a refunded buyer, so nobody has to reconcile this and the provider need not try again.
-      if (await runPreSendStep(() => deps.db.saleRefunded(input.provider, input.saleId))) return "refunded";
+      if (await runPreSendStep(() => deps.db.saleRefunded(input.provider, input.saleId))) {
+        if (held) await runPreSendStep(() => deps.db.releaseDeliverySend({ ...key, fence: input.fence }));
+        return "refunded";
+      }
       const reason = held
         ? "held claim created before the stored-message change with no stored buyer message; not resent (it may already have been sent)"
         : "sent without a confirmation and no stored buyer message; not resent (it may already have been delivered)";
