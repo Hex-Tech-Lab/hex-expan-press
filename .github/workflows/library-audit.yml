@@ -10,6 +10,7 @@ on:
     paths:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - .npmrc
       - package.json
       - web/package.json
       - .github/workflows/library-audit.yml
