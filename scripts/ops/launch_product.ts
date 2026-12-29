@@ -199,6 +199,9 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; ${checks}. ${offer}`;
   if (!args.apply) return `${args.productId} can go live on ${ref}${unmarked ? `, but only with --without-mark: ${unmarked}` : ""}. Dry run: nothing was changed. ${offer}`;
 
+  // The rails are rows of their own, so the update below cannot ask for them. They are read once more, right before it.
+  if ((await assertSellable(sb, args.productId, product)) !== offer) throw new Error("a payment rail changed during the checks; nothing was launched, run it again");
+
   const update = sb
     .from("products")
     .update({ checkout_mode: "live" })

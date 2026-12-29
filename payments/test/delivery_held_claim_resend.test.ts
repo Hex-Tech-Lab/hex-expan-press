@@ -620,7 +620,7 @@ describe("B and E: a claim with no stored message is never resent or re-minted (
 
   it.each([
     ["closed by the daily purge", "sent" as const, AT_CUTOVER, "sent"],
-    ["from before the change", "claimed" as const, BEFORE_CUTOVER, undefined],
+    ["from before the change", "claimed" as const, BEFORE_CUTOVER, "sent"],
   ])("a refunded sale whose claim was %s ends as refunded: no send, no link, nothing to reconcile, and no open claim", async (_name, state, createdAt, left) => {
     const provider = fakeProvider();
     const { db, claims, links } = fakeDb();

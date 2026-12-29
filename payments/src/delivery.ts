@@ -568,7 +568,8 @@ export async function deliverSale(
     if (!held || isLegacyClaim(claim.claimedAt)) {
       // Nothing is owed to a refunded buyer, so nobody has to reconcile this and the provider need not try again.
       if (await runPreSendStep(() => deps.db.saleRefunded(input.provider, input.saleId))) {
-        if (held) await runPreSendStep(() => deps.db.releaseDeliverySend({ ...key, fence: input.fence }));
+        // Closed, not deleted: a deleted claim lets the next repeat start a delivery again.
+        if (held) await runPreSendStep(() => deps.db.markDeliverySent({ ...key, fence: input.fence }));
         return "refunded";
       }
       const reason = held

@@ -21,6 +21,18 @@ export class MarkCopyStoppedError extends Error {
   }
 }
 
+/** The fault was found, but the write of it to the row failed. The caller can write it once more. */
+export class FaultNotWrittenError extends Error {
+  override name = "FaultNotWrittenError";
+  constructor(
+    readonly code: MarkCopyFault,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
 export interface MarkBuyerCopyDeps extends BuyerCopyDeps {
   readRow(): Promise<CopyRow | null>;
   recordFailed(code: MarkCopyFault): Promise<unknown>;
@@ -47,7 +59,7 @@ export async function markBuyerCopy(job: MarkCopyJob, deps: MarkBuyerCopyDeps): 
     if (!stopped) throw err;
     if (stopped.code !== "row_missing") {
       await deps.recordFailed(stopped.code).catch((cause: unknown) => {
-        throw new Error(`${stopped.message}; and that could not be written to its row`, { cause });
+        throw new FaultNotWrittenError(stopped.code, `${stopped.message}; and that could not be written to its row`, { cause });
       });
     }
     throw stopped;

@@ -16,7 +16,7 @@ describe("Vercel deploys main and no work branch", () => {
     }
   });
 
-  it.each(["agy", "cc", "cl", "claude", "feat", "fix", "chore", "docs", "dependabot", "review"])("switches off %s/ branches", (prefix) => {
+  it.each(["agy", "backup", "cc", "cct", "chore", "ci", "cl", "claude", "dependabot", "docs", "feat", "feature", "fix", "ops", "review", "split", "test", "wip"])("switches off %s/ branches", (prefix) => {
     expect(config.git.deploymentEnabled[`${prefix}/**`]).toBe(false);
   });
 });
@@ -31,8 +31,8 @@ describe("one Node version: the frozen one", () => {
   });
 
   // real-browser-latency.yml is not in the list: it measures the live site with its own tool and installs nothing of this repository.
-  it.each(["ci.yml", "browser-tests.yml", "series_stream_recorder.yml"])("%s tests with it", (file) => {
-    const versions = [...read(`.github/workflows/${file}`).matchAll(/^\s*node-version: "?(\d+)/gm)].map((m) => m[1]);
+  it.each(["ci.yml", "browser-tests.yml", "library-audit.yml", "series_stream_recorder.yml"])("%s tests with it", (file) => {
+    const versions = [...read(`.github/workflows/${file}`).matchAll(/^\s*(?:- )?node-version(?:-file)?: *["']?([^\s"'#]+)/gm)].map((m) => m[1]);
     expect(new Set(versions)).toEqual(new Set([major]));
   });
 });

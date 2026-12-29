@@ -261,6 +261,15 @@ describe("launchProduct", () => {
     expect(row?.checkout_mode).not.toBe("live");
   });
 
+  it("launches nothing when the payment address changes while the files are read", async () => {
+    m.signFallback.mockImplementation(async () => {
+      rails.data![0].checkout_url = "https://whop.com/checkout/plan_2";
+      return FALLBACK;
+    });
+    await expect(launchProduct(APPLY)).rejects.toThrow("a payment rail changed during the checks");
+    expect(updates).toEqual([]);
+  });
+
   it("reports the database trigger's refusal", async () => {
     updateError = { message: "launch blocked for product" };
     await expect(launchProduct(APPLY)).rejects.toThrow("the database refused the launch: launch blocked for product");

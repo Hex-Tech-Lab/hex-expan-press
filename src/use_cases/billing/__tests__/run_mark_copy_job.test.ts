@@ -11,7 +11,7 @@ vi.mock("../../../adapters/storage/r2.adapter.ts", async (original) => ({ ...(aw
 vi.mock("../mark_buyer_copy.ts", async (original) => ({ ...(await original<object>()), markBuyerCopy: h.mark }));
 import { DeliveryPendingError } from "../../../../payments/src/delivery_errors.ts";
 import { WebhookInFlightError } from "../../../../payments/src/webhook_core.ts";
-import { MarkCopyStoppedError, type MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
+import { FaultNotWrittenError, MarkCopyStoppedError, type MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
 import { LINK_NOT_SENT } from "../../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { runMarkCopyJob } from "../run_mark_copy_job.ts";
@@ -84,6 +84,14 @@ describe("runMarkCopyJob", () => {
     expect(writes).toEqual([]);
     await expect(runMarkCopyJob(JOB, { tries: 5, lastTry: true })).rejects.toThrow();
     expect(writes[0]?.values).toEqual(written ? { status: "failed", last_error: "tries_used_up", attempts: 5 } : undefined);
+  });
+
+  it("on the last try, a fault that could not be written is written once more under its own name", async () => {
+    const writes: Array<{ values: object; signal: AbortSignal }> = [];
+    writesTo(writes);
+    h.mark.mockRejectedValue(new FaultNotWrittenError("wrong_sha", "no"));
+    await expect(runMarkCopyJob(JOB, { tries: 5, lastTry: true })).rejects.toThrow("no");
+    expect(writes[0]?.values).toEqual({ status: "failed", last_error: "wrong_sha", attempts: 5 });
   });
 
   it("a last try that is cut off at its time limit can still say so", async () => {

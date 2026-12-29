@@ -13,7 +13,7 @@ import { budgetLeftMs, settleByDeadline } from "../../../payments/src/webhook_bu
 import { WebhookInFlightError, withIdempotencyLock } from "../../../payments/src/webhook_core.ts";
 import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapter.ts";
 import { getDeliveryStorageAdapter } from "../../adapters/storage/r2.adapter.ts";
-import { markBuyerCopy, MarkCopyStoppedError, type MarkCopyOutcome } from "./mark_buyer_copy.ts";
+import { FaultNotWrittenError, markBuyerCopy, type MarkCopyOutcome, MarkCopyStoppedError } from "./mark_buyer_copy.ts";
 import { jobEndsBeforeItsLock, OVERLAP } from "./marking_setup.ts";
 
 const MIB = 1024 * 1024;
@@ -32,7 +32,7 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: Run): Promise<MarkCo
     if (!run.lastTry || err instanceof MarkCopyStoppedError || err instanceof WebhookInFlightError) throw err;
     // The queue gives up now, before the work on the row began or because its time was over. Work that was cut off can still finish: it may
     // build and send from a failed row too, and then clears this fault.
-    await recordFailed("tries_used_up").catch((cause: unknown) => {
+    await recordFailed(err instanceof FaultNotWrittenError ? err.code : "tries_used_up").catch((cause: unknown) => {
       throw new Error(`${err instanceof Error ? err.message : "unknown error"}; and that could not be written to its row`, { cause });
     });
     throw err;
