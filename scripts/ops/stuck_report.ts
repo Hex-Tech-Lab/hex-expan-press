@@ -67,8 +67,18 @@ export interface StuckReport {
   terminalRejects: TerminalReject[];
   terminalRejectLimit: number;
   terminalRejectLookbackHours: number;
+  /** Paid sales whose own marked copy, or its link, the buyer does not have yet (sale_artifacts). */
+  waitingCopies: WaitingCopy[];
   /** True when at least one WEBHOOK_TERMINAL_REJECT or WEBHOOK_PROVIDER_SWITCHED_OFF row is older than the look-back window (not listed, never acknowledged). */
   olderRejectsBeyondWindow: boolean;
+}
+
+export interface WaitingCopy {
+  provider: string;
+  saleId: string;
+  status: string;
+  lastError: string | null;
+  soldAt: string;
 }
 
 export class StuckCheckError extends Error {}
@@ -90,6 +100,7 @@ async function settingsFromGlobal(): Promise<StuckSettings> {
 export function exitCodeForStuck(report: StuckReport): 0 | 1 {
   const found =
     report.stuckClaims.length > 0 ||
+    report.waitingCopies.length > 0 ||
     report.reviewItems.length > 0 ||
     report.terminalRejects.length > 0 ||
     report.olderRejectsBeyondWindow;
@@ -153,11 +164,25 @@ function requireHttpsBase(env: Env): { base: string; key: string } {
   return { base: url.replace(/\/+$/, ""), key };
 }
 
-async function getRows(http: HttpFetch, url: string, key: string, timeoutMs: number, what: string): Promise<Array<Record<string, unknown>>> {
+/** The code of a database API error, or null when the body is anything else. */
+async function errorCode(res: Response): Promise<unknown> {
+  try {
+    const body = (await res.json()) as unknown;
+    return typeof body === "object" && body !== null && "code" in body ? body.code : null;
+  } catch (err) {
+    // The caller reports the status. The body is not shown, because it could echo request data.
+    console.error("[stuck_report] an error answer is not JSON:", err instanceof Error ? err.name : "unknown error");
+    return null;
+  }
+}
+
+async function getRows(http: HttpFetch, url: string, key: string, timeoutMs: number, what: string, tableMayBeMissing = false): Promise<Array<Record<string, unknown>>> {
   const res = await http(url, {
     headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
   });
+  // A database that never had the table has no such rows.
+  if (tableMayBeMissing && res.status === 404 && (await errorCode(res)) === "PGRST205") return [];
   // Only the status is reported: a response body could echo request data.
   if (!res.ok) throw new StuckCheckError(`${what} failed: HTTP ${res.status}`);
   const body = (await res.json()) as unknown;
@@ -184,6 +209,16 @@ export async function collectStuck(env: Env, http: HttpFetch, nowMs: number, set
     sendKind: String(row.send_kind),
     claimedAt: String(row.created_at),
   }));
+
+  // As the daily check: a young sale is most likely being worked on.
+  const copyRows = await getRows(
+    http,
+    `${base}/rest/v1/sale_artifacts?select=provider,sale_id,status,last_error,created_at&or=(status.in.(pending,failed),and(status.eq.built,last_error.not.is.null))&created_at=lte.${encodeURIComponent(cutoff)}&order=created_at.asc&limit=${settings.stuck_claim_list_limit}`,
+    key,
+    settings.timeout_ms,
+    "waiting copy lookup",
+    true,
+  );
 
   const reviewRows = await getRows(
     http,
@@ -215,6 +250,7 @@ export async function collectStuck(env: Env, http: HttpFetch, nowMs: number, set
   return {
     stuckClaims,
     claimLimit: settings.stuck_claim_list_limit,
+    waitingCopies: copyRows.map((row) => ({ provider: String(row.provider), saleId: String(row.sale_id), status: String(row.status), lastError: str(row.last_error), soldAt: String(row.created_at) })),
     reviewItems: dedupeReviewRows(reviewRows as Array<{ details: unknown }>),
     reviewRowsRead: reviewRows.length,
     reviewLimit: settings.review_queue_page_size,
@@ -230,6 +266,11 @@ export function renderStuck(report: StuckReport, afterSeconds: number): string {
   const capClaims = report.stuckClaims.length >= report.claimLimit;
   lines.push(`Stuck delivery claims (state=claimed, older than ${afterSeconds} s): ${capClaims ? "at least " : ""}${report.stuckClaims.length}`);
   for (const c of report.stuckClaims.slice(0, 20)) lines.push(`  ${safeText(c.provider)}  sale ${safeText(c.saleId)}  ${safeText(c.sendKind)}  claimed ${safeText(c.claimedAt)}`);
+  // Printed only when there is one: a site without marked copies has nothing to say here.
+  if (report.waitingCopies.length > 0) {
+    lines.push(`Sales whose marked copy or its link the buyer does not have yet (a refunded one leaves this list with the next daily run): ${report.waitingCopies.length >= report.claimLimit ? "at least " : ""}${report.waitingCopies.length}`);
+    for (const c of report.waitingCopies.slice(0, 20)) lines.push(`  ${safeText(c.provider)}  sale ${safeText(c.saleId)}  ${safeText(c.status)}  ${safeText(c.lastError ?? "(no fault noted)")}  sold ${safeText(c.soldAt)}`);
+  }
   const capReview = report.reviewRowsRead >= report.reviewLimit;
   lines.push(`Manual-review refunds (MANUAL_REVIEW_REQUIRED_REFUND, distinct sale): ${capReview ? "at least " : ""}${report.reviewItems.length}`);
   for (const i of report.reviewItems.slice(0, 20)) lines.push(`  ${safeText(i.provider ?? "(no provider)")}  sale ${safeText(i.saleId ?? "(no sale_id)")}  rows ${i.occurrences}`);
@@ -270,6 +311,7 @@ async function main(): Promise<void> {
   dotenv.config({ quiet: true, override: true });
   const settings = await settingsFromGlobal();
   const report = await collectStuck(process.env, fetch, Date.now(), settings);
+  process.stdout.write(`Database: ${new URL(process.env.SUPABASE_URL as string).host}\n`);
   process.stdout.write(renderStuck(report, settings.stuck_claim_after_seconds));
   process.exitCode = exitCodeForStuck(report);
 }

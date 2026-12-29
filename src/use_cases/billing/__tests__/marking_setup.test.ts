@@ -44,6 +44,11 @@ describe("what a site needs for marked copies", () => {
     if (count) expect(gaps[0]).toContain(name);
   });
 
+  it.each([["R2_BUCKET_NAME", "copies", 1], ["CLOUDFLARE_R2_BUCKET", " copies ", 1], ["R2_BUCKET_NAME", "releases", 0]])("the release bucket %s = %s gives %i gaps", (name, bucket, count) => {
+    capture(true);
+    expect(markingSetupGaps({ ...READY, [name]: bucket })).toHaveLength(count);
+  });
+
   it("refuses a key with a wrong character in it, which would silently be another key", () => {
     capture(true);
     expect(markingSetupGaps({ ...READY, BUYER_MARK_KEY: `${READY.BUYER_MARK_KEY.slice(0, 5)}*${READY.BUYER_MARK_KEY.slice(5)}` })).toEqual(["BUYER_MARK_KEY is missing or is not 32 bytes as base64"]);

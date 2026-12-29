@@ -74,8 +74,8 @@ function expiredDownload(request: NextRequest): NextResponse {
     title: "410 Gone · Download link expired",
     kicker: "410 Gone",
     heading: "This download link has expired",
-    body: "This download link has expired, or it was switched off after a full refund. If you still need the file, reply to your receipt email or write to support.",
-    plainText: "This download link has expired, or it was switched off after a full refund. If you still need the file, reply to your receipt email.",
+    body: "This download link has expired, or it was switched off after a full refund or a request to delete your data. If you still need the file, reply to your receipt email or write to support.",
+    plainText: "This download link has expired, or it was switched off after a full refund or a request to delete your data. If you still need the file, reply to your receipt email.",
   });
 }
 

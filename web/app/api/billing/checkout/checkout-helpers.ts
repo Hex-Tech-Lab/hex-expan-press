@@ -19,6 +19,7 @@ import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-e
 import { isHouse } from "../../../../src/lib/house";
 import type { PaddleOverlayPayload } from "../../../../src/lib/paddle-overlay";
 import { buildPaddleOverlayPayload, paddleOverlayConfig, paddleOverlayUsable } from "../../../../src/lib/paddle-overlay-server";
+import { railUrlProblem } from "../../../../src/lib/checkout-url";
 
 export interface CheckoutRail {
   provider: string;
@@ -354,26 +355,7 @@ export function resolvePaddleOverlay(
 }
 
 export function checkoutUrlProblem(raw: unknown, expectedMode?: string | null): string | null {
-  if (typeof raw !== "string" || raw.trim() === "") return "missing";
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch (err) {
-    console.warn("[billing/checkout] malformed rail checkout_url:", err instanceof Error ? err.message : String(err));
-    return "malformed";
-  }
-  if (url.protocol !== "https:") return "not https";
-  const labels = url.hostname.toLowerCase().split(/[.-]/);
-  const pathSegments = url.pathname.toLowerCase().split("/").filter(Boolean);
-  const isSandboxUrl =
-    labels.includes("sandbox") ||
-    labels.includes("test") ||
-    labels.includes("stage") ||
-    pathSegments[0] === "test";
-  if (isSandboxUrl && !sandboxAllowed()) return "sandbox host not allowed";
-  if (expectedMode === "live" && isSandboxUrl) return "sandbox rail on live product";
-  if (expectedMode === "sandbox" && !isSandboxUrl) return "live rail on sandbox product";
-  return null;
+  return railUrlProblem(raw, expectedMode, sandboxAllowed());
 }
 
 export async function parsePostBody(

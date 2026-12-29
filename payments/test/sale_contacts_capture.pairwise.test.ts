@@ -172,10 +172,14 @@ beforeAll(async () => {
   `);
   await pg.exec(mig("20260927000200_orders_ledger.sql"));
   await pg.exec(mig("20261003000200_orders_refund_reversal.sql"));
+  await pg.exec(mig("20261116170055_delivery_single_send_guard.sql"));
+  await pg.exec(mig("20261118120000_delivery_claim_link.sql"));
   await pg.exec(mig("20261223210000_sale_contacts.sql"));
   await pg.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await pg.exec(mig("20261227160000_hold_lost_disputes.sql"));
   await pg.exec(mig("20261227210000_delete_buyer_data.sql"));
+  await pg.exec(mig("20261229090000_hold_only_for_money_back.sql"));
+  await pg.exec(mig("20261229100000_delete_buyer_data_every_row.sql"));
 });
 
 afterAll(async () => {
@@ -417,7 +421,7 @@ describe("sale_contacts_capture pairwise (PICT)", () => {
         await pg.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
           ageIso(row.adjustment_hold),
           row.adjustment_record === "refund_mark" ? "SALE_REFUNDED" : "WEBHOOK_TERMINAL_REJECT",
-          JSON.stringify({ provider: "polar", sale_id: saleId }),
+          JSON.stringify({ provider: "polar", sale_id: saleId, ...(row.adjustment_record === "webhook_reject" ? { refund_id: "rf_1" } : {}) }),
         ]);
       } else if (row.adjustment_record === "orders") {
         await pg.query(

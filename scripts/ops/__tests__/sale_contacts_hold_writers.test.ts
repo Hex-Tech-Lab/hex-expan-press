@@ -31,11 +31,11 @@ const DAYS = GLOBAL.retention.buyer_contact_days;
 const sb = client as unknown as SupabaseClient;
 const signal = new AbortController().signal;
 
-/** Sends a sale notice through the real handler, on a rail that is on or switched off. */
-async function deliver(result: unknown, switchedOff: boolean) {
+/** Sends a notice through the real handler, on a rail that is on or switched off. */
+async function deliver(result: unknown, switchedOff: boolean, notice: object = { type: "refund.created", data: { id: "rf_1", payment_id: SALE } }) {
   const rail = { providerName: "whop", canHandleWebhook: () => true, parseAndValidateWebhook: async () => result } as never;
   const handler = createWebhookHandler(() => (switchedOff ? [] : [rail]), () => (switchedOff ? [rail] : []), "whop");
-  const body = JSON.stringify({ type: "payment.succeeded", data: { id: SALE } });
+  const body = JSON.stringify(notice);
   const res = await handler(new Request("https://expanpress.com/api/billing/webhook/whop", { method: "POST", body }) as never);
   expect(res.status).toBe(200);
 }
@@ -54,7 +54,7 @@ beforeAll(async () => {
     create table public.creator_users (user_id uuid, creator_id uuid);
     create table public.audit_log (at timestamptz not null default now(), event text not null, details jsonb not null default '{}', idempotency_key text unique);
   `);
-  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql", "20261227210000_delete_buyer_data.sql"]) {
+  for (const name of ["20260927000200_orders_ledger.sql", "20261003000200_orders_refund_reversal.sql", "20261116170055_delivery_single_send_guard.sql", "20261118120000_delivery_claim_link.sql", "20261223210000_sale_contacts.sql", "20261227050000_unlink_expired_buyers.sql", "20261227160000_hold_lost_disputes.sql", "20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql", "20261229100000_delete_buyer_data_every_row.sql"]) {
     await db.exec(migration(name));
   }
 });
@@ -111,5 +111,22 @@ describe("the rows our own code writes hold the buyer's contact and the sale's l
     for (const row of rows) await db.query("insert into public.audit_log (event, details) values ($1, $2)", [row.event, JSON.stringify(row.details)]);
     expect(await purge()).toBe(0);
     expect(await link()).toEqual(["a".repeat(64)]);
+  });
+
+  it("a refund notice without an id of its own holds too", async () => {
+    await deliver({ isValid: false, error: "bad", httpStatus: 422 }, false, { type: "refund.created", data: { id: " ", payment_id: SALE } });
+    for (const row of rows) await db.query("insert into public.audit_log (event, details) values ($1, $2)", [row.event, JSON.stringify(row.details)]);
+    expect(await purge()).toBe(0);
+  });
+
+  it.each([
+    ["refused", { isValid: false, error: "bad", httpStatus: 422 }, false],
+    ["from a provider that is switched off", { isValid: false, error: "bad", httpStatus: 400 }, true],
+  ])("a sale notice %s is no refund and no dispute: it holds nothing", async (_name, result, switchedOff) => {
+    await deliver(result, switchedOff, { type: "payment.succeeded", data: { id: SALE } });
+    expect(rows).toHaveLength(1);
+    for (const row of rows) await db.query("insert into public.audit_log (event, details) values ($1, $2)", [row.event, JSON.stringify(row.details)]);
+    expect(await purge()).toBe(1);
+    expect(await link()).toEqual([null]);
   });
 });

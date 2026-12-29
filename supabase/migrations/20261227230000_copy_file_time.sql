@@ -37,13 +37,12 @@ begin
       exists (select 1 from public.audit_log al where al.idempotency_key = 'SALE_REFUNDED:' || sa.provider || ':' || sa.sale_id)
       or (
         sa.created_at < p_now - interval '86400 seconds' * p_contact_days
+        -- Never while a link to it still works.
+        and not exists (select 1 from public.download_events de where de.sale_id = sa.sale_id and de.event_type = 'link_issued' and de.expires_at > p_now)
         and (
-          not exists (select 1 from public.sale_contacts sc where sc.provider = sa.provider and sc.sale_id = sa.sale_id)
-          or (
-            -- The buyer has the book: the copy is built and its link was sent (no last_error), and no link to it still works.
-            sa.status = 'built' and sa.last_error is null
-            and not exists (select 1 from public.download_events de where de.sale_id = sa.sale_id and de.event_type = 'link_issued' and de.expires_at > p_now)
-          )
+          -- The buyer has the book: the copy is built and its link was sent (no last_error).
+          (sa.status = 'built' and sa.last_error is null)
+          or not exists (select 1 from public.sale_contacts sc where sc.provider = sa.provider and sc.sale_id = sa.sale_id)
         )
       )
     );

@@ -70,6 +70,40 @@ function fetchReturningObject(): typeof fetch {
   return (async () => new Response(JSON.stringify({ message: "not a list" }), { status: 200 })) as typeof fetch;
 }
 
+describe("paid sales that wait for their marked copy", () => {
+  const COPY = { provider: "whop", sale_id: "pay_1", status: "failed", last_error: "tries_used_up", created_at: "2026-11-18T09:00:00.000Z" };
+  /** Answers the copies table with this, and every other read with no rows. */
+  const withCopies = (status: number, body: unknown) => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return String(input).includes("/rest/v1/sale_artifacts") ? new Response(JSON.stringify(body), { status }) : new Response("[]", { status: 200 });
+    }) as typeof fetch;
+    return { fetchImpl, urls };
+  };
+
+  it("are listed with their fault, and the report is not clear", async () => {
+    const { fetchImpl, urls } = withCopies(200, [COPY]);
+    const report = await collectStuck(ENV, fetchImpl, NOW, S);
+    expect(exitCodeForStuck(report)).toBe(1);
+    expect(renderStuck(report, 60)).toContain("  whop  sale pay_1  failed  tries_used_up  sold 2026-11-18T09:00:00.000Z");
+    const asked = new URL(urls.find((u) => u.includes("sale_artifacts")) as string).searchParams;
+    expect(asked.get("or")).toBe("(status.in.(pending,failed),and(status.eq.built,last_error.not.is.null))");
+    expect(asked.get("created_at")).toBe(`lte.${new Date(NOW - S.stuck_claim_after_seconds * 1000).toISOString()}`);
+  });
+
+  it("a database without the table has none, and any other fault is not read as none", async () => {
+    const clear = await collectStuck(ENV, withCopies(404, { code: "PGRST205" }).fetchImpl, NOW, S);
+    expect(exitCodeForStuck(clear)).toBe(0);
+    expect(renderStuck(clear, 60)).not.toContain("marked copy");
+    await expect(collectStuck(ENV, withCopies(404, { code: "PGRST125" }).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 404");
+    const page = (async (input: string | URL | Request) => (String(input).includes("sale_artifacts") ? new Response("<html>secret</html>", { status: 404 }) : new Response("[]"))) as typeof fetch;
+    await expect(collectStuck(ENV, page, NOW, S)).rejects.toThrow(/^waiting copy lookup failed: HTTP 404$/);
+    await expect(collectStuck(ENV, withCopies(404, null).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 404");
+    await expect(collectStuck(ENV, withCopies(500, {}).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 500");
+  });
+});
+
 describe("dedupeReviewRows", () => {
   it("collapses repeat rows for one (provider, sale_id) and keeps incomplete rows standalone", () => {
     const out = dedupeReviewRows([REVIEW_A, REVIEW_A_AGAIN, REVIEW_NO_SALE]);
@@ -105,7 +139,7 @@ describe("collectStuck", () => {
       return new Response("[]", { status: 200 });
     }) as typeof fetch;
     await collectStuck(ENV, fetchImpl, NOW, S);
-    expect(seen.length).toBe(4);
+    expect(seen.length).toBe(5);
     for (const s of seen) {
       expect(s.url).not.toContain(KEY);
       expect(JSON.stringify(s.headers)).toContain(KEY);
@@ -260,6 +294,7 @@ describe("terminal webhook rejects", () => {
 describe("exitCodeForStuck and renderStuck", () => {
   const empty: StuckReport = {
     stuckClaims: [],
+    waitingCopies: [],
     claimLimit: 500,
     reviewItems: [],
     reviewRowsRead: 0,

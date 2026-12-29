@@ -1,5 +1,5 @@
 // What the job asks of the real delivery, stores and lock. What it does with their answers is in payments/test/mark_buyer_copy.pairwise.test.ts.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ deliver: vi.fn(), mark: vi.fn(), lock: vi.fn(), client: vi.fn(), store: vi.fn(), key: vi.fn() }));
 vi.mock("../../../../payments/src/delivery.ts", () => ({ deliverSaleForWebhook: h.deliver }));
@@ -10,7 +10,8 @@ vi.mock("../../../adapters/storage/buyer_copies.adapter.ts", () => ({ getBuyerCo
 vi.mock("../../../adapters/storage/r2.adapter.ts", async (original) => ({ ...(await original<object>()), getDeliveryStorageAdapter: () => ({}) }));
 vi.mock("../mark_buyer_copy.ts", async (original) => ({ ...(await original<object>()), markBuyerCopy: h.mark }));
 import { DeliveryPendingError } from "../../../../payments/src/delivery_errors.ts";
-import type { MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
+import { WebhookInFlightError } from "../../../../payments/src/webhook_core.ts";
+import { MarkCopyStoppedError, type MarkBuyerCopyDeps } from "../mark_buyer_copy.ts";
 import { LINK_NOT_SENT } from "../../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../../payments/src/settings_registry.ts";
 import { runMarkCopyJob } from "../run_mark_copy_job.ts";
@@ -35,7 +36,7 @@ describe("runMarkCopyJob", () => {
     expect(h.deliver).toHaveBeenCalledExactlyOnceWith({ ...JOB, buyerEmail: "a@b.test", copyOfProduct: "p1", fence: 7, deadlineAt: expect.any(Number) });
     const { deadlineAt } = h.deliver.mock.calls[0][0] as { deadlineAt: number };
     expect(deadlineAt).toBeGreaterThan(before);
-    expect(deadlineAt).toBeLessThanOrEqual(Date.now() + GLOBAL.payments.webhook_total_budget_ms);
+    expect(deadlineAt).toBeLessThanOrEqual(Date.now() + GLOBAL.payments.sync_http_timeout_ms);
     // The webhook's own lock stays taken for minutes after the sale, so this must be another one.
     expect(h.lock.mock.calls[0][0]).toBe(`${GLOBAL.payments.webhook_lock_sale_prefix}mark:whop:pay_1`);
   });
@@ -51,6 +52,62 @@ describe("runMarkCopyJob", () => {
       vi.advanceTimersByTime(5000);
       expect(left()).toBe(0);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A database that keeps what is written, and when its signal ends. */
+  function writesTo(writes: Array<{ values: object; signal: AbortSignal }>) {
+    h.client.mockResolvedValue({
+      from: () => ({
+        select: () => { const read = { eq: () => read, abortSignal: () => read, maybeSingle: async () => ({ data: { status: "pending", attempts: 0, last_error: null }, error: null }) }; return read; },
+        update: (values: object) => {
+          const query = { eq: () => query, in: () => query, not: () => query, select: () => query, abortSignal: async (signal: AbortSignal) => (writes.push({ values, signal }), { data: [{ sale_id: "pay_1" }], error: null }) };
+          return query;
+        },
+      }),
+    });
+  }
+
+  it.each<[string, () => void, boolean]>([
+    ["the key is missing", () => h.key.mockImplementation(() => { throw new Error("BUYER_MARK_KEY is missing"); }), true],
+    ["the lock cannot be asked", () => h.lock.mockRejectedValue(new Error("Redis is down")), true],
+    ["the job could outlive its lock", () => void vi.spyOn(GLOBAL.payments, "webhook_lock_ttl_seconds", "get").mockReturnValue(GLOBAL.watermark.job_budget_ms / 1000), true],
+    ["another run holds the lock", () => h.lock.mockRejectedValue(new WebhookInFlightError("k")), false],
+    ["the job has written the row itself", () => h.mark.mockRejectedValue(new MarkCopyStoppedError("wrong_sha", "no")), false],
+  ])("on the last try, when %s, the row says that the tries are used up: %s", async (_name, breakIt, written) => {
+    onTestFinished(() => void vi.restoreAllMocks());
+    const writes: Array<{ values: object; signal: AbortSignal }> = [];
+    writesTo(writes);
+    breakIt();
+    await expect(runMarkCopyJob(JOB, RUN)).rejects.toThrow();
+    expect(writes).toEqual([]);
+    await expect(runMarkCopyJob(JOB, { tries: 5, lastTry: true })).rejects.toThrow();
+    expect(writes[0]?.values).toEqual(written ? { status: "failed", last_error: "tries_used_up", attempts: 5 } : undefined);
+  });
+
+  it("a last try that is cut off at its time limit can still say so", async () => {
+    vi.useFakeTimers();
+    // The real one runs on a clock of its own, which fake timers do not move.
+    const signals: AbortSignal[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      signals.push(controller.signal);
+      return controller.signal;
+    });
+    try {
+      const writes: Array<{ values: object; signal: AbortSignal }> = [];
+      writesTo(writes);
+      h.mark.mockReturnValue(new Promise(() => {}));
+      const cut = runMarkCopyJob(JOB, { tries: 5, lastTry: true }).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(GLOBAL.watermark.job_budget_ms);
+      expect(await cut).toBeInstanceOf(DeliveryPendingError);
+      expect(writes[0].values).toMatchObject({ status: "failed", last_error: "tries_used_up" });
+      expect(signals.map((signal) => signal.aborted)).toContain(true);
+      expect(writes[0].signal.aborted).toBe(false);
+    } finally {
+      timeout.mockRestore();
       vi.useRealTimers();
     }
   });

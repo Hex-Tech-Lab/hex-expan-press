@@ -16,7 +16,7 @@ describe("Vercel deploys main and no work branch", () => {
     }
   });
 
-  it.each(["cc", "claude", "feat", "fix", "chore", "docs", "dependabot", "review"])("switches off %s/ branches", (prefix) => {
+  it.each(["agy", "cc", "cl", "claude", "feat", "fix", "chore", "docs", "dependabot", "review"])("switches off %s/ branches", (prefix) => {
     expect(config.git.deploymentEnabled[`${prefix}/**`]).toBe(false);
   });
 });

@@ -34,11 +34,12 @@ beforeAll(async () => {
   await db.exec(mig("20260927000200_orders_ledger.sql"));
   await db.exec(mig("20261003000200_orders_refund_reversal.sql"));
   await db.exec(mig("20261116170055_delivery_single_send_guard.sql"));
+  await db.exec(mig("20261118120000_delivery_claim_link.sql"));
   await db.exec(mig("20261223210000_sale_contacts.sql"));
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
   // Twice, because a migration must be repeatable.
-  for (let i = 0; i < 2; i++) await db.exec(mig("20261227210000_delete_buyer_data.sql"));
+  for (let i = 0; i < 2; i++) for (const name of ["20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql", "20261229100000_delete_buyer_data_every_row.sql"]) await db.exec(mig(name));
 });
 
 afterAll(async () => {
@@ -46,7 +47,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec("truncate public.sale_contacts, public.orders, public.audit_log");
+  await db.exec("truncate public.sale_contacts, public.orders, public.audit_log, public.delivery_sends");
 });
 
 async function addOrder(
@@ -117,6 +118,32 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     expect(await purge()).toBe(deleted);
   });
 
+  it.each([
+    ["past its time, with an expired sale", WINDOW_DAYS + 1, WINDOW_DAYS + 1, true],
+    ["past its time, the contact is still kept", WINDOW_DAYS + 1, 1, false],
+    ["young", 1, WINDOW_DAYS + 1, false],
+  ])("a stuck encrypted message: %s", async (_name, messageAge, contactAge, cleared) => {
+    await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 1));
+    await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(contactAge));
+    await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext, created_at) values ('polar', 's1', 'link', 'claimed', 'v2:secret', $1)", [atAgeDays(messageAge)]);
+    await purge();
+    const { rows } = await db.query<{ gone: boolean; state: string }>("select link_ciphertext is null as gone, state from public.delivery_sends");
+    // An open claim without a message is sent again as new, so a cleared one is closed.
+    expect(rows).toEqual([{ gone: cleared, state: cleared ? "sent" : "claimed" }]);
+  });
+
+  it.each([
+    ["inside the window", 5, false],
+    ["past the window", WINDOW_DAYS + 5, true],
+  ])("a stuck encrypted message of a sale without a stored address, lost dispute %s", async (_name, holdAge, cleared) => {
+    await addOrder("s1", "sale", null, atAgeDays(WINDOW_DAYS + 10));
+    await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext, created_at) values ('polar', 's1', 'link', 'claimed', 'v2:secret', $1)", [atAgeDays(WINDOW_DAYS + 10)]);
+    await db.query("insert into public.audit_log (event, details, at) values ('SALE_DISPUTE_LOST', '{\"provider\":\"polar\",\"sale_id\":\"s1\"}', $1)", [atAgeDays(holdAge)]);
+    await purge();
+    const { rows } = await db.query<{ gone: boolean }>("select link_ciphertext is null as gone from public.delivery_sends");
+    expect(rows).toEqual([{ gone: cleared }]);
+  });
+
   it("a newer purchase whose address is only in its contact keeps the older contact too", async () => {
     await addContact("old", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 50));
     await addOrder("later", "sale", null, atAgeDays(2));
@@ -164,17 +191,20 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     ["SALE_REFUNDED", "whop", "s1", 0, true],
     ["SALE_REFUND_PART", "whop", "s1", 0, true],
     ["MANUAL_REVIEW_REQUIRED_REFUND", "whop", "s1", 0, true],
-    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true],
-    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true],
+    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true, "rf_1"],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true, "rf_1"],
+    // Without a refund id the notice was about something else.
+    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, false],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, false],
     ["SALE_REFUNDED", "whop", "s1", 1, false],
     ["SALE_REFUNDED", "paddle", "s1", 0, false],
     ["SALE_REFUNDED", "whop", "s2", 0, false],
     ["WEBHOOK_503_RETRYING", "whop", "s1", 0, false],
-  ])("audit row %s for %s/%s, %i ms past the cutoff: contact held = %s", async (event, provider, saleId, pastMs, held) => {
+  ])("audit row %s for %s/%s, %i ms past the cutoff: contact held = %s", async (event, provider, saleId, pastMs, held, refundId?: string) => {
     await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
     await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
     await db.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
-      atAgeMs(WINDOW_DAYS * DAY_MS + pastMs), event, JSON.stringify({ provider, sale_id: saleId }),
+      atAgeMs(WINDOW_DAYS * DAY_MS + pastMs), event, JSON.stringify({ provider, sale_id: saleId, refund_id: refundId }),
     ]);
     expect(await purge()).toBe(held ? 0 : 1);
   });
