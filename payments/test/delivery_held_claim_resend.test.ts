@@ -617,6 +617,27 @@ describe("B and E: a claim with no stored message is never resent or re-minted (
       errSpy.mockRestore();
     }
   });
+
+  it.each([
+    ["closed by the daily purge", "sent" as const, AT_CUTOVER],
+    ["from before the change", "claimed" as const, BEFORE_CUTOVER],
+  ])("a refunded sale whose claim was %s ends as refunded: no send, no link, nothing to reconcile", async (_name, state, createdAt) => {
+    const provider = fakeProvider();
+    const { db, claims, links } = fakeDb();
+    claims.set(CLAIM, { state, fence: 0, message: null, createdAt });
+    db.saleRefunded = async () => true;
+    const deps = makeDeps(provider, db);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(deliverSale(SALE, deps)).resolves.toBe("refunded");
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(deps.createShortLink).not.toHaveBeenCalled();
+      expect(links).toHaveLength(0);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe("a held claim created after the stored-message change with no message was never sent: it is minted once", () => {

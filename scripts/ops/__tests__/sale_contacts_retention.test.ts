@@ -39,7 +39,7 @@ beforeAll(async () => {
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
   // Twice, because a migration must be repeatable.
-  for (let i = 0; i < 2; i++) await db.exec(mig("20261227210000_delete_buyer_data.sql"));
+  for (let i = 0; i < 2; i++) for (const name of ["20261227210000_delete_buyer_data.sql", "20261229090000_hold_only_for_money_back.sql"]) await db.exec(mig(name));
 });
 
 afterAll(async () => {
@@ -191,17 +191,20 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     ["SALE_REFUNDED", "whop", "s1", 0, true],
     ["SALE_REFUND_PART", "whop", "s1", 0, true],
     ["MANUAL_REVIEW_REQUIRED_REFUND", "whop", "s1", 0, true],
-    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true],
-    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true],
+    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, true, "rf_1"],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, true, "rf_1"],
+    // Without a refund id the notice was about something else.
+    ["WEBHOOK_TERMINAL_REJECT", "whop", "s1", 0, false],
+    ["WEBHOOK_PROVIDER_SWITCHED_OFF", "whop", "s1", 0, false],
     ["SALE_REFUNDED", "whop", "s1", 1, false],
     ["SALE_REFUNDED", "paddle", "s1", 0, false],
     ["SALE_REFUNDED", "whop", "s2", 0, false],
     ["WEBHOOK_503_RETRYING", "whop", "s1", 0, false],
-  ])("audit row %s for %s/%s, %i ms past the cutoff: contact held = %s", async (event, provider, saleId, pastMs, held) => {
+  ])("audit row %s for %s/%s, %i ms past the cutoff: contact held = %s", async (event, provider, saleId, pastMs, held, refundId?: string) => {
     await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
     await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 40), "whop");
     await db.query("insert into public.audit_log (at, event, details) values ($1, $2, $3)", [
-      atAgeMs(WINDOW_DAYS * DAY_MS + pastMs), event, JSON.stringify({ provider, sale_id: saleId }),
+      atAgeMs(WINDOW_DAYS * DAY_MS + pastMs), event, JSON.stringify({ provider, sale_id: saleId, refund_id: refundId }),
     ]);
     expect(await purge()).toBe(held ? 0 : 1);
   });

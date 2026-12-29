@@ -1,5 +1,7 @@
 // launch_product.ts: the only supported way to put a book on live sale.
 //   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
+//      Then what is sold: a store id, a price, a currency we book in, and an active payment rail. It prints price and rail, and a person
+//      compares them with the provider.
 //   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
 //   3. Downloads both files a buyer can get, the R2 copy and the Supabase file served when R2 cannot, and checks that each has the
 //      approved SHA-256.
@@ -24,7 +26,7 @@ import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mar
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
-import { GLOBAL } from "../../payments/src/settings_registry.ts";
+import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
@@ -65,13 +67,33 @@ interface Product {
   release_path: string | null;
   release_sha256: string | null;
   checkout_mode: string | null;
+  store_product_id: string | null;
+  price_usd: number | string | null;
+  currency: string | null;
 }
 
 async function readProduct(sb: Admin, id: string): Promise<Product> {
-  const { data, error } = await sb.from("products").select("creator_id, release_path, release_sha256, checkout_mode").eq("id", id).maybeSingle();
+  const { data, error } = await sb.from("products").select("creator_id, release_path, release_sha256, checkout_mode, store_product_id, price_usd, currency").eq("id", id).maybeSingle();
   if (error) throw new Error(`product lookup failed: ${error.message}`);
   if (!data) throw new Error("product not found");
   return data as Product;
+}
+
+/**
+ * What the buyer pays, and where. A sale in another currency than the product's is refused after the buyer has paid, so the currency is
+ * checked here. Nothing compares the price with the provider's own: that is why the returned text is shown to the person who launches.
+ */
+async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<string> {
+  if (!store_product_id?.trim()) throw new Error("product has no store_product_id: a sale of it could not be booked");
+  const price = Number(price_usd ?? Number.NaN);
+  if (!(price > 0)) throw new Error("product has no price_usd above 0");
+  if (!currency || !isAllowedCurrency(currency)) throw new Error(`product currency ${currency ?? "is empty"}, but sales arrive in another one: buyers would pay and get no book`);
+  const { data, error } = await sb.from("product_rails").select("provider, checkout_url").eq("product_id", id).eq("active", true);
+  if (error) throw new Error(`payment rail lookup failed: ${error.message}`);
+  const rails = (data ?? []) as Array<{ provider: string; checkout_url: string }>;
+  const usable = rails.filter((rail) => isEnabledPaymentProvider(rail.provider));
+  if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on: nobody could buy it");
+  return `Compare with the provider: ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }
 
 /** The R2 copy and the Supabase file behind it must both be the approved release: the download does not compare bytes. Returns why no trial copy was made, or null. */
@@ -157,12 +179,13 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   // the creator's), so a change in between is not launched unchecked.
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
+  const offer = await assertSellable(sb, args.productId, product);
   const unmarked = await assertServedFiles(sb, product);
   if (unmarked) console.warn(unmarked);
   if (args.apply && unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
   const checks = unmarked ? `every other check passes, but ${unmarked}` : "every check passes";
-  if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; ${checks}.`;
-  if (!args.apply) return `${args.productId} can go live on ${ref}${unmarked ? `, but only with --without-mark: ${unmarked}` : ""}. Dry run: nothing was changed.`;
+  if (product.checkout_mode === "live") return `${args.productId} is already live on ${ref}; ${checks}. ${offer}`;
+  if (!args.apply) return `${args.productId} can go live on ${ref}${unmarked ? `, but only with --without-mark: ${unmarked}` : ""}. Dry run: nothing was changed. ${offer}`;
 
   const update = sb
     .from("products")
@@ -175,7 +198,7 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   const { data, error } = await (mode === null ? update.is("checkout_mode", null) : update.eq("checkout_mode", mode)).select("id");
   if (error) throw new Error(`the database refused the launch: ${error.message}`);
   if (data?.length !== 1) throw new Error("the product changed during the checks; nothing was launched, run it again");
-  return `${args.productId} is live on ${ref}.`;
+  return `${args.productId} is live on ${ref}. ${offer}`;
 }
 
 /** Prints one line and returns the exit code. */

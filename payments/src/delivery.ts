@@ -566,6 +566,8 @@ export async function deliverSale(
     // minted below. Every other case may already have been sent: nothing is sent or re-minted. The 503 path keeps the claim for
     // an operator to reconcile.
     if (!held || isLegacyClaim(claim.claimedAt)) {
+      // Nothing is owed to a refunded buyer, so nobody has to reconcile this and the provider need not try again.
+      if (await runPreSendStep(() => deps.db.saleRefunded(input.provider, input.saleId))) return "refunded";
       const reason = held
         ? "held claim created before the stored-message change with no stored buyer message; not resent (it may already have been sent)"
         : "sent without a confirmation and no stored buyer message; not resent (it may already have been delivered)";
