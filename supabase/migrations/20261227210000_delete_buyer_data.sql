@@ -66,6 +66,7 @@ revoke all on function public.buyer_bought_since(text, timestamptz) from public,
 grant execute on function public.buyer_bought_since(text, timestamptz) to service_role;
 
 -- The same purge as in 20261227160000, with the hold rule taken from buyer_hold_since and the newer purchase from buyer_bought_since.
+-- It also clears a stuck buyer message (delivery_sends, needs 20261118120000).
 -- No lock on orders. A purchase landing mid-purge can only cost already expired links of older sales. A refund landing mid-purge
 -- brings its own copy of the hash; it is inside the window, so that sale is held and cleared once the refund has expired.
 create or replace function public.purge_expired_sale_contacts(
@@ -118,6 +119,14 @@ begin
         and sc.sale_id = o.sale_id
     )
     and coalesce(public.buyer_hold_since(o.provider, o.sale_id) < v_cutoff, true);
+
+  -- A message that got stuck before it was sent holds the address too, encrypted. It goes when nothing else of its sale names the buyer.
+  update public.delivery_sends ds
+  set link_ciphertext = null
+  where ds.link_ciphertext is not null
+    and ds.created_at < v_cutoff
+    and not exists (select 1 from public.sale_contacts sc where sc.provider = ds.provider and sc.sale_id = ds.sale_id)
+    and not exists (select 1 from public.orders o where o.provider = ds.provider and o.sale_id = ds.sale_id and o.email_hash is not null);
 
   return v_deleted;
 end;

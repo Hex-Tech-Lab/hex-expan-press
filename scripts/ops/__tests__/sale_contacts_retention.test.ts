@@ -34,6 +34,7 @@ beforeAll(async () => {
   await db.exec(mig("20260927000200_orders_ledger.sql"));
   await db.exec(mig("20261003000200_orders_refund_reversal.sql"));
   await db.exec(mig("20261116170055_delivery_single_send_guard.sql"));
+  await db.exec(mig("20261118120000_delivery_claim_link.sql"));
   await db.exec(mig("20261223210000_sale_contacts.sql"));
   await db.exec(mig("20261227050000_unlink_expired_buyers.sql"));
   await db.exec(mig("20261227160000_hold_lost_disputes.sql"));
@@ -46,7 +47,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec("truncate public.sale_contacts, public.orders, public.audit_log");
+  await db.exec("truncate public.sale_contacts, public.orders, public.audit_log, public.delivery_sends");
 });
 
 async function addOrder(
@@ -115,6 +116,19 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     await addContact("old", "buyer-a@example.test", BUYER_A, atAgeDays(WINDOW_DAYS + 50));
     await addOrder("later", "sale", BUYER_A, atAgeMs(WINDOW_DAYS * DAY_MS + pastMs));
     expect(await purge()).toBe(deleted);
+  });
+
+  it.each([
+    ["past its time, with an expired sale", WINDOW_DAYS + 1, WINDOW_DAYS + 1, true],
+    ["past its time, the contact is still kept", WINDOW_DAYS + 1, 1, false],
+    ["young", 1, WINDOW_DAYS + 1, false],
+  ])("a stuck encrypted message: %s", async (_name, messageAge, contactAge, cleared) => {
+    await addOrder("s1", "sale", BUYER_A, atAgeDays(WINDOW_DAYS + 1));
+    await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(contactAge));
+    await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext, created_at) values ('polar', 's1', 'link', 'claimed', 'v2:secret', $1)", [atAgeDays(messageAge)]);
+    await purge();
+    const { rows } = await db.query<{ gone: boolean }>("select link_ciphertext is null as gone from public.delivery_sends");
+    expect(rows).toEqual([{ gone: cleared }]);
   });
 
   it("a newer purchase whose address is only in its contact keeps the older contact too", async () => {

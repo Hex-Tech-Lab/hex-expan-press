@@ -89,6 +89,14 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
   return lines.join("\n");
 }
 
+/** The draft names the dates of held sales, and only a person keeps them. */
+function showAnswer(sales: readonly BuyerSale[], show: (line: string) => void): void {
+  show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(sales)}`);
+  for (const sale of sales) {
+    if (sale.state === "held") show(`\nTO DO, put it in your calendar: after ${day(sale.held_until ?? "")} run this again with ${sale.provider} ${sale.sale_id}. Nothing else deletes it on that day.`);
+  }
+}
+
 /** Checks the request, shows the plan, and deletes when asked. Returns the lines to print. Throws when it is refused. */
 export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: string) => void): Promise<void> {
   const ref = databaseRef(process.env.SUPABASE_URL);
@@ -134,18 +142,17 @@ export async function deleteBuyerData(args: SaleArgs, ask: Ask, show: (line: str
   if (plan.marketing_opt_in) show("This address is also signed up for marketing email. This tool does not change that: ask the buyer, and record an opt-out if they want it.");
   const free = plan.sales.filter((sale) => sale.state === "free");
   if (!args.apply) return show(`Dry run in ${ref}: nothing was changed. ${free.length} of ${plan.sales.length} sales can be deleted.`);
-  if (free.length === 0) throw new Error("no sale can be deleted now. Nothing was changed");
+  if (free.length === 0) {
+    showAnswer(plan.sales, show);
+    throw new Error("no sale can be deleted now. Nothing was changed");
+  }
   if ((await ask(`Delete the buyer data of ${free.length} sales in ${ref}? This cannot be undone. Type delete: `)).trim() !== "delete") throw new Error("not confirmed. Nothing was changed");
 
   const done = await call(free.map(({ provider, sale_id }) => ({ provider, sale_id })));
   // Null: another run deleted the named sale between the plan and this call.
   if (!done) return show(`the buyer data of ${args.provider} sale ${args.saleId} was deleted by another run in ${ref}.`);
   show(`Deleted in ${ref}: ${done.sales.filter((sale) => sale.state === "free").length} of ${done.sales.length} sales. A marked copy is deleted by the next daily run.`);
-  show(`\nDraft answer to the buyer, not sent:\n\n${draftAnswer(done.sales)}`);
-  // The draft names these dates, and only a person keeps them.
-  for (const sale of done.sales) {
-    if (sale.state === "held") show(`\nTO DO, put it in your calendar: after ${day(sale.held_until ?? "")} run this again with ${sale.provider} ${sale.sale_id}. Nothing else deletes it on that day.`);
-  }
+  showAnswer(done.sales, show);
 }
 
 /** Prints what happened and returns the exit code. */
