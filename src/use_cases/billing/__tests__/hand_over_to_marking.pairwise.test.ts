@@ -28,7 +28,7 @@ const RELEASES: Record<string, { release_path: string | null; release_sha256: st
 };
 const ROW_READ: Record<string, { data: unknown; error: unknown }> = {
   absent: { data: null, error: null },
-  there: { data: { status: "pending" }, error: null },
+  there: { data: { status: "pending", attempts: 2, last_error: null }, error: null },
   purged: { data: { status: "purged" }, error: null },
   table_missing: { data: null, error: { code: "PGRST205", message: "no such table" } },
   read_fails: { data: null, error: { code: "57014", message: "database is down" } },
@@ -60,6 +60,39 @@ function stepsToJob(r: Row): string[] {
 beforeEach(() => {
   vi.resetAllMocks();
   h.steps = [];
+});
+
+describe("a sale that has a row already", () => {
+  /** The row as it is now, and what is written to it. */
+  function withRow(row: object) {
+    const updates: object[] = [];
+    const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: async () => ({ data: row, error: null }), then: undefined };
+    const update = { eq: () => update, abortSignal: async () => ({ error: null }) };
+    h.from.mockReturnValue({ ...query, update: (values: object) => (updates.push(values), update) });
+    h.recorded.mockResolvedValue(true);
+    return updates;
+  }
+  const again = () => handOverToMarking({ sale: SALE, deadlineAt: Date.now() + 60_000, productAlias: "prod_1", firstEvent: false });
+
+  it("is queued again by hand after each time the job gave up, and only once for the same try", async () => {
+    for (const attempts of [5, 5, 10]) {
+      withRow({ status: "failed", attempts, last_error: "tries_used_up" });
+      await again();
+    }
+    expect(h.queue.mock.calls.map(([, trigger]) => trigger)).toEqual(["webhook:failed:5:tries_used_up", "webhook:failed:5:tries_used_up", "webhook:failed:10:tries_used_up"]);
+  });
+
+  it.each([
+    ["built", "link_not_sent", [{ last_error: null }]],
+    ["built", null, []],
+    ["failed", "tries_used_up", []],
+  ])("%s with %s, and the buyer has the link: nothing is queued, and an old fault is cleared only on a built row", async (status, last_error, written) => {
+    const updates = withRow({ status, attempts: 5, last_error });
+    h.confirmed.mockResolvedValue(true);
+    expect(await again()).toBe(true);
+    expect(updates).toEqual(written);
+    expect(h.queue).not.toHaveBeenCalled();
+  });
 });
 
 describe("handing a sale to the marking job, every pair of the model", () => {
@@ -115,7 +148,7 @@ describe("handing a sale to the marking job, every pair of the model", () => {
     if (end === "job") expect(h.steps).toEqual(stepsToJob(r));
     if (end === "ordinary") expect(h.steps).toEqual([]);
     if (opened) expect(opened).toEqual({ provider: "whop", sale_id: "pay_1", product_id: "p1", release_path: "release/x/Book.pdf", release_sha256: "a".repeat(64) });
-    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, r.Row === "there" ? "webhook:pending" : "webhook:new", deadlineAt);
+    if (h.steps.includes("queue")) expect(h.queue).toHaveBeenCalledExactlyOnceWith({ provider: "whop", saleId: "pay_1", productAlias: "prod_1" }, r.Row === "there" ? "webhook:pending:2:" : "webhook:new", deadlineAt);
     // With the switch off, a new sale reaches no table at all.
     if (r.Switch === "off" && r.Event === "first") expect(h.from).not.toHaveBeenCalled();
   });

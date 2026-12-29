@@ -9,22 +9,43 @@ import { readAtMost } from "../../../payments/src/release_bytes.ts";
 import { SaleArtifacts } from "../../../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
-import { budgetLeftMs, settleByDeadline, webhookDeadlineAt } from "../../../payments/src/webhook_budget.ts";
-import { withIdempotencyLock } from "../../../payments/src/webhook_core.ts";
+import { budgetLeftMs, settleByDeadline } from "../../../payments/src/webhook_budget.ts";
+import { WebhookInFlightError, withIdempotencyLock } from "../../../payments/src/webhook_core.ts";
 import { getBuyerCopiesAdapter } from "../../adapters/storage/buyer_copies.adapter.ts";
 import { getDeliveryStorageAdapter } from "../../adapters/storage/r2.adapter.ts";
-import { markBuyerCopy, type MarkCopyOutcome } from "./mark_buyer_copy.ts";
+import { markBuyerCopy, MarkCopyStoppedError, type MarkCopyOutcome } from "./mark_buyer_copy.ts";
+import { jobEndsBeforeItsLock, OVERLAP } from "./marking_setup.ts";
 
 const MIB = 1024 * 1024;
 
-export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; lastTry: boolean }): Promise<MarkCopyOutcome> {
+type Run = { tries: number; lastTry: boolean };
+
+export async function runMarkCopyJob(job: MarkCopyJob, run: Run): Promise<MarkCopyOutcome> {
+  const sb = await getSupabaseAdmin();
+  if (!sb) throw new Error("the marking job has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
+  // Its own time: a run that ends because its time is over must still be able to say so.
+  const recordFailed = (code: string) =>
+    new SaleArtifacts(sb, AbortSignal.timeout(GLOBAL.payments.sync_http_timeout_ms)).recordFailed(job.provider, job.saleId, code, run.tries);
+  try {
+    return await runWithDatabase(job, run, sb, recordFailed);
+  } catch (err) {
+    // A stopped job has written its row. When another run holds the lock, that one does.
+    if (!run.lastTry || err instanceof MarkCopyStoppedError || err instanceof WebhookInFlightError) throw err;
+    // The queue gives up now, before the work on the row began or because its time was over.
+    await recordFailed("tries_used_up").catch((cause: unknown) => {
+      throw new Error(`${err instanceof Error ? err.message : "unknown error"}; and that could not be written to its row`, { cause });
+    });
+    throw err;
+  }
+}
+
+async function runWithDatabase(job: MarkCopyJob, run: Run, sb: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>, recordFailed: (code: string) => Promise<unknown>): Promise<MarkCopyOutcome> {
+  if (!jobEndsBeforeItsLock()) throw new Error(OVERLAP);
   const { job_budget_ms, max_source_mb, key_version, placement_count } = GLOBAL.watermark;
   const deadlineAt = Date.now() + job_budget_ms;
   const key = loadBuyerMarkKey();
   // Past the deadline a request ends at once, so a run that was cut off stores nothing late.
   const store = getBuyerCopiesAdapter(() => budgetLeftMs(deadlineAt));
-  const sb = await getSupabaseAdmin();
-  if (!sb) throw new Error("the marking job has no database client (SUPABASE_URL or SUPABASE_SECRET_KEY is not set)");
   const { provider, saleId } = job;
   const signal = AbortSignal.timeout(job_budget_ms);
   const rows = new SaleArtifacts(sb, signal);
@@ -43,7 +64,7 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
       recordMark: (mark) => rows.recordMark(provider, saleId, mark),
       recordBuilt: (objectKey) => rows.recordBuilt(provider, saleId, objectKey, new Date()),
       recordSent: () => rows.recordSent(provider, saleId),
-      recordFailed: (code) => rows.recordFailed(provider, saleId, code, run.tries),
+      recordFailed,
       buyerEmail: () => storedBuyerEmail(provider, saleId, signal),
       deliver: (buyerEmail, productId) =>
         deliverSaleForWebhook({
@@ -53,7 +74,8 @@ export async function runMarkCopyJob(job: MarkCopyJob, run: { tries: number; las
           buyerEmail,
           copyOfProduct: productId,
           ...(fence !== undefined ? { fence } : {}),
-          deadlineAt: Math.min(deadlineAt, webhookDeadlineAt()),
+          // Nobody waits for this answer, so the short time of a webhook does not apply.
+          deadlineAt: Math.min(deadlineAt, Date.now() + GLOBAL.payments.sync_http_timeout_ms),
         }),
       key,
       keyVersion: key_version,

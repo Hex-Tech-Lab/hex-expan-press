@@ -39,10 +39,10 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
 
   // The row decides, not the switch: a sale that began with a marked copy never ends with the shared file.
   let sold: SoldRelease | null = null;
-  const status = await rows.status(provider, saleId, { tableMayBeMissing: !GLOBAL.watermark.enabled });
+  const row = await rows.state(provider, saleId, { tableMayBeMissing: !GLOBAL.watermark.enabled });
   // Refunded or past its time: nothing is sent any more, and no address may be stored again.
-  if (status === "purged") return true;
-  if (!status) {
+  if (row?.status === "purged") return true;
+  if (!row) {
     if (!GLOBAL.watermark.enabled) return false;
     if (await sendHasBegun(provider, saleId, deadlineAt, signal)) return false;
     const product = await productionDeps(deadlineAt).db.productForAlias(provider, input.productAlias);
@@ -52,6 +52,8 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
     if (!release.sha256) throw new Error(`the product of sale ${saleId} has no release_sha256, so its file cannot be pinned for marking`);
     sold = { provider, sale_id: saleId, product_id: product.id, release_path: release.path, release_sha256: release.sha256.trim().toLowerCase() };
   } else if (await saleDeliveryConfirmed(provider, saleId, deadlineAt)) {
+    // The job sent the link and stopped before it could write that down. Without this the daily check would list the sale for ever.
+    if (row.status === "built" && row.last_error !== null) await rows.recordSent(provider, saleId);
     // The buyer has the book. The row is kept longer than the contact, so a late repeat would find no address here.
     return true;
   }
@@ -64,8 +66,9 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
     if (outcome === "expired") throw new DeliveryBlockedError("no_email", saleId);
   }
   if (sold) await rows.open(sold);
-  // The status is part of the trigger: an event that is sent again by hand after the job gave up must not be dropped as a repeat.
-  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, `webhook:${status ?? "new"}`, deadlineAt);
+  // The last try is part of the trigger: an event that is sent again by hand after the job gave up must not be dropped as a repeat, also
+  // not when the job gives up a second time.
+  await queueMarkCopy({ provider, saleId, productAlias: input.productAlias }, row ? `webhook:${row.status}:${row.attempts}:${row.last_error ?? ""}` : "webhook:new", deadlineAt);
   return true;
 }
 
