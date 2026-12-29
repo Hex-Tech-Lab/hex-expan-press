@@ -1,0 +1,36 @@
+# Known weaknesses in the libraries that the shop runs with (ADR 0117). Every day, because a weakness becomes known without any change of
+# ours, and on a change of the libraries. Not part of the required checks: a new report from outside must not stop an unrelated fix.
+# It fails on high and critical. GitHub mails the person who last changed the schedule below.
+name: library-audit
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - package.json
+      - web/package.json
+      - .github/workflows/library-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  library-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      # Reads the lockfile only, so nothing is installed. A registry that does not answer fails the run: an audit that did not happen is not a pass.
+      - run: pnpm audit --prod --audit-level high
