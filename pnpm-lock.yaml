@@ -223,9 +223,6 @@ importers:
       '@whop/sdk':
         specifier: 2.8.1
         version: 2.8.1
-      cheerio:
-        specifier: 1.2.0
-        version: 1.2.0
       creem:
         specifier: 1.13.0
         version: 1.13.0(supports-color@8.1.1)
@@ -251,6 +248,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.0.2
         version: 5.0.2(vitest@5.0.1)
+      cheerio:
+        specifier: 1.2.0
+        version: 1.2.0
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
