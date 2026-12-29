@@ -20,3 +20,19 @@ describe("Vercel deploys main and no work branch", () => {
     expect(config.git.deploymentEnabled[`${prefix}/**`]).toBe(false);
   });
 });
+
+// engines.node overrides the Node version of a Vercel project: the live and the test site had different ones (ADR 0102, amendment).
+describe("one Node version: the frozen one", () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const major = (JSON.parse(read("tech-freeze.json")) as { runtime: { node: string } }).runtime.node.split(".")[0];
+
+  it.each(["package.json", "web/package.json"])("%s tells Vercel to run it", (path) => {
+    expect((JSON.parse(read(path)) as { engines?: { node?: string } }).engines?.node).toBe(`${major}.x`);
+  });
+
+  // real-browser-latency.yml is not in the list: it measures the live site with its own tool and installs nothing of this repository.
+  it.each(["ci.yml", "browser-tests.yml", "series_stream_recorder.yml"])("%s tests with it", (file) => {
+    const versions = [...read(`.github/workflows/${file}`).matchAll(/^\s*node-version: "?(\d+)/gm)].map((m) => m[1]);
+    expect(new Set(versions)).toEqual(new Set([major]));
+  });
+});

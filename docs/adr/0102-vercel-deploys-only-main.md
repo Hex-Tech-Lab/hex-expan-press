@@ -43,7 +43,16 @@ started one within a minute. The cause inside Vercel was not found. The rule lis
 - The merge `eca3a39b` got no production deployment either, without a catch-all rule. So that rule may not have been the cause on
   23 December. The cause is still not known; the check after each merge (Consequences) stays.
 
+## Amendment, 2026-12-29: one Node version
+
+The live project ran Node 24 and the test project Node 26, so the test site did not prove the runtime of the live site. The founder
+decided on 29 December: both always run exactly the same version. `tech-freeze.json` names Node 24. `engines.node` is `24.x` in both
+`package.json` files, and Vercel lets it override the setting of a project. A test ties both, and the workflows that test the shop, to
+the frozen version. A move to Node 26 is one change of all of them, after the first live sale.
+
 ## Sources
+
+- https://vercel.com/docs/functions/runtimes/node-js/node-js-versions (`engines.node` overrides the project setting)
 
 - https://vercel.com/docs/project-configuration/git-configuration (branch patterns, several matching rules)
 - `.github/workflows/ci.yml` (job `checks`, step `pnpm --dir web run build`)
