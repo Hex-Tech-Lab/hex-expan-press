@@ -97,6 +97,9 @@ describe("paid sales that wait for their marked copy", () => {
     expect(exitCodeForStuck(clear)).toBe(0);
     expect(renderStuck(clear, 60)).not.toContain("marked copy");
     await expect(collectStuck(ENV, withCopies(404, { code: "PGRST125" }).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 404");
+    const page = (async (input: string | URL | Request) => (String(input).includes("sale_artifacts") ? new Response("<html>secret</html>", { status: 404 }) : new Response("[]"))) as typeof fetch;
+    await expect(collectStuck(ENV, page, NOW, S)).rejects.toThrow(/^waiting copy lookup failed: HTTP 404$/);
+    await expect(collectStuck(ENV, withCopies(404, null).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 404");
     await expect(collectStuck(ENV, withCopies(500, {}).fetchImpl, NOW, S)).rejects.toThrow("waiting copy lookup failed: HTTP 500");
   });
 });

@@ -91,9 +91,10 @@ export class SaleArtifacts {
     if (error) throw new Error(`sale_artifacts could not be changed: ${dbFault(error)}`);
   }
 
-  /** `attempts`: how often the job ran for this sale, as the queue counts it. A copy that is built stays built: only its link was not sent. Once it is sent (last_error null), a late second run writes no fault on it. */
-  async recordFailed(provider: string, saleId: string, code: string, attempts: number): Promise<RowWrite> {
-    const fault = { last_error: code, attempts };
+  /** `tries`: how often the queue ran this job. They are added to those of earlier jobs, so that each failed round leaves another count. A copy that is built stays built: only its link was not sent. Once it is sent (last_error null), a late second run writes no fault on it. */
+  async recordFailed(provider: string, saleId: string, code: string, tries: number): Promise<RowWrite> {
+    const before = await this.state(provider, saleId, { tableMayBeMissing: false });
+    const fault = { last_error: code, attempts: (before?.attempts ?? 0) + tries };
     const written = await this.change(provider, saleId, { status: "failed", ...fault });
     if (written === "purged") return written;
     const { error } = await this.sb.from(TABLE).update(fault).eq("provider", provider).eq("sale_id", saleId).eq("status", "built").not("last_error", "is", null).abortSignal(this.signal);

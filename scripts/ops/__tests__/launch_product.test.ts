@@ -33,7 +33,7 @@ let updateError: { message: string } | null;
 function client() {
   return {
     from: (table: string) => ({
-      select: () => table === "product_rails" ? { eq: (id: string, value: unknown) => ({ eq: async (active: string, on: unknown) => (id === "product_id" && value === ID && active === "active" && on === true ? rails : { data: [], error: null }) }) } : ({ eq: () => ({ maybeSingle: async () => ({ data: row && { ...row }, error: null }) }) }),
+      select: () => table === "product_rails" ? { eq: async (id: string, value: unknown) => (id === "product_id" && value === ID ? rails : { data: [], error: null }) } : ({ eq: () => ({ maybeSingle: async () => ({ data: row && { ...row }, error: null }) }) }),
       update: (set: Row) => {
         const where: Row = {};
         const chain = {
@@ -56,7 +56,7 @@ function client() {
 
 beforeEach(() => {
   row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated", store_product_id: "quiet_v1", price_usd: 9, currency: "USD" };
-  rails = { data: [{ provider: "whop", checkout_url: "https://whop.com/checkout/plan_1" }], error: null };
+  rails = { data: [{ provider: "whop", checkout_url: "https://whop.com/checkout/plan_1", weight: 100, active: true }], error: null };
   updates = [];
   duringChecks = () => {};
   updateError = null;
@@ -111,7 +111,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, store_product_id: "quiet_v1", price_usd: 9, currency: "USD", checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -166,7 +166,11 @@ describe("launchProduct", () => {
     ["another currency", () => (row!.currency = "EUR"), "product currency EUR"],
     ["no currency", () => (row!.currency = null), "product currency is empty"],
     ["no rail", () => (rails.data = []), "no active payment rail"],
-    ["only a rail of a provider that is switched off", () => (rails.data = [{ provider: "polar", checkout_url: "https://polar.sh/x" }]), "no active payment rail"],
+    ["only a rail of a provider that is switched off", () => (rails.data = [{ provider: "polar", checkout_url: "https://polar.sh/x", weight: 1, active: true }]), "no active payment rail"],
+    ["only a rail that is switched off", () => (rails.data![0].active = false), "no active payment rail"],
+    ["an empty payment address", () => (rails.data![0].checkout_url = ""), "the checkout refuses (invalid_checkout_url)"],
+    ["a payment address without https", () => (rails.data![0].checkout_url = "http://whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
+    ["the address of the provider's test site", () => (rails.data![0].checkout_url = "https://sandbox.whop.com/checkout/plan_1"), "the checkout refuses (invalid_checkout_url)"],
     ["rails that cannot be read", () => (rails = { data: null, error: { message: "timeout" } }), "payment rail lookup failed: timeout"],
   ])("a book with %s cannot be sold: nothing is launched, and a live book is refused too", async (_case, arrange, reason) => {
     arrange();
@@ -245,7 +249,7 @@ describe("launchProduct", () => {
     expect(row?.checkout_mode).toBe("live");
   });
 
-  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id"])("launches nothing when %s changes during the checks", async (column) => {
+  it.each(["release_sha256", "release_path", "checkout_mode", "creator_id", "store_product_id", "price_usd", "currency"])("launches nothing when %s changes during the checks", async (column) => {
     duringChecks = () => (row![column] = "changed");
     await expect(launchProduct(APPLY)).rejects.toThrow("changed during the checks");
     expect(row?.checkout_mode).not.toBe("live");

@@ -44,16 +44,16 @@ export async function handOverToMarking(input: Handover): Promise<boolean> {
   if (row?.status === "purged") return true;
   if (!row) {
     if (!GLOBAL.watermark.enabled) return false;
-    // Without a store or a key the job cannot make any copy. Then the provider sends the event again until the site is set up.
-    // Loaded only here: it brings the PDF library, which an ordinary sale does not need.
-    const { markingSetupGaps } = await import("./marking_setup.ts");
-    const gaps = markingSetupGaps();
-    if (gaps.length > 0) throw new Error(`marked copies are switched on, but this site is not ready for them: ${gaps.join("; ")}`);
     if (await sendHasBegun(provider, saleId, deadlineAt, signal)) return false;
     const product = await productionDeps(deadlineAt).db.productForAlias(provider, input.productAlias);
     const release = product && (await approvedRelease(sb, product.id, signal));
     if (!product || !release?.path) throw new DeliveryBlockedError("no_release_file", saleId);
     if (!isPdfRelease(release.path)) return false;
+    // Without a store or a key the job cannot make any copy. Then the provider sends the event again until the site is set up.
+    // Loaded only here: it brings the PDF library, which an ordinary sale does not need.
+    const { markingSetupGaps } = await import("./marking_setup.ts");
+    const gaps = markingSetupGaps();
+    if (gaps.length > 0) throw new Error(`marked copies are switched on, but this site is not ready for them: ${gaps.join("; ")}`);
     if (!release.sha256) throw new Error(`the product of sale ${saleId} has no release_sha256, so its file cannot be pinned for marking`);
     sold = { provider, sale_id: saleId, product_id: product.id, release_path: release.path, release_sha256: release.sha256.trim().toLowerCase() };
   } else if (await saleDeliveryConfirmed(provider, saleId, deadlineAt)) {

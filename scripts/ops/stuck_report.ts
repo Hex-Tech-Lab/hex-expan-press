@@ -164,13 +164,25 @@ function requireHttpsBase(env: Env): { base: string; key: string } {
   return { base: url.replace(/\/+$/, ""), key };
 }
 
+/** The code of a database API error, or null when the body is anything else. */
+async function errorCode(res: Response): Promise<unknown> {
+  try {
+    const body = (await res.json()) as unknown;
+    return typeof body === "object" && body !== null && "code" in body ? body.code : null;
+  } catch (err) {
+    // The caller reports the status. The body is not shown, because it could echo request data.
+    console.error("[stuck_report] an error answer is not JSON:", err instanceof Error ? err.name : "unknown error");
+    return null;
+  }
+}
+
 async function getRows(http: HttpFetch, url: string, key: string, timeoutMs: number, what: string, tableMayBeMissing = false): Promise<Array<Record<string, unknown>>> {
   const res = await http(url, {
     headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
   });
   // A database that never had the table has no such rows.
-  if (tableMayBeMissing && res.status === 404 && ((await res.json()) as { code?: unknown }).code === "PGRST205") return [];
+  if (tableMayBeMissing && res.status === 404 && (await errorCode(res)) === "PGRST205") return [];
   // Only the status is reported: a response body could echo request data.
   if (!res.ok) throw new StuckCheckError(`${what} failed: HTTP ${res.status}`);
   const body = (await res.json()) as unknown;
@@ -256,7 +268,7 @@ export function renderStuck(report: StuckReport, afterSeconds: number): string {
   for (const c of report.stuckClaims.slice(0, 20)) lines.push(`  ${safeText(c.provider)}  sale ${safeText(c.saleId)}  ${safeText(c.sendKind)}  claimed ${safeText(c.claimedAt)}`);
   // Printed only when there is one: a site without marked copies has nothing to say here.
   if (report.waitingCopies.length > 0) {
-    lines.push(`Paid sales whose marked copy or its link the buyer does not have yet: ${report.waitingCopies.length >= report.claimLimit ? "at least " : ""}${report.waitingCopies.length}`);
+    lines.push(`Sales whose marked copy or its link the buyer does not have yet (a refunded one leaves this list with the next daily run): ${report.waitingCopies.length >= report.claimLimit ? "at least " : ""}${report.waitingCopies.length}`);
     for (const c of report.waitingCopies.slice(0, 20)) lines.push(`  ${safeText(c.provider)}  sale ${safeText(c.saleId)}  ${safeText(c.status)}  ${safeText(c.lastError ?? "(no fault noted)")}  sold ${safeText(c.soldAt)}`);
   }
   const capReview = report.reviewRowsRead >= report.reviewLimit;

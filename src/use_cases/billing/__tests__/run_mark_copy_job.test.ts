@@ -60,6 +60,7 @@ describe("runMarkCopyJob", () => {
   function writesTo(writes: Array<{ values: object; signal: AbortSignal }>) {
     h.client.mockResolvedValue({
       from: () => ({
+        select: () => { const read = { eq: () => read, abortSignal: () => read, maybeSingle: async () => ({ data: { status: "pending", attempts: 0, last_error: null }, error: null }) }; return read; },
         update: (values: object) => {
           const query = { eq: () => query, in: () => query, not: () => query, select: () => query, abortSignal: async (signal: AbortSignal) => (writes.push({ values, signal }), { data: [{ sale_id: "pay_1" }], error: null }) };
           return query;
@@ -87,6 +88,14 @@ describe("runMarkCopyJob", () => {
 
   it("a last try that is cut off at its time limit can still say so", async () => {
     vi.useFakeTimers();
+    // The real one runs on a clock of its own, which fake timers do not move.
+    const signals: AbortSignal[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      signals.push(controller.signal);
+      return controller.signal;
+    });
     try {
       const writes: Array<{ values: object; signal: AbortSignal }> = [];
       writesTo(writes);
@@ -95,8 +104,10 @@ describe("runMarkCopyJob", () => {
       await vi.advanceTimersByTimeAsync(GLOBAL.watermark.job_budget_ms);
       expect(await cut).toBeInstanceOf(DeliveryPendingError);
       expect(writes[0].values).toMatchObject({ status: "failed", last_error: "tries_used_up" });
+      expect(signals.map((signal) => signal.aborted)).toContain(true);
       expect(writes[0].signal.aborted).toBe(false);
     } finally {
+      timeout.mockRestore();
       vi.useRealTimers();
     }
   });

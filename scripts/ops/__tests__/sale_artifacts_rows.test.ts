@@ -90,6 +90,13 @@ describe("the row of a sale", () => {
     expect(await rows().read("whop", "other")).toMatchObject({ status: "pending", object_key: null });
   });
 
+  it("counts the tries of every failed round, so that no two rounds look the same", async () => {
+    for (const attempts of [5, 10, 15]) {
+      await rows().recordFailed("whop", "s1", "tries_used_up", 5);
+      expect(await rows().state("whop", "s1", { tableMayBeMissing: false })).toEqual({ status: "failed", attempts, last_error: "tries_used_up" });
+    }
+  });
+
   it("gives up its mark before it takes another one", async () => {
     await rows().recordMark("whop", "s1", MARK);
     const next = { ...MARK, code: HEX("e"), object_key: "sales/y/b.pdf" };

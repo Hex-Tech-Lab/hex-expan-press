@@ -64,13 +64,19 @@ beforeEach(() => {
   h.steps = [];
 });
 
-it("on a site that cannot make copies, a new sale is not taken: nothing is stored or queued, and the provider sends it again", async () => {
+it.each([["pdf", "not ready"], ["other_format", false], ["pdf already sent", false]])("on a site that cannot make copies, a new sale of a %s: %s", async (kind, refused) => {
   vi.spyOn(GLOBAL.watermark, "enabled", "get").mockReturnValue(true);
   h.gaps.mockReturnValue(["R2_COPIES_BUCKET_NAME is not set"]);
-  const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: async () => ({ data: null, error: null }) };
+  h.confirmed.mockResolvedValue(kind === "pdf already sent");
+  h.begun.mockResolvedValue(false);
+  const release = RELEASES[kind === "other_format" ? kind : "pdf"];
+  const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: async () => ({ data: null, error: null }), single: async () => ({ data: release, error: null }) };
   const upsert = vi.fn();
   h.from.mockReturnValue({ ...query, upsert });
-  await expect(handOverToMarking({ sale: SALE, productAlias: "prod_1", buyerEmail: "a@b.test", firstEvent: true })).rejects.toThrow("not ready for them: R2_COPIES_BUCKET_NAME is not set");
+  const answer = handOverToMarking({ sale: SALE, productAlias: "prod_1", buyerEmail: "a@b.test", firstEvent: true });
+  // Refused: the provider sends the event again. False: the shared file is sent the ordinary way, for which this site has everything.
+  if (refused) await expect(answer).rejects.toThrow("not ready for them: R2_COPIES_BUCKET_NAME is not set");
+  else expect(await answer).toBe(false);
   for (const step of [h.save, h.queue, upsert]) expect(step).not.toHaveBeenCalled();
 });
 

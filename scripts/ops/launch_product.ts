@@ -26,8 +26,10 @@ import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mar
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
-import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
+import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider, PAYMENT_PROVIDERS } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { resolveCheckoutRails } from "../../web/src/lib/checkout-rails.ts";
+import { railUrlProblem } from "../../web/src/lib/checkout-url.ts";
 import { productPriceUsd } from "../../web/src/lib/product-purchasable.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
@@ -90,10 +92,17 @@ async function assertSellable(sb: Admin, id: string, { store_product_id, price_u
   const price = productPriceUsd(price_usd);
   if (price === null) throw new Error("product has no price_usd above 0");
   if (!currency || !isAllowedCurrency(currency)) throw new Error(`product currency ${currency ?? "is empty"}, but sales arrive in another one: buyers would pay and get no book`);
-  const { data, error } = await sb.from("product_rails").select("provider, checkout_url").eq("product_id", id).eq("active", true);
+  const { data, error } = await sb.from("product_rails").select("provider, weight, checkout_url, active").eq("product_id", id);
   if (error) throw new Error(`payment rail lookup failed: ${error.message}`);
-  const rails = (data ?? []) as Array<{ provider: string; checkout_url: string }>;
-  const usable = rails.filter((rail) => isEnabledPaymentProvider(rail.provider));
+  // The checkout's own rules. One rail it cannot use stops the checkout of the whole book.
+  const rails = resolveCheckoutRails(data, {
+    isEnabledProvider: isEnabledPaymentProvider,
+    verifiedProviders: new Set(Object.keys(PAYMENT_PROVIDERS)),
+    checkoutMode: "live",
+    checkoutUrlProblem: (raw, mode) => railUrlProblem(raw, mode, true),
+  });
+  if (rails.kind === "malformed") throw new Error(`product has an active payment rail that the checkout refuses (${rails.reason}): nobody could buy it`);
+  const { usable } = rails;
   if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
   return `Compare with the provider: ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }
@@ -195,7 +204,11 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
     .eq("id", args.productId)
     .eq("creator_id", product.creator_id)
     .eq("release_sha256", product.release_sha256 as string)
-    .eq("release_path", product.release_path as string);
+    .eq("release_path", product.release_path as string)
+    // What was checked and shown is what goes on sale.
+    .eq("store_product_id", product.store_product_id as string)
+    .eq("price_usd", product.price_usd as string | number)
+    .eq("currency", product.currency as string);
   const mode = product.checkout_mode;
   const { data, error } = await (mode === null ? update.is("checkout_mode", null) : update.eq("checkout_mode", mode)).select("id");
   if (error) throw new Error(`the database refused the launch: ${error.message}`);
