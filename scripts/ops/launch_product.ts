@@ -28,6 +28,7 @@ import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
 import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { productPriceUsd } from "../../web/src/lib/product-purchasable.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
 const USAGE = "usage: launch_product.ts <product id> [--apply --database <project ref> [--without-mark]]";
@@ -85,14 +86,15 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
  */
 async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<string> {
   if (!store_product_id?.trim()) throw new Error("product has no store_product_id: a sale of it could not be booked");
-  const price = Number(price_usd ?? Number.NaN);
-  if (!(price > 0)) throw new Error("product has no price_usd above 0");
+  // The rule of the checkout itself.
+  const price = productPriceUsd(price_usd);
+  if (price === null) throw new Error("product has no price_usd above 0");
   if (!currency || !isAllowedCurrency(currency)) throw new Error(`product currency ${currency ?? "is empty"}, but sales arrive in another one: buyers would pay and get no book`);
   const { data, error } = await sb.from("product_rails").select("provider, checkout_url").eq("product_id", id).eq("active", true);
   if (error) throw new Error(`payment rail lookup failed: ${error.message}`);
   const rails = (data ?? []) as Array<{ provider: string; checkout_url: string }>;
   const usable = rails.filter((rail) => isEnabledPaymentProvider(rail.provider));
-  if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on: nobody could buy it");
+  if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
   return `Compare with the provider: ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }
 
