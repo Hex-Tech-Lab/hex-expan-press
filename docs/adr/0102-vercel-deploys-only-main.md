@@ -37,11 +37,13 @@ started one within a minute. The cause inside Vercel was not found. The rule lis
 
 ## Amendment, 2026-12-29: a missing prefix, and one Node version
 
-- `cl/**` was not on the list, so each push of the cloud session still built a preview, and the plan's 10 GB of Function Storage
-  ran full. It and `agy/**` are added. The catch-all rule stays rejected (see the correction above).
+- On 29 December Vercel reported that the plan's 10 GB of Function Storage was used up. What fills it was not measured: each
+  deployment adds to it, those from `main` too. `cl/**` and `agy/**` were not on the list, so each push to them built a preview that
+  nobody needed. Both are added. The catch-all rule stays rejected (see the correction above).
 - The live project ran Node 24 and the test project Node 26, so the test site did not prove the runtime of the live site.
-  `engines.node` is now `24.x` in both `package.json` files, as in CI. Vercel lets it override the setting of the project. A move
-  to Node 26 is one change here and in CI, after the first live sale.
+  `tech-freeze.json` names Node 24. `engines.node` is now `24.x` in both `package.json` files, and Vercel lets it override the
+  setting of the project. A test ties both, and the workflows that test the shop, to the frozen version. A move to Node 26 is one
+  change of all of them, after the first live sale.
 
 ## Sources
 
