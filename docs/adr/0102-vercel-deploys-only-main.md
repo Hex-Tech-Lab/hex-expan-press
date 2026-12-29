@@ -35,7 +35,17 @@ The first version set `{"**": false, "main": true}`, because the Vercel page say
 true. The merge that carried it (`ce6ef7ed`) got no production deployment and no Vercel status, while the two merges before it
 started one within a minute. The cause inside Vercel was not found. The rule list above replaces it, so `main` depends on no rule.
 
+## Amendment, 2026-12-29: a missing prefix, and one Node version
+
+- `cl/**` was not on the list, so each push of the cloud session still built a preview, and the plan's 10 GB of Function Storage
+  ran full. It and `agy/**` are added. The catch-all rule stays rejected (see the correction above).
+- The live project ran Node 24 and the test project Node 26, so the test site did not prove the runtime of the live site.
+  `engines.node` is now `24.x` in both `package.json` files, as in CI. Vercel lets it override the setting of the project. A move
+  to Node 26 is one change here and in CI, after the first live sale.
+
 ## Sources
+
+- https://vercel.com/docs/functions/runtimes/node-js/node-js-versions (`engines.node` overrides the project setting)
 
 - https://vercel.com/docs/project-configuration/git-configuration (branch patterns, several matching rules)
 - `.github/workflows/ci.yml` (job `checks`, step `pnpm --dir web run build`)
