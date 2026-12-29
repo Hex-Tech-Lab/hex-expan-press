@@ -85,7 +85,7 @@ export function draftAnswer(sales: readonly BuyerSale[]): string {
     const name = paymentProviderDisplayName(provider);
     lines.push(sellerIsUs(provider) ? `${name} processed your payment and keeps its own records. Please ask ${name} about those.` : `${name} is the seller of your purchase and keeps its own records. Please ask ${name} about those.`);
   }
-  lines.push("I keep your request and this answer only as proof that it was done.");
+  lines.push("I keep your request and this answer only as proof of how I answered it.");
   return lines.join("\n");
 }
 

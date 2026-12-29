@@ -127,6 +127,19 @@ describe("purge_expired_sale_contacts (real PGlite)", () => {
     await addContact("s1", "buyer-a@example.test", BUYER_A, atAgeDays(contactAge));
     await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext, created_at) values ('polar', 's1', 'link', 'claimed', 'v2:secret', $1)", [atAgeDays(messageAge)]);
     await purge();
+    const { rows } = await db.query<{ gone: boolean; state: string }>("select link_ciphertext is null as gone, state from public.delivery_sends");
+    // An open claim without a message is sent again as new, so a cleared one is closed.
+    expect(rows).toEqual([{ gone: cleared, state: cleared ? "sent" : "claimed" }]);
+  });
+
+  it.each([
+    ["inside the window", 5, false],
+    ["past the window", WINDOW_DAYS + 5, true],
+  ])("a stuck encrypted message of a sale without a stored address, lost dispute %s", async (_name, holdAge, cleared) => {
+    await addOrder("s1", "sale", null, atAgeDays(WINDOW_DAYS + 10));
+    await db.query("insert into public.delivery_sends (provider, sale_id, send_kind, state, link_ciphertext, created_at) values ('polar', 's1', 'link', 'claimed', 'v2:secret', $1)", [atAgeDays(WINDOW_DAYS + 10)]);
+    await db.query("insert into public.audit_log (event, details, at) values ('SALE_DISPUTE_LOST', '{\"provider\":\"polar\",\"sale_id\":\"s1\"}', $1)", [atAgeDays(holdAge)]);
+    await purge();
     const { rows } = await db.query<{ gone: boolean }>("select link_ciphertext is null as gone from public.delivery_sends");
     expect(rows).toEqual([{ gone: cleared }]);
   });

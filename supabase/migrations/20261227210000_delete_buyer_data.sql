@@ -120,13 +120,16 @@ begin
     )
     and coalesce(public.buyer_hold_since(o.provider, o.sale_id) < v_cutoff, true);
 
-  -- A message that got stuck before it was sent holds the address too, encrypted. It goes when nothing else of its sale names the buyer.
+  -- A message whose send was never confirmed holds the address too, encrypted. It goes when nothing else of its sale names the buyer.
+  -- The claim is closed in the same write. A claim that is still open and has no message counts as never sent (payments/src/delivery.ts),
+  -- so a repeated sale event would send the buyer a second email. A closed one is refused.
   update public.delivery_sends ds
-  set link_ciphertext = null
+  set link_ciphertext = null, state = 'sent'
   where ds.link_ciphertext is not null
     and ds.created_at < v_cutoff
     and not exists (select 1 from public.sale_contacts sc where sc.provider = ds.provider and sc.sale_id = ds.sale_id)
-    and not exists (select 1 from public.orders o where o.provider = ds.provider and o.sale_id = ds.sale_id and o.email_hash is not null);
+    and not exists (select 1 from public.orders o where o.provider = ds.provider and o.sale_id = ds.sale_id and o.email_hash is not null)
+    and coalesce(public.buyer_hold_since(ds.provider, ds.sale_id) < v_cutoff, true);
 
   return v_deleted;
 end;
