@@ -26,7 +26,8 @@ Whop quota.
    the page address, so anyone can invent one. Past the number the sale goes on without its source, and that is reported.
 5. A missing source never stops a sale: if Whop refuses or is slow, the buyer gets the plain link. A ticked consent keeps its old rule
    (the checkout answers 503 rather than drop it), but takes a shared checkout that is ready without the source first.
-6. After a failure no checkout with a source is asked of Whop for `payments.whop_source_pause_ms` (30 seconds), so an outage
+6. A request without a buyer's address, which our own form never sends, makes no checkout for a source.
+7. After a failure no checkout with a source is asked of Whop for the same rail link for `payments.whop_source_pause_ms` (30 seconds), so an outage
    neither delays buyers nor adds calls. Such a failure is a warning of its own kind, apart from a refused consent.
 
 ## Consequences / Tradeoffs

@@ -894,7 +894,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         rate_suffix: "×",
         finished_announcement: "Finished reading preview pages.",
         fallback_advisory_text:
-          "ExpanPress uses its own high-quality, context-aware voices. Playback switched to your device's simpler built-in voice because studio audio isn't supported or couldn't load on this browser. For the full studio narration experience, please use or update to a modern browser.",
+          "The recorded narration could not be loaded or played, so your device's own, simpler voice is reading. If this keeps happening, an up-to-date browser may help.",
         fallback_advisory_link_label: "Browser upgrade options",
         fallback_advisory_link_url: "https://browsehappy.com/",
       },
@@ -3044,6 +3044,8 @@ export interface PaymentProviderSetting {
   buyer_email_param?: string | null;
   /** Checkout link capability: query param that, set to 1, stops the buyer from changing the address given in buyer_email_param. */
   buyer_email_lock_param?: string | null;
+  /** Shown under the delivery promise on our checkout when the address on the provider's page can differ from the one typed on ours. */
+  buyer_email_note?: string | null;
   /** Checkout link capability: appends `metadata[<buyer_consent_metadata_key>]=true|false`. */
   supports_consent_metadata?: boolean;
   /** Checkout link capability: query param carrying internal product id metadata (`metadata[product_id]`). */
@@ -3179,6 +3181,10 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     buyer_email_lock_param: "email.disabled",
     // Whop's Seller Terms: merchant of record for card rules and settlement only; it must not be presented as the seller.
     seller_role: "processor",
+    // A buyer who is signed in to Whop pays with the address of that account, whatever the link says (seen on its test site, 30 December
+    // 2026), and the e-book goes to the address on the payment.
+    buyer_email_note:
+      "Your e-book is sent to the address on the payment page: please make sure that it is this one, above all if you are signed in to Whop.",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
@@ -3431,7 +3437,9 @@ function overlayDescriptor(
       rejected.push(at);
       continue;
     }
-    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    // A blank string says nothing, and would switch a checkout field off without a word: the catalogue value stays.
+    const blank = key !== "display_name" && typeof v === "string" && v.trim() === ""; // display_name has its own report
+    const accepted = !blank && (b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b));
     if (!accepted) {
       rejected.push(at);
       continue;
@@ -3663,6 +3671,17 @@ export function paymentProviderDisplayName(name: string): string {
 export function sellerIsUs(provider: string): boolean {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   return (paymentProviderSetting(provider)?.seller_role ?? defaults[provider]?.seller_role) === "processor";
+}
+
+/**
+ * What the buyer must know about the address on the provider's page, because the sale is delivered to that one. The provider's own note
+ * (buyer_email_note, Whop), or a request to type the address again when its link cannot carry it (buyer_email_param is null).
+ * Null when the provider shows the typed address.
+ */
+export function emailAgainLine(provider: string | null): string | null {
+  const setting = provider ? paymentProviderSetting(provider) : undefined;
+  if (setting?.buyer_email_note) return setting.buyer_email_note;
+  return setting?.buyer_email_param ? null : "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
 }
 
 /** The seller line on checkout for the one provider that takes the order. */

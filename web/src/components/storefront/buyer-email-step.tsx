@@ -171,7 +171,7 @@ export function BuyerEmailStep({
             aria-describedby="buyer-email-help"
           />
           <p id="buyer-email-help" className="text-xs text-gray-600" role={showInvalid ? "alert" : undefined}>
-            {showInvalid ? "Enter a complete email address, such as name@example.com." : "The download link is sent to this address."}
+            {showInvalid ? "Enter a complete email address, such as name@example.com." : "The address where you want your download link."}
           </p>
           {state.suggestion && (
             <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-gray-800">

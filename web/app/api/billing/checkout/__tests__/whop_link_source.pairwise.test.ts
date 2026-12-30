@@ -131,6 +131,26 @@ describe("the link source on the way to Whop", () => {
     }
   });
 
+  it("a failure of one product's link pauses only that link, counted from the failure", async () => {
+    const other = { rail: { provider: "whop", checkout_url: "https://whop.com/checkout/plan_b" } as never };
+    let time = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+    try {
+      h.create.mockImplementationOnce(async () => {
+        time = 3_000; // the call waited for its whole time limit
+        return { ok: false, reason: "timeout" };
+      });
+      await carryConsent(input("named", undefined));
+      expect(await carryConsent(input("named", undefined, other))).toEqual({ ok: true, redirectUrl: MADE });
+      time = 32_999;
+      expect(await carryConsent(input("named", undefined))).toEqual({ ok: true, redirectUrl: PLAIN });
+      time = 33_000;
+      expect(await carryConsent(input("named", undefined))).toEqual({ ok: true, redirectUrl: MADE });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("a ticked box gets the ready checkout without the source when the one with it fails", async () => {
     await carryConsent(input("none", true));
     h.create.mockResolvedValue({ ok: false, reason: "down" });

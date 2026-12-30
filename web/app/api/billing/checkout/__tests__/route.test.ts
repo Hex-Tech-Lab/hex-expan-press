@@ -1988,6 +1988,21 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(consentFaults()).toHaveLength(0);
   });
 
+  it.each([
+    ["an address and a named link", "&buyer_email=ann%40example.com&src=creator_bio&dub_id=c1", [{ railUrl: "https://whop.com/checkout/plan_live", productId: PID, source: "creator_bio" }], "/checkout/ch_consent_1"],
+    ["a ticked box and a named link", `&${BUYER}&src=creator_bio`, [{ railUrl: "https://whop.com/checkout/plan_live", consent: true, productId: PID, source: "creator_bio" }], "/checkout/ch_consent_1"],
+    ["no address yet", "&src=creator_bio", [], "/checkout/plan_live"],
+  ])("Whop, %s: the route asks for the right checkout", async (_case, query, asked, path) => {
+    testRouting.provider = "whop";
+    vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
+    adminModule.mockAdminClient = whopRail();
+    whopCheckout.create.mockClear();
+    const res = await GET(new NextRequest(`${CHECKOUT_URL}${query}`));
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).pathname).toBe(path);
+    expect(whopCheckout.create.mock.calls.map(([sent]) => sent)).toEqual(asked);
+  });
+
   it("answers 503 consent_checkout_unavailable with Retry-After and no redirect when Whop cannot make the consent checkout", async () => {
     testRouting.provider = "whop";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");

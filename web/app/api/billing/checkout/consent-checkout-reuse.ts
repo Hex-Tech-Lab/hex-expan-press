@@ -22,8 +22,8 @@ function dropOld(now: number): void {
   }
 }
 
-/** Until when no checkout with a link source is asked of Whop, because one just failed. */
-let sourcePauseUntil = 0;
+/** Per rail link: until when no checkout with a link source is asked of Whop, because one just failed. Rail links are our own settings. */
+const sourcePauseUntil = new Map<string, number>();
 
 export type SourceRoom = "ok" | "off" | "paused" | "full";
 
@@ -36,7 +36,7 @@ export function roomForSource(input: WhopConsentCheckoutInput, now: number = per
   if (GLOBAL.payments.whop_consent_checkout_reuse_ms === 0 || GLOBAL.payments.whop_source_checkouts_max === 0) return "off";
   dropOld(now);
   if (shared.has(keyOf(input))) return "ok";
-  if (now < sourcePauseUntil) return "paused";
+  if (now < (sourcePauseUntil.get(input.railUrl) ?? 0)) return "paused";
   let withSource = 0;
   for (const entry of shared.values()) if (entry.source) withSource += 1;
   return withSource < GLOBAL.payments.whop_source_checkouts_max ? "ok" : "full";
@@ -51,7 +51,8 @@ export function sharedWhopConsentCheckout(input: WhopConsentCheckoutInput, now: 
   shared.set(key, entry);
   const forget = (): void => {
     if (shared.get(key) === entry) shared.delete(key);
-    if (input.source !== undefined) sourcePauseUntil = now + GLOBAL.payments.whop_source_pause_ms;
+    // Counted from the failure, not from the start of the call, which may have waited for its whole time limit.
+    if (input.source !== undefined) sourcePauseUntil.set(input.railUrl, performance.now() + GLOBAL.payments.whop_source_pause_ms);
   };
   // The caller still receives a rejection: it awaits entry.made itself.
   entry.made.then((result) => {
@@ -76,5 +77,5 @@ export function sharedConsentCheckoutCountForTest(): number {
 /** Test seam: forgets every shared checkout. */
 export function resetSharedConsentCheckoutsForTest(): void {
   shared.clear();
-  sourcePauseUntil = 0;
+  sourcePauseUntil.clear();
 }

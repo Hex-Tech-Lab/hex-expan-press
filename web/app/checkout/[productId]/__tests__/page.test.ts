@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchCheckoutProduct } from "../../../../src/components/storefront/storefront";
 import { ATTRIBUTION_KEYS } from "../../../../src/lib/attribution";
 import { paddleOverlayConfig } from "../../../../src/lib/paddle-overlay-server";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { GLOBAL, emailAgainLine } from "../../../../../payments/src/settings_registry";
 import * as Sentry from "@sentry/nextjs";
 import CheckoutPage from "../page";
 
@@ -549,6 +549,39 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     const html = renderToStaticMarkup(await render("p1"));
     expect(html).toContain("Sold by ExpanPress. Whop processes your payment. Any sales tax or VAT added to your order is shown before you pay.");
     expect(html).not.toContain("Merchant of Record");
+  });
+
+  const AGAIN = "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
+  async function stepFor(railProvider: string, fields: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product(fields, { railProvider }) as never);
+    const steps: Array<Record<string, unknown>> = [];
+    walk((await render("p1")) as unknown as Node, (el) => {
+      if (el.type === "BuyerEmailStep") steps.push(el.props);
+    });
+    return steps[0];
+  }
+  const deliveryTextFor = async (railProvider: string): Promise<string> => String((await stepFor(railProvider)).deliveryText);
+
+  // Signed in to Whop, the buyer pays with that account's address, so Whop has a note of its own.
+  const WHOP = "Your e-book is sent to the address on the payment page: please make sure that it is this one, above all if you are signed in to Whop.";
+  it.each([["whop", WHOP], ["creem", AGAIN], ["paddle", "we will send it by hand."]])("%s: the delivery text ends with what the buyer must know about the address there", async (rail, end) => {
+    const text = await deliveryTextFor(rail);
+    expect(text).toMatch(/^ExpanPress will email your e-book to this address, usually within 2 minutes\./);
+    expect(text.endsWith(end)).toBe(true);
+  });
+
+  it("Paddle's overlay takes the typed address over, so nothing is asked again", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_123");
+    vi.stubEnv(o.environment_env, "production");
+    const step = await stepFor("paddle", { paddle_price_id: "pri_live_1" });
+    expect(step.paddleClient).not.toBeNull();
+    expect(String(step.deliveryText).endsWith("we will send it by hand.")).toBe(true);
+  });
+
+  it("asks again when the provider is unknown or not decided yet", () => {
+    expect(emailAgainLine(null)).toBe(AGAIN);
+    expect(emailAgainLine("unknown")).toBe(AGAIN);
   });
 
   it("states the format, how long the link works and the refund window before the buyer pays", async () => {
