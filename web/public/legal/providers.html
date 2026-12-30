@@ -18,11 +18,11 @@
       <a class="back" href="/">&larr; Back to ExpanPress</a>
       <p class="kicker">Legal</p>
       <h1>Service providers</h1>
-      <p class="updated">Last updated: 24 November 2026</p>
+      <p class="updated">Last updated: 30 December 2026</p>
 
       <p>This page lists the companies that process personal data for ExpanPress. It is updated whenever an active provider is added or removed.</p>
 
-      <h2>Payment providers (Merchant of Record)</h2>
+      <h2>Payment providers</h2>
       <table>
         <thead><tr><th scope="col">Provider</th><th scope="col">Role</th><th scope="col">Data processed</th></tr></thead>
         <tbody>
@@ -32,8 +32,13 @@
             <td>Name, email, country, order details and payment data. Paddle&rsquo;s own privacy policy applies to that data.</td>
           </tr>
           <tr>
+            <td class="name">Whop</td>
+            <td>Processes the payment for orders routed through Whop, as merchant of record for card network rules and payment settlement only. ExpanPress is the seller. Where a creator is paid through Whop, Whop also handles the creator&rsquo;s identity check and payout.</td>
+            <td>Name, email, country, order details and payment data; for a creator paid through Whop, the identity and payout data the creator gives to Whop. Whop&rsquo;s own privacy policy applies to that data.</td>
+          </tr>
+          <tr>
             <td class="name">Other payment providers, as enabled</td>
-            <td>Seller of record for orders routed through any other enabled Merchant of Record, as shown at checkout and named on the buyer&rsquo;s receipt.</td>
+            <td>Named at checkout and on the buyer&rsquo;s receipt, which also say who the seller is.</td>
             <td>The same categories as Paddle.com, under that provider&rsquo;s privacy policy.</td>
           </tr>
         </tbody>
@@ -43,14 +48,16 @@
       <table>
         <thead><tr><th scope="col">Provider</th><th scope="col">Role</th><th scope="col">Data processed</th></tr></thead>
         <tbody>
-          <tr><td class="name">Supabase</td><td>Database, sign-in and creator account records</td><td>Account email, order and download records, agreement records, support messages</td></tr>
+          <tr><td class="name">Supabase</td><td>Database, file storage, sign-in and creator account records</td><td>Account email, order and download records, creator profile, review answers, consents and signed agreements</td></tr>
           <tr><td class="name">Google</td><td>Sign-in with Google, for creator accounts</td><td>Google account identity, and the email address and name Google shares for sign-in</td></tr>
           <tr><td class="name">Firma</td><td>Electronic signature for creator agreements</td><td>Creator name, email and the signed agreement with its audit record</td></tr>
           <tr><td class="name">Resend</td><td>Transactional email: sends your download link after a purchase</td><td>Buyer email address, book title, download link and reply-to address</td></tr>
           <tr><td class="name">Vercel</td><td>Website hosting and delivery</td><td>IP address, request and device data</td></tr>
           <tr><td class="name">Cloudflare (R2 and CDN)</td><td>Storage for digital book files, and content delivery</td><td>IP address, request headers, and download bandwidth data</td></tr>
           <tr><td class="name">Sentry</td><td>Error monitoring, so we can fix faults</td><td>Technical error data, which may include IP address and browser details</td></tr>
-          <tr><td class="name">Upstash</td><td>Short-lived payment locks and routing settings</td><td>Transaction reference IDs and routing settings only. No names or email addresses.</td></tr>
+          <tr><td class="name">Upstash</td><td>Payment locks, counters, routing settings and background jobs</td><td>Order, product and agreement reference numbers, settings, and the IP address and browser details sent with a message of the e-signature provider. No names or email addresses.</td></tr>
+          <tr><td class="name">Dub</td><td>Short links for download links (go.expanpress.com)</td><td>The download link it leads to, and for each click the time, approximate place, device, browser and, outside the EU, the IP address</td></tr>
+          <tr><td class="name">Namecheap and Google (Gmail)</td><td>Mailbox for our support addresses</td><td>The messages you send us, with your email address</td></tr>
           <tr><td class="name">OpenRouter</td><td>AI model access that structures creator research results from public profile pages</td><td>Public creator-profile pages and text excerpts, which may include published contact details</td></tr>
         </tbody>
       </table>
