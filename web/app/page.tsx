@@ -9,24 +9,23 @@ const address = pageAddress("/");
 export const metadata: Metadata = {
   title: "ExpanPress · Your Voice Deserves to Be a Book",
   description:
-    "A private publishing house for elite creators. We study your life's work, craft your digital book, and publish it for you. You review and approve every page.",
+    "A private publishing house for elite creators. We study your life's work, craft your digital book, and publish it for you. You review the book, confirm that it is accurate, and approve it for release.",
   alternates: { canonical: address },
   openGraph: {
     type: "website",
     siteName: "ExpanPress",
     title: "ExpanPress · Your Voice Deserves to Be a Book",
     description:
-      "We study your life's work, craft your digital book, and handle everything from publishing to payouts. You review and approve every page.",
+      "We study your life's work, craft your digital book, and publish and sell it for you. You review the book, confirm that it is accurate, and approve it for release.",
     url: address,
   },
   twitter: { card: "summary_large_image" },
 };
 
 export default function Home() {
-  // Launch state: baked at build time from env (defaults to onboarding while
-  // C3 is unsigned). Flip NEXT_PUBLIC_ONBOARDING_ACTIVE=false to retire the
-  // onboarding claim — the spotlight bar copy follows automatically.
-  const onboarding = process.env.NEXT_PUBLIC_ONBOARDING_ACTIVE !== "false";
+  // Launch state, baked at build time from env. "Creators are joining" is shown only when NEXT_PUBLIC_ONBOARDING_ACTIVE is "true";
+  // set it after the first creator has signed, never before. Otherwise the bar says "COMING SOON".
+  const onboarding = process.env.NEXT_PUBLIC_ONBOARDING_ACTIVE === "true";
   // domMax: the landing page uses layout animations (card expand); JourneyDots renders m.*.
   return (
     <MaxMotionProvider>

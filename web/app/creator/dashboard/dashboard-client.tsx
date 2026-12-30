@@ -68,7 +68,7 @@ function actionErrorCopy(
 ): string {
   switch (code) {
     case "credits":
-      return "The signing service is awaiting credit activation — please try again shortly.";
+      return "The signing service is not available just now. Nothing was sent to you. Please try again later today.";
     case "esign":
       return "Something went wrong starting your agreement — please try again.";
     case "no_product":
@@ -138,13 +138,14 @@ export default function DashboardClient({
   const step2Done = hasC1 && hasC2;
   const step3Done = hasC3;
   // The launch check also asks for the approval of the current release, so the agreement alone is not enough.
-  const releaseReady = step2Done && step3Done;
+  // An open review question also keeps the book from being called ready; a book without questions has none open.
+  const releaseReady = answersCount >= answersTarget && step2Done && step3Done;
 
   const steps: StepCard[] = [
     {
       num: "Step 1",
       title: "Manuscript & Quote Review",
-      desc: "Review quotes, confirm facts, and verify figures in your manuscript draft with the interactive page-flip reader.",
+      desc: "Review quotes, confirm facts, and verify figures in your manuscript draft page by page.",
       href: `/creator/review/${scope}`,
       status: step1Status,
       done: step1Done,
