@@ -32,6 +32,21 @@ describe("brand compact mark & registry consistency", () => {
   });
 });
 
+describe("creator terms on the public pages follow the signed agreement", () => {
+  const text = (rel: string) => readWeb(rel).replace(/<[^>]+>/g, "").replace(/&rsquo;/g, "'").replace(/\s+/g, " ");
+
+  it("promises 30 days' notice on both pages", () => {
+    for (const page of ["public/terms.html", "public/privacy.html"]) {
+      expect(text(page)).toMatch(/for Creators with an active signed agreement, updates take effect after 30 days' notice by email/i);
+    }
+  });
+
+  // The agreement alone names the figures, and keeps them confidential.
+  it("names no creator money figure and no older agreement", () => {
+    expect(text("public/terms.html")).not.toMatch(/\$\s?\d|\d\s?%|\b(?:15|90|120) days|Revenue-Split Agreement|incorporated by reference/i);
+  });
+});
+
 describe("legal pages brand chrome and B2B footer accuracy", () => {
   const ALL_LEGAL = [
     "public/terms.html",
