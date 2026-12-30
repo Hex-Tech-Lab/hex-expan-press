@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseKeyFingerprint } from "../../../../payments/src/release_key";
-import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
+import { addAgreement, CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
 import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 const file = (path: string) => fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
@@ -28,7 +28,8 @@ const SCHEMA = `
   );
   create table public.consents (
     id uuid primary key default gen_random_uuid(), kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid,
+    auth_provider text not null default 'firma'
   );
   create schema auth; create schema private;
   create table auth.users (id uuid primary key);
@@ -73,9 +74,10 @@ async function approve(owner: string, sha: string) {
   for (const kind of ["C1_data_accuracy", "C2_release_approval", "C3_revenue_split"]) {
     await db.query("insert into public.consents (kind, product_id, creator_id, decision, document_sha256, external_ref, signed_by) values ($1, $2, $3, 'given', $4, $5, $6)", [kind, BOOK, OWNER.creator, sha, "env_1", SIGNER]);
   }
+  await addAgreement(db, BOOK, "d".repeat(64));
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live') on conflict do nothing",
-    [BOOK, SIGNER],
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3, repeat('d', 64)) on conflict do nothing",
+    [BOOK, SIGNER, TERM_BY_OWNER.creator],
   );
 }
 

@@ -95,6 +95,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { AgreementNotReadyError } from "../../../../../src/domain/esign/agreement_not_ready";
 import { SignerEmailUnavailableError } from "../../../../../src/domain/esign/signer_email_unavailable";
 import { SignerNameUnavailableError } from "../../../../../src/domain/esign/signer_name_unavailable";
 import { startPublisherAgreementAction } from "../actions";
@@ -420,6 +421,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     ["legal name is unreadable", new SignerNameUnavailableError("unreadable", "no legal name"), "preparing"],
     ["legal name is missing", new SignerNameUnavailableError("missing", "no legal name"), "name_missing"],
     ["email address is unusable", new SignerEmailUnavailableError("no email"), "email_missing"],
+    ["agreement of the book is not recorded", new AgreementNotReadyError("none"), "agreement_missing"],
   ])("when the %s, says so and does not report it a second time", async (_case, fault, code) => {
     consentsData = [c1("c1_p1"), c2("c2_p1")];
     sentryCaptureMock.mockClear();

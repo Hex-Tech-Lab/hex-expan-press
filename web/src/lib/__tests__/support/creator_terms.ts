@@ -55,3 +55,10 @@ export const insertCreatorTerms = async (
     [row.creatorId, row.productId, row.effectiveFrom ?? DEFAULT_TERMS_EFFECTIVE_FROM, row.value],
   );
 };
+
+/** The agreement PDF recorded for a book, by default with the creator share these tests use (ADR 0118). */
+export const addAgreement = (db: QueryableDb, productId: string, sha256: string, share: string = TERM_BY_OWNER.creator): Promise<unknown> =>
+  db.query(
+    "insert into public.product_agreements (product_id, document_path, document_sha256, document_title, creator_split_pct) values ($1, 'legal-docs/a.pdf', $2, 'Agreement', $3) on conflict do nothing",
+    [productId, sha256, share],
+  );
