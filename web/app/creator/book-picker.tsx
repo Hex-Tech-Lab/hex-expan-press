@@ -1,4 +1,4 @@
-import { GLOBAL } from "../../../payments/src/settings_registry";
+import { creatorContact } from "../../src/lib/creator-contact";
 import { BrandFooter, BrandFrame, BrandWordmark } from "../../src/components/brand/brand";
 import type { BookChoice } from "../../src/lib/creator-product";
 
@@ -29,7 +29,7 @@ export default function BookPicker({ path, books }: { path: string; books: BookC
       <BrandFooter>
         <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
         <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-        <span>{GLOBAL.email.support}</span>
+        <span>{creatorContact()}</span>
       </BrandFooter>
     </BrandFrame>
   );

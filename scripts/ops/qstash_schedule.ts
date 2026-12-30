@@ -7,12 +7,11 @@
  */
 import { parseArgs } from "node:util";
 import { Client } from "@upstash/qstash";
-import { onSandboxDatabase } from "../../payments/src/settings_registry.ts";
+import { LIVE_SITE_HOST } from "../../src/config/site.ts";
 
 export interface JobSchedule {
+  /** The name on the live site. Every other site gets it with "-test" at the end. */
   scheduleId: string;
-  /** The name used on the sandbox database (SUPABASE_URL against PAYMENTS_SANDBOX_DATABASE_REF), so TEST and LIVE each have their own. */
-  sandboxScheduleId: string;
   destination: string;
   cron: string;
   /** Hosted QStash address. The token is sent here. */
@@ -39,13 +38,15 @@ export async function registerSchedule(schedule: () => JobSchedule, name: string
 
 async function register(name: string, schedule: JobSchedule, token: string | undefined, applyTo: string | undefined): Promise<0 | 1 | 2> {
   const { destination, cron, qstashUrl } = schedule;
-  const scheduleId = onSandboxDatabase() ? schedule.sandboxScheduleId : schedule.scheduleId;
   if (!token) {
     console.error(`${name}: QSTASH_TOKEN is not set. Nothing was registered.`);
     return 1;
   }
   const apply = applyTo !== undefined;
-  const { origin, protocol } = new URL(destination);
+  const { origin, protocol, hostname } = new URL(destination);
+  // LIVE and TEST share one QStash account, where a name exists once. The name follows the address that is called, so TEST can never
+  // take LIVE's name, whatever else is missing in its environment.
+  const scheduleId = hostname.replace(/^www\./, "") === LIVE_SITE_HOST ? schedule.scheduleId : `${schedule.scheduleId}-test`;
   if (protocol !== "https:") {
     console.error(`${name}: the configured site ${origin} is not https. Nothing was registered.`);
     return 1;

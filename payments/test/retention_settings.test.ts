@@ -62,16 +62,6 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     expect(loadRetentionSection({ purge_cron: good }).purge_cron).toBe(good);
   });
 
-  it.each([
-    [{ purge_schedule_id: "same", purge_schedule_id_sandbox: "same" }],
-    [{ purge_schedule_id: "retention-purge-buyer-data-test" }],
-    [{ purge_schedule_id_sandbox: "retention-purge-buyer-data" }],
-  ])("LIVE and TEST never share a schedule name (%j)", (raw) => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(loadRetentionSection(raw)).toMatchObject({ purge_schedule_id: "retention-purge-buyer-data", purge_schedule_id_sandbox: "retention-purge-buyer-data-test" });
-    expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_schedule_id, purge_schedule_id_sandbox"));
-  });
-
   it("rejects blank or malformed purge_cron and purge_schedule_id", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = loadRetentionSection({

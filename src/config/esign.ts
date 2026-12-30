@@ -58,9 +58,7 @@ export const ESIGN_CONFIG = {
   reconcile_budget_ms: 120_000,
   // Its QStash schedule (cron in UTC). scripts/ops/register-esign-reconcile-schedule.ts registers it.
   reconcile_cron: "30 1 * * *",
-  // LIVE and TEST share one QStash account, where a name exists once, so TEST has its own.
   reconcile_schedule_id: "esign-reconcile-daily",
-  reconcile_schedule_id_sandbox: "esign-reconcile-daily-test",
 } as const;
 
 const JOB_PATHS = { complete: "/api/esign/complete", reconcile: "/api/esign/reconcile" } as const;

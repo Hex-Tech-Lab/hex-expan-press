@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
-import { GLOBAL } from "../../../../payments/src/settings_registry";
-import { ESIGN_CONFIG } from "../../../../src/config/esign";
+import { creatorContact } from "../../../src/lib/creator-contact";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
@@ -49,7 +48,7 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
     return (
       <ConsentNotice
         title="We couldn't load your consents."
-        body={`This looks like a temporary problem on our side — please reload in a moment, or contact ${GLOBAL.email.support}.`}
+        body={`This looks like a temporary problem on our side — please reload in a moment, or contact ${creatorContact()}.`}
       />
     );
   }
@@ -114,7 +113,7 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
       hasC2={state.hasC2}
       hasC3={agreement === "signed"}
       agreementNotInForce={agreement === "not_in_force"}
-      supportEmail={ESIGN_CONFIG.questions_email || GLOBAL.email.support}
+      supportEmail={creatorContact()}
     />
   );
 }
@@ -135,7 +134,7 @@ function ConsentNotice({ title, body }: { title: string; body: string }) {
       <BrandFooter>
         <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
         <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-        <span>{GLOBAL.email.support}</span>
+        <span>{creatorContact()}</span>
       </BrandFooter>
     </BrandFrame>
   );

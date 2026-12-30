@@ -442,8 +442,6 @@ product_slug: { min_length: number; max_length: number; separator: string };
     purge_cron: string;
     /** Upstash QStash schedule id for the retention purge. */
     purge_schedule_id: string;
-    /** The same on the sandbox database. LIVE and TEST share one QStash account, where a name exists once. */
-    purge_schedule_id_sandbox: string;
     /** Hosted QStash address the schedule is registered at, so QSTASH_URL in a shell cannot send it to a development server. */
     qstash_url: string;
   };
@@ -1057,7 +1055,6 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     deletion_hold_days: 365,
     purge_cron: "0 1 * * *",
     purge_schedule_id: "retention-purge-buyer-data",
-    purge_schedule_id_sandbox: "retention-purge-buyer-data-test",
     qstash_url: "https://qstash.upstash.io",
   },
   watermark: {
@@ -2163,27 +2160,18 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     fallbacks.push("deletion_hold_days");
     holdDays = contactDays;
   }
-  const matchingText = (key: "purge_cron" | "purge_schedule_id" | "purge_schedule_id_sandbox" | "qstash_url", shape: RegExp): string => {
+  const matchingText = (key: "purge_cron" | "purge_schedule_id" | "qstash_url", shape: RegExp): string => {
     if (record[key] === undefined) return defaults[key];
     const v = record[key];
     if (typeof v === "string" && shape.test(v.trim())) return v.trim();
     fallbacks.push(key);
     return defaults[key];
   };
-  let liveId = matchingText("purge_schedule_id", /\S/);
-  let sandboxId = matchingText("purge_schedule_id_sandbox", /\S/);
-  // With one name for both, the site that registers second never gets its daily purge.
-  if (liveId === sandboxId) {
-    fallbacks.push("purge_schedule_id", "purge_schedule_id_sandbox");
-    liveId = defaults.purge_schedule_id;
-    sandboxId = defaults.purge_schedule_id_sandbox;
-  }
   const out = {
     buyer_contact_days: contactDays,
     deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
-    purge_schedule_id: liveId,
-    purge_schedule_id_sandbox: sandboxId,
+    purge_schedule_id: matchingText("purge_schedule_id", /\S/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);

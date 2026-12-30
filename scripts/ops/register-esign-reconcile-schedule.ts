@@ -14,7 +14,6 @@ const NAME = "register-esign-reconcile-schedule";
 
 const schedule = (): JobSchedule => ({
   scheduleId: ESIGN_CONFIG.reconcile_schedule_id,
-  sandboxScheduleId: ESIGN_CONFIG.reconcile_schedule_id_sandbox,
   destination: esignJobUrl("reconcile"),
   cron: ESIGN_CONFIG.reconcile_cron,
   qstashUrl: ESIGN_CONFIG.qstash_url,

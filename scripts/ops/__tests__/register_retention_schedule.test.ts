@@ -70,16 +70,6 @@ describe("registerRetentionSchedule", () => {
     expect(q.publishJSON).not.toHaveBeenCalled();
   });
 
-  it("TEST has a name of its own, also when LIVE's schedule is in the same account", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://testref00000000000000.supabase.co");
-    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref00000000000000");
-    q.list.mockResolvedValue([{ scheduleId: GLOBAL.retention.purge_schedule_id, destination: "https://live.example.test/job", cron: "0 0 * * *", method: "POST", isPaused: false }]);
-    expect(await registerRetentionSchedule("token", ORIGIN)).toBe(0);
-    expect(q.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scheduleId: GLOBAL.retention.purge_schedule_id_sandbox }));
-    expect(GLOBAL.retention.purge_schedule_id_sandbox).not.toBe(GLOBAL.retention.purge_schedule_id);
-    vi.unstubAllEnvs();
-  });
-
   it("refuses another site before it contacts QStash", async () => {
     expect(await registerRetentionSchedule("token", "https://other.test")).toBe(1);
     expect(q.config).not.toHaveBeenCalled();

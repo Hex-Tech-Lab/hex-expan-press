@@ -15,7 +15,6 @@ const NAME = "register-retention-schedule";
 
 const schedule = (): JobSchedule => ({
   scheduleId: GLOBAL.retention.purge_schedule_id,
-  sandboxScheduleId: GLOBAL.retention.purge_schedule_id_sandbox,
   destination: retentionPurgeUrl(),
   cron: GLOBAL.retention.purge_cron,
   qstashUrl: GLOBAL.retention.qstash_url,

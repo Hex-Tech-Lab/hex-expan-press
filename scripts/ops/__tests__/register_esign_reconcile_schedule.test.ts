@@ -32,17 +32,25 @@ describe("register-esign-reconcile-schedule", () => {
 
   it("creates the daily check with the settings' id and time, then sends one test delivery", async () => {
     expect(await runCli(["--apply", "--origin", ORIGIN])).toBe(0);
-    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: DESTINATION, cron: ESIGN_CONFIG.reconcile_cron, scheduleId: ESIGN_CONFIG.reconcile_schedule_id });
+    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: DESTINATION, cron: ESIGN_CONFIG.reconcile_cron, scheduleId: `${ESIGN_CONFIG.reconcile_schedule_id}-test` });
     expect(q.publishJSON).toHaveBeenCalledExactlyOnceWith({ url: DESTINATION, body: {} });
   });
 
-  it("TEST has a name of its own, also when LIVE's schedule is in the same account", async () => {
-    vi.stubEnv("SUPABASE_URL", "https://testref00000000000000.supabase.co");
-    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref00000000000000");
-    q.list.mockResolvedValue([{ scheduleId: ESIGN_CONFIG.reconcile_schedule_id, destination: "https://live.example.test/job", cron: "0 0 * * *", method: "POST", isPaused: false }]);
+  it.each([
+    ["https://expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://www.expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://test.expanpress.com", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
+    ["https://hex-pay-sandbox.vercel.app", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
+  ])("the name follows the site: %s", async (site, scheduleId) => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", site);
+    expect(await runCli(["--apply", "--origin", site])).toBe(0);
+    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: `${site}/api/esign/reconcile`, cron: ESIGN_CONFIG.reconcile_cron, scheduleId });
+  });
+
+  it("TEST registers its own schedule while LIVE's stands in the same account", async () => {
+    q.list.mockResolvedValue([{ scheduleId: ESIGN_CONFIG.reconcile_schedule_id, destination: "https://expanpress.com/api/esign/reconcile", cron: ESIGN_CONFIG.reconcile_cron, method: "POST", isPaused: false }]);
     expect(await runCli(["--apply", "--origin", ORIGIN])).toBe(0);
-    expect(q.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scheduleId: ESIGN_CONFIG.reconcile_schedule_id_sandbox }));
-    expect(ESIGN_CONFIG.reconcile_schedule_id_sandbox).not.toBe(ESIGN_CONFIG.reconcile_schedule_id);
+    expect(q.create).toHaveBeenCalledTimes(1);
   });
 
   it.each([
