@@ -113,11 +113,15 @@ let db: PGlite;
 const ENVELOPE = "env_1";
 const PDF_SHA = "d".repeat(64);
 const LIVE = { envelope_id: ENVELOPE, kind: KINDS[2], product_id: P1, signer_id: SIGNER, provider_mode: "live", creator_split_pct: TERM_BY_OWNER.creator as string | null, document_sha256: PDF_SHA as string | null };
-const addEnvelope = (e: typeof LIVE) =>
-  db.query(
+/** Stored without the check against the recorded agreement: the tests need requests that were replaced later. */
+const addEnvelope = async (e: typeof LIVE) => {
+  await db.exec("alter table public.esign_envelopes disable trigger esign_envelopes_recorded_agreement");
+  await db.query(
     "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('firma', $1, $2, $3, $4, 'v1.1', $5, $6, $7)",
     [e.envelope_id, e.kind, e.product_id, e.signer_id, e.provider_mode, e.creator_split_pct, e.document_sha256],
   );
+  await db.exec("alter table public.esign_envelopes enable trigger esign_envelopes_recorded_agreement");
+};
 
 /** Runs on creator_terms without the rules of ADR 0118: for rows that stand there from before, and to set up a book without a share. */
 async function withoutTheRule(run: () => Promise<unknown>) {
@@ -157,7 +161,7 @@ async function load(rows: Row[], release: string | null = SHA, mode = "gated", e
   for (const p of [P1, P2]) {
     await db.query("insert into public.products (id, creator_id, release_sha256, release_path, checkout_mode) values ($1, $2, $3, $4, $5)", [p, CREATOR, release, addressOf(release ?? SHA), mode]);
     await insertCreatorTerms(db, { creatorId: CREATOR, productId: p, value: TERM_BY_OWNER.creator });
-    await addAgreement(db, p, PDF_SHA);
+    await addAgreement(db, p, PDF_SHA, envelope?.creator_split_pct ?? undefined);
   }
   for (const x of rows) {
     await db.query(
@@ -547,6 +551,30 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     expect(rows[0].state).toBe(TEST_MODE);
   });
 
+  it("refuses the signed PDF when another share is recorded for it since", async () => {
+    await load(allGiven());
+    await db.query("update public.product_agreements set creator_split_pct = 40 where product_id = $1", [P1]);
+    const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
+    expect(rows[0].state).toBe(OTHER_PDF);
+  });
+
+  it("writes a share only where it can see a signature made a moment ago", async () => {
+    await load(allGiven());
+    await db.exec("begin isolation level repeatable read");
+    await expect(insertCreatorTerms(db, { creatorId: CREATOR, productId: P1, effectiveFrom: "2026-06-01T00:00:00Z", value: TERM_BY_OWNER.creator })).rejects.toThrow("requires READ COMMITTED");
+    await db.exec("rollback");
+  });
+
+  it("holds the lock of submit_consent until the share is written", async () => {
+    await load(allGiven());
+    await db.exec("begin");
+    await insertCreatorTerms(db, { creatorId: CREATOR, productId: P1, effectiveFrom: "2026-06-01T00:00:00Z", value: TERM_BY_OWNER.creator });
+    const { rows } = await db.query<{ held: number }>(
+      "select count(*)::int as held from pg_locks where locktype = 'advisory' and ((classid::bigint << 32) | objid::bigint) = hashtextextended($1 || ':C3_revenue_split', 0)", [P1]);
+    await db.exec("rollback");
+    expect(rows[0].held).toBe(1);
+  });
+
   it("refuses an agreement when none is recorded for the book", async () => {
     await load(allGiven());
     await db.query("delete from public.product_agreements where product_id = $1", [P1]);
@@ -585,7 +613,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
 
   it("takes only the envelope of the provider that signed", async () => {
     await load(allGiven());
-    await db.query("insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('other', $1, $2, $3, $4, 'v1.1', 'live', 40, $5)", [ENVELOPE, KINDS[2], P1, SIGNER, PDF_SHA]);
+    await db.query("insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('other', $1, $2, $3, $4, 'v1.1', 'live', 50, $5)", [ENVELOPE, KINDS[2], P1, SIGNER, PDF_SHA]);
     const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
     expect(rows[0].state).toBe("accepted");
   });
