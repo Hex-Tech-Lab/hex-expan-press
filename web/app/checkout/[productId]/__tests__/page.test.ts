@@ -551,6 +551,22 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     expect(html).not.toContain("Merchant of Record");
   });
 
+  const AGAIN = "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
+  async function deliveryTextFor(railProvider: string, fields: Record<string, unknown> = {}): Promise<string> {
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product(fields, { railProvider }) as never);
+    const steps: Array<Record<string, unknown>> = [];
+    walk((await render("p1")) as unknown as Node, (el) => {
+      if (el.type === "BuyerEmailStep") steps.push(el.props);
+    });
+    return String(steps[0].deliveryText);
+  }
+
+  it.each([["whop", true], ["creem", true], ["paddle", false]])("%s: asks for the same address again only when the provider's page starts empty", async (rail, asks) => {
+    const text = await deliveryTextFor(rail);
+    expect(text).toMatch(/^ExpanPress will email your e-book to this address, usually within 2 minutes\./);
+    expect(text.endsWith(AGAIN)).toBe(asks);
+  });
+
   it("states the format, how long the link works and the refund window before the buyer pays", async () => {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product({ release_path: "release/book.pdf" }, { railProvider: "whop" }) as never);
     expect(renderToStaticMarkup(await render("p1"))).toContain(

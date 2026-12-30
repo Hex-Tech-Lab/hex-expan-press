@@ -317,7 +317,7 @@ describe("loadBookPreviewSection (settings_registry)", () => {
 
     expect(
       DEFAULT_GLOBAL.book_preview.read_aloud.labels.fallback_advisory_text,
-    ).toContain("could not be played in this browser");
+    ).toContain("could not be loaded or played");
 
     const advisoryCustom = loadBookPreviewSection({
       read_aloud: {

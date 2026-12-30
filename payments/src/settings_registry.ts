@@ -886,7 +886,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         rate_suffix: "×",
         finished_announcement: "Finished reading preview pages.",
         fallback_advisory_text:
-          "The recorded narration could not be played in this browser, so your device's own, simpler voice is reading. For the recorded narration, please use or update to a modern browser.",
+          "The recorded narration could not be loaded or played, so your device's own, simpler voice is reading. If this keeps happening, an up-to-date browser may help.",
         fallback_advisory_link_label: "Browser upgrade options",
         fallback_advisory_link_url: "https://browsehappy.com/",
       },
@@ -3642,6 +3642,15 @@ export function paymentProviderDisplayName(name: string): string {
 export function sellerIsUs(provider: string): boolean {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   return (paymentProviderSetting(provider)?.seller_role ?? defaults[provider]?.seller_role) === "processor";
+}
+
+/**
+ * For a provider whose link cannot carry the typed email (buyer_email_param is null, as with Whop): its page asks for the address again,
+ * and the sale is delivered to the address given there. Null when the provider shows the typed address.
+ */
+export function emailAgainLine(provider: string | null): string | null {
+  const setting = provider ? paymentProviderSetting(provider) : undefined;
+  return setting?.buyer_email_param ? null : "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
 }
 
 /** The seller line on checkout for the one provider that takes the order. */
