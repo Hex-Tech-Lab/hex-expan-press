@@ -155,6 +155,20 @@ describe("WhopAdapter", () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("[whop.time] Error: data.paid_at missing or unparseable"));
   });
 
+  it.each([
+    ["creator_bio", "creator_bio"],
+    ["creator_bio:click1", "creator_bio:click1"],
+    ["a b<script>", undefined],
+    [42, undefined],
+    [undefined, undefined],
+  ])("stores the link source %j from the payment metadata as %j, and books the sale either way", async (value, expected) => {
+    const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, metadata: value === undefined ? undefined : { reference_id: value } } });
+    const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
+    if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).eventType).toBe("sale_completed");
+    expect((res.event as SaleCompletedEvent).attributionId).toBe(expected);
+  });
+
   it("reads the buyer's consent from the payment metadata the consent checkout set (F-1), and stores NULL without it", async () => {
     const key = (await import("../../../../payments/src/settings_registry.ts")).GLOBAL.delivery.buyer_consent_metadata_key;
     const cases: Array<[unknown, boolean | undefined]> = [["true", true], ["false", false], [undefined, undefined]];

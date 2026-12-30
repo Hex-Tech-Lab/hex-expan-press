@@ -46,6 +46,30 @@ describe("whopRailRefFromUrl / whopPlanIdFromUrl", () => {
   });
 });
 
+describe("the metadata of the checkout", () => {
+  it.each([
+    [{ consent: true, source: "creator_bio" }, { [KEY]: "true", reference_id: "creator_bio", product_id: PID }],
+    [{ consent: true }, { [KEY]: "true", product_id: PID }],
+    [{ source: "creator_bio" }, { reference_id: "creator_bio", product_id: PID }],
+  ])("%j", async (given, metadata) => {
+    const whop = api();
+    await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", productId: PID, ...given }, whop, FROZEN);
+    expect(whop.create.mock.calls[0][0].metadata).toEqual(metadata);
+  });
+});
+
+describe("the report when Whop makes no checkout", () => {
+  it.each([
+    [{ consent: true, source: "ig" }, "consent_checkout_refused", "error"],
+    [{ source: "ig" }, "source_checkout_refused", "warning"],
+  ])("%j", async (given, path, level) => {
+    const down = api({ create: vi.fn(async () => Promise.reject(new Error("down"))) as never });
+    const out = await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", productId: PID, ...given }, down, FROZEN);
+    expect(out.ok).toBe(false);
+    expect(reportFaultMock.mock.calls.map(([, c]) => [c.tags.path, c.level])).toEqual([[path, level]]);
+  });
+});
+
 describe("isWhopPurchaseUrl", () => {
   it("accepts https on whop.com or a subdomain only", () => {
     expect(isWhopPurchaseUrl("https://whop.com/checkout/ch_1")).toBe(true);

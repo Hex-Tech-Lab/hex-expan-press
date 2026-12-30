@@ -505,6 +505,8 @@ async function handleCheckout(
     redirectUrl,
     overlayCarries: overlayPayload !== null,
     consent: buyer.value.consent,
+    // Our own form always sends the address. A bare request without one is no buyer yet, and must not make checkouts at Whop.
+    attribution: buyer.value.email === undefined ? "direct" : attribution,
     probe,
   };
   const uncarried = refuseUncarriedConsent(consentInput);
