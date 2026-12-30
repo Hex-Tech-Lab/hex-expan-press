@@ -156,6 +156,7 @@ describe("providers.json: pure normalisation", () => {
   it("allProvidersOff keeps every default provider and switches each one off", () => {
     const off = allProvidersOff();
     expect(Object.keys(off).sort()).toEqual(Object.keys(DEFAULT_PAYMENT_PROVIDERS).sort());
+    expect(Object.keys(off)).not.toHaveLength(0);
     expect(Object.values(off).every((p) => p.enabled === false)).toBe(true);
   });
 });

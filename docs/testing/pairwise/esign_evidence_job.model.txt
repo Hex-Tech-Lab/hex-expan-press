@@ -1,6 +1,7 @@
+# main: Signature=valid, Body=from_webhook, Record=stored, Consent=absent, Pdf=ready, Stored=none, Insert=stored
 # The evidence job of one finished envelope: POST /api/esign/complete (ADR 0115 step 5).
 # A factor after the step that ends the job is pinned to its first value: nothing reads it.
-# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_evidence_job.model.txt > docs/testing/pairwise/esign_evidence_job.rows.tsv
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_evidence_job.model.txt /e:docs/testing/pairwise/esign_evidence_job.seed.tsv > docs/testing/pairwise/esign_evidence_job.rows.tsv
 Signature:  valid, missing, forged, other_route
 Body:       from_webhook, from_daily_check, not_json, no_envelope_id
 Record:     stored, absent, read_fails

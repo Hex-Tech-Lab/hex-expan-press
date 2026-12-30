@@ -1,6 +1,7 @@
+# main: Records=one, Consent=absent, Wording=same, Key=same_mode, Firma=open, Signer=same
 # A request for the revenue agreement while an earlier envelope exists: open that one again, say it is signed, or make a new one.
 # A factor after the step that ends the request is pinned to its first value: nothing reads it.
-# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_reopen.model.txt > docs/testing/pairwise/esign_reopen.rows.tsv
+# Regenerate: /usr/local/bin/pict docs/testing/pairwise/esign_reopen.model.txt /e:docs/testing/pairwise/esign_reopen.seed.tsv > docs/testing/pairwise/esign_reopen.rows.tsv
 Records:  one, none, read_fails
 Consent:  absent, present, read_fails
 Wording:  same, other

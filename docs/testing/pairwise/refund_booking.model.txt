@@ -1,7 +1,8 @@
+# main: notice=checked_full, sale=stored, refund_row=none, write=ok, other_provider=none
 # PICT pairwise model: does a sale refunded in full get exactly one refund row in the ledger (payments/src/refund_booking.ts, link_revocation.ts)?
 # Expected: one row that takes the whole sale back, dated when the refund was marked. No row for half a refund, or when two providers sold under one id.
 # A row the provider's own refund event wrote keeps its data.
-# Run: /usr/local/bin/pict docs/testing/pairwise/refund_booking.model.txt > docs/testing/pairwise/refund_booking.rows.tsv
+# Run: /usr/local/bin/pict docs/testing/pairwise/refund_booking.model.txt /e:docs/testing/pairwise/refund_booking.seed.tsv > docs/testing/pairwise/refund_booking.rows.tsv
 
 # checked_full: the ledger already compared the amount. two_halves: two refunds that cover the sale together.
 notice: checked_full, whole_amount, two_halves, half

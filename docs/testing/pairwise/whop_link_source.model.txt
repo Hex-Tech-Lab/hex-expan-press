@@ -1,3 +1,4 @@
+# main: Consent=unticked, Source=named, Whop=answers, Room=free, Method=open, Rail=whop
 Consent: ticked, unticked, absent
 Source: none, named, named_with_click, click_only, unsafe
 Whop: answers, refuses, throws

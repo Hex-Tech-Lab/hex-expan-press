@@ -1,3 +1,4 @@
+# main: Place=production, Setting=https, Host=own
 # PICT pairwise model for a site's own address: the page address for search engines (web/src/lib/page-address.ts) and the sign-in
 # return address (web/app/creator/signin/actions.ts, production only).
 #   Place   : VERCEL_ENV of the deployment

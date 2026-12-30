@@ -1,6 +1,7 @@
 # Pairwise Coverage: Billing / Consent / Checkout (rev 4)
 
 - **Model:** `docs/testing/pairwise/billing_consent_checkout.model.txt`
+- **Status:** this page and its HTML copy describe the 50 rows of before 2026-12-31. The table has 57 rows since its main case was added; the test asserts all of them.
 - **Generated rows:** `docs/testing/pairwise/billing_consent_checkout.rows.tsv` (**50 rows**, 14 factors)
 - **PICT binary:** `/usr/local/bin/pict`
 - **Asserted by:** `web/app/api/billing/checkout/__tests__/billing_consent_checkout.pairwise.test.ts`, one test per row, against `billing_consent_checkout.oracle.ts`

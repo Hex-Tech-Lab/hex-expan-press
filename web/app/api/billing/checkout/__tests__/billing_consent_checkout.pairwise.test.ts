@@ -1,6 +1,6 @@
 // Pairwise (PICT) test for billing / consent / checkout parameters of /api/billing/checkout and webhook buyer_consent.
 // Model: docs/testing/pairwise/billing_consent_checkout.model.txt
-// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (50 generated PICT rows, every row asserted below)
+// Rows:  docs/testing/pairwise/billing_consent_checkout.rows.tsv (57 generated PICT rows, every row asserted below)
 // Expected outcomes come from billing_consent_checkout.oracle.ts, written from the specification, not from route.ts.
 // Test world only: whop, paddle and creem are routable here; creem through an override of isEnabledPaymentProvider. Production settings keep creem off.
 import crypto from "node:crypto";
@@ -115,7 +115,7 @@ const ROUTABLE_IN_TEST_WORLD = new Set(["whop", "paddle", "creem"]);
 const MODEL_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.model.txt", import.meta.url));
 const ROWS_PATH = fileURLToPath(new URL("../../../../../../docs/testing/pairwise/billing_consent_checkout.rows.tsv", import.meta.url));
 const PICT_BIN = "/usr/local/bin/pict";
-const EXPECTED_ROW_COUNT = 50;
+const EXPECTED_ROW_COUNT = 57;
 /** The registered sandbox database ref used by the I1 identity column (sandbox_identity). */
 const SANDBOX_DB_REF = "unitchk";
 const PADDLE_PRICE_ID = "pri_pw_overlay_1";
@@ -412,7 +412,7 @@ function expectConsentReport(row: PairwiseRow, status: number, code?: string): v
 
 describe("billing / consent / checkout: PICT pairwise artifact integrity", () => {
   it("saved rows file matches live PICT output and covers all generated rows", () => {
-    const liveOut = execFileSync(PICT_BIN, [MODEL_PATH], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const liveOut = execFileSync(PICT_BIN, [MODEL_PATH, `/e:${MODEL_PATH.replace(".model.txt", ".seed.tsv")}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     expect(liveOut.trim()).toBe(ROWS_TSV.trim());
     expect(ROWS).toHaveLength(EXPECTED_ROW_COUNT);
   });
