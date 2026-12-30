@@ -122,7 +122,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
               </p>
               {recorded && (
                 <p className="mt-2 text-base text-gray-700">
-                  The signing service emails you a copy of the signed agreement. Please keep it. If it has not arrived within a day, write to {GLOBAL.email.support} and we will send it to you.
+                  The signing service emails you a copy of the signed agreement. Please keep it. If it has not arrived within a day, write to {creatorContact()} and we will send it to you.
                 </p>
               )}
             </>

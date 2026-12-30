@@ -72,7 +72,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     console.warn("[consents] consent refused: the page showed another wording");
     Sentry.captureException(new Error("consent refused: the wording on the page is not the released version"), { level: "warning", tags: { surface: "consents", reason: "text_version" } });
     revalidatePath("/creator/consents");
-    return { error: `The text of this consent changed after you opened this page, so nothing was signed. Please reload the page, read the text and sign again. If you see this message again, contact ${GLOBAL.email.support}.` };
+    return { error: `The text of this consent changed after you opened this page, so nothing was signed. Please reload the page, read the text and sign again. If you see this message again, contact ${creatorContact()}.` };
   }
 
   // C2 approves a specific release PDF — it must bind to that file's real hash
