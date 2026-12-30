@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useHydrated } from "../../../src/lib/use-hydrated";
 import { useFormStatus } from "react-dom";
 import { BrandButton, BrandField, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import { useHydrated } from "../../../src/lib/use-hydrated";
 import { AppleIcon, GoogleIcon } from "./icons";
 import { signInWithGoogleAction, signInWithOtpAction } from "./actions";
 

@@ -63,3 +63,9 @@ describe("an agreement that is not in force", () => {
     expect(html.includes(OPEN)).toBe(!hasC3);
   });
 });
+
+it("no card shows a word that only we use", () => {
+  for (const state of [{}, { hasC1: true }, { hasC1: true, hasC2: true }, { hasC1: true, hasC2: true, agreementNotInForce: true }]) {
+    expect(render(state)).not.toMatch(/\(C[123]\)|SHA-256|[Ff]ingerprint/);
+  }
+});

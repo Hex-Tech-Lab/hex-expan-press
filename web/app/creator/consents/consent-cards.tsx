@@ -162,7 +162,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         <ConsentFormCard
           kindValue="C1_data_accuracy"
           label="Data Accuracy"
-          heading="Data accuracy (C1)"
+          heading="Data accuracy"
           legal={
             <>
               My answers to the review questions are true and accurate to the best of my knowledge, and I will inform ExpanPress
@@ -183,7 +183,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         <ConsentFormCard
           kindValue="C2_release_approval"
           label="Release Approval"
-          heading="Release approval (C2)"
+          heading="Release approval"
           legal={
             <>
               I have had the chance to review the final Work, including the figures and data in it and the points flagged for my
@@ -194,7 +194,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
                 <span className="mt-3 block rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-3 text-sm">
                   <span className="block font-semibold text-gray-900 break-words">{release.fileName}</span>
                   <span className="block text-gray-700">
-                    Fingerprint of the file (SHA-256): <span className="font-mono text-xs break-all">{release.sha256}</span>
+                    Proof code of the file (for our records): <span className="font-mono text-xs break-all">{release.sha256}</span>
                   </span>
                   {release.url && (
                     <a href={release.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline text-[#296E50] hover:text-gray-900">
@@ -224,7 +224,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         {/* Outside the C1 and C2 condition: the dashboard sends the creator here for this text, also when a new release reopened C2. */}
         {agreementNotInForce && (
           <p className="mb-5 text-base font-medium text-[#8A4B2D]" role="status">
-            Your publishing agreement (C3) is signed, but it is not in force yet, so your book is not cleared for release. Please contact
+            Your publishing agreement is signed, but it is not in force yet, so your book is not cleared for release. Please contact
             support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
           </p>
         )}
@@ -241,7 +241,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">
                 3. Creator Publishing Agreement
               </span>
-              <h2 className="mt-2 text-lg font-bold text-gray-900">Publishing agreement (C3)</h2>
+              <h2 className="mt-2 text-lg font-bold text-gray-900">Publishing agreement</h2>
               {hasC3 ? (
                 <p className="mt-3 text-base font-medium text-[#296E50]">
                   Agreement executed ✓. Your consents and your agreement are complete.
