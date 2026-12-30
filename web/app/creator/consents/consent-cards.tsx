@@ -232,7 +232,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
               <h2 className="mt-2 text-lg font-bold text-gray-900">Publisher agreement (C3)</h2>
               {hasC3 ? (
                 <p className="mt-3 text-base font-medium text-[#296E50]">
-                  Agreement executed ✓ — your book is cleared for release.
+                  Agreement executed ✓. Your consents and your agreement are complete.
                 </p>
               ) : (
                 <>
