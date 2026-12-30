@@ -865,7 +865,7 @@ describe("EXPAN_SETTINGS_GLOBAL: the whole global.json from the environment", ()
   ])("this normal source %s", async (_case, files, reports) => {
     vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ paths: { cache_dir: "env-cache-dir" } }));
     fsState.files = files;
-    const said = vi.spyOn(console, "info").mockImplementation(() => {});
+    const said = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fr = await import("../src/fault_reporter");
     vi.mocked(fr.reportPaymentFault).mockClear();
     await import("../src/settings_registry");

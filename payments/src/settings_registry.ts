@@ -36,7 +36,7 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
   if (CANDIDATE_DIRS.some((dir) => existsSync(path.join(dir, name)))) {
     registryFault(`${envName} supplies ${name}; the copy on the disk is ignored`, "warning", "env_source_used");
   } else {
-    console.info(`[settings_registry] ${envName} supplies ${name}`);
+    console.warn(`[settings_registry] ${envName} supplies ${name}`); // stderr: scripts print their result on stdout
   }
   let parsed: unknown;
   try {
