@@ -217,6 +217,37 @@ td {
   color: #374151;
 }
 
+/* Three columns do not fit a phone: each provider becomes one entry, its name first, then its role, then the data. */
+@media (max-width: 600px) {
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tr {
+    padding: 12px 0;
+    border-bottom: 1px solid #eadfd1;
+  }
+
+  td {
+    padding: 2px 0;
+    border-bottom: 0;
+    font-size: 15px;
+    overflow-wrap: break-word;
+  }
+
+  td:nth-child(3)::before {
+    content: "Data processed: ";
+    font-weight: 600;
+  }
+}
+
 th {
   font-weight: 600;
   color: #111827;
