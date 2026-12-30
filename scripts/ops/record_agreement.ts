@@ -46,12 +46,14 @@ export function parseRecordArgs(argv: readonly string[]): RecordArgs | null {
     });
     const [productId, file, ...more] = positionals;
     const title = values.title?.trim();
-    const share = values.share !== undefined && SHARE.test(values.share) ? Number(values.share) : Number.NaN;
+    const share = SHARE.test(values.share ?? "") ? Number.parseFloat(values.share ?? "") : Number.NaN;
     if (!productId || !UUID.test(productId) || !file || more.length > 0 || !title || title.length > 120) return null;
     if (!(share > 0 && share <= 100) || values.apply !== (values.database !== undefined)) return null;
     return { productId, file, share, title, replace: values.replace, apply: values.apply, ...(values.database ? { database: values.database } : {}) };
-  } catch {
-    return null; // parseArgs throws on an unknown or incomplete option
+  } catch (err) {
+    // parseArgs throws on an unknown or incomplete option
+    console.error(err instanceof Error ? err.message : String(err));
+    return null;
   }
 }
 
@@ -82,14 +84,14 @@ async function assertNoOtherContract(sb: Admin, productId: string, sha: string, 
 }
 
 async function shareNote(sb: Admin, productId: string, share: number): Promise<string> {
-  const product = rowsOf("the product", await sb.from("products").select("creator_id, title").eq("id", productId))[0];
+  const [product] = rowsOf("the product", await sb.from("products").select("creator_id, title").eq("id", productId));
   if (!product) throw new Error("product not found");
-  const terms = rowsOf("the share in creator_terms", await sb
+  const [term] = rowsOf("the share in creator_terms", await sb
     .from("creator_terms").select("creator_split_pct").eq("creator_id", product.creator_id).eq("product_id", productId)
     .lte("effective_from", new Date().toISOString()).order("effective_from", { ascending: false }).limit(1));
   const book = `${product.title}: the creator gets ${share}%`;
-  if (terms.length === 0) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
-  const booked = Number(terms[0].creator_split_pct);
+  if (!term) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
+  const booked = Number.parseFloat(String(term.creator_split_pct)); // the database gives a number or its text
   return booked === share ? `${book}, as in creator_terms` : `${book}, but creator_terms says ${booked}%: with that difference no sale is possible`;
 }
 
@@ -100,7 +102,8 @@ async function store(sb: Admin, path: string, pdf: Uint8Array, sha: string): Pro
   const { error: uploadError } = await bucket.upload(path, pdf, { contentType: "application/pdf", upsert: false });
   const { data, error } = await bucket.download(path);
   if (error || !data) throw new Error(`the PDF is not in the storage: ${uploadError?.message ?? error?.message ?? "no file"}`);
-  if (sha256(new Uint8Array(await data.arrayBuffer())) !== sha) throw new Error("the PDF in the storage is not the one given here");
+  // Its size is compared first, so a larger file is never read.
+  if (data.size !== pdf.length || sha256(await data.bytes()) !== sha) throw new Error("the PDF in the storage is not the one given here");
 }
 
 /** Runs every check, then records when asked. Returns the line to print. Throws when it is refused. */

@@ -74,8 +74,8 @@ async function approve(owner: string, sha: string) {
     await db.query("insert into public.consents (kind, product_id, creator_id, decision, document_sha256, external_ref, signed_by) values ($1, $2, $3, 'given', $4, $5, $6)", [kind, BOOK, OWNER.creator, sha, "env_1", SIGNER]);
   }
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live') on conflict do nothing",
-    [BOOK, SIGNER],
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3) on conflict do nothing",
+    [BOOK, SIGNER, TERM_BY_OWNER.creator],
   );
 }
 

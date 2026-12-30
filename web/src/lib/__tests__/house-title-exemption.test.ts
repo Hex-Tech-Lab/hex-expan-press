@@ -77,8 +77,8 @@ async function giveAllConsents(creator: string, product: string, c2Sha: string):
     );
   }
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live')",
-    [product, SIGNER],
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3)",
+    [product, SIGNER, TERM_BY_OWNER.creator],
   );
 }
 
