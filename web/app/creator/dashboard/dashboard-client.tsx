@@ -150,7 +150,7 @@ export default function DashboardClient({
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
-      cta: answersTarget === 0 ? "Open this page →" : step1Done ? "Look at or change my answers →" : answersCount > 0 ? "Go on with the questions →" : "Start with the questions →",
+      cta: answersTarget === 0 ? "Open this page →" : step1Done ? (hasC1 ? "Open this page →" : "Look at or change my answers →") : answersCount > 0 ? "Go on with the questions →" : "Start with the questions →",
     },
     {
       num: "Step 2",

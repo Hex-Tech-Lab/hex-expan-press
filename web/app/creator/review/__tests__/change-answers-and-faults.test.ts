@@ -19,10 +19,10 @@ const SAVED = Object.fromEntries(ITEMS.map((item) => [item.id, { choice: null, f
 let container: HTMLDivElement;
 let root: Root;
 
-const render = (props: { saved?: typeof SAVED; pdfUrl?: string | null; kind?: string } = {}) =>
+const render = (props: { saved?: typeof SAVED; answersConfirmed?: boolean; pdfUrl?: string | null; kind?: string } = {}) =>
   act(async () => {
     const items = ITEMS.map((item) => ({ ...item, kind: props.kind ?? item.kind }));
-    root.render(React.createElement(ReviewClient, { items, saved: props.saved ?? {}, pdfUrl: props.pdfUrl ?? null, pdfFailed: false, bookTitle: "Book", scope: "" }));
+    root.render(React.createElement(ReviewClient, { items, saved: props.saved ?? {}, pdfUrl: props.pdfUrl ?? null, pdfFailed: false, answersConfirmed: props.answersConfirmed ?? false, supportEmail: "agreements@example.test", bookTitle: "Book", scope: "" }));
   });
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const box = () => container.querySelector("textarea") as HTMLTextAreaElement;
@@ -68,6 +68,12 @@ describe("a creator who has answered everything", () => {
     await press("Save & next");
     expect(container.textContent).toContain("Every answer is saved and logged");
   });
+});
+
+it("answers the creator has signed for are not opened again; the page says whom to write to", async () => {
+  await render({ saved: SAVED, answersConfirmed: true });
+  expect(button("Look at or change my answers")).toBeUndefined();
+  expect(container.textContent).toContain("Please write to agreements@example.test");
 });
 
 describe("a fault in the creator's browser", () => {

@@ -35,6 +35,8 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
+  /** The creator has signed that these answers are right: they are not changed here any more. */
+  answersConfirmed: boolean;
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -68,7 +70,7 @@ function reportReviewFault(step: "pdf_load" | "page_render" | "page_text" | "ans
   Sentry.captureException(new Error(`review ${step} failed: ${name}`), { tags: { surface: "review", step } });
 }
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, scope, supportEmail }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersConfirmed, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
   const hydrated = useHydrated();
 
@@ -371,12 +373,17 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              Thank you. Next, please confirm that your answers are right and approve your book.
+              {answersConfirmed ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
               Go on to step 2 →
             </BrandButton>
-            <p className="mt-4">
+            {answersConfirmed ? (
+              <p className="mt-4 text-base text-gray-700">
+                Is something no longer right? Please write to {supportEmail ?? "us"} and we will correct it with you.
+              </p>
+            ) : (
+              <p className="mt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -387,7 +394,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               >
                 Look at or change my answers
               </button>
-            </p>
+              </p>
+            )}
           </m.div>
         </main>
         <BrandFooter>
