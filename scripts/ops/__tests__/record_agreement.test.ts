@@ -22,12 +22,13 @@ let tables: Record<string, Rows>;
 let stored: Map<string, Uint8Array>;
 let upserts: unknown[];
 let refuseRow: boolean;
+let unread: number;
 
 function client() {
   const from = (table: string) => {
     const chain: Record<string, unknown> = {};
     for (const step of ["select", "eq", "lte", "order", "limit"]) chain[step] = () => chain;
-    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null });
+    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null, count: (tables[table]?.length ?? 0) + (table === "consents" ? unread : 0) });
     chain.upsert = async (row: unknown, how: unknown) => (upserts.push([table, row, how]), { error: refuseRow ? { message: "refused" } : null });
     return chain;
   };
@@ -46,6 +47,7 @@ beforeEach(() => {
   stored = new Map();
   upserts = [];
   refuseRow = false;
+  unread = 0;
   m.admin.mockResolvedValue(client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
 });
@@ -54,7 +56,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const envelope = (over: object = {}) => ({ envelope_id: "env_1", document_sha256: "f".repeat(64), created_at: new Date().toISOString(), ...over });
+const envelope = (over: object = {}) => ({ envelope_id: "env_1", document_sha256: "f".repeat(64), creator_split_pct: 50, created_at: new Date().toISOString(), ...over });
 const longAgo = () => new Date(Date.now() - (ESIGN_CONFIG.envelope_lifetime_hours + 1) * 3_600_000).toISOString();
 
 describe("record_agreement", () => {
@@ -87,9 +89,11 @@ describe("record_agreement", () => {
   it.each([
     ["signed", envelope({ created_at: longAgo() }), [{ external_ref: "env_1", decision: "given" }], "already signed"],
     ["still open", envelope(), [], "may still be open for signature (env_1)"],
+    ["open with the same PDF and another share", envelope({ document_sha256: SHA, creator_split_pct: "40.00" }), [], "may still be open"],
+    ["signed without a recorded envelope", envelope({ created_at: longAgo() }), [{ external_ref: null, decision: "given" }], "already signed"],
     ["made before SHA-256 were kept", envelope({ document_sha256: null }), [], "may still be open"],
     ["of unknown age", envelope({ created_at: "x" }), [], "may still be open"],
-  ])("refuses when a contract with another PDF is %s, unless told to replace it", async (_case, row, consents, text) => {
+  ])("refuses when another contract is %s, unless told to replace it", async (_case, row, consents, text) => {
     tables.esign_envelopes = [row];
     tables.consents = consents;
     await expect(recordAgreement(ARGS)).rejects.toThrow(text);
@@ -98,7 +102,7 @@ describe("record_agreement", () => {
   });
 
   it.each([
-    ["has the same PDF", envelope({ document_sha256: SHA })],
+    ["is this one", envelope({ document_sha256: SHA, creator_split_pct: "50.00" })],
     ["can no longer be signed", envelope({ created_at: longAgo() })],
   ])("goes on when the earlier contract %s", async (_case, row) => {
     tables.esign_envelopes = [row];
@@ -111,6 +115,7 @@ describe("record_agreement", () => {
     ["the key is missing", () => m.admin.mockResolvedValue(null), "SUPABASE_SECRET_KEY is not set"],
     ["the product is unknown", () => (tables.products = []), "product not found"],
     ["a read fails", () => (tables.consents = null), "the consents could not be read: down"],
+    ["the list of consents is cut off", () => (unread = 1), "could not be read in full: 0 of 1 rows"],
     ["the storage holds another file there", () => stored.set(`agreements/${SHA}.pdf`, new Uint8Array([1])), "is not the one given here"],
     ["the row is refused", () => (refuseRow = true), "the database refused the row"],
   ])("refuses when %s", async (_case, arrange, text) => {

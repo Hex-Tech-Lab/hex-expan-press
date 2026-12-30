@@ -26,6 +26,8 @@ beforeAll(async () => {
     create type public.consent_kind as enum ('C1_data_accuracy', 'C2_release_approval', 'C3_revenue_split');
     create table public.products (id uuid primary key);
     create table auth.users (id uuid primary key);
+    create table public.creator_terms (creator_id uuid, product_id uuid, effective_from timestamptz, creator_split_pct numeric(5,2));
+    create table public.consents (id uuid, creator_id uuid, product_id uuid, kind public.consent_kind, external_ref text, signed_by uuid, supersedes uuid, supersedes_ids uuid[]);
     insert into public.products values ('${PRODUCT}');
     insert into auth.users values ('${SIGNER}');
     create function private.forbid_mutation() returns trigger language plpgsql set search_path = '' as $$ begin raise exception 'append-only'; end $$;

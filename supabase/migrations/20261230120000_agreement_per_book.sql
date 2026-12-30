@@ -4,8 +4,9 @@
 -- Now: 1. product_agreements names the PDF, its SHA-256, its title and the creator's share for a book. The operator writes it
 --         (scripts/ops/record_agreement.ts); without a row no agreement is sent.
 --      2. esign_envelopes keeps the SHA-256 and the share that were sent. Those rows never change, so a new PDF changes nothing signed.
---      3. revenue_agreement_state refuses an agreement whose share is not the share in creator_terms. Checkout, the launch command and
---         the database gate all ask that function.
+--      3. revenue_agreement_state refuses an agreement that is not the recorded PDF, or whose share is not the share in creator_terms.
+--         Checkout, the launch command and the database gate all ask that function.
+--      4. creator_terms takes no share other than the signed one.
 -- Apply before the code that reads product_agreements is deployed. Old code on the new database still sends the old PDF, but without a
 -- share, and an agreement without a share opens no sale. Safe to apply twice. No row changes.
 
@@ -37,20 +38,16 @@ alter table public.esign_envelopes add column if not exists document_sha256 text
 alter table public.esign_envelopes add column if not exists creator_split_pct numeric(5,2)
   constraint esign_envelopes_creator_split_pct_check check (creator_split_pct > 0 and creator_split_pct <= 100);
 
--- revenue_agreement_state from 20261224210000 with the share added. Its callers and grants stay the same.
-create or replace function public.revenue_agreement_state(p_creator_id uuid, p_product_id uuid)
-returns text
-language plpgsql
+-- The agreement (C3) in force for a book, with what was sent for it. The one place that decides which rows are in force, for the two
+-- functions below. No row: nothing signed. More than one: the chain is broken, and the callers refuse.
+create or replace function public.agreement_in_force(p_creator_id uuid, p_product_id uuid)
+returns table (provider_mode text, document_sha256 text, creator_split_pct numeric)
+language sql
 volatile -- a fresh snapshot per statement, like launch_block_reason
 set search_path = ''
 as $$
-declare
-  v_modes  text[];
-  v_signed numeric(5,2);
-  v_booked numeric(5,2);
-begin
   -- The unsuperseded C3 rows, by the same rule as the C2 head in launch_block_reason. The envelope must be for this book and this signer.
-  select array_agg(coalesce(e.provider_mode, 'none')), min(e.creator_split_pct) into v_modes, v_signed
+  select e.provider_mode, e.document_sha256, e.creator_split_pct
   from public.consents c
   left join public.esign_envelopes e
     on e.envelope_id = c.external_ref
@@ -66,6 +63,26 @@ begin
         and s.kind = c.kind
         and (s.supersedes = c.id or c.id = any (s.supersedes_ids))
     );
+$$;
+revoke all on function public.agreement_in_force(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.agreement_in_force(uuid, uuid) to service_role;
+
+-- revenue_agreement_state from 20261224210000 with the PDF and the share added. Its callers and grants stay the same.
+create or replace function public.revenue_agreement_state(p_creator_id uuid, p_product_id uuid)
+returns text
+language plpgsql
+volatile -- a fresh snapshot per statement, like launch_block_reason
+set search_path = ''
+as $$
+declare
+  v_modes    text[];
+  v_sha      text;
+  v_signed   numeric(5,2);
+  v_recorded text;
+  v_booked   numeric(5,2);
+begin
+  select array_agg(coalesce(a.provider_mode, 'none')), min(a.document_sha256), min(a.creator_split_pct) into v_modes, v_sha, v_signed
+  from public.agreement_in_force(p_creator_id, p_product_id) a;
 
   if v_modes is distinct from array['live'] and v_modes is distinct from array['test'] then
     return 'revenue agreement (C3) has no recorded envelope';
@@ -73,9 +90,14 @@ begin
   if v_modes = array['test'] and not exists (select 1 from public.launch_gate_settings g where g.accept_test_agreements) then
     return 'revenue agreement (C3) was signed in test mode';
   end if;
-  -- One row from here on, so v_signed is the share of the agreement in force.
-  if v_signed is null then
+  -- One row from here on, so v_sha and v_signed are those of the agreement in force.
+  if v_signed is null or v_sha is null then
     return 'revenue agreement (C3) has no recorded share';
+  end if;
+  -- A PDF that was replaced can still be signed at the provider. It opens no sale. Without a row there is nothing it could be.
+  select pa.document_sha256 into v_recorded from public.product_agreements pa where pa.product_id = p_product_id;
+  if v_recorded is distinct from v_sha then
+    return 'revenue agreement (C3) is not the one recorded for this book';
   end if;
 
   -- The share a sale is booked with: latest effective_from <= now, as in launch_block_reason. Without one there is nothing to compare,
@@ -87,7 +109,14 @@ begin
     and ct.effective_from <= clock_timestamp()
   order by ct.effective_from desc
   limit 1;
-  if v_booked <> v_signed then
+  -- A share with a later date can have been written before the creator signed. Checkouts opened today are still paid after that date.
+  if v_booked <> v_signed or exists (
+    select 1 from public.creator_terms ct
+    where ct.creator_id = p_creator_id
+      and ct.product_id = p_product_id
+      and ct.effective_from > clock_timestamp()
+      and ct.creator_split_pct <> v_signed
+  ) then
     return 'creator terms do not match the signed revenue agreement (C3)';
   end if;
   return 'accepted';
@@ -96,6 +125,29 @@ $$;
 
 revoke all on function public.revenue_agreement_state(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.revenue_agreement_state(uuid, uuid) to service_role;
+
+-- A sale is booked with the share in force when it is paid, which can be long after the checkout asked revenue_agreement_state. So a share
+-- other than the signed one is refused when it is written, also with a date in the future. To change a share, the creator signs first.
+-- Nothing signed yet, or an older agreement without a recorded share: any share can be written, and revenue_agreement_state decides later.
+create or replace function public.creator_terms_match_agreement()
+returns trigger
+language plpgsql
+security definer -- the writer of a share needs no right to read consents
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1 from public.agreement_in_force(new.creator_id, new.product_id) a where a.creator_split_pct <> new.creator_split_pct
+  ) then
+    raise exception 'creator_terms: the share is not the one in the signed agreement of this book' using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.creator_terms_match_agreement() from public, anon, authenticated;
+drop trigger if exists creator_terms_match_agreement on public.creator_terms;
+create trigger creator_terms_match_agreement before insert or update on public.creator_terms
+  for each row execute function public.creator_terms_match_agreement();
 
 -- So the API sees the change at once, as in the other migrations.
 notify pgrst, 'reload schema';

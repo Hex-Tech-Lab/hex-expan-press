@@ -3,7 +3,7 @@
 // pinned digest in house_release_pins. Creator products keep the consent gate. Only the operator can set is_house.
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
+import { addAgreement, CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
 import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 // Stand-ins for the tables the migrations depend on. The client roles mirror Supabase's anon/authenticated/service_role.
@@ -52,6 +52,7 @@ async function reset(): Promise<void> {
     delete from public.creator_terms;
     delete from public.house_release_pins;
     delete from public.consents;
+    delete from public.product_agreements;
     delete from public.products;
     delete from public.creators;
   `);
@@ -77,9 +78,10 @@ async function giveAllConsents(creator: string, product: string, c2Sha: string):
     );
   }
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3)",
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3, repeat('d', 64))",
     [product, SIGNER, TERM_BY_OWNER.creator],
   );
+  await addAgreement(db, product, "d".repeat(64));
 }
 
 const goLive = (product: string) => db.query("update public.products set checkout_mode = 'live' where id = $1", [product]);

@@ -173,6 +173,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
       ["eq", "kind", "C3_revenue_split"],
       ["eq", "text_version", expect.stringMatching(/^v(?!0\.1$)\d+\.\d+/)],
       ["eq", "document_sha256", PDF],
+      ["eq", "creator_split_pct", 50],
       ["gte", "created_at", "2026-12-19T10:00:00.000Z"],
       ["order", "created_at", { ascending: false }],
       ["order", "envelope_id", { ascending: true }],

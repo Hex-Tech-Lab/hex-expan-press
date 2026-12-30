@@ -35,9 +35,9 @@ export interface EsignEnvelopeStore {
   saveEnvelope(record: EsignEnvelopeRecord & SentAgreement): Promise<void>;
   /** The stored record, or null when this envelope was never recorded. Throws when the read fails. */
   findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null>;
-  /** This person's newest few envelopes for this book, wording and PDF made since `since` that `counts` accepts and that have no consent yet, newest first. Throws when a read fails. */
+  /** This person's newest few envelopes for this book, wording, PDF and share made since `since` that `counts` accepts and that have no consent yet, newest first. Throws when a read fails. */
   listUnsigned(
-    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & Pick<SentAgreement, "documentSha256">,
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & SentAgreement,
     since: Date,
     counts: (record: EsignEnvelopeRecord) => boolean,
   ): Promise<EsignEnvelopeRecord[]>;

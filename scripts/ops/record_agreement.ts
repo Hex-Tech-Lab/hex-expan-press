@@ -1,7 +1,7 @@
 // record_agreement.ts: records the agreement PDF a creator is asked to sign for one book, and the share it names (ADR 0118).
 //   1. Reads the PDF, already signed by ExpanPress, and takes its SHA-256.
-//   2. Refuses when a contract for this book is signed, or may still be open for signature with another PDF: two different contracts for
-//      one book must never be out at once. After you have cancelled the open one at the e-sign provider, repeat with --replace.
+//   2. Refuses when a contract for this book is signed, or another one may still be open for signature: two different contracts for one
+//      book must never be out at once. After you have cancelled the open one at the e-sign provider, repeat with --replace.
 //   3. Compares --share with the share the shop books (creator_terms) and says so when it differs or is missing.
 //   4. With --apply, stores the PDF in the private bucket under its SHA-256, reads it back, and writes the row in product_agreements.
 //
@@ -60,26 +60,28 @@ export function parseRecordArgs(argv: readonly string[]): RecordArgs | null {
 type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-/** The rows of a read, or a throw: an answer without rows and without an error is a fault too. */
-function rowsOf<T>(what: string, { data, error }: { data: T[] | null; error: { message: string } | null }): T[] {
+/** Every row of a read, or a throw: an answer without rows and without an error is a fault too, and so is a list cut off at the server's limit. */
+function rowsOf<T>(what: string, { data, error, count }: { data: T[] | null; error: { message: string } | null; count?: number | null }): T[] {
   if (error || !data) throw new Error(`${what} could not be read: ${error?.message ?? "neither rows nor an error"}`);
+  if (typeof count === "number" && count !== data.length) throw new Error(`${what} could not be read in full: ${data.length} of ${count} rows`);
   return data;
 }
 
-/** Throws when another contract for this book is signed, or may still be signed. */
-async function assertNoOtherContract(sb: Admin, productId: string, sha: string, replace: boolean): Promise<void> {
-  const consents = rowsOf("the consents", await sb.from("consents").select("external_ref, decision").eq("product_id", productId).eq("kind", KIND));
-  const envelopes = rowsOf("the envelopes", await sb.from("esign_envelopes").select("envelope_id, document_sha256, created_at").eq("product_id", productId).eq("kind", KIND));
-  const signed = new Set(consents.filter((c) => c.decision === "given").map((c) => String(c.external_ref)));
-  const other = envelopes.filter((e) => e.document_sha256 !== sha);
-  if (replace) return;
-  if (other.some((e) => signed.has(e.envelope_id))) {
-    throw new Error("a contract for this book with another PDF is already signed. If the creator is to sign a new one, repeat with --replace");
+/** Throws when another contract for this book is signed, or may still be signed. Another share for the same PDF is another contract. */
+async function assertNoOtherContract(sb: Admin, productId: string, sha: string, share: number): Promise<void> {
+  const all = { count: "exact" } as const;
+  const consents = rowsOf("the consents", await sb.from("consents").select("external_ref, decision", all).eq("product_id", productId).eq("kind", KIND));
+  const envelopes = rowsOf("the envelopes", await sb.from("esign_envelopes").select("envelope_id, document_sha256, creator_split_pct, created_at", all).eq("product_id", productId).eq("kind", KIND));
+  const same = (e: (typeof envelopes)[number]): boolean => e.document_sha256 === sha && Number.parseFloat(String(e.creator_split_pct)) === share;
+  const sameIds = new Set(envelopes.filter(same).map((e) => String(e.envelope_id)));
+  // A signature without a recorded envelope counts as another contract too.
+  if (consents.some((c) => c.decision === "given" && !sameIds.has(String(c.external_ref)))) {
+    throw new Error("another contract for this book is already signed. If the creator is to sign this one, repeat with --replace: the book is not sold until it is signed");
   }
   const oldest = Date.now() - ESIGN_CONFIG.envelope_lifetime_hours * 3_600_000;
-  const open = other.filter((e) => !(Date.parse(e.created_at) < oldest)); // a time that cannot be read counts as open
+  const open = envelopes.filter((e) => !same(e) && !(Date.parse(e.created_at) < oldest)); // a time that cannot be read counts as open
   if (open.length > 0) {
-    throw new Error(`a contract with another PDF may still be open for signature (${open.map((e) => e.envelope_id).join(", ")}). Cancel it at the e-sign provider, then repeat with --replace`);
+    throw new Error(`another contract for this book may still be open for signature (${open.map((e) => e.envelope_id).join(", ")}). Cancel it at the e-sign provider, then repeat with --replace`);
   }
 }
 
@@ -118,7 +120,7 @@ export async function recordAgreement(args: RecordArgs): Promise<string> {
 
   const sha = sha256(pdf);
   const note = await shareNote(sb, args.productId, args.share);
-  await assertNoOtherContract(sb, args.productId, sha, args.replace);
+  if (!args.replace) await assertNoOtherContract(sb, args.productId, sha, args.share);
   const line = `"${args.title}", SHA-256 ${sha}. ${note}. Compare the share, the title and ExpanPress's signature with the PDF`;
   if (!args.apply) return `can be recorded on ${ref}: ${line}. Dry run: nothing was changed`;
 

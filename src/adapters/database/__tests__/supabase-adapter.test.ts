@@ -133,8 +133,8 @@ describe("SupabaseAdapter e-sign envelope record", () => {
 
   const AGREEMENT = { document_path: "legal-docs/agreements/a.pdf", document_sha256: "a".repeat(64), document_title: "Creator Publishing Agreement", creator_split_pct: 50 };
 
-  it("reads the agreement recorded for a book, and null when there is none", async () => {
-    await expect(adapterAnswering({ data: [AGREEMENT], error: null }).readAgreement("p1")).resolves.toEqual({
+  it.each([50, "50.00"])("reads the agreement recorded for a book, the share given as %j, and null when there is none", async (creator_split_pct) => {
+    await expect(adapterAnswering({ data: [{ ...AGREEMENT, creator_split_pct }], error: null }).readAgreement("p1")).resolves.toEqual({
       documentPath: AGREEMENT.document_path, documentSha256: AGREEMENT.document_sha256, title: AGREEMENT.document_title, creatorSplitPct: 50,
     });
     expect(steps).toContainEqual(["eq", "product_id", "p1"]);
@@ -145,6 +145,8 @@ describe("SupabaseAdapter e-sign envelope record", () => {
     ["the read fails", { data: null, error: { message: "down" } }, "down"],
     ["nothing comes back", { data: null, error: null }, "neither rows nor an error"],
     ["the share is missing", { data: [{ ...AGREEMENT, creator_split_pct: null }], error: null }, "not usable"],
+    ["the share is no number", { data: [{ ...AGREEMENT, creator_split_pct: "" }], error: null }, "not usable"],
+    ["the share is above 100", { data: [{ ...AGREEMENT, creator_split_pct: "100.01" }], error: null }, "not usable"],
     ["the share is 0", { data: [{ ...AGREEMENT, creator_split_pct: 0 }], error: null }, "not usable"],
     ["the SHA-256 is none", { data: [{ ...AGREEMENT, document_sha256: "x" }], error: null }, "not usable"],
   ])("throws when %s", async (_case, answer, text) => {

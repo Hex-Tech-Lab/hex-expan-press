@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CREATOR_TERMS_TABLE_SQL } from "./support/creator_terms";
+import { addAgreement, CREATOR_TERMS_TABLE_SQL } from "./support/creator_terms";
 import { strictChainHead, type ConsentChainRow } from "../consent-chain";
 
 const migration = (name: string) => readFileSync(join(__dirname, "../../../../supabase/migrations", name), "utf8");
@@ -66,7 +66,7 @@ const day = (n: number) => `2026-12-0${n}T00:00:00.000Z`;
 
 async function envelope(id: string, madeOn: number, change: { mode?: string; signer?: string; provider?: string } = {}) {
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, created_at, creator_split_pct) values ($1, $2, $3, $4, $5, 'v0.4', $6, $7, 50)",
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, created_at, creator_split_pct, document_sha256) values ($1, $2, $3, $4, $5, 'v0.4', $6, $7, 50, repeat('d', 64))",
     [change.provider ?? "firma", id, C3, P, change.signer ?? USER, change.mode ?? "live", day(madeOn)],
   );
 }
@@ -104,6 +104,7 @@ beforeAll(async () => {
   await db.exec(SHARE);
   await db.query("insert into auth.users values ($1), ($2)", [USER, u(801)]);
   await db.query("insert into public.products (id, creator_id, release_sha256) values ($1, $2, $3)", [P, CREATOR, "c".repeat(64)]);
+  await addAgreement(db, P, "d".repeat(64));
   await db.query("insert into public.creator_users (creator_id, user_id) values ($1, $2)", [CREATOR, USER]);
 });
 afterAll(() => db.close());

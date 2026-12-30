@@ -9,7 +9,8 @@ const agreementRow = z.object({
   document_path: z.string().min(1),
   document_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   document_title: z.string().trim().min(1),
-  creator_split_pct: z.number().gt(0).lte(100),
+  // PostgREST can give a numeric column as a number or as its text.
+  creator_split_pct: z.union([z.number(), z.string().regex(/^\d{1,3}(\.\d+)?$/).transform(Number.parseFloat)]).pipe(z.number().gt(0).lte(100)),
 });
 
 /**
@@ -113,7 +114,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
   }
 
   async listUnsigned(
-    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & Pick<SentAgreement, "documentSha256">,
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & SentAgreement,
     since: Date,
     counts: (record: EsignEnvelopeRecord) => boolean,
   ): Promise<EsignEnvelopeRecord[]> {
@@ -125,6 +126,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       .eq("kind", of.kind)
       .eq("text_version", of.textVersion)
       .eq("document_sha256", of.documentSha256)
+      .eq("creator_split_pct", of.creatorSplitPct)
       .gte("created_at", since.toISOString())
       .order("created_at", { ascending: false })
       .order("envelope_id", { ascending: true })

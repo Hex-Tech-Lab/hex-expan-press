@@ -19,17 +19,21 @@ The share now stands in a page of its own for each book, so the PDF differs from
    row nothing is sent, and the creator is told that we are still preparing the agreement.
 4. The PDF is sent only when it has the recorded SHA-256.
 5. The SHA-256 and the share are kept with each envelope, in `esign_envelopes`, whose rows never change.
-6. `revenue_agreement_state` compares the signed share with the share in `creator_terms`. Checkout, the launch command and the database
-   gate all ask it, so a book with a difference is not sold.
-7. An earlier request is opened again only when it has the same PDF. The operator script refuses to record another PDF while an earlier
-   contract may still be signed.
+6. `revenue_agreement_state` refuses an agreement that is not the recorded PDF, or whose share is not the share in `creator_terms`.
+   Checkout, the launch command and the database gate all ask it, so such a book is not sold.
+7. A sale is booked with the share in force when it is paid, which can be long after the checkout asked. So `creator_terms` takes no
+   share other than the signed one, also not with a date in the future, and a later share written before the signature stops the sale. The rule stands in the database, because the payment notice comes
+   after the money: refusing there would leave a buyer without a book.
+8. An earlier request is opened again only when it has the same PDF and share. The operator script refuses to record another PDF or share
+   while an earlier contract is signed or may still be signed.
 
 ## Consequences / Tradeoffs
 
 - A share that changes with promotion or sales cannot be booked. The page of a book must name one share.
 - A person types the share from the PDF. A typing error stops sales when it differs from `creator_terms`; the same error in both places
   is not found by the machine.
-- A new share needs a new signature and a new row in `creator_terms`. Between the two the book is not sold.
+- To change a share or the PDF of a book on sale: record the new PDF (`--replace`), the creator signs, then the new share is written. From
+  the first step to the last the book is not sold.
 - The migration must be applied before the code. Agreements signed without a recorded share open no sale; there are none.
 - `ESIGN_REVENUE_SPLIT_DOCUMENT_PATH` is gone.
 
