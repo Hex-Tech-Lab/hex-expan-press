@@ -38,7 +38,7 @@ export interface ConsentCardsProps {
 function LegalIncorporationClause() {
   return (
     <>
-      This agreement incorporates by reference the ExpanPress Terms of Service and Privacy Policy available at{" "}
+      The ExpanPress Terms of Service (for your use of this portal) and Privacy Policy also apply. If they differ from your signed agreement, the agreement comes first:{" "}
       <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="underline text-[#296E50] hover:text-gray-900">
         expanpress.com/terms.html
         <span className="sr-only"> (opens in a new tab)</span>
