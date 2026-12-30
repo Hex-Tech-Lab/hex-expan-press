@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import { GLOBAL } from "../../../../payments/src/settings_registry";
 import { creatorContact } from "../../../src/lib/creator-contact";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
@@ -114,6 +115,7 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
       hasC3={agreement === "signed"}
       agreementNotInForce={agreement === "not_in_force"}
       supportEmail={creatorContact()}
+      legalEmail={GLOBAL.email.legal}
     />
   );
 }

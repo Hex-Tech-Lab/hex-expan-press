@@ -11,6 +11,8 @@ export interface CreateEnvelopeCommand {
    * Adapters resolve this to their own storage/document fetch.
    */
   agreementPath: string;
+  /** The PDF must have this SHA-256 (hex). Adapters check it before they create anything. */
+  agreementSha256: string;
   signers: Signer[];
   /** Name of the request, as the signer and the provider's dashboard show it. */
   title: string;

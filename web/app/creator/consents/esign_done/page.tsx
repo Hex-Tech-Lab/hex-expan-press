@@ -100,7 +100,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
           </p>
           <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
             {recorded
-              ? "Revenue-split agreement signed"
+              ? "Publishing agreement signed"
               : failed
                 ? "We couldn't verify your signature status"
                 : notInForce

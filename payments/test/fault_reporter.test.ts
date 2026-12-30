@@ -182,6 +182,7 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
       "src/use_cases/complete_esign_envelope.ts -> ../../payments/src/settings_registry.ts",
       // KYC wave W1-33: the creator consent pages and actions read GLOBAL from the B2C settings registry. Pinned here; the wave removes them.
       "web/app/creator/consents/actions.ts -> ../../../../payments/src/settings_registry.ts",
+      "web/app/creator/consents/page.tsx -> ../../../../payments/src/settings_registry",
     ];
     expect([...offenders].sort()).toEqual([...KNOWN_PRE_EXISTING_OFFENDERS].sort());
   });

@@ -5,11 +5,13 @@ Records:  one, none, read_fails
 Consent:  absent, present, read_fails
 Wording:  same, other
 Key:      same_mode, other_mode
+Pdf:      same, replaced
 Firma:    open, draft, partly_signed, finished, cancelled, declined, expired, deleted, down, no_status, no_sent
 Signer:   same, other_case, other_name, other_email, no_results, no_id, not_found, down
 
 IF [Records] <> "one" THEN [Consent] = "absent";
 IF [Records] <> "one" OR [Consent] <> "absent" THEN [Wording] = "same";
 IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" THEN [Key] = "same_mode";
-IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" THEN [Firma] = "open";
-IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" OR NOT ([Firma] IN {"open", "partly_signed"}) THEN [Signer] = "same";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" THEN [Pdf] = "same";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" OR [Pdf] = "replaced" THEN [Firma] = "open";
+IF [Records] <> "one" OR [Consent] <> "absent" OR [Wording] = "other" OR [Key] = "other_mode" OR [Pdf] = "replaced" OR NOT ([Firma] IN {"open", "partly_signed"}) THEN [Signer] = "same";

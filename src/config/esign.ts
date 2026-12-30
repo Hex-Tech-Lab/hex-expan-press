@@ -10,7 +10,6 @@ export const ESIGN_CONFIG = {
   // once a test message has arrived there.
   questions_email: "" as string,
   fallbacks: [] as string[],
-  revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
   // Budget (ms) for the terminal-reject audit insert on the e-sign webhook. The value is explicit here and reaches the route only
   // through the settings port (EnvSettingsAdapter -> EsignSettings.terminalRejectAuditTimeoutMs). Under the 5 seconds Firma waits.
   terminal_reject_audit_timeout_ms: 3_500,

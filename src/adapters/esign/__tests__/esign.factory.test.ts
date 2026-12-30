@@ -34,6 +34,7 @@ describe("CompositeEsignAdapter", () => {
 
   const dummyCommand: CreateEnvelopeCommand = {
     agreementPath: "agreements/prod_test.pdf",
+    agreementSha256: "a".repeat(64),
     signers: [{ name: "Alex Creator", email: "alex@example.com" }],
     title: "Agreement for Alex Creator",
     redirectUrl: "https://expanpress.com/creator/dashboard",

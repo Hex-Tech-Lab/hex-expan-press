@@ -4,7 +4,8 @@ import { createEsignAdapter, type CompositeEsignAdapter } from "../adapters/esig
 import { ESIGN_CONFIG } from "../config/esign.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import type { DraftEnvelope, Signer } from "../domain/esign/esign.port.ts";
-import type { EsignEnvelopeRecord, EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
+import { AgreementNotReadyError } from "../domain/esign/agreement_not_ready.ts";
+import type { EsignEnvelopeRecord, EsignEnvelopeStore, SentAgreement } from "../domain/esign/envelope_store.ts";
 import { isFullLegalName } from "../domain/esign/legal_name.ts";
 import { SignerEmailUnavailableError } from "../domain/esign/signer_email_unavailable.ts";
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
@@ -65,12 +66,15 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
 }
 
 /** Everything needed before the provider is called. A fault here is reported here: the e-sign router reports only its own. */
-async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequest, settingsRegistry: SettingsRegistryPort) {
+async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequest, settingsRegistry: SettingsRegistryPort, envelopes: EsignEnvelopeStore) {
   try {
     // The provider mails the agreement to this address. The caller passes an empty one when the account has none.
     if (!z.email().safeParse(userEmail).success) throw new SignerEmailUnavailableError("the signer's account has no usable email address");
     const { esign } = await settingsRegistry.getPortalSettings();
-    return { esign, creatorName: await readSignerName(productId, userId, esign.signerNameReadAttempts) };
+    const creatorName = await readSignerName(productId, userId, esign.signerNameReadAttempts);
+    const agreement = await envelopes.readAgreement(productId);
+    if (!agreement) throw new AgreementNotReadyError(`no agreement is recorded for product ${productId} (scripts/ops/record_agreement.ts)`);
+    return { esign, creatorName, agreement };
   } catch (caught) {
     const err = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
     reportPaymentFault(err, { area: "esign.prepare", level: "error" });
@@ -84,7 +88,7 @@ async function prepare({ productId, userId, userEmail }: CreateEsignEnvelopeRequ
  * Two requests within the moment before the first is sent are not told apart.
  */
 async function findStanding(
-  of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+  of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & SentAgreement,
   signer: Signer,
   envelopes: EsignEnvelopeStore,
   esignProvider: CompositeEsignAdapter,
@@ -110,15 +114,22 @@ export async function createEsignEnvelopeUseCase(
   settingsRegistry: SettingsRegistryPort,
   envelopes: EsignEnvelopeStore,
 ): Promise<CreateEsignEnvelopeResponse> {
-  // 1. Settings (no hardcoded templates) and the creator's legal name
-  const { esign, creatorName } = await prepare(req, settingsRegistry);
+  // 1. Settings, the creator's legal name and the agreement recorded for this book
+  const { esign, creatorName, agreement } = await prepare(req, settingsRegistry, envelopes);
 
   // 2. Instantiate the correct provider via cascade/factory
   const esignProvider = createEsignAdapter(esign);
 
   // 3. Build the provider-agnostic domain command. The wording version is read now, so the record holds the version the creator is
   // shown even if the registry changes during the signing window.
-  const envelope = { kind: "C3_revenue_split", productId: req.productId, signerId: req.userId, textVersion: consentTextVersion() } as const;
+  const envelope = {
+    kind: "C3_revenue_split",
+    productId: req.productId,
+    signerId: req.userId,
+    textVersion: consentTextVersion(),
+    documentSha256: agreement.documentSha256,
+    creatorSplitPct: agreement.creatorSplitPct,
+  } as const;
   const signer = { email: req.userEmail, name: creatorName };
   const redirectUrl = `${req.hostUrl}/creator/consents/esign_done?product=${encodeURIComponent(req.productId)}`;
 
@@ -127,9 +138,10 @@ export async function createEsignEnvelopeUseCase(
   if (standing) return { signUrl: standing.state === "open" ? standing.signUrl : redirectUrl };
 
   const command = {
-    agreementPath: esign.revenueSplitDocumentPath,
+    agreementPath: agreement.documentPath,
+    agreementSha256: agreement.documentSha256,
     signers: [signer],
-    title: `Creator Revenue-Split Agreement — ${creatorName}`,
+    title: `${agreement.title} — ${creatorName}`,
     redirectUrl,
     recordBeforeSend: (draft: DraftEnvelope) => envelopes.saveEnvelope({ ...draft, ...envelope }),
   };
