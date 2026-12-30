@@ -36,6 +36,15 @@ describe("register-esign-reconcile-schedule", () => {
     expect(q.publishJSON).toHaveBeenCalledExactlyOnceWith({ url: DESTINATION, body: {} });
   });
 
+  it("TEST has a name of its own, also when LIVE's schedule is in the same account", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://testref00000000000000.supabase.co");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref00000000000000");
+    q.list.mockResolvedValue([{ scheduleId: ESIGN_CONFIG.reconcile_schedule_id, destination: "https://live.example.test/job", cron: "0 0 * * *", method: "POST", isPaused: false }]);
+    expect(await runCli(["--apply", "--origin", ORIGIN])).toBe(0);
+    expect(q.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scheduleId: ESIGN_CONFIG.reconcile_schedule_id_sandbox }));
+    expect(ESIGN_CONFIG.reconcile_schedule_id_sandbox).not.toBe(ESIGN_CONFIG.reconcile_schedule_id);
+  });
+
   it.each([
     ["another site", ["--apply", "--origin", "https://other.example.test"], ORIGIN],
     ["an apply without a site", ["--apply"], ORIGIN],

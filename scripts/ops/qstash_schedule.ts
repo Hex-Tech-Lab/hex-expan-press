@@ -7,9 +7,12 @@
  */
 import { parseArgs } from "node:util";
 import { Client } from "@upstash/qstash";
+import { onSandboxDatabase } from "../../payments/src/settings_registry.ts";
 
 export interface JobSchedule {
   scheduleId: string;
+  /** The name used on the sandbox database (SUPABASE_URL against PAYMENTS_SANDBOX_DATABASE_REF), so TEST and LIVE each have their own. */
+  sandboxScheduleId: string;
   destination: string;
   cron: string;
   /** Hosted QStash address. The token is sent here. */
@@ -34,7 +37,9 @@ export async function registerSchedule(schedule: () => JobSchedule, name: string
   }
 }
 
-async function register(name: string, { scheduleId, destination, cron, qstashUrl }: JobSchedule, token: string | undefined, applyTo: string | undefined): Promise<0 | 1 | 2> {
+async function register(name: string, schedule: JobSchedule, token: string | undefined, applyTo: string | undefined): Promise<0 | 1 | 2> {
+  const { destination, cron, qstashUrl } = schedule;
+  const scheduleId = onSandboxDatabase() ? schedule.sandboxScheduleId : schedule.scheduleId;
   if (!token) {
     console.error(`${name}: QSTASH_TOKEN is not set. Nothing was registered.`);
     return 1;
