@@ -322,7 +322,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
       setJustSaved(true);
       const nextOpen = items.findIndex((it, k) => k > index && !answers[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
-      navTimerRef.current = setTimeout(() => moveOn(nextOpen), 300);
+      navTimerRef.current = setTimeout(() => {
+        moveOn(nextOpen);
+      }, 300);
       return;
     }
 
@@ -341,7 +343,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
       willNavigate = true;
       const nextOpen = items.findIndex((it, k) => k > index && !updated[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
-      navTimerRef.current = setTimeout(() => moveOn(nextOpen), 500);
+      navTimerRef.current = setTimeout(() => {
+        moveOn(nextOpen);
+      }, 500);
     } catch (err) {
       // Network/runtime rejection: keep the typed answer and let the creator retry.
       reportReviewFault("answer_save", err);
