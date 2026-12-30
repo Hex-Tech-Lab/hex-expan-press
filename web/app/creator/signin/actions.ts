@@ -64,7 +64,8 @@ async function resolveOrigin(): Promise<string> {
 }
 
 /** Google OAuth via PKCE — the ssr client persists the verifier in a cookie. */
-export async function signInWithGoogleAction(): Promise<void> {
+export async function signInWithGoogleAction(formData: FormData): Promise<void> {
+  await keepOptIn(formData);
   try {
     const origin = await resolveOrigin();
     const supabase = await createSsrClient();
@@ -102,6 +103,7 @@ export async function signInWithOtpAction(formData: FormData): Promise<void> {
   const parsed = emailSchema.safeParse(String(formData.get("email") ?? "").trim());
   if (!parsed.success) redirect("/creator/signin?error=invalid_email");
   const email = parsed.data;
+  await keepOptIn(formData);
 
   try {
     const origin = await resolveOrigin();
@@ -133,15 +135,17 @@ export async function signInWithOtpAction(formData: FormData): Promise<void> {
   }
 }
 
-/** Marketing opt-in preference (legacy signin persisted it client-side). */
-export async function setMarketingOptInAction(formData: FormData): Promise<void> {
-  const optin = formData.get("optin") === "on";
-  // Preference storage is a server cookie; the Supabase client is not needed
-  // for this action (profile-table storage lands with the portal work).
-  // Await BEFORE the redirect — a Server Action redirect aborts remaining
-  // execution, so a fire-and-forget write silently loses the preference
-  // (Wave 5.1 race-condition fix).
-  const { storeMarketingOptIn } = await import("../../../src/lib/marketing-optin");
-  await storeMarketingOptIn(optin);
-  redirect("/creator/signin?optin=1");
+/**
+ * Keeps the updates tick, sent along by both sign-in forms, in its cookie. Awaited before the sign-in, because the redirect at its end
+ * stops everything after it. A failure is reported and never stops a creator from signing in. A form without the field changes nothing.
+ */
+async function keepOptIn(formData: FormData): Promise<void> {
+  const optin = formData.get("optin");
+  if (optin !== "on" && optin !== "off") return;
+  try {
+    const { storeMarketingOptIn } = await import("../../../src/lib/marketing-optin");
+    await storeMarketingOptIn(optin === "on");
+  } catch (err) {
+    reportAuthFault("optin_store", err);
+  }
 }

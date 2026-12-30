@@ -143,7 +143,7 @@ describe("creator consents and agreement (pairwise, docs/testing/pairwise/creato
     // "Signed" is said only of an agreement in force. The consents page shows the agreement after C1 and C2.
     const saysSigned = r.Agreement === "in_force" && (r.Entry === "dashboard" || approved);
     expect(NOTHING_SIGNED.test(result)).toBe(saysSigned);
-    expect(/Ready for Release|cleared for release\.</.test(result.replace("is not cleared for release", ""))).toBe(r.Agreement === "in_force" && approved);
+    expect(/Consents and Agreement Signed|Your consents and your agreement are complete/.test(result)).toBe(r.Agreement === "in_force" && approved);
     expect(result.includes("not in force yet")).toBe(r.Agreement === "not_in_force");
     if (r.Entry === "consents") {
       expect(result.includes("Sign Data Accuracy")).toBe(r.C1 !== "given");

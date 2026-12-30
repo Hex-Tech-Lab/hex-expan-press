@@ -97,14 +97,22 @@ afterEach(async () => {
 
 describe("DashboardClient agreement status", () => {
   it.each([
-    ["in force", { hasC3: true }, "Agreement Signed — Ready for Release", true],
+    ["in force", { hasC3: true }, "Consents and Agreement Signed", true],
     ["in force, but the current release is not approved", { hasC2: false, hasC3: true }, "Pending Review & Release", false],
     ["in force, but the accuracy consent is missing", { hasC1: false, hasC3: true }, "Pending Review & Release", false],
     ["signed but not in force", { hasC3: false, agreementNotInForce: true }, "Signed, not in force yet", false],
   ])("%s", async (_case, props, text, ready) => {
     const el = await renderDashboard(props);
     expect(el.textContent).toContain(text);
-    expect(el.textContent?.includes("Ready for Release")).toBe(ready);
+    expect(el.textContent?.includes("Consents and Agreement Signed")).toBe(ready);
+    // The launch gate checks more than the creator's signatures, so this page never calls the book ready.
+    expect(el.textContent).not.toMatch(/ready for release|cleared for release/i);
+  });
+
+  it("without the signing service the creator reads that nothing was sent and whom to ask", async () => {
+    const el = await renderDashboard({ actionError: "credits" });
+    expect(el.textContent).toContain(`Nothing was sent to you. Please try again later, or contact ${GLOBAL.email.support}.`);
+    expect(el.textContent).not.toMatch(/credit/i);
   });
 
   it("a signature that is not in force leads to the explanation, and no button sends a second contract", async () => {
