@@ -22,8 +22,10 @@ The share now stands in a page of its own for each book, so the PDF differs from
 6. `revenue_agreement_state` refuses an agreement that is not the recorded PDF, or whose share is not the share in `creator_terms`.
    Checkout, the launch command and the database gate all ask it, so such a book is not sold.
 7. A sale is booked with the share in force when it is paid, which can be long after the checkout asked. So `creator_terms` takes no
-   share other than the signed one, also not with a date in the future, and a later share written before the signature stops the sale. The rule stands in the database, because the payment notice comes
-   after the money: refusing there would leave a buyer without a book.
+   share other than the signed one, also not with a date in the future, and a later share written before the signature stops the sale. The
+   rows of a signed book are not deleted or moved to another book or date, because an older share would then count again; a wrong later
+   share is corrected in its own row. The rule stands in the database, because the payment notice comes after the money: refusing there
+   would leave a buyer without a book.
 8. An earlier request is opened again only when it has the same PDF and share. The operator script refuses to record another PDF or share
    while an earlier contract is signed or may still be signed.
 

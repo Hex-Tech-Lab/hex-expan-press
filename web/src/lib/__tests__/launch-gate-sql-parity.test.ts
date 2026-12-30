@@ -44,7 +44,8 @@ const SCHEMA = `
   );
   create table public.consents (
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid,
+    auth_provider text not null default 'firma'
   );
   create schema auth; create schema private;
   create table auth.users (id uuid primary key);
@@ -118,13 +119,19 @@ const addEnvelope = (e: typeof LIVE) =>
     [e.envelope_id, e.kind, e.product_id, e.signer_id, e.provider_mode, e.creator_split_pct, e.document_sha256],
   );
 
-/** Writes rows that creator_terms refuses since ADR 0118, as they can still stand there from before. */
-async function insertAsBeforeTheRule(terms: CreatorTermsFixtureRow[]) {
+/** Runs on creator_terms without the rules of ADR 0118: for rows that stand there from before, and to set up a book without a share. */
+async function withoutTheRule(run: () => Promise<unknown>) {
   await db.exec("alter table public.creator_terms disable trigger creator_terms_match_agreement");
-  for (const t of terms) {
-    await insertCreatorTerms(db, { creatorId: t.creator_id, productId: t.product_id, effectiveFrom: t.effective_from, value: t.creator_split_pct });
-  }
+  await run();
   await db.exec("alter table public.creator_terms enable trigger creator_terms_match_agreement");
+}
+const dropTerms = () => withoutTheRule(() => db.query("delete from public.creator_terms"));
+async function insertAsBeforeTheRule(terms: CreatorTermsFixtureRow[]) {
+  await withoutTheRule(async () => {
+    for (const t of terms) {
+      await insertCreatorTerms(db, { creatorId: t.creator_id, productId: t.product_id, effectiveFrom: t.effective_from, value: t.creator_split_pct });
+    }
+  });
 }
 
 async function load(rows: Row[], release: string | null = SHA, mode = "gated", envelope: typeof LIVE | null = LIVE) {
@@ -446,7 +453,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     const signedShare = termsCase === "max" ? TERMS_VALUES.max : TERMS_VALUES.mid;
 
     await load(consents, SHA, "gated", { ...LIVE, creator_split_pct: signedShare });
-    await db.query("delete from public.creator_terms");
+    await dropTerms();
     if (isHouse) {
       await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'house_pw', 'ExpanPress', true)", [HOUSE_ID]);
       await db.query("update public.products set creator_id = $2 where id = $1", [P1, HOUSE_ID]);
@@ -479,7 +486,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     const terms = [creatorTermsRow(CREATOR, P1, TERM_BY_OWNER.creator, recent)];
 
     await load(consents, SHA, "gated");
-    await db.query("delete from public.creator_terms");
+    await dropTerms();
     await insertCreatorTerms(db, { creatorId: CREATOR, productId: P1, effectiveFrom: recent, value: TERM_BY_OWNER.creator });
 
     const { rows: sqlRows } = await db.query<{ reason: string | null }>(
@@ -503,6 +510,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     ["a PDF that was replaced since", { ...LIVE, document_sha256: "e".repeat(64) }, null, OTHER_PDF],
     ["a higher share than the one booked", { ...LIVE, creator_split_pct: "50.01" }, null, OTHER_SHARE],
     ["a lower share than the one booked", { ...LIVE, creator_split_pct: "40.00" }, null, OTHER_SHARE],
+    ["a test envelope with another share and test agreements switched off", { ...LIVE, provider_mode: "test", creator_split_pct: "40.00" }, null, OTHER_SHARE],
     ["a test envelope with another share", { ...LIVE, provider_mode: "test", creator_split_pct: "40.00" }, true, OTHER_SHARE],
     ["no envelope", null, null, NO_ENVELOPE],
     ["no envelope with test agreements switched on", null, true, NO_ENVELOPE],
@@ -555,6 +563,33 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     await expect(db.query("update public.creator_terms set creator_split_pct = 40 where product_id = $1", [P1])).rejects.toThrow("not the one in the signed agreement");
   });
 
+  // Without the signed share an older one would count again.
+  it.each([
+    ["deleted", "delete from public.creator_terms where product_id = $1"],
+    ["moved to another book", `update public.creator_terms set product_id = '${P2}', effective_from = '2025-01-01T00:00:00Z' where product_id = $1`],
+    ["moved to another creator", `update public.creator_terms set creator_id = '${OTHER_CREATOR}' where product_id = $1`],
+    ["moved to another date", "update public.creator_terms set effective_from = '2999-01-01T00:00:00Z' where product_id = $1"],
+  ])("keeps the share of a signed book: it is not %s", async (_case, change) => {
+    await load(allGiven());
+    await expect(db.query(change, [P1])).rejects.toThrow("this book has a signed agreement, so its rows stay");
+    await expect(db.query(change.replace(P2, P1), [P2])).resolves.toBeDefined(); // P2 is not signed
+  });
+
+  it("lets a wrong later share be corrected in its own row", async () => {
+    await load(allGiven());
+    await insertAsBeforeTheRule([creatorTermsRow(CREATOR, P1, "40.00", "2999-01-01T00:00:00Z")]);
+    await db.query("update public.creator_terms set creator_split_pct = $2 where product_id = $1", [P1, TERM_BY_OWNER.creator]);
+    const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
+    expect(rows[0].state).toBe("accepted");
+  });
+
+  it("takes only the envelope of the provider that signed", async () => {
+    await load(allGiven());
+    await db.query("insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('other', $1, $2, $3, $4, 'v1.1', 'live', 40, $5)", [ENVELOPE, KINDS[2], P1, SIGNER, PDF_SHA]);
+    const { rows } = await db.query<{ state: string }>("select public.revenue_agreement_state($1, $2) as state", [CREATOR, P1]);
+    expect(rows[0].state).toBe("accepted");
+  });
+
   it("refuses a book whose later share, written before the creator signed, is not the signed one", async () => {
     await load(allGiven());
     const later = (value: string) => insertAsBeforeTheRule([creatorTermsRow(CREATOR, P1, value, value === "40.00" ? "2999-01-01T00:00:00Z" : "2998-01-01T00:00:00Z")]);
@@ -567,6 +602,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
 
   it.each([
     ["nothing is signed yet", [] as Row[], LIVE],
+    ["the creator refused the agreement", [r(3, KINDS[2], "refused")], LIVE],
     ["the signed agreement has no recorded share", allGiven(), { ...LIVE, creator_split_pct: null }],
   ])("takes any share while %s", async (_case, consents, envelope) => {
     await load(consents, SHA, "gated", envelope);
@@ -607,7 +643,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     ];
 
     await load(consents, SHA, "gated");
-    await db.query("delete from public.creator_terms");
+    await dropTerms();
     await insertAsBeforeTheRule(terms);
 
     const { rows: sqlRows } = await db.query<{ reason: string | null }>("select public.launch_block_reason($1, $2, $3) as reason", [P1, CREATOR, SHA]);
@@ -619,7 +655,7 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     const OTHER = "d".repeat(64);
     await load(allGiven(), SHA, "gated");
     await db.query("update public.products set checkout_mode = 'live' where id = $1", [P1]);
-    await db.query("delete from public.creator_terms where creator_id = $1 and product_id = $2", [CREATOR, P1]);
+    await dropTerms();
     await db.query(
       "insert into public.consents (id, kind, product_id, creator_id, decision, document_sha256, supersedes) values ($1, 'C2_release_approval', $2, $3, 'given', $4, $5)",
       [u(4), P1, CREATOR, OTHER, u(2)],
