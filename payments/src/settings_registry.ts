@@ -1230,9 +1230,11 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
   };
   const envName = (v: unknown): boolean => typeof v === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(v);
   const keyName = (v: unknown): boolean => typeof v === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(v);
-  let orderRefKey = pick("order_ref_key", keyName);
+  // paddle.adapter.ts reads these two with a meaning of their own: under either name a paid sale would be refused for good.
+  const freeName = (v: unknown): boolean => keyName(v) && v !== "product_id" && v !== "email";
+  let orderRefKey = pick("order_ref_key", freeName);
   // reference_id is the older name of the order reference: a consent sent under it would be read as the link source.
-  let consentKey = pick("buyer_consent_key", (v) => keyName(v) && v !== "reference_id");
+  let consentKey = pick("buyer_consent_key", (v) => freeName(v) && v !== "reference_id");
   // Both go into one object. With one name for both, the order reference would replace the buyer's consent.
   if (orderRefKey === consentKey) {
     fallbacks.push("paddle.overlay.order_ref_key", "paddle.overlay.buyer_consent_key");

@@ -36,6 +36,12 @@ describe("EveryOnPossiblyEmptyListRule (PR #306)", () => {
     ["a proof that it may be empty", "expect(rows).toHaveLength(0); expect(rows.every(ok)).toBe(true);"],
     ["a proof that a spy was not called", `expect(h.report).not.toHaveBeenCalled(); ${EVERY}`],
     ["a length that may be zero", "expect(rows.length).toBeGreaterThanOrEqual(0); expect(rows.every(ok)).toBe(true);"],
+    ["a zero written another way", "expect(rows).toHaveLength(0.0); expect(rows.length).toBe(0.0); expect(rows.every(ok)).toBe(true);"],
+    ["a comparison with a list that may be empty", "expect(rows).toEqual([...items]); expect(rows.every(ok)).toBe(true);"],
+    ["a comparison with a list that holds only a comment", "expect(rows).toEqual([/* none */]); expect(rows.every(ok)).toBe(true);"],
+    ["not falsy", "expect(rows.every(ok)).not.toBeFalsy();"],
+    ["a proof that only runs sometimes", "if (cond) expect(rows).toHaveLength(1); expect(rows.every(ok)).toBe(true);"],
+    ["a list that is set again", 'let rows = ["a"]; rows = []; expect(rows.every(ok)).toBe(true);'],
     ["an empty literal", "expect([].every(ok)).toBe(true);"],
     ["a proof in another test", 'expect(rows.every(ok)).toBe(true); }); it("y", () => { expect(rows).toHaveLength(2);'],
   ])("flags %s", (_name, body) => {
@@ -49,6 +55,8 @@ describe("EveryOnPossiblyEmptyListRule (PR #306)", () => {
     ["the calls are counted", `expect(h.report.mock.calls).toHaveLength(2); ${EVERY}`],
     ["one entry is proven", "expect(rows.some(ok)).toBe(true); expect(rows.every(ok)).toBe(true);"],
     ["its values are compared", 'expect(rows).toEqual(["a"]); expect(rows.every(ok)).toBe(true);'],
+    ["both stand in the same branch", "if (cond) { expect(rows).toHaveLength(1); expect(rows.every(ok)).toBe(true); }"],
+    ["it is compared with a constant list", 'const WANT = ["a"]; expect(rows).toEqual(WANT); expect(rows.every(ok)).toBe(true);'],
     ["it contains something", 'expect(rows.map((r) => r.id)).toContain("a"); expect(rows.every(ok)).toBe(true);'],
     ["the list is written out", 'expect(["a", "b"].every(ok)).toBe(true);'],
     ["it must be false", "expect(rows.every(ok)).toBe(false);"],
@@ -78,6 +86,9 @@ describe("SettingKeyCanOverwriteRule (PR #306)", () => {
     ["a plain key set later", `function f() { const data = { ${CONSENT}: c }; data.product_id = id; return data; }`],
     ["a spread of unknown keys", `const data = { ...rest, ${CONSENT}: c };`],
     ["a spread behind &&", `const data = { ...(on && { ${CONSENT}: c }), product_id: id };`],
+    ["a spread behind ||", `const data = { ...(existing || { ${CONSENT}: c }) };`],
+    ["a spread behind ??", `const data = { ...(existing ?? { ${CONSENT}: c }) };`],
+    ["a variable that gets the object later", "function f() { let data: Record<string, string>; data = { [o.buyer_consent_key]: c }; if (r) data[o.order_ref_key] = r; return data; }"],
     ["a quoted key", `const data = { ${CONSENT}: c, "product_id": id };`],
   ])("flags %s", (_name, code) => {
     expect(run(rule, code, CODE_FILE)).toHaveLength(1);
@@ -88,6 +99,7 @@ describe("SettingKeyCanOverwriteRule (PR #306)", () => {
     ["the key is not from a setting", "const data = { [item.id]: a, other: b };"],
     ["the key is a constant", "const data = { [REFERENCE_KEY]: a, other: b };"],
     ["the other key sits in an object below", `const data = { ${CONSENT}: { product_id: id } };`],
+    ["another variable of the same name is changed", `function f() { if (a) { const data = { ${CONSENT}: c }; return data; } const data: R = {}; data.product_id = id; return data; }`],
     ["another variable is changed later", `function f() { const data = { ${CONSENT}: c }; other.product_id = id; return data; }`],
   ])("does not flag when %s", (_name, code) => {
     expect(run(rule, code, CODE_FILE)).toHaveLength(0);

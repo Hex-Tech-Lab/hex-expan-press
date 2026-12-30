@@ -57,6 +57,10 @@ describe("paddle.overlay: the two names never hide each other", () => {
     [{ order_ref_key: "buyer_consent" }, ["order_ref", "buyer_consent"]],
     [{ buyer_consent_key: "order_ref" }, ["order_ref", "buyer_consent"]],
     [{ buyer_consent_key: "reference_id" }, ["order_ref", "buyer_consent"]],
+    [{ buyer_consent_key: "product_id" }, ["order_ref", "buyer_consent"]],
+    [{ buyer_consent_key: "email" }, ["order_ref", "buyer_consent"]],
+    [{ order_ref_key: "product_id" }, ["order_ref", "buyer_consent"]],
+    [{ order_ref_key: "email" }, ["order_ref", "buyer_consent"]],
     [{ order_ref_key: "reference_id" }, ["reference_id", "buyer_consent"]],
     [{ order_ref_key: "buyer_consent", buyer_consent_key: "order_ref" }, ["buyer_consent", "order_ref"]],
   ])("%j", (overlay, names) => {

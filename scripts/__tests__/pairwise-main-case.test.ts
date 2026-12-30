@@ -16,13 +16,15 @@ const WITHOUT_MAIN_CASE = [
 ];
 
 const read = (name: string): string => readFileSync(new URL(name, DIR), "utf8");
-const mainCaseOf = (model: string): string | undefined => /^# main: (.+)$/m.exec(read(`${model}.model.txt`))?.[1].trim();
+const mainCasesOf = (model: string): string[] => [...read(`${model}.model.txt`).matchAll(/^# main:(.*)$/gm)].map((m) => m[1].trim());
 
 describe("every combination table holds its main case", () => {
   it.each(models.filter((m) => !WITHOUT_MAIN_CASE.includes(m)))("%s", (model) => {
-    const main = mainCaseOf(model);
-    expect(main, `${model}.model.txt has no "# main:" line`).toBeDefined();
-    const want = (main ?? "").split(",").map((pair) => pair.split("=").map((part) => part.trim()));
+    const found = mainCasesOf(model);
+    expect(found, `${model}.model.txt needs exactly one "# main:" line`).toHaveLength(1);
+    const main = found[0];
+    const want = main.split(",").map((pair) => pair.split("=").map((part) => part.trim()));
+    for (const pair of want) expect(pair, `${model}: "${pair.join("=")}" is not factor=value`).toHaveLength(2);
     const [names, ...rows] = read(`${model}.rows.tsv`).trim().split(/\r?\n/).map((line) => line.split("\t"));
     for (const [factor] of want) expect(names, `${model}: unknown factor`).toContain(factor);
     const hits = rows.filter((row) => want.every(([factor, value]) => row[names.indexOf(factor)] === value));
@@ -30,6 +32,6 @@ describe("every combination table holds its main case", () => {
   });
 
   it("the list of older models only names models that exist and still lack the line", () => {
-    expect(WITHOUT_MAIN_CASE.filter((m) => !models.includes(m) || mainCaseOf(m) !== undefined)).toEqual([]);
+    expect(WITHOUT_MAIN_CASE.filter((m) => !models.includes(m) || mainCasesOf(m).length > 0)).toEqual([]);
   });
 });

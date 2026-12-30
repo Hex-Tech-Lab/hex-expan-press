@@ -56,8 +56,15 @@ const isWrittenOut = (node: Node): boolean => {
   if (Node.isArrayLiteralExpression(node)) return node.getElements().some((e) => !Node.isSpreadElement(e));
   if (!Node.isIdentifier(node)) return false;
   const declared = node.getSymbol()?.getDeclarations()[0];
-  const value = Node.isVariableDeclaration(declared) ? declared.getInitializer() : undefined;
-  return value !== undefined && Node.isArrayLiteralExpression(value) && isWrittenOut(value);
+  if (!Node.isVariableDeclaration(declared) || !/^const\b/.test(declared.getVariableStatement()?.getText().replace(/^export\s+/, "") ?? "")) return false;
+  const value = declared.getInitializer();
+  return Node.isArrayLiteralExpression(value) && isWrittenOut(value);
+};
+
+/** Whether this runs whenever the other one is reached: no `if`, loop or `?:` around it that is not around the other one too. */
+const runsWith = (node: Node, other: Node): boolean => {
+  const around = new Set(other.getAncestors());
+  return node.getAncestors().every((a) => around.has(a) || !(Node.isIfStatement(a) || Node.isIterationStatement(a) || Node.isConditionalExpression(a) || Node.isCatchClause(a) || Node.isSwitchStatement(a)));
 };
 
 /** Whether this `expect(…)` can only pass when the list has an entry. */
@@ -69,15 +76,19 @@ const provesEntries = (expectCall: CallExpression, list: string): boolean => {
   const declared = Node.isIdentifier(subject) ? subject.getSymbol()?.getDeclarations()[0] : undefined;
   const value = Node.isVariableDeclaration(declared) ? declared.getInitializer() : undefined;
   const about = [subject, value].some((part) => part !== undefined && listOf(part).getText() === list);
+  // A count that is not a number in the text, such as `rows.length`, is trusted: NaN is not zero.
   const count = Number(made.argument);
-  if (about && made.name === "toHaveLength") return made.negated ? count === 0 : made.argument !== "0";
-  if (about && made.name === "toHaveBeenCalledTimes") return made.negated ? count === 0 : made.argument !== "0";
+  if (about && /^(toHaveLength|toHaveBeenCalledTimes)$/.test(made.name)) return made.negated === (count === 0);
   if (about && /^(toHaveBeenCalled|toHaveBeenCalledOnce|toHaveBeenCalledWith|toHaveBeenCalledExactlyOnceWith|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith)$/.test(made.name)) return !made.negated;
   if (about && /^(toContain|toContainEqual)$/.test(made.name)) return !made.negated;
-  if (about && /^(toEqual|toStrictEqual)$/.test(made.name)) return !made.negated && /^\[\s*[^\]\s]/.test(made.argument);
+  if (about && /^(toEqual|toStrictEqual)$/.test(made.name)) {
+    const value = expectCall.getFirstAncestor((a) => Node.isCallExpression(a) && a !== expectCall);
+    const compared = Node.isCallExpression(value) ? value.getArguments()[0] : undefined;
+    return !made.negated && compared !== undefined && isWrittenOut(compared);
+  }
   if (Node.isPropertyAccessExpression(subject) && subject.getName() === "length" && listOf(subject.getExpression()).getText() === list) {
     if (/^(toBeGreaterThan|toBeGreaterThanOrEqual)$/.test(made.name)) return !made.negated && (made.name === "toBeGreaterThan" ? count >= 0 : count >= 1);
-    return /^(toBe|toEqual)$/.test(made.name) && (made.negated ? count === 0 : made.argument !== "0");
+    return /^(toBe|toEqual)$/.test(made.name) && made.negated === (count === 0);
   }
   // `some(…)` is only true when there is an entry.
   if (Node.isCallExpression(subject)) {
@@ -92,8 +103,8 @@ const provesEntries = (expectCall: CallExpression, list: string): boolean => {
  * nothing was reported at all, because every() of an empty list is true.
  * Flags `expect(<list>.every(…))` that must be true, in a test that never proves the list has an entry: by its length, its calls, a
  * `some(…)`, or a list written out in the file.
- * Gaps: a list that is filled on the way there, and a proof made in a helper, are not read: say the length in the test. A `for` loop of
- * assertions over an empty list has the same fault and is not seen.
+ * Gaps: a list that is filled on the way there, and a proof made in a helper, are not read: say the length in the test. A written-out list
+ * that is emptied later, and a `for` loop of assertions over an empty list, have the same fault and are not seen.
  */
 export const EveryOnPossiblyEmptyListRule: Rule = {
   name: "lessons-20261230-every-on-possibly-empty-list",
@@ -108,12 +119,12 @@ export const EveryOnPossiblyEmptyListRule: Rule = {
       const callee = subject.getExpression();
       if (!Node.isPropertyAccessExpression(callee) || callee.getName() !== "every") continue;
       const made = assertionOf(call);
-      const mustBeTrue = made !== undefined && (made.negated ? made.argument === "false" : made.argument === "true" || made.name === "toBeTruthy");
+      const mustBeTrue = made !== undefined && (made.negated ? made.argument === "false" || made.name === "toBeFalsy" : made.argument === "true" || made.name === "toBeTruthy");
       if (!mustBeTrue) continue;
       const list = listOf(callee.getExpression());
       if (isWrittenOut(list)) continue;
       const test = functionAround(call);
-      if (expects.some((other) => other !== call && functionAround(other) === test && provesEntries(other, list.getText()))) continue;
+      if (expects.some((other) => other !== call && functionAround(other) === test && runsWith(other, call) && provesEntries(other, list.getText()))) continue;
       findings.push(finding(ctx, call, {
         severity: "high",
         title: `A test that also passes when the list is empty: ${list.getText().replace(/\s+/g, " ").slice(0, 60)}`,
@@ -134,7 +145,10 @@ const keysOf = (object: ObjectLiteralExpression): string[] =>
     if (Node.isSpreadAssignment(property)) {
       let value: Node = property.getExpression();
       while (Node.isParenthesizedExpression(value)) value = value.getExpression();
-      const parts = Node.isConditionalExpression(value) ? [value.getWhenTrue(), value.getWhenFalse()] : Node.isBinaryExpression(value) ? [value.getRight()] : [value];
+      // `on && {…}` gives the right side or nothing; `a || {…}` and `a ?? {…}` can give either.
+      const parts = Node.isConditionalExpression(value) ? [value.getWhenTrue(), value.getWhenFalse()]
+        : !Node.isBinaryExpression(value) ? [value]
+        : value.getOperatorToken().getKind() === SyntaxKind.AmpersandAmpersandToken ? [value.getRight()] : [value.getLeft(), value.getRight()];
       return parts.flatMap((part) => (Node.isObjectLiteralExpression(part) ? keysOf(part) : [`...${part.getText()}`]));
     }
     const name = property.getNameNode();
@@ -162,12 +176,16 @@ export const SettingKeyCanOverwriteRule: Rule = {
       if (fromSetting === undefined) continue;
       const keys = new Set(own);
       const holder = object.getParent();
-      if (Node.isVariableDeclaration(holder)) {
+      // `const data = {…}`, or `data = {…}` after `let data`.
+      const variable = Node.isVariableDeclaration(holder) ? holder.getNameNode()
+        : Node.isBinaryExpression(holder) && holder.getOperatorToken().getKind() === SyntaxKind.EqualsToken && holder.getRight() === object ? holder.getLeft() : undefined;
+      if (Node.isIdentifier(variable)) {
+        const isSame = (node: Node): boolean => Node.isIdentifier(node) && node.getSymbol() === variable.getSymbol();
         for (const set of functionAround(object).getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
           const target = set.getLeft();
           if (set.getOperatorToken().getKind() !== SyntaxKind.EqualsToken) continue;
-          if (Node.isElementAccessExpression(target) && target.getExpression().getText() === holder.getName()) keys.add(target.getArgumentExpression()?.getText() ?? "?");
-          if (Node.isPropertyAccessExpression(target) && target.getExpression().getText() === holder.getName()) keys.add(target.getName());
+          if (Node.isElementAccessExpression(target) && isSame(target.getExpression())) keys.add(target.getArgumentExpression()?.getText() ?? "?");
+          if (Node.isPropertyAccessExpression(target) && isSame(target.getExpression())) keys.add(target.getName());
         }
       }
       if (keys.size < 2) continue;
