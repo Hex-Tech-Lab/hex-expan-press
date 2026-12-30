@@ -45,3 +45,5 @@ reports (31 high) to none.
 3. An audit without a report is not a proof that the package still works. `cheerio` with the lifted `domutils` and `css-what` passed the
    audit and then failed on the first selector. It has no release on the fixed versions, so it is removed. `getinsight_id_br.ts` reads
    the page with `jsdom`, which this repository already used for its tests.
+4. Sentry 11.29 has a collecting option that 11.0 did not have (`mcp`), on by default. `web/src/lib/sentry-data-collection.ts` switches it
+   off, and its type now fails the typecheck when an upgrade adds another one.
