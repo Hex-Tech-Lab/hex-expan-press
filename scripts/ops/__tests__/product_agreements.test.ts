@@ -75,9 +75,25 @@ describe("public.product_agreements", () => {
 
 describe("what was sent, on public.esign_envelopes", () => {
   it.each([[SHA, "50"], [null, null]])("takes SHA-256 %j with share %j", async (sha, share) => {
+    await add();
     await expect(envelope(sha, share)).resolves.toBeDefined();
   });
   it.each([["x", "50", /document_sha256_check/], [SHA, "0", /creator_split_pct_check/], [SHA, "101", /creator_split_pct_check/]])("refuses SHA-256 %j with share %j", async (sha, share, reason) => {
+    await db.exec("alter table public.esign_envelopes disable trigger esign_envelopes_recorded_agreement");
     await expect(envelope(sha, share)).rejects.toThrow(reason);
+  });
+
+  // The request is stored before it is sent, so what is refused here never reaches the creator.
+  it.each([["another PDF", "b".repeat(64), "50"], ["another share", SHA, "40"], ["no share", SHA, null]])("stores no request with %s than recorded", async (_case, sha, share) => {
+    await add();
+    await expect(envelope(sha, share)).rejects.toThrow("this is not the agreement recorded for the book");
+  });
+  it("stores no request for a book without a recorded agreement, and the server's own role can store a good one", async () => {
+    await db.exec("savepoint s");
+    await expect(envelope(SHA, "50")).rejects.toThrow("this is not the agreement recorded for the book");
+    await db.exec("rollback to savepoint s");
+    await add();
+    await db.exec("set local role service_role");
+    await expect(envelope(SHA, "50")).resolves.toBeDefined();
   });
 });

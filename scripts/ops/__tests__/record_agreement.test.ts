@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ admin: vi.fn() }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
-import { ESIGN_CONFIG } from "../../../src/config/esign.ts";
 import { parseRecordArgs, recordAgreement, runCli } from "../record_agreement.ts";
 
 const ID = "9a3b37eb-3aca-4bb9-b320-bafa3efdfbbc";
@@ -23,14 +22,15 @@ let stored: Map<string, Uint8Array>;
 let upserts: unknown[];
 let refuseRow: boolean;
 let unread: string;
+let sentMeanwhile: Rows;
 
 function client() {
   const from = (table: string) => {
     const chain: Record<string, unknown> = {};
     for (const step of ["select", "eq", "lte", "order", "limit"]) chain[step] = () => chain;
     chain.gt = () => ((table = "later_terms"), chain); // only the later shares are read this way
-    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null, count: (tables[table]?.length ?? 0) + (table === unread ? 1 : 0) });
-    chain.upsert = async (row: unknown, how: unknown) => (upserts.push([table, row, how]), { error: refuseRow ? { message: "refused" } : null });
+    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null, count: unread === `${table} without a count` ? null : (tables[table]?.length ?? 0) + (table === unread ? 1 : 0) });
+    chain.upsert = async (row: unknown, how: unknown) => (upserts.push([table, row, how]), (tables.esign_envelopes = sentMeanwhile ?? tables.esign_envelopes), { error: refuseRow ? { message: "refused" } : null });
     return chain;
   };
   const bucket = {
@@ -49,6 +49,7 @@ beforeEach(() => {
   upserts = [];
   refuseRow = false;
   unread = "";
+  sentMeanwhile = null;
   m.admin.mockResolvedValue(client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
 });
@@ -57,8 +58,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const envelope = (over: object = {}) => ({ envelope_id: "env_1", document_sha256: "f".repeat(64), creator_split_pct: 50, created_at: new Date().toISOString(), ...over });
-const longAgo = () => new Date(Date.now() - (ESIGN_CONFIG.envelope_lifetime_hours + 1) * 3_600_000).toISOString();
+const envelope = (over: object = {}) => ({ provider: "firma", envelope_id: "env_1", document_sha256: "f".repeat(64), creator_split_pct: 50, ...over });
+const signed = (over: object = {}) => ({ external_ref: "env_1", auth_provider: "firma", decision: "given", ...over });
 
 describe("record_agreement", () => {
   it("stores the PDF under its SHA-256 and writes the row", async () => {
@@ -89,16 +90,19 @@ describe("record_agreement", () => {
 
   it("says so when creator_terms has another share with a later date", async () => {
     tables.later_terms = [{ creator_split_pct: 50 }, { creator_split_pct: "40.00" }];
-    await expect(recordAgreement(ARGS)).resolves.toContain("creator_terms has another share with a later date: with that difference no sale is possible");
+    for (const current of [[{ creator_split_pct: 50 }], []]) {
+      tables.creator_terms = current;
+      await expect(recordAgreement(ARGS)).resolves.toContain("creator_terms has another share with a later date: with that difference no sale is possible");
+    }
   });
 
   it.each([
-    ["signed", envelope({ created_at: longAgo() }), [{ external_ref: "env_1", decision: "given" }], "already signed"],
-    ["still open", envelope(), [], "may still be open for signature (env_1)"],
-    ["open with the same PDF and another share", envelope({ document_sha256: SHA, creator_split_pct: "40.00" }), [], "may still be open"],
-    ["signed without a recorded envelope", envelope({ created_at: longAgo() }), [{ external_ref: null, decision: "given" }], "already signed"],
-    ["made before SHA-256 were kept", envelope({ document_sha256: null }), [], "may still be open"],
-    ["of unknown age", envelope({ created_at: "x" }), [], "may still be open"],
+    ["signed", envelope(), [signed()], "already signed"],
+    ["sent", envelope(), [], "was sent (env_1)"],
+    ["sent with the same PDF and another share", envelope({ document_sha256: SHA, creator_split_pct: "40.00" }), [], "was sent"],
+    ["signed without a recorded envelope", envelope({ document_sha256: SHA, envelope_id: "null" }), [signed({ external_ref: null })], "already signed"],
+    ["signed at another provider", envelope({ document_sha256: SHA }), [signed({ auth_provider: "other" })], "already signed"],
+    ["made before SHA-256 were kept", envelope({ document_sha256: null }), [], "was sent"],
   ])("refuses when another contract is %s, unless told to replace it", async (_case, row, consents, text) => {
     tables.esign_envelopes = [row];
     tables.consents = consents;
@@ -107,12 +111,16 @@ describe("record_agreement", () => {
     await expect(recordAgreement({ ...ARGS, replace: true })).resolves.toContain("recorded on");
   });
 
-  it.each([
-    ["is this one", envelope({ document_sha256: SHA, creator_split_pct: "50.00" })],
-    ["can no longer be signed", envelope({ created_at: longAgo() })],
-  ])("goes on when the earlier contract %s", async (_case, row) => {
-    tables.esign_envelopes = [row];
+  it.each([["sent", []], ["signed", [signed()]]])("goes on when this very contract was %s", async (_case, consents) => {
+    tables.esign_envelopes = [envelope({ document_sha256: SHA, creator_split_pct: "50.00" })];
+    tables.consents = consents;
     await expect(recordAgreement(ARGS)).resolves.toContain("recorded on");
+  });
+
+  it("says so when another contract was sent while this one was recorded", async () => {
+    sentMeanwhile = [envelope()];
+    await expect(recordAgreement(ARGS)).rejects.toThrow("the agreement is recorded, but another contract for this book was sent (env_1)");
+    expect(upserts).toHaveLength(1);
   });
 
   it.each([
@@ -122,6 +130,7 @@ describe("record_agreement", () => {
     ["the product is unknown", () => (tables.products = []), "product not found"],
     ["a read fails", () => (tables.consents = null), "the consents could not be read: down"],
     ["the list of consents is cut off", () => (unread = "consents"), "the consents could not be read in full: 0 of 1 rows"],
+    ["the list of envelopes comes without a count", () => (unread = "esign_envelopes without a count"), "could not be read in full: 0 of an unknown number of rows"],
     ["the list of envelopes is cut off", () => (unread = "esign_envelopes"), "the envelopes could not be read in full: 0 of 1 rows"],
     ["the list of later shares is cut off", () => (unread = "later_terms"), "the later shares in creator_terms could not be read in full: 1 of 2 rows"],
     ["the storage holds another file there", () => stored.set(`agreements/${SHA}.pdf`, new Uint8Array([1])), "is not the one given here"],
@@ -157,6 +166,6 @@ describe("arguments", () => {
     expect(await runCli([ID, file, "--share", "50", "--title", "T"])).toBe(0);
     tables.products = [];
     expect(await runCli([ID, file, "--share", "50", "--title", "T"])).toBe(1);
-    expect(said).toHaveBeenLastCalledWith("agreement not recorded: product not found");
+    expect(said).toHaveBeenLastCalledWith("stopped: product not found");
   });
 });

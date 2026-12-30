@@ -1,9 +1,10 @@
 // record_agreement.ts: records the agreement PDF a creator is asked to sign for one book, and the share it names (ADR 0118).
 //   1. Reads the PDF, already signed by ExpanPress, and takes its SHA-256.
-//   2. Refuses when a contract for this book is signed, or another one may still be open for signature: two different contracts for one
-//      book must never be out at once. After you have cancelled the open one at the e-sign provider, repeat with --replace.
+//   2. Refuses when another contract for this book was signed or sent: two different contracts for one book must never be out at once.
+//      Whether an old request is still open or was signed, only the e-sign provider knows. Look there, cancel it, then repeat with --replace.
 //   3. Compares --share with the share the shop books (creator_terms) and says so when it differs or is missing.
 //   4. With --apply, stores the PDF in the private bucket under its SHA-256, reads it back, and writes the row in product_agreements.
+//      Then it looks once more for a contract that was sent in the meantime. After the row is written, the database stores no other one.
 //
 // The share is typed by a person from the PDF: nothing here reads it out of the text. The signed share is compared with creator_terms by
 // the database (revenue_agreement_state) at every launch and every purchase.
@@ -16,7 +17,6 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
-import { ESIGN_CONFIG } from "../../src/config/esign.ts";
 import { databaseRef } from "./launch_product.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
@@ -60,28 +60,32 @@ export function parseRecordArgs(argv: readonly string[]): RecordArgs | null {
 type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-/** Every row of a read, or a throw: an answer without rows and without an error is a fault too, and so is a list cut off at the server's limit. */
-function rowsOf<T>(what: string, { data, error, count }: { data: T[] | null; error: { message: string } | null; count?: number | null }): T[] {
+/** The rows of a read, or a throw: an answer without rows and without an error is a fault too. */
+function rowsOf<T>(what: string, { data, error }: { data: T[] | null; error: { message: string } | null }): T[] {
   if (error || !data) throw new Error(`${what} could not be read: ${error?.message ?? "neither rows nor an error"}`);
-  if (typeof count === "number" && count !== data.length) throw new Error(`${what} could not be read in full: ${data.length} of ${count} rows`);
   return data;
 }
 
-/** Throws when another contract for this book is signed, or may still be signed. Another share for the same PDF is another contract. */
+/** The same for a whole list, asked with an exact count: one cut off at the server's limit, or without that count, is a fault. */
+function allRowsOf<T>(what: string, answer: { data: T[] | null; error: { message: string } | null; count: number | null }): T[] {
+  const rows = rowsOf(what, answer);
+  if (answer.count !== rows.length) throw new Error(`${what} could not be read in full: ${rows.length} of ${answer.count ?? "an unknown number of"} rows`);
+  return rows;
+}
+
+/** Throws when another contract for this book was signed or sent. Another share for the same PDF is another contract. */
 async function assertNoOtherContract(sb: Admin, productId: string, sha: string, share: number): Promise<void> {
   const all = { count: "exact" } as const;
-  const consents = rowsOf("the consents", await sb.from("consents").select("external_ref, decision", all).eq("product_id", productId).eq("kind", KIND));
-  const envelopes = rowsOf("the envelopes", await sb.from("esign_envelopes").select("envelope_id, document_sha256, creator_split_pct, created_at", all).eq("product_id", productId).eq("kind", KIND));
+  const consents = allRowsOf("the consents", await sb.from("consents").select("external_ref, auth_provider, decision", all).eq("product_id", productId).eq("kind", KIND));
+  const envelopes = allRowsOf("the envelopes", await sb.from("esign_envelopes").select("provider, envelope_id, document_sha256, creator_split_pct", all).eq("product_id", productId).eq("kind", KIND));
   const same = (e: (typeof envelopes)[number]): boolean => e.document_sha256 === sha && Number.parseFloat(String(e.creator_split_pct)) === share;
-  const sameIds = new Set(envelopes.filter(same).map((e) => String(e.envelope_id)));
   // A signature without a recorded envelope counts as another contract too.
-  if (consents.some((c) => c.decision === "given" && !sameIds.has(String(c.external_ref)))) {
+  if (consents.some((c) => c.decision === "given" && !envelopes.some((e) => same(e) && e.provider === c.auth_provider && e.envelope_id === c.external_ref))) {
     throw new Error("another contract for this book is already signed. If the creator is to sign this one, repeat with --replace: the book is not sold until it is signed");
   }
-  const oldest = Date.now() - ESIGN_CONFIG.envelope_lifetime_hours * 3_600_000;
-  const open = envelopes.filter((e) => !same(e) && !(Date.parse(e.created_at) < oldest)); // a time that cannot be read counts as open
-  if (open.length > 0) {
-    throw new Error(`another contract for this book may still be open for signature (${open.map((e) => e.envelope_id).join(", ")}). Cancel it at the e-sign provider, then repeat with --replace`);
+  const others = envelopes.filter((e) => !same(e));
+  if (others.length > 0) {
+    throw new Error(`another contract for this book was sent (${others.map((e) => e.envelope_id).join(", ")}). Look at the e-sign provider whether it was signed, cancel it if it is open, then repeat with --replace`);
   }
 }
 
@@ -93,11 +97,11 @@ async function shareNote(sb: Admin, productId: string, share: number): Promise<s
     .from("creator_terms").select("creator_split_pct").eq("creator_id", product.creator_id).eq("product_id", productId)
     .lte("effective_from", now).order("effective_from", { ascending: false }).limit(1));
   const book = `${product.title}: the creator gets ${share}%`;
-  if (!term) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
-  const booked = Number.parseFloat(String(term.creator_split_pct)); // the database gives a number or its text
-  const later = rowsOf("the later shares in creator_terms", await sb
+  const later = allRowsOf("the later shares in creator_terms", await sb
     .from("creator_terms").select("creator_split_pct", { count: "exact" }).eq("creator_id", product.creator_id).eq("product_id", productId).gt("effective_from", now));
   if (later.some((t) => Number.parseFloat(String(t.creator_split_pct)) !== share)) return `${book}, but creator_terms has another share with a later date: with that difference no sale is possible`;
+  if (!term) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
+  const booked = Number.parseFloat(String(term.creator_split_pct)); // the database gives a number or its text
   return booked === share ? `${book}, as in creator_terms` : `${book}, but creator_terms says ${booked}%: with that difference no sale is possible`;
 }
 
@@ -135,6 +139,11 @@ export async function recordAgreement(args: RecordArgs): Promise<string> {
     { onConflict: "product_id" },
   );
   if (error) throw new Error(`the database refused the row: ${error.message}`);
+  if (!args.replace) {
+    await assertNoOtherContract(sb, args.productId, sha, args.share).catch((err: unknown) => {
+      throw new Error(`the agreement is recorded, but ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    });
+  }
   return `recorded on ${ref}: ${line}`;
 }
 
@@ -149,7 +158,7 @@ export async function runCli(argv: readonly string[]): Promise<0 | 1 | 2> {
     console.log(await recordAgreement(args));
     return 0;
   } catch (err) {
-    console.error(`agreement not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`stopped: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   }
 }

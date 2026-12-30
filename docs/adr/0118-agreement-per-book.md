@@ -18,8 +18,9 @@ The share now stands in a page of its own for each book, so the PDF differs from
 3. The table `product_agreements` names the PDF, its SHA-256, its title and the share. `scripts/ops/record_agreement.ts` writes it. Without a
    row nothing is sent, and the creator is told that we are still preparing the agreement.
 4. The PDF is sent only when it has the recorded SHA-256.
-5. The SHA-256 and the share are kept with each envelope, in `esign_envelopes`, whose rows never change.
-6. `revenue_agreement_state` refuses an agreement that is not the recorded PDF, or whose share is not the share in `creator_terms`.
+5. The SHA-256 and the share are kept with each envelope, in `esign_envelopes`, whose rows never change. The database stores only a
+   request for the agreement recorded at that moment, and a request is stored before it is sent.
+6. `revenue_agreement_state` refuses an agreement that is not the recorded PDF with the recorded share, or whose share is not the share in `creator_terms`.
    Checkout, the launch command and the database gate all ask it, so such a book is not sold.
 7. A sale is booked with the share in force when it is paid, which can be long after the checkout asked. So `creator_terms` takes no
    share other than the signed one, also not with a date in the future, and a later share written before the signature stops the sale. The
@@ -27,7 +28,7 @@ The share now stands in a page of its own for each book, so the PDF differs from
    share is corrected in its own row. The rule stands in the database, because the payment notice comes after the money: refusing there
    would leave a buyer without a book.
 8. An earlier request is opened again only when it has the same PDF and share. The operator script refuses to record another PDF or share
-   while an earlier contract is signed or may still be signed.
+   when an earlier contract was sent or signed: only the e-sign provider knows whether it is still open. `--replace` goes on after that look.
 
 ## Consequences / Tradeoffs
 

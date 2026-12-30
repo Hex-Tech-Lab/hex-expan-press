@@ -4,7 +4,8 @@
 -- Now: 1. product_agreements names the PDF, its SHA-256, its title and the creator's share for a book. The operator writes it
 --         (scripts/ops/record_agreement.ts); without a row no agreement is sent.
 --      2. esign_envelopes keeps the SHA-256 and the share that were sent. Those rows never change, so a new PDF changes nothing signed.
---      3. revenue_agreement_state refuses an agreement that is not the recorded PDF, or whose share is not the share in creator_terms.
+--         A request for another PDF or share than the recorded one is not stored, and what is not stored is not sent.
+--      3. revenue_agreement_state refuses an agreement that is not the recorded PDF and share, or whose share is not the share in creator_terms.
 --         Checkout, the launch command and the database gate all ask that function.
 --      4. creator_terms takes no share other than the signed one, and keeps its rows for a signed book.
 -- Apply before the code that reads product_agreements is deployed. Old code on the new database still sends the old PDF, but without a
@@ -37,6 +38,32 @@ alter table public.esign_envelopes add column if not exists document_sha256 text
   constraint esign_envelopes_document_sha256_check check (document_sha256 ~ '^[0-9a-f]{64}$');
 alter table public.esign_envelopes add column if not exists creator_split_pct numeric(5,2)
   constraint esign_envelopes_creator_split_pct_check check (creator_split_pct > 0 and creator_split_pct <= 100);
+
+-- The recorded agreement can be replaced while a request for it is being made. The row lock lets one of the two go first: either the
+-- request is stored before the replacement, and record_agreement.ts finds it, or it is refused here. A request without a SHA-256 comes
+-- from code older than this file and opens no sale.
+create or replace function public.esign_envelope_is_recorded_agreement()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.document_sha256 is null then
+    return new;
+  end if;
+  perform 1 from public.product_agreements pa
+  where pa.product_id = new.product_id and pa.document_sha256 = new.document_sha256 and pa.creator_split_pct = new.creator_split_pct
+  for share;
+  if not found then
+    raise exception 'esign_envelopes: this is not the agreement recorded for the book' using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.esign_envelope_is_recorded_agreement() from public, anon, authenticated;
+drop trigger if exists esign_envelopes_recorded_agreement on public.esign_envelopes;
+create trigger esign_envelopes_recorded_agreement before insert on public.esign_envelopes
+  for each row execute function public.esign_envelope_is_recorded_agreement();
 
 -- The agreement (C3) in force for a book, with what was sent for it. The one place that decides which rows are in force, for the two
 -- functions below. No row: nothing signed. More than one: the chain is broken, and the callers refuse.
@@ -79,7 +106,6 @@ declare
   v_modes    text[];
   v_sha      text;
   v_signed   numeric(5,2);
-  v_recorded text;
   v_booked   numeric(5,2);
   v_now      timestamptz := clock_timestamp();
 begin
@@ -93,9 +119,12 @@ begin
   if v_signed is null or v_sha is null then
     return 'revenue agreement (C3) has no recorded share';
   end if;
-  -- A PDF that was replaced can still be signed at the provider. It opens no sale. Without a row there is nothing it could be.
-  select pa.document_sha256 into v_recorded from public.product_agreements pa where pa.product_id = p_product_id;
-  if v_recorded is distinct from v_sha then
+  -- A PDF that was replaced can still be signed at the provider. It opens no sale. The same PDF with another recorded share is another
+  -- agreement too. Without a row there is nothing it could be.
+  if not exists (
+    select 1 from public.product_agreements pa
+    where pa.product_id = p_product_id and pa.document_sha256 = v_sha and pa.creator_split_pct = v_signed
+  ) then
     return 'revenue agreement (C3) is not the one recorded for this book';
   end if;
 
@@ -140,7 +169,20 @@ language plpgsql
 security definer -- the writer of a share needs no right to read consents
 set search_path = ''
 as $$
+declare
+  v_book uuid;
 begin
+  -- The lock and the guard of submit_consent (20261225040000): a signature and a new share of the same book go one after the other, so the
+  -- second sees the first. In a fixed order, because an update can name two books.
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'creator_terms requires READ COMMITTED' using errcode = 'serialization_failure';
+  end if;
+  for v_book in
+    select distinct b from unnest(array[case when tg_op <> 'INSERT' then old.product_id end, case when tg_op <> 'DELETE' then new.product_id end]) b
+    where b is not null order by b
+  loop
+    perform pg_advisory_xact_lock(hashtextextended(v_book::text || ':C3_revenue_split', 0));
+  end loop;
   if (tg_op = 'DELETE' or (tg_op = 'UPDATE'
       and (new.creator_id, new.product_id, new.effective_from) is distinct from (old.creator_id, old.product_id, old.effective_from)))
     and exists (

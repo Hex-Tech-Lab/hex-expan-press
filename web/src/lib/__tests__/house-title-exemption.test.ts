@@ -78,11 +78,11 @@ async function giveAllConsents(creator: string, product: string, c2Sha: string):
       [u(500 + i + (product === PC ? 10 : 0)), kind, product, creator, decision, doc || null, kind === "C3_revenue_split" ? "env_1" : null, SIGNER],
     );
   }
+  await addAgreement(db, product, "d".repeat(64));
   await db.query(
     "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3, repeat('d', 64))",
     [product, SIGNER, TERM_BY_OWNER.creator],
   );
-  await addAgreement(db, product, "d".repeat(64));
 }
 
 const goLive = (product: string) => db.query("update public.products set checkout_mode = 'live' where id = $1", [product]);
