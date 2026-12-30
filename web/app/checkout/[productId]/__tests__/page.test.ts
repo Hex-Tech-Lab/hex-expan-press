@@ -561,10 +561,12 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     return String(steps[0].deliveryText);
   }
 
-  it.each([["whop", true], ["creem", true], ["paddle", false]])("%s: asks for the same address again only when the provider's page starts empty", async (rail, asks) => {
+  // Signed in to Whop, the buyer pays with that account's address, so Whop has a note of its own.
+  const WHOP = "On the payment page, please check the address, above all if you are signed in to Whop: your e-book is sent to the address shown there.";
+  it.each([["whop", WHOP], ["creem", AGAIN], ["paddle", "we will send it by hand."]])("%s: the delivery text ends with what the buyer must know about the address there", async (rail, end) => {
     const text = await deliveryTextFor(rail);
     expect(text).toMatch(/^ExpanPress will email your e-book to this address, usually within 2 minutes\./);
-    expect(text.endsWith(AGAIN)).toBe(asks);
+    expect(text.endsWith(end)).toBe(true);
   });
 
   it("Paddle's overlay takes the typed address over, so nothing is asked again", async () => {

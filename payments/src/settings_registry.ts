@@ -3027,6 +3027,8 @@ export interface PaymentProviderSetting {
   order_ref_param?: string | null;
   /** Checkout link capability: query param carrying buyer email prefill (`customer_email`, `user_email`, or null). */
   buyer_email_param?: string | null;
+  /** Shown under the delivery promise on our checkout when the address on the provider's page can differ from the one typed on ours. */
+  buyer_email_note?: string | null;
   /** Checkout link capability: appends `metadata[<buyer_consent_metadata_key>]=true|false`. */
   supports_consent_metadata?: boolean;
   /** Checkout link capability: query param carrying internal product id metadata (`metadata[product_id]`). */
@@ -3158,6 +3160,10 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     display_name: "Whop",
     // Whop's Seller Terms: merchant of record for card rules and settlement only; it must not be presented as the seller.
     seller_role: "processor",
+    // A buyer who is signed in to Whop pays with the address of that account, whatever the link says (seen on its test site, 30 December
+    // 2026), and the e-book goes to the address on the payment.
+    buyer_email_note:
+      "On the payment page, please check the address, above all if you are signed in to Whop: your e-book is sent to the address shown there.",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
@@ -3645,11 +3651,13 @@ export function sellerIsUs(provider: string): boolean {
 }
 
 /**
- * For a provider whose link cannot carry the typed email (buyer_email_param is null, as with Whop): its page asks for the address again,
- * and the sale is delivered to the address given there. Null when the provider shows the typed address.
+ * What the buyer must know about the address on the provider's page, because the sale is delivered to that one. The provider's own note
+ * (buyer_email_note, Whop), or a request to type the address again when its link cannot carry it (buyer_email_param is null).
+ * Null when the provider shows the typed address.
  */
 export function emailAgainLine(provider: string | null): string | null {
   const setting = provider ? paymentProviderSetting(provider) : undefined;
+  if (setting?.buyer_email_note) return setting.buyer_email_note;
   return setting?.buyer_email_param ? null : "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
 }
 
