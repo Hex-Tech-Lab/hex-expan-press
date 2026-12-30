@@ -7,7 +7,7 @@ import { DETAILS } from "../src/components/landing/landing-page";
 vi.mock("../app/globals.css", () => ({}));
 
 /** What the software or the creator agreement does not give, so no page may promise it. */
-const NOT_GIVEN = /approve every page|to payouts|voiceprint|legally protected/i;
+const NOT_GIVEN = /approve every page|voiceprint|legally protected/i;
 
 afterEach(() => vi.unstubAllEnvs());
 

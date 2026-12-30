@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     siteName: "ExpanPress",
     title: "ExpanPress · Your Voice Deserves to Be a Book",
     description:
-      "We study your life's work, craft your digital book, and publish and sell it for you. You review the book, confirm that it is accurate, and approve it for release.",
+      "We study your life's work, craft your digital book, and handle everything from publishing to payouts. You review the book, confirm that it is accurate, and approve it for release.",
     url: address,
   },
   twitter: { card: "summary_large_image" },
