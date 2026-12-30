@@ -237,6 +237,9 @@ export interface GlobalSettings {
     /** How long, in ms, one Whop consent checkout is shared by the buyers of the same product and rail. It carries nothing about the
      *  buyer. 0 makes a new one for every request, which lets repeated requests use up the Whop quota. */
     whop_consent_checkout_reuse_ms: number;
+    /** How many Whop checkouts with a link source one server process keeps at a time. The source comes from the page address, so anyone
+     *  can invent one; past this number a sale goes on without its source. 0 switches the source off for Whop. */
+    whop_source_checkouts_max: number;
     /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
      *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
      *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
@@ -725,6 +728,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_budget_reserve_ms: 1000,
     whop_checkout_timeout_ms: 3000,
     whop_consent_checkout_reuse_ms: 600_000,
+    whop_source_checkouts_max: 50,
     buyer_db_read_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
@@ -1143,6 +1147,7 @@ export const PAYMENTS_LIMITS = {
   whop_checkout_timeout_ms: { min: 500, max: 8000 },
   // At most an hour, so a change to the rail's plan or its redirect at Whop reaches consenting buyers the same hour.
   whop_consent_checkout_reuse_ms: { min: 0, max: 3_600_000 },
+  whop_source_checkouts_max: { min: 0, max: 1000 },
   // A buyer waits on each of these reads, so it stays short; a timeout answers the route's existing 503 or 500.
   buyer_db_read_timeout_ms: { min: 500, max: 10000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
@@ -1267,6 +1272,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
   const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const whopConsentCheckoutReuseMs = num("whop_consent_checkout_reuse_ms");
+  const whopSourceCheckoutsMax = num("whop_source_checkouts_max");
   const buyerDbReadTimeoutMs = num("buyer_db_read_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
@@ -1372,6 +1378,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
     whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     whop_consent_checkout_reuse_ms: whopConsentCheckoutReuseMs,
+    whop_source_checkouts_max: whopSourceCheckoutsMax,
     buyer_db_read_timeout_ms: buyerDbReadTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
@@ -3027,6 +3034,8 @@ export interface PaymentProviderSetting {
   order_ref_param?: string | null;
   /** Checkout link capability: query param carrying buyer email prefill (`customer_email`, `user_email`, or null). */
   buyer_email_param?: string | null;
+  /** Checkout link capability: query param that, set to 1, stops the buyer from changing the address given in buyer_email_param. */
+  buyer_email_lock_param?: string | null;
   /** Checkout link capability: appends `metadata[<buyer_consent_metadata_key>]=true|false`. */
   supports_consent_metadata?: boolean;
   /** Checkout link capability: query param carrying internal product id metadata (`metadata[product_id]`). */
@@ -3156,6 +3165,10 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     provider_mode: "sandbox",
     // The merchant-of-record line a buyer reads on checkout.
     display_name: "Whop",
+    // docs.whop.com, checkout branding, "Add a known email address": the buyer typed the address twice on our page and the book goes
+    // to the address on the payment, so Whop shows that address and does not let it change.
+    buyer_email_param: "email",
+    buyer_email_lock_param: "email.disabled",
     // Whop's Seller Terms: merchant of record for card rules and settlement only; it must not be presented as the seller.
     seller_role: "processor",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string

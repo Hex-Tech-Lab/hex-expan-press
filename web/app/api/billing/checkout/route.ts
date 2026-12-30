@@ -505,6 +505,7 @@ async function handleCheckout(
     redirectUrl,
     overlayCarries: overlayPayload !== null,
     consent: buyer.value.consent,
+    attribution,
     probe,
   };
   const uncarried = refuseUncarriedConsent(consentInput);

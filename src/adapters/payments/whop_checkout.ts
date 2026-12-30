@@ -15,7 +15,8 @@
  *    never dropped).
  * 2. Build the client like the quote lookup in whop.adapter.ts: api_key_env and base_urls[provider_mode] from the settings
  *    registry, the key read from process.env at call time and never logged. A missing value refuses, it never falls back.
- * 3. Create the configuration with metadata { <buyer_consent_metadata_key>: "true"|"false", product_id }. The call is bounded by
+ * 3. Create the configuration with metadata { <buyer_consent_metadata_key>: "true"|"false", reference_id: the link source, product_id }
+ *    (consent and source only when given). The call is bounded by
  *    the registry whop_checkout_timeout_ms (abort signal and SDK timeout) with no SDK retries, so a slow Whop cannot hold a buyer.
  * 4. Accept the purchase_url only when it is https on whop.com or one of its subdomains, so a malformed answer cannot send the
  *    buyer to another host. Every refusal is reported through reportPaymentFault and returned, never thrown.
@@ -68,8 +69,10 @@ export type WhopRailRef = { kind: "plan"; id: string } | { kind: "configuration"
 export interface WhopConsentCheckoutInput {
   /** The rail checkout_url (already trimmed and checked by the route). */
   railUrl: string;
-  /** The buyer's consent as the checkout parsed it. */
-  consent: boolean;
+  /** The buyer's consent as the checkout parsed it. Left out: the metadata says nothing about consent, and the order stores none. */
+  consent?: boolean;
+  /** The source named in the link the buyer followed (the src value, already cleaned). Never the click id, which is one buyer's. */
+  source?: string;
   /** Our product id, copied into the metadata so a payment can be traced to the checkout that made it. */
   productId: string;
 }
@@ -79,6 +82,8 @@ const ACCOUNT_ID_RE = /^biz_[A-Za-z0-9]+$/;
 const THREE_DS_LEVELS: ReadonlySet<string> = new Set(["mandate_challenge", "mandate_if_required", "frictionless_if_required"]);
 const CONFIGURATION_ID_RE = /^ch_[A-Za-z0-9]+$/;
 const AREA = "whop.checkout";
+/** The metadata key of the link source. Paddle and Polar use the same name; whop.adapter.ts reads it. */
+export const REFERENCE_KEY = "reference_id";
 
 /** What a Whop rail link names (last path segment), or null for any other link shape. */
 export function whopRailRefFromUrl(railUrl: string): WhopRailRef | null {
@@ -171,7 +176,8 @@ export async function createWhopConsentCheckout(
   const deadline = now() + GLOBAL.payments.whop_checkout_timeout_ms;
   const left = (): number => Math.max(1, deadline - now());
   const metadata: Record<string, string> = {
-    [GLOBAL.delivery.buyer_consent_metadata_key]: String(input.consent),
+    ...(input.consent !== undefined ? { [GLOBAL.delivery.buyer_consent_metadata_key]: String(input.consent) } : {}),
+    ...(input.source !== undefined ? { [REFERENCE_KEY]: input.source } : {}),
     product_id: input.productId,
   };
   try {

@@ -46,6 +46,18 @@ describe("whopRailRefFromUrl / whopPlanIdFromUrl", () => {
   });
 });
 
+describe("the metadata of the checkout", () => {
+  it.each([
+    [{ consent: true, source: "creator_bio" }, { [KEY]: "true", reference_id: "creator_bio", product_id: PID }],
+    [{ consent: true }, { [KEY]: "true", product_id: PID }],
+    [{ source: "creator_bio" }, { reference_id: "creator_bio", product_id: PID }],
+  ])("%j", async (given, metadata) => {
+    const whop = api();
+    await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", productId: PID, ...given }, whop, FROZEN);
+    expect(whop.create.mock.calls[0][0].metadata).toEqual(metadata);
+  });
+});
+
 describe("isWhopPurchaseUrl", () => {
   it("accepts https on whop.com or a subdomain only", () => {
     expect(isWhopPurchaseUrl("https://whop.com/checkout/ch_1")).toBe(true);

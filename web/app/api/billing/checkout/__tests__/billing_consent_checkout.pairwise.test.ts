@@ -385,9 +385,11 @@ function assertRedirect(location: string | null, row: PairwiseRow, railUrl: stri
       row.buyer_consent === "checked" ? "true" : "false",
     );
   } else {
-    // Whop's checkout link carries no capability parameter (no buyer email, no consent, no product metadata, no reference), so the
-    // Location is the rail URL exactly; with a ticked consent it is the consent checkout's purchase URL, which carries it.
-    expect(location).toBe(row.buyer_consent === "checked" ? WHOP_CONSENT_CHECKOUT_URL : railUrl);
+    // Whop's link carries the buyer's address, locked, and nothing else; with a ticked consent it is the consent checkout's purchase
+    // URL, which carries the consent.
+    const expected = row.buyer_consent === "checked" ? WHOP_CONSENT_CHECKOUT_URL : (railUrl as string);
+    const email = BUYER_EMAIL[row.buyer_email];
+    expect(location).toBe(email === undefined ? expected : `${expected}?email=${encodeURIComponent(email)}&email.disabled=1`);
   }
 }
 

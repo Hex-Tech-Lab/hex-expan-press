@@ -1982,7 +1982,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     nodeSentry.captureException.mockClear();
     const res = await GET(new NextRequest(`${CHECKOUT_URL}&${BUYER}`));
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://whop.com/checkout/ch_consent_1");
+    expect(res.headers.get("location")).toBe("https://whop.com/checkout/ch_consent_1?email=ann%40example.com&email.disabled=1");
     expect(whopCheckout.create).toHaveBeenCalledTimes(1);
     expect(whopCheckout.create).toHaveBeenCalledWith({ railUrl: "https://whop.com/checkout/plan_live", consent: true, productId: PID });
     expect(consentFaults()).toHaveLength(0);
@@ -2424,7 +2424,7 @@ describe("billing/checkout POST single-hop form & JSON (F-07 Option A)", () => {
       body: JSON.stringify({ product: PID, buyer_email: "ann@example.com", buyer_email_confirm: "ann@example.com", buyer_consent: true, src: "ig" }),
     }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect", redirectUrl: "https://whop.com/checkout/ch_consent_1" });
+    expect(await res.json()).toMatchObject({ ok: true, kind: "redirect", redirectUrl: "https://whop.com/checkout/ch_consent_1?email=ann%40example.com&email.disabled=1" });
     const consentReports = nodeSentry.captureException.mock.calls.filter(
       ([, ctx]) => (ctx as { tags?: { path?: string } } | undefined)?.tags?.path === "consent_not_carried",
     );

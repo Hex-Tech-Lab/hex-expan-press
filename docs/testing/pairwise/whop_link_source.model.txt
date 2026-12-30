@@ -1,0 +1,6 @@
+Consent: ticked, unticked, absent
+Source: none, named, named_with_click, click_only, unsafe
+Whop: answers, refuses, throws
+Room: free, full, off
+Method: open, probe
+Rail: whop, creem

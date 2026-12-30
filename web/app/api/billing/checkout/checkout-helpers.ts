@@ -249,6 +249,24 @@ export function parseBuyerPost(
 }
 
 /**
+ * The buyer's address from the redirect the route built, put on another link of the same provider (the shared Whop checkout, which
+ * itself carries nothing about the buyer).
+ */
+export function withBuyerEmailOf(redirectUrl: string, madeUrl: string, provider: string): string {
+  const caps = providerCapabilities(provider);
+  const from = new URL(redirectUrl).searchParams;
+  const url = new URL(madeUrl);
+  let changed = false;
+  for (const name of [caps?.buyer_email_param, caps?.buyer_email_lock_param]) {
+    const value = name ? from.get(name) : null;
+    if (!name || value === null) continue;
+    url.searchParams.set(name, value);
+    changed = true;
+  }
+  return changed ? url.toString() : madeUrl;
+}
+
+/**
  * Buyer email, consent, product_id, and success_url on the provider's checkout link, only where documented.
  * Paddle's hosted checkout documents user_email (prefills the buyer's email; the buyer can still edit it). It documents no
  * consent parameter and no success_url on the link, so neither is set there.
@@ -265,6 +283,7 @@ export function buildCheckoutRedirectUrl(
   const params: Array<[string, string]> = [];
   if (caps?.buyer_email_param && buyer.email !== undefined) {
     params.push([caps.buyer_email_param, buyer.email]);
+    if (caps.buyer_email_lock_param) params.push([caps.buyer_email_lock_param, "1"]);
   }
   if (caps?.supports_consent_metadata === true && buyer.consent !== undefined) {
     params.push([`metadata[${GLOBAL.delivery.buyer_consent_metadata_key}]`, String(buyer.consent)]);
