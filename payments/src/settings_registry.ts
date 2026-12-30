@@ -1230,13 +1230,22 @@ function loadPaddleOverlay(raw: Record<string, unknown> | undefined, fallbacks: 
   };
   const envName = (v: unknown): boolean => typeof v === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(v);
   const keyName = (v: unknown): boolean => typeof v === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(v);
+  let orderRefKey = pick("order_ref_key", keyName);
+  // reference_id is the older name of the order reference: a consent sent under it would be read as the link source.
+  let consentKey = pick("buyer_consent_key", (v) => keyName(v) && v !== "reference_id");
+  // Both go into one object. With one name for both, the order reference would replace the buyer's consent.
+  if (orderRefKey === consentKey) {
+    fallbacks.push("paddle.overlay.order_ref_key", "paddle.overlay.buyer_consent_key");
+    orderRefKey = defaults.order_ref_key;
+    consentKey = defaults.buyer_consent_key;
+  }
   return {
     client_token_env: pick("client_token_env", envName),
     environment_env: pick("environment_env", envName),
     theme: pick("theme", (v) => v === "light" || v === "dark"),
     locale: pick("locale", (v) => typeof v === "string" && /^[a-z]{2}(-[A-Z]{2})?$/.test(v)),
-    order_ref_key: pick("order_ref_key", keyName),
-    buyer_consent_key: pick("buyer_consent_key", keyName),
+    order_ref_key: orderRefKey,
+    buyer_consent_key: consentKey,
   };
 }
 

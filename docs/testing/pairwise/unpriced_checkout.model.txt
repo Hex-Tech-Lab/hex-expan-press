@@ -1,6 +1,7 @@
+# main: price=set, rail=present, checkout_mode=live
 # PICT pairwise model: product price and payment rail for /api/billing/checkout (KYC P1, unpriced-no-buy, 2026-11-21).
 # Rail is the active product_rails presence; rail absent means no active rail, which answers 503 Service Unavailable + Retry-After.
-# Run: /usr/local/bin/pict docs/testing/pairwise/unpriced_checkout.model.txt > docs/testing/pairwise/unpriced_checkout.rows.tsv
+# Run: /usr/local/bin/pict docs/testing/pairwise/unpriced_checkout.model.txt /e:docs/testing/pairwise/unpriced_checkout.seed.tsv > docs/testing/pairwise/unpriced_checkout.rows.tsv
 #
 # Parameters:
 #   price        : products.price_usd (set = a numeric price; null = no price, the product is not for sale)

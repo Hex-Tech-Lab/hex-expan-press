@@ -1,8 +1,8 @@
 // PR 136 review MEDIUM (G) and the new delivery/email registry keys: the buyer link origin is read from the settings registry,
 // and each new key falls back to its default when its value is invalid (never silently to a weaker value).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { productionDeps } from "../src/delivery";
-import { DEFAULT_GLOBAL, GLOBAL, loadDeliverySection, loadEmailSection } from "../src/settings_registry";
+import { DEFAULT_GLOBAL, GLOBAL, loadDeliverySection, loadEmailSection, loadPaymentsSection } from "../src/settings_registry";
 
 describe("buyer link origin comes from the settings registry (G)", () => {
   it("productionDeps uses delivery.download_origin, whose default is the production origin", () => {
@@ -48,6 +48,24 @@ describe("delivery.stored_message_resend_max_age_hours registry key", () => {
         DEFAULT_GLOBAL.delivery.stored_message_resend_max_age_hours,
       );
     }
+  });
+});
+
+describe("paddle.overlay: the two names never hide each other", () => {
+  it.each([
+    [{ order_ref_key: "same", buyer_consent_key: "same" }, ["order_ref", "buyer_consent"]],
+    [{ order_ref_key: "buyer_consent" }, ["order_ref", "buyer_consent"]],
+    [{ buyer_consent_key: "order_ref" }, ["order_ref", "buyer_consent"]],
+    [{ buyer_consent_key: "reference_id" }, ["order_ref", "buyer_consent"]],
+    [{ order_ref_key: "reference_id" }, ["reference_id", "buyer_consent"]],
+    [{ order_ref_key: "buyer_consent", buyer_consent_key: "order_ref" }, ["buyer_consent", "order_ref"]],
+  ])("%j", (overlay, names) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const used = loadPaymentsSection({ paddle: { overlay } }).paddle.overlay;
+    const reported = error.mock.calls.length > 0;
+    error.mockRestore();
+    expect([used.order_ref_key, used.buyer_consent_key]).toEqual(names);
+    expect(reported).toBe(names[0] === "order_ref");
   });
 });
 

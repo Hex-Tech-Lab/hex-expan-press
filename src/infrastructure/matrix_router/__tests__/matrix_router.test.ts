@@ -108,6 +108,7 @@ describe("MatrixRouter circuit breaker, multiple rails", () => {
     await MatrixRouter.markProviderDown(NS, CTX, "paddle");
     const picks: string[] = [];
     for (let i = 0; i < 6; i++) picks.push(await MatrixRouter.getNextProvider(NS, CTX, routes3to1));
+    expect(picks).toHaveLength(6);
     expect(picks.every((p) => p === "polar")).toBe(true);
   });
 
@@ -320,6 +321,7 @@ describe("MatrixRouter cascade tier (weight-0 failover)", () => {
   it("never picks the weight-0 fallback while the primary is healthy", async () => {
     const picks: string[] = [];
     for (let i = 0; i < 10; i++) picks.push(await MatrixRouter.getNextProvider(NS, CTX, singleWithFallback));
+    expect(picks).toHaveLength(10);
     expect(picks.every((p) => p === "whop")).toBe(true);
   });
 
@@ -327,6 +329,7 @@ describe("MatrixRouter cascade tier (weight-0 failover)", () => {
     await MatrixRouter.markProviderDown(NS, CTX, "whop");
     const picks: string[] = [];
     for (let i = 0; i < 6; i++) picks.push(await MatrixRouter.getNextProvider(NS, CTX, singleWithFallback));
+    expect(picks).toHaveLength(6);
     expect(picks.every((p) => p === "paddle")).toBe(true);
   });
 

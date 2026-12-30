@@ -945,7 +945,7 @@ const bookingRows = bookingLines.map((cells) => Object.fromEntries(bookingHead.m
 describe("a refund books itself", () => {
   it("the committed rows are what PICT makes of the model", () => {
     const file = (name: string) => join(import.meta.dirname, "../../docs/testing/pairwise", name);
-    const made = execFileSync("/usr/local/bin/pict", [file("refund_booking.model.txt")], { encoding: "utf8" });
+    const made = execFileSync("/usr/local/bin/pict", [file("refund_booking.model.txt"), `/e:${file("refund_booking.seed.tsv")}`], { encoding: "utf8" });
     expect(readFileSync(file("refund_booking.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
   });
 
