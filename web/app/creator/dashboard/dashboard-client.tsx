@@ -68,7 +68,7 @@ function actionErrorCopy(
 ): string {
   switch (code) {
     case "credits":
-      return "The signing service is awaiting credit activation — please try again shortly.";
+      return `The signing service is not available just now. Nothing was sent to you. Please try again later, or contact ${supportEmail}.`;
     case "esign":
       return "Something went wrong starting your agreement — please try again.";
     case "no_product":
@@ -140,13 +140,14 @@ export default function DashboardClient({
   const step2Done = hasC1 && hasC2;
   const step3Done = hasC3;
   // The launch check also asks for the approval of the current release, so the agreement alone is not enough.
-  const releaseReady = step2Done && step3Done;
+  // Names only what the creator has signed. Whether the book may be sold is decided by the launch gate, which checks more than this.
+  const allSigned = step2Done && step3Done;
 
   const steps: StepCard[] = [
     {
       num: "Step 1",
       title: "Manuscript & Quote Review",
-      desc: "Review quotes, confirm facts, and verify figures in your manuscript draft with the interactive page-flip reader.",
+      desc: "Review quotes, confirm facts, and verify figures in your manuscript draft page by page.",
       href: `/creator/review/${scope}`,
       status: step1Status,
       done: step1Done,
@@ -168,7 +169,7 @@ export default function DashboardClient({
       title: "Publishing Agreement (C3)",
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
-        : "Review and electronically sign the Creator Publishing Agreement and distribution terms with automated audit trail via Firma.",
+        : "Review and electronically sign the Creator Publishing Agreement and distribution terms via Firma.",
       href: `/creator/consents/${scope}`,
       status: step3Done ? "Executed" : agreementNotInForce ? "Signed, not in force yet" : "Publishing Terms",
       done: step3Done,
@@ -218,11 +219,11 @@ export default function DashboardClient({
           <m.span
             aria-hidden
             className="h-2 w-2 rounded-full"
-            style={{ background: releaseReady ? "#2E7D5B" : "#E8622C" }}
+            style={{ background: allSigned ? "#2E7D5B" : "#E8622C" }}
             animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
-          <span>{releaseReady ? "Publication Status: Agreement Signed — Ready for Release" : "Publication Status: Pending Review & Release"}</span>
+          <span>{allSigned ? "Publication Status: Consents and Agreement Signed" : "Publication Status: Pending Review & Release"}</span>
         </m.div>
 
         {/* Account card */}
