@@ -47,7 +47,7 @@
   "type": "module",
   "dependencies": {
     "@cantoo/pdf-lib": "2.11.1",
-    "@sentry/node": "11.0.0",
+    "@sentry/node": "11.29.0",
     "@supabase/supabase-js": "2.117.1",
     "@upstash/blob": "0.0.13",
     "@upstash/qstash": "2.13.0",
@@ -60,17 +60,18 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
+    "@types/jsdom": "30.0.0",
     "@types/node": "26.6.3",
-    "@vitest/coverage-v8": "5.0.2",
-    "cheerio": "1.2.0",
+    "@vitest/coverage-v8": "5.0.5",
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
-    "glob": "13.0.6",
+    "glob": "14.0.9",
+    "jsdom": "30.1.1",
     "standardwebhooks": "1.1.1",
     "ts-morph": "28.0.0",
     "tsx": "4.23.13",
     "typescript": "7.0.2",
-    "vercel": "65.9.0",
-    "vitest": "5.0.1"
+    "vercel": "69.8.0",
+    "vitest": "5.0.5"
   }
 }

@@ -174,6 +174,21 @@ describe("download route faults (audit H4)", () => {
     expect((input.attributes as Record<string, unknown>)["url.path"]).toContain(TOKEN); // the caller's object is not changed
   });
 
+  it("drops the query from the two fields that Next.js fills with the whole page address, and from no other", () => {
+    const out = redactDownloadTokens({
+      contexts: { nextjs: { request_path: "/books?email=a%40b.c", router_path: "/books" } },
+      attributes: { "http.target": { value: "/checkout/x?email=a%40b.c", type: "string" }, "http.status_code": 500 },
+      data: { "http.target": "/books?email=a%40b.c" },
+      extra: { note: "why? because", "http.target": null },
+    });
+    expect(out).toEqual({
+      contexts: { nextjs: { request_path: "/books", router_path: "/books" } },
+      attributes: { "http.target": { value: "/checkout/x", type: "string" }, "http.status_code": 500 },
+      data: { "http.target": "/books" },
+      extra: { note: "why? because", "http.target": null },
+    });
+  });
+
   it("masks the legacy /d/{token} path, and only for a token-shaped segment", () => {
     expect(redactDownloadTokens(`https://expanpress.com/d/${TOKEN}?x=1`)).toBe("https://expanpress.com/d/[token]?x=1");
     expect(redactDownloadTokens(`GET /d/${TOKEN}/`)).toBe("GET /d/[token]/");

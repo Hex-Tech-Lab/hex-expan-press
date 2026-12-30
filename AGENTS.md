@@ -146,7 +146,7 @@ Order is fixed: **harvest → GLM generates `candidates.json` → score**. Never
 ## External services
 
 - **Decodo = 3 separate products — do not conflate credentials:**
-  1. **Residential proxy** (`gate.decodo.com:10001`, user:pass via `DECODO_RESIDENTIAL_*`) → used by `getinsight_id_br.ts` for raw HTML fetch + cheerio. Verified 2026-09-08: must use the **`https://` proxy scheme** (`--proxy https://gate.decodo.com:10001`); plain `http://` CONNECT is flaky/aborts. Session-suffix usernames (`user-session-x`) are rejected by this plan — use the plain username and retry instead.
+  1. **Residential proxy** (`gate.decodo.com:10001`, user:pass via `DECODO_RESIDENTIAL_*`) → used by `getinsight_id_br.ts` for raw HTML fetch + jsdom. Verified 2026-09-08: must use the **`https://` proxy scheme** (`--proxy https://gate.decodo.com:10001`); plain `http://` CONNECT is flaky/aborts. Session-suffix usernames (`user-session-x`) are rejected by this plan — use the plain username and retry instead.
   2. **Web Scraping API** (`scraper-api.decodo.com`, Basic auth via `DECODO_SCRAPING_API_AUTH`) → used by `harvest.ts` `fetchDecodo()`. Free tier is nearly exhausted — manual/Phase-3 invocation only, never in scheduled/repeated runs. Body must use `{ "url": ... }`, not `{ "query": ... }` (400 otherwise).
   3. **Fast Search API** (`DECODO_SEARCH_API_KEY`) → placeholder only, no function built; propose call shape before wiring into `harvest.ts`.
 - **Bright Data** zone `yt_intel_prx1` is a **proxy zone** (port 33335, `brd-customer-...` user format), NOT a Scraping Browser/CDP zone. Do not attempt `connectOverCDP`/playwright against it.

@@ -1,4 +1,4 @@
-// getinsight_id_br.ts — Decodo residential proxy fetch + cheerio parse (no CDP), robots.txt gate.
+// getinsight_id_br.ts — Decodo residential proxy fetch + jsdom parse (no CDP), robots.txt gate.
 // NOTE: ToS review found "may not copy, modify, or redistribute platform content" (§4).
 // Prefer the official Agent Connector (https://www.ideabrowser.com/agents) over scraping.
 // Run: pnpm scrape
@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as cheerio from "cheerio";
+import { JSDOM } from "jsdom";
 
 const execFileP = promisify(execFile);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -93,9 +93,11 @@ async function fetchViaProxy(env: Record<string, string>): Promise<string> {
 
 function extractIdeas(html: string): { ideas: ExtractedIdea[]; source: string } {
   const ts = new Date().toISOString();
-  const $ = cheerio.load(html);
+  // JSDOM runs no page scripts and loads no page resources unless it is told to.
+  const { document } = new JSDOM(html).window;
+  const textOf = (el: Element | null): string => (el?.textContent ?? "").trim();
 
-  const nextDataRaw = $("script#__NEXT_DATA__").html();
+  const nextDataRaw = document.querySelector("script#__NEXT_DATA__")?.textContent;
   if (nextDataRaw) {
     try {
       const nextData = JSON.parse(nextDataRaw);
@@ -118,13 +120,12 @@ function extractIdeas(html: string): { ideas: ExtractedIdea[]; source: string } 
 
   const ideas: ExtractedIdea[] = [];
   let idx = 0;
-  $("a[href*='/idea/']").each((_, el) => {
-    const node = $(el);
-    const title = (node.find("h2, h3, h4").first().text() || node.text()).trim().slice(0, 200);
+  document.querySelectorAll("a[href*='/idea/']").forEach((node) => {
+    const title = (node.querySelector("h2, h3, h4")?.textContent || node.textContent || "").trim().slice(0, 200);
     if (!title || title.length < 4) return;
-    const desc = node.find("p").first().text().trim();
-    const category = node.find(".rounded-full, [class*='badge'], [class*='tag']").first().text().trim() || "Opportunity";
-    const href = node.attr("href") ?? "";
+    const desc = textOf(node.querySelector("p"));
+    const category = textOf(node.querySelector(".rounded-full, [class*='badge'], [class*='tag']")) || "Opportunity";
+    const href = node.getAttribute("href") ?? "";
     ideas.push({
       id: `dom-${idx++}`,
       title,
@@ -134,7 +135,7 @@ function extractIdeas(html: string): { ideas: ExtractedIdea[]; source: string } 
       timestamp: ts,
     });
   });
-  return { source: "cheerio-dom", ideas };
+  return { source: "jsdom-dom", ideas };
 }
 
 async function main() {

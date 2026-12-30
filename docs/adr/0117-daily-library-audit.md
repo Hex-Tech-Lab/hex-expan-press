@@ -32,3 +32,23 @@ A first `pnpm audit --prod` on 29 December showed three reports rated high, all 
 ## Sources
 
 - `pnpm audit --help` (pnpm 12.30.1); https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+
+## Amendment 1 (2026-12-30): all open reports closed, development tools included
+
+The founder asked for the GitHub warnings to be fixed, and Dependabot alerts are on now. `pnpm audit` without `--prod` went from 74
+reports (31 high) to none.
+
+1. A parent package is raised first. Raised here: `@sentry/node`, `@sentry/nextjs`, `vitest`, `@vitest/coverage-v8`, `glob`, `vercel`.
+   Each is on a stable release at least a week old.
+2. An override in `pnpm-workspace.yaml` is used only where no parent on a fixed version exists. New or wider
+   here: `undici`, `tar`, `zod`, `semver` 7.5.4 and `ajv` below the `vercel` command line tool, which no page, route or job loads;
+   `minimatch` below ESLint and the build plugins of Sentry; `hono` below `creem`, which is switched off. `undici`, `tar`,
+   `zod` and `minimatch` go up by a major step.
+3. An audit without a report is not a proof that the package still works. `cheerio` with the lifted `domutils` and `css-what` passed the
+   audit and then failed on the first selector. It has no release on the fixed versions, so it is removed. `getinsight_id_br.ts` reads
+   the page with `jsdom`, which this repository already used for its tests.
+4. Sentry 11.29 has a collecting option that 11.0 did not have (`mcp`), on by default. `web/src/lib/sentry-data-collection.ts` switches it
+   off, and its type now fails the typecheck when an upgrade adds another one, or when one is switched on.
+5. Measured with a built shop and a local catcher in place of Sentry: cookies, request headers and download tokens did not arrive, on 11.0
+   and on 11.29. The query of the page address did, on both: Next.js writes it into `request_path` and `http.target` itself. It is cut
+   off now in `redactDownloadTokens`, which all three Sentry configs use.
