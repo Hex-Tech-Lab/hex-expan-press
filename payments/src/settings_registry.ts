@@ -4,7 +4,7 @@
 // as an inline default, so the payments layer still runs standalone (repo-root cwd or a
 // missing registry). A missing providers.json turns every provider OFF in every environment (fail closed).
 // An unusable providers.json turns every provider OFF. The on/off rule is in applyLaunchSwitches.
-import { lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAYMENT_PROVIDER_SWITCHES } from "../config/routing.ts";
@@ -32,7 +32,12 @@ function readRegistryEnv(name: string): RegistryRead | undefined {
     registryFault(`${envName} is set but blank — ignored; the disk file applies, and with no disk file every provider is OFF`, missingSettingsLevel(), "env_blank");
     return undefined;
   }
-  registryFault(`${envName} supplies ${name}; any disk copy is ignored`, "warning", "env_source_used");
+  // The normal state of both sites, so it is only logged. A copy on the disk is reported, because someone may expect it to count.
+  if (CANDIDATE_DIRS.some((dir) => existsSync(path.join(dir, name)))) {
+    registryFault(`${envName} supplies ${name}; the copy on the disk is ignored`, "warning", "env_source_used");
+  } else {
+    console.info(`[settings_registry] ${envName} supplies ${name}`);
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

@@ -14,6 +14,7 @@ vi.mock("node:fs", async (importOriginal) => {
   const find = (p: string) => Object.keys(fsState.files).find((k) => p.endsWith(`/${k}`));
   return {
     ...actual,
+    existsSync: (p: string) => p in fsState.exact || find(p) !== undefined || (!/\/(?:providers|global)\.json$/.test(p) && actual.existsSync(p)),
     // providers.json is always test-controlled: a file on the real disk (in the main checkout) must never leak in.
     // Absent here means ENOENT (the loader reads once and treats ENOENT as missing), and a denied name means EACCES.
     // lstat must agree with the reads: an absent providers.json or global.json does not exist, even if the real checkout has one.
@@ -856,6 +857,22 @@ describe("review gaps: outcome of a missing switch, a secret-shaped key, and a b
 describe("EXPAN_SETTINGS_GLOBAL: the whole global.json from the environment", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["is only logged when no copy is on the disk", {}, 0],
+    ["is reported when a copy on the disk is ignored", { "global.json": "{}" }, 1],
+  ])("this normal source %s", async (_case, files, reports) => {
+    vi.stubEnv("EXPAN_SETTINGS_GLOBAL", JSON.stringify({ paths: { cache_dir: "env-cache-dir" } }));
+    fsState.files = files;
+    const said = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fr = await import("../src/fault_reporter");
+    vi.mocked(fr.reportPaymentFault).mockClear();
+    await import("../src/settings_registry");
+    const about = vi.mocked(fr.reportPaymentFault).mock.calls.filter(([, options]) => options?.tags?.path === "env_source_used");
+    expect(about).toHaveLength(reports);
+    expect(said.mock.calls.flat().filter((line) => String(line).includes("EXPAN_SETTINGS_GLOBAL supplies global.json"))).toHaveLength(1 - reports);
+    said.mockRestore();
   });
 
   it("EXPAN_SETTINGS_GLOBAL supplies global.json and wins over a disk copy", async () => {
