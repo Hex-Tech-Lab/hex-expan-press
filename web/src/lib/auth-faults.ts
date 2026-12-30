@@ -12,6 +12,7 @@ export type AuthStep =
   | "session_read"
   | "session_verify"
   | "sign_out"
+  | "optin_store"
   | "proxy_client"
   | "proxy_session_read"
   | "proxy_refresh";
