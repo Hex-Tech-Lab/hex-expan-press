@@ -51,6 +51,18 @@ describe("delivery.stored_message_resend_max_age_hours registry key", () => {
   });
 });
 
+describe("delivery.buyer_consent_metadata_key registry key", () => {
+  it.each([
+    ["buyer_consent", "buyer_consent"],
+    ["reference_id", "buyer_email_consent"], // carries the link source
+    ["product_id", "buyer_email_consent"], // carries the product
+    ["reference_id_2", "reference_id_2"],
+    ["No Key", "buyer_email_consent"],
+  ])("%s gives %s", (given, used) => {
+    expect(loadDeliverySection({ buyer_consent_metadata_key: given }).buyer_consent_metadata_key).toBe(used);
+  });
+});
+
 describe("email.concurrent_request_* registry keys", () => {
   it("keep the 409 concurrent defaults, and reject a status that is not a 4xx", () => {
     const ok = loadEmailSection({});

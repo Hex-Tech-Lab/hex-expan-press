@@ -22,7 +22,7 @@ function dropOld(now: number): void {
   }
 }
 
-/** Until when no checkout with only a link source is asked of Whop, because one just failed. */
+/** Until when no checkout with a link source is asked of Whop, because one just failed. */
 let sourcePauseUntil = 0;
 
 export type SourceRoom = "ok" | "off" | "paused" | "full";
@@ -30,13 +30,13 @@ export type SourceRoom = "ok" | "off" | "paused" | "full";
 /**
  * Whether a checkout may carry this link source. The source stands in the page address, so invented ones must not use up our Whop
  * quota: "full" when it would be one more than payments.whop_source_checkouts_max. "off" when the settings switch it off (with no
- * sharing, nothing would bound the calls). "paused" for a while after a failure, only for a checkout without a consent.
+ * sharing, nothing would bound the calls). "paused" for a while after a failure; a consent is then carried without the source.
  */
 export function roomForSource(input: WhopConsentCheckoutInput, now: number = performance.now()): SourceRoom {
   if (GLOBAL.payments.whop_consent_checkout_reuse_ms === 0 || GLOBAL.payments.whop_source_checkouts_max === 0) return "off";
   dropOld(now);
   if (shared.has(keyOf(input))) return "ok";
-  if (input.consent === undefined && now < sourcePauseUntil) return "paused";
+  if (now < sourcePauseUntil) return "paused";
   let withSource = 0;
   for (const entry of shared.values()) if (entry.source) withSource += 1;
   return withSource < GLOBAL.payments.whop_source_checkouts_max ? "ok" : "full";
@@ -51,13 +51,21 @@ export function sharedWhopConsentCheckout(input: WhopConsentCheckoutInput, now: 
   shared.set(key, entry);
   const forget = (): void => {
     if (shared.get(key) === entry) shared.delete(key);
-    if (input.consent === undefined) sourcePauseUntil = now + GLOBAL.payments.whop_source_pause_ms;
+    if (input.source !== undefined) sourcePauseUntil = now + GLOBAL.payments.whop_source_pause_ms;
   };
   // The caller still receives a rejection: it awaits entry.made itself.
   entry.made.then((result) => {
     if (!result.ok) forget();
   }, forget);
   return entry.made;
+}
+
+/** A checkout that is already made and still fresh, or null. Asks nothing of Whop. */
+export async function readyWhopConsentCheckout(input: WhopConsentCheckoutInput, now: number = performance.now()): Promise<string | null> {
+  const known = shared.get(keyOf(input));
+  if (!known || now - known.at >= GLOBAL.payments.whop_consent_checkout_reuse_ms) return null;
+  const made = await known.made.catch(() => null);
+  return made?.ok ? made.url : null;
 }
 
 /** Test seam: how many checkouts are remembered. */

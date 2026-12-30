@@ -1,4 +1,4 @@
-// Pairwise (PICT): the link source reaches Whop, and missing it never costs a sale or a consent.
+// Every combination (PICT): the link source reaches Whop, and missing it never costs a sale or a consent.
 // Model and rows: docs/testing/pairwise/whop_link_source.model.txt and .rows.tsv. The expected values below are written from the
 // rule, not taken from consent-carry.ts.
 import { readFileSync } from "node:fs";
@@ -129,6 +129,20 @@ describe("the link source on the way to Whop", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it("a ticked box gets the ready checkout without the source when the one with it fails", async () => {
+    await carryConsent(input("none", true));
+    h.create.mockResolvedValue({ ok: false, reason: "down" });
+    expect(await carryConsent(input("named", true))).toEqual({ ok: true, redirectUrl: MADE });
+    // Paused now: the next one goes straight to the ready checkout.
+    expect(await carryConsent(input("named_with_click", true))).toEqual({ ok: true, redirectUrl: MADE });
+    expect(h.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("the rows contain the main case: a named link, Whop answers, with and without a ticked box", () => {
+    const main = rows.filter((r) => r.Source === "named" && r.Whop === "answers" && r.Room === "free" && r.Method === "open" && r.Rail === "whop");
+    expect(new Set(main.map((r) => r.Consent === "ticked"))).toEqual(new Set([true, false]));
   });
 
   it("buyers of the same link share one checkout, whatever their click id", async () => {

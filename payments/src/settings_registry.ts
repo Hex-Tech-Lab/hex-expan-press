@@ -241,7 +241,7 @@ export interface GlobalSettings {
      *  can invent one; past this number a sale goes on without its source. 0 switches the source off for Whop. */
     whop_source_checkouts_max: number;
     /** How long, in ms, no checkout with only a link source is asked of Whop after one failed. Meanwhile buyers get the plain link at once,
-     *  so an outage neither delays them nor adds calls. A ticked consent is not affected. */
+     *  so an outage neither delays them nor adds calls. A ticked consent is carried meanwhile without the source. */
     whop_source_pause_ms: number;
     /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
      *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
@@ -2274,8 +2274,9 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
     buyer_support_after_hours: posInt("buyer_support_after_hours", 1, 24),
-    // A metadata key name, not a value: the charset keeps it a plain key in a checkout link query. Invalid falls back.
-    buyer_consent_metadata_key: /^[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
+    // A metadata key name, not a value: the charset keeps it a plain key in a checkout link query. The two names that already carry
+    // the link source and the product would overwrite the consent. Invalid falls back.
+    buyer_consent_metadata_key: /^(?!(?:reference_id|product_id)$)[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
   };

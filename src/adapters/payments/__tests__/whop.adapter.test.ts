@@ -165,6 +165,7 @@ describe("WhopAdapter", () => {
     const { raw, headers } = signed({ ...SALE, data: { ...SALE.data, metadata: value === undefined ? undefined : { reference_id: value } } });
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     if (!res.isValid) throw new Error(res.error);
+    expect((res.event as SaleCompletedEvent).eventType).toBe("sale_completed");
     expect((res.event as SaleCompletedEvent).attributionId).toBe(expected);
   });
 

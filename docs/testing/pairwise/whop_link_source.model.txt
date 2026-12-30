@@ -4,3 +4,5 @@ Whop: answers, refuses, throws
 Room: free, full, off
 Method: open, probe
 Rail: whop, creem
+
+{ Consent, Source, Whop, Room, Method, Rail } @ 6

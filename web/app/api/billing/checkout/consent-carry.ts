@@ -2,7 +2,7 @@ import type { NextResponse } from "next/server";
 import { GLOBAL } from "../../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { consentCarriedByRail, jsonError, retryAfterUnavailable, withBuyerEmailOf, type CheckoutRail } from "./checkout-helpers";
-import { roomForSource, sharedWhopConsentCheckout } from "./consent-checkout-reuse";
+import { readyWhopConsentCheckout, roomForSource, sharedWhopConsentCheckout } from "./consent-checkout-reuse";
 
 // Fault reporter area, shared with route.ts. A label, not a tunable value.
 const CHECKOUT_AREA = "billing.checkout";
@@ -99,7 +99,9 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
   // A HEAD probe answers as the GET would, but creates no checkout configuration at Whop.
   if (input.probe) return { ok: true, redirectUrl };
   const created = await sharedWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId, ...(source !== undefined ? { source } : {}) });
-  if (created.ok) return { ok: true, redirectUrl: withBuyerEmailOf(redirectUrl, created.url, rail.provider) };
+  // A failure with the source must not cost the buyer a checkout that is ready without it; Whop is not asked a second time.
+  const url = created.ok ? created.url : source === undefined ? null : await readyWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
+  if (url !== null) return { ok: true, redirectUrl: withBuyerEmailOf(redirectUrl, url, rail.provider) };
   return {
     ok: false,
     response: retryAfterUnavailable(
