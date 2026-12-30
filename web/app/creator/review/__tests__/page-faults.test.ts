@@ -16,7 +16,7 @@ import ReviewPage from "../page";
 type Answer = { data: unknown; error: { message: string } | null };
 const down = (what: string): Answer => ({ data: null, error: { message: `${what} down` } });
 const good: Record<string, Answer> = {
-  products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: "p1/book.pdf" }], error: null },
+  products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: "p1/book.pdf", creator_id: "cr1" }], error: null },
   review_items: { data: [{ id: "i1", code: "Q1", kind: "choice", question: "?", options: [], anchor: { page: 3 }, product_id: "p1" }], error: null },
   review_answers: { data: [], error: null },
   release_file_link: { data: { signedUrl: "https://files.example/book.pdf" }, error: null },
@@ -49,6 +49,19 @@ describe("review page: a failed read is reported, not only shown", () => {
     getPortalSession.mockResolvedValue(null);
     await expect(ReviewPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/creator/signin") });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  const ANSWERED = { review_answers: { data: [{ item_id: "i1", choice: "yes", free_text: null, answered_at: "2026-12-31" }], error: null } };
+  const C1 = { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: "p1", supersedes: null, supersedes_ids: null, document_sha256: null };
+  it.each([
+    ["no consent yet", { ...ANSWERED, consents: { data: [], error: null } }, false, 0],
+    ["signed for", { ...ANSWERED, consents: { data: [C1], error: null } }, true, 0],
+    ["the consents cannot be read", { ...ANSWERED, consents: down("consents") }, true, 1],
+    ["a question is still open", { consents: down("consents") }, false, 0],
+  ])("answers count as confirmed: %s", async (_case, changed, confirmed, reports) => {
+    const page = await open(changed);
+    expect(page.props.answersConfirmed).toBe(confirmed);
+    expect(captureException).toHaveBeenCalledTimes(reports);
   });
 
   it("reports nothing when every read works", async () => {

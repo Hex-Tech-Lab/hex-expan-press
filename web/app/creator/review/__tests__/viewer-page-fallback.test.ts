@@ -44,7 +44,7 @@ async function renderWith(anchorPage: number | null): Promise<void> {
         items: [item("q1", anchorPage)],
         saved: {},
         pdfUrl: "https://example.test/book.pdf",
-        pdfFailed: false,
+        pdfFailed: false, answersConfirmed: false,
         bookTitle: "Test Book", scope: "",
       }),
     );

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import * as Sentry from "@sentry/nextjs";
 import { redirect } from "next/navigation";
-import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { portalConsentState } from "../../../src/lib/consent-chain";
+import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
@@ -43,9 +45,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
   const { supabase } = session;
 
-  const productRes = await resolveCreatorProduct<{ id: string; slug: string; title: string; release_path: string | null }>(
+  const productRes = await resolveCreatorProduct<{ id: string; slug: string; title: string; release_path: string | null; creator_id: string | null }>(
     supabase,
-    "id, slug, title, release_path",
+    "id, slug, title, release_path, creator_id",
     (await searchParams).product,
   );
 
@@ -89,7 +91,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     return (
       <ReviewNotice
         title={itemsFault ? "We couldn't load your review items." : "No review items yet."}
-        body={`Please reload in a moment, or contact ${GLOBAL.email.support} if this persists.`}
+        body={`Please reload in a moment, or contact ${creatorContact()} if this persists.`}
       />
     );
   }
@@ -137,6 +139,15 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text });
   }
 
+  // Once the creator has signed that the answers are right, a change would leave that signature under other answers. When the read
+  // fails, the page takes them as confirmed: nothing is lost, and the creator is told whom to write to.
+  let answersConfirmed = false;
+  if (allItems.every((it) => saved.has(it.id))) {
+    const consents = await loadCreatorConsentRows(supabase, product.creator_id, { kinds: ["C1_data_accuracy"] });
+    if (consents.error) reportReadFault("consents", consents.error);
+    answersConfirmed = consents.error !== null || portalConsentState(consents.rows, product.id, null).hasC1;
+  }
+
   const items: ReviewItemView[] = allItems.map((it) => {
     const anchorPage = anchorPageOf(it.anchor);
     return {
@@ -157,7 +168,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       pdfFailed={pdfUrl === null && !!product.release_path?.trim()}
       bookTitle={product.title}
       scope={productRes.scope}
-      supportEmail={GLOBAL.email.support}
+      answersConfirmed={answersConfirmed}
+      supportEmail={creatorContact()}
     />
   );
 }
@@ -190,7 +202,7 @@ function ReviewNotice({ title, body }: { title: string; body: string }) {
       <BrandFooter>
         <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
         <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-        <span>{GLOBAL.email.support}</span>
+        <span>{creatorContact()}</span>
       </BrandFooter>
     </BrandFrame>
   );

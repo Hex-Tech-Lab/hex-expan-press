@@ -13,6 +13,7 @@
  * containers (neu-card), peach accents, sans-serif headings (font-sans).
  */
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import * as Sentry from "@sentry/nextjs";
 import { m, useReducedMotion } from "framer-motion";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import { submitReviewAnswerAction } from "./actions";
@@ -34,6 +35,8 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
+  /** The creator has signed that these answers are right: they are not changed here any more. */
+  answersConfirmed: boolean;
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -52,14 +55,22 @@ type PdfPage = {
   getTextContent(): Promise<{ items: { str?: string }[] }>;
 };
 
+/** In words a creator knows. A kind that is not listed is ours alone and is not shown. */
 const KIND_LABEL: Record<string, string> = {
-  contradiction: "Contradiction",
-  confirm: "Confirm",
-  source: "Source",
-  premise: "Premise",
+  contradiction: "Two places disagree",
+  confirm: "Please confirm",
+  source: "Source needed",
+  premise: "Please check",
 };
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, scope, supportEmail }: ReviewClientProps) {
+/** Reports a fault in the creator's browser. Only the error's name: a message of the PDF reader holds the signed address of the book. */
+function reportReviewFault(step: "pdf_load" | "page_render" | "page_text" | "answer_save", err: unknown): void {
+  const name = err instanceof Error ? err.name : "unknown";
+  console.error(`[review] ${step} failed:`, name);
+  Sentry.captureException(new Error(`review ${step} failed: ${name}`), { tags: { surface: "review", step } });
+}
+
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersConfirmed, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
   const hydrated = useHydrated();
 
@@ -68,6 +79,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
   const [answers, setAnswers] = useState<Record<string, SavedAnswer>>(saved);
   const [choice, setChoice] = useState<string>(saved[items[firstOpen === -1 ? items.length - 1 : firstOpen]?.id]?.choice ?? "");
   const [freeText, setFreeText] = useState<string>(saved[items[firstOpen === -1 ? items.length - 1 : firstOpen]?.id]?.freeText ?? "");
+  // All questions are answered, and the creator wants to look at or change them.
+  const [again, setAgain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,6 +139,15 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     }
   }
 
+  /** After a saved answer: the next open question, else the next one, else the end. */
+  function moveOn(nextOpen: number) {
+    if (nextOpen === -1 && index === items.length - 1) setAgain(false);
+    else showItem(nextOpen !== -1 ? nextOpen : index + 1, false);
+    window.scrollTo?.(0, 0);
+    busyRef.current = false;
+    setBusy(false);
+  }
+
   useEffect(() => {
     return () => {
       if (navTimerRef.current !== null) {
@@ -167,7 +189,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
         setViewerReady(true);
         openAtFirstUnanswered(doc.numPages);
       } catch (err) {
-        if (!disposed) setViewerError(`Could not load the book (${err instanceof Error ? err.message : "unknown error"}). You can still answer from the questions shown.`);
+        if (disposed) return;
+        reportReviewFault("pdf_load", err);
+        setViewerError("The book did not open. Please reload the page. You can also answer the questions without it.");
       }
     })();
     return () => {
@@ -204,8 +228,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     })().catch((err: unknown) => {
       // A superseded render (page/zoom changed) is cancelled on purpose — ignore it.
       if (my !== seqRef.current || (err as { name?: string })?.name === "RenderingCancelledException") return;
-      console.error("[review] page render failed:", err);
-      setViewerError("Could not display this page. You can still answer from the questions shown.");
+      reportReviewFault("page_render", err);
+      setViewerError("This page of the book could not be shown. Please reload the page. You can also answer the questions without it.");
     });
     return () => {
       task?.cancel();
@@ -223,8 +247,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       if (cancelled) return;
       setPageText({ page, text: content.items.map((it) => it.str ?? "").join(" ").replace(/\s+/g, " ").trim() });
     })().catch((err: unknown) => {
-      console.error("[review] page text extraction failed:", err);
-      if (!cancelled) setPageText({ page, text: "" });
+      if (cancelled) return;
+      reportReviewFault("page_text", err);
+      setPageText({ page, text: "" });
     });
     return () => {
       cancelled = true;
@@ -297,12 +322,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       setJustSaved(true);
       const nextOpen = items.findIndex((it, k) => k > index && !answers[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
-      navTimerRef.current = setTimeout(() => {
-        showItem(nextOpen !== -1 ? nextOpen : (index < items.length - 1 ? index + 1 : index), false);
-        if (typeof window !== "undefined") window.scrollTo?.(0, 0);
-        busyRef.current = false;
-        setBusy(false);
-      }, 300);
+      navTimerRef.current = setTimeout(() => moveOn(nextOpen), 300);
       return;
     }
 
@@ -321,15 +341,10 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       willNavigate = true;
       const nextOpen = items.findIndex((it, k) => k > index && !updated[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
-      navTimerRef.current = setTimeout(() => {
-        showItem(nextOpen !== -1 ? nextOpen : index, false);
-        if (typeof window !== "undefined") window.scrollTo?.(0, 0);
-        busyRef.current = false;
-        setBusy(false);
-      }, 500);
+      navTimerRef.current = setTimeout(() => moveOn(nextOpen), 500);
     } catch (err) {
       // Network/runtime rejection: keep the typed answer and let the creator retry.
-      console.error("[review] save failed:", err);
+      reportReviewFault("answer_save", err);
       setError("Could not save — check your connection and try again.");
     } finally {
       if (!willNavigate) {
@@ -341,7 +356,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
 
   const printed = (p: number) => (folio !== null ? Math.max(1, p - folio) : p);
 
-  if (allAnswered) {
+  if (allAnswered && !again) {
     return (
       <BrandFrame outerClassName="justify-between">
         <header className="flex items-center justify-between">
@@ -358,11 +373,29 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              Thank you — your manuscript review is done. Continue to the legal consents to move your book toward release.
+              {answersConfirmed ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
-              Continue to consents →
+              Go on to step 2 →
             </BrandButton>
+            {answersConfirmed ? (
+              <p className="mt-4 text-base text-gray-700">
+                Is something no longer right? Please write to {supportEmail ?? "us"} and we will correct it with you.
+              </p>
+            ) : (
+              <p className="mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setAgain(true);
+                  showItem(0, false);
+                }}
+                className="min-h-11 text-base font-semibold text-[#296E50] underline"
+              >
+                Look at or change my answers
+              </button>
+              </p>
+            )}
           </m.div>
         </main>
         <BrandFooter>
@@ -392,12 +425,12 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
         <p className="mb-2 text-[11px] sm:text-xs font-mono font-medium uppercase tracking-[0.16em] text-gray-600">
           Creator Portal
         </p>
-        <h1 className="text-3xl sm:text-4xl font-bold leading-[1.15] tracking-tight text-gray-900">Manuscript review</h1>
-        <p className="mt-2 mb-4 text-sm text-gray-700">{bookTitle} — confirm quotes and facts, then sign off.</p>
+        <h1 className="text-3xl sm:text-4xl font-bold leading-[1.15] tracking-tight text-gray-900">Check your book</h1>
+        <p className="mt-2 mb-4 text-sm text-gray-700">{bookTitle}: please answer these questions one by one.</p>
 
         {/* Progress */}
         <p className="mb-1 text-sm font-medium text-gray-700" aria-live="polite">
-          {answeredCount} of {items.length} confirmed
+          Question {index + 1} of {items.length}, {answeredCount} answered
         </p>
         <div className="mb-6 h-1.5 w-full overflow-hidden rounded-full bg-[#dcc7b4]/50" aria-hidden>
           <div
@@ -416,7 +449,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">{item.code}</span>
-              <span className="text-xs font-semibold text-gray-600">{KIND_LABEL[item.kind] ?? item.kind}</span>
+              <span className="text-sm font-semibold text-gray-600">{KIND_LABEL[item.kind] ?? ""}</span>
             </div>
             <h2
               id="review-question-text"
@@ -474,8 +507,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               <label htmlFor="freetext" className="mt-4 block text-sm font-semibold text-gray-900">
                 Other / the correct fact
               </label>
-              <p className="mt-1 text-xs text-gray-600">
-                Use this box for anything the choices don&apos;t cover — especially blanks: write the dollar figure and the reason in full.
+              <p className="mt-1 text-sm text-gray-600">
+                If no choice fits, or a figure is missing, please write it here in full.
               </p>
               <textarea
                 id="freetext"
@@ -494,7 +527,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               )}
               {justSaved && !error && (
                 <p className="mt-3 text-sm text-[#296E50]" aria-live="polite">
-                  Saved — you can safely stop here and continue later; your answer is already recorded.
+                  Saved. You can stop here and go on later.
                 </p>
               )}
 

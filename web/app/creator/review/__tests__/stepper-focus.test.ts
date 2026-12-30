@@ -31,7 +31,7 @@ async function renderReviewClient(): Promise<void> {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved: SAVED, pdfUrl: null, pdfFailed: false, bookTitle: "T", scope: "" }));
+    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved: SAVED, pdfUrl: null, pdfFailed: false, answersConfirmed: false, bookTitle: "T", scope: "" }));
   });
 }
 
@@ -183,7 +183,7 @@ describe("review stepper focus management", () => {
 
     const h1s = container!.querySelectorAll("h1");
     expect(h1s.length).toBe(1);
-    expect(h1s[0].textContent).toBe("Manuscript review");
+    expect(h1s[0].textContent).toBe("Check your book");
     expect(questionHeading().tagName).toBe("H2");
   });
 });
