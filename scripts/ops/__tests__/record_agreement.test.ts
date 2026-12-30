@@ -22,13 +22,14 @@ let tables: Record<string, Rows>;
 let stored: Map<string, Uint8Array>;
 let upserts: unknown[];
 let refuseRow: boolean;
-let unread: number;
+let unread: string;
 
 function client() {
   const from = (table: string) => {
     const chain: Record<string, unknown> = {};
     for (const step of ["select", "eq", "lte", "order", "limit"]) chain[step] = () => chain;
-    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null, count: (tables[table]?.length ?? 0) + (table === "consents" ? unread : 0) });
+    chain.gt = () => ((table = "later_terms"), chain); // only the later shares are read this way
+    chain.then = (done: (answer: unknown) => unknown) => done(tables[table] === null ? { data: null, error: { message: "down" } } : { data: tables[table], error: null, count: (tables[table]?.length ?? 0) + (table === unread ? 1 : 0) });
     chain.upsert = async (row: unknown, how: unknown) => (upserts.push([table, row, how]), { error: refuseRow ? { message: "refused" } : null });
     return chain;
   };
@@ -43,11 +44,11 @@ function client() {
 }
 
 beforeEach(() => {
-  tables = { products: [{ creator_id: "c1", title: "Book" }], creator_terms: [{ creator_split_pct: 50 }], consents: [], esign_envelopes: [] };
+  tables = { products: [{ creator_id: "c1", title: "Book" }], creator_terms: [{ creator_split_pct: 50 }], later_terms: [{ creator_split_pct: "50.00" }], consents: [], esign_envelopes: [] };
   stored = new Map();
   upserts = [];
   refuseRow = false;
-  unread = 0;
+  unread = "";
   m.admin.mockResolvedValue(client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
 });
@@ -86,6 +87,11 @@ describe("record_agreement", () => {
     await expect(recordAgreement(ARGS)).resolves.toContain(text);
   });
 
+  it("says so when creator_terms has another share with a later date", async () => {
+    tables.later_terms = [{ creator_split_pct: 50 }, { creator_split_pct: "40.00" }];
+    await expect(recordAgreement(ARGS)).resolves.toContain("creator_terms has another share with a later date: with that difference no sale is possible");
+  });
+
   it.each([
     ["signed", envelope({ created_at: longAgo() }), [{ external_ref: "env_1", decision: "given" }], "already signed"],
     ["still open", envelope(), [], "may still be open for signature (env_1)"],
@@ -115,7 +121,9 @@ describe("record_agreement", () => {
     ["the key is missing", () => m.admin.mockResolvedValue(null), "SUPABASE_SECRET_KEY is not set"],
     ["the product is unknown", () => (tables.products = []), "product not found"],
     ["a read fails", () => (tables.consents = null), "the consents could not be read: down"],
-    ["the list of consents is cut off", () => (unread = 1), "could not be read in full: 0 of 1 rows"],
+    ["the list of consents is cut off", () => (unread = "consents"), "the consents could not be read in full: 0 of 1 rows"],
+    ["the list of envelopes is cut off", () => (unread = "esign_envelopes"), "the envelopes could not be read in full: 0 of 1 rows"],
+    ["the list of later shares is cut off", () => (unread = "later_terms"), "the later shares in creator_terms could not be read in full: 1 of 2 rows"],
     ["the storage holds another file there", () => stored.set(`agreements/${SHA}.pdf`, new Uint8Array([1])), "is not the one given here"],
     ["the row is refused", () => (refuseRow = true), "the database refused the row"],
   ])("refuses when %s", async (_case, arrange, text) => {

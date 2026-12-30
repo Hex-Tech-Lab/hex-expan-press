@@ -17,7 +17,8 @@ const SCHEMA = `
   );
   create table public.consents (
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid,
+    auth_provider text not null default 'firma'
   );
   create schema auth; create schema private;
   create table auth.users (id uuid primary key);

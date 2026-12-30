@@ -6,7 +6,7 @@
 --      2. esign_envelopes keeps the SHA-256 and the share that were sent. Those rows never change, so a new PDF changes nothing signed.
 --      3. revenue_agreement_state refuses an agreement that is not the recorded PDF, or whose share is not the share in creator_terms.
 --         Checkout, the launch command and the database gate all ask that function.
---      4. creator_terms takes no share other than the signed one.
+--      4. creator_terms takes no share other than the signed one, and keeps its rows for a signed book.
 -- Apply before the code that reads product_agreements is deployed. Old code on the new database still sends the old PDF, but without a
 -- share, and an agreement without a share opens no sale. Safe to apply twice. No row changes.
 
@@ -41,16 +41,17 @@ alter table public.esign_envelopes add column if not exists creator_split_pct nu
 -- The agreement (C3) in force for a book, with what was sent for it. The one place that decides which rows are in force, for the two
 -- functions below. No row: nothing signed. More than one: the chain is broken, and the callers refuse.
 create or replace function public.agreement_in_force(p_creator_id uuid, p_product_id uuid)
-returns table (provider_mode text, document_sha256 text, creator_split_pct numeric)
+returns table (decision text, provider_mode text, document_sha256 text, creator_split_pct numeric)
 language sql
 volatile -- a fresh snapshot per statement, like launch_block_reason
 set search_path = ''
 as $$
   -- The unsuperseded C3 rows, by the same rule as the C2 head in launch_block_reason. The envelope must be for this book and this signer.
-  select e.provider_mode, e.document_sha256, e.creator_split_pct
+  select c.decision, e.provider_mode, e.document_sha256, e.creator_split_pct
   from public.consents c
   left join public.esign_envelopes e
-    on e.envelope_id = c.external_ref
+    on e.provider = c.auth_provider
+   and e.envelope_id = c.external_ref
    and e.kind = c.kind
    and e.product_id = c.product_id
    and e.signer_id = c.signed_by
@@ -80,15 +81,13 @@ declare
   v_signed   numeric(5,2);
   v_recorded text;
   v_booked   numeric(5,2);
+  v_now      timestamptz := clock_timestamp();
 begin
   select array_agg(coalesce(a.provider_mode, 'none')), min(a.document_sha256), min(a.creator_split_pct) into v_modes, v_sha, v_signed
   from public.agreement_in_force(p_creator_id, p_product_id) a;
 
   if v_modes is distinct from array['live'] and v_modes is distinct from array['test'] then
     return 'revenue agreement (C3) has no recorded envelope';
-  end if;
-  if v_modes = array['test'] and not exists (select 1 from public.launch_gate_settings g where g.accept_test_agreements) then
-    return 'revenue agreement (C3) was signed in test mode';
   end if;
   -- One row from here on, so v_sha and v_signed are those of the agreement in force.
   if v_signed is null or v_sha is null then
@@ -106,7 +105,7 @@ begin
   from public.creator_terms ct
   where ct.creator_id = p_creator_id
     and ct.product_id = p_product_id
-    and ct.effective_from <= clock_timestamp()
+    and ct.effective_from <= v_now
   order by ct.effective_from desc
   limit 1;
   -- A share with a later date can have been written before the creator signed. Checkouts opened today are still paid after that date.
@@ -114,10 +113,14 @@ begin
     select 1 from public.creator_terms ct
     where ct.creator_id = p_creator_id
       and ct.product_id = p_product_id
-      and ct.effective_from > clock_timestamp()
+      and ct.effective_from > v_now
       and ct.creator_split_pct <> v_signed
   ) then
     return 'creator terms do not match the signed revenue agreement (C3)';
+  end if;
+  -- Last, because the creator pages report every refusal but this one: a wrong PDF or share must not hide behind it.
+  if v_modes = array['test'] and not exists (select 1 from public.launch_gate_settings g where g.accept_test_agreements) then
+    return 'revenue agreement (C3) was signed in test mode';
   end if;
   return 'accepted';
 end;
@@ -128,6 +131,8 @@ grant execute on function public.revenue_agreement_state(uuid, uuid) to service_
 
 -- A sale is booked with the share in force when it is paid, which can be long after the checkout asked revenue_agreement_state. So a share
 -- other than the signed one is refused when it is written, also with a date in the future. To change a share, the creator signs first.
+-- Taking the signed share away would bring an older one back, so a signed book's rows are not deleted and keep their book and date.
+-- A wrong later share is corrected in its own row.
 -- Nothing signed yet, or an older agreement without a recorded share: any share can be written, and revenue_agreement_state decides later.
 create or replace function public.creator_terms_match_agreement()
 returns trigger
@@ -136,8 +141,20 @@ security definer -- the writer of a share needs no right to read consents
 set search_path = ''
 as $$
 begin
+  if (tg_op = 'DELETE' or (tg_op = 'UPDATE'
+      and (new.creator_id, new.product_id, new.effective_from) is distinct from (old.creator_id, old.product_id, old.effective_from)))
+    and exists (
+      select 1 from public.agreement_in_force(old.creator_id, old.product_id) a where a.decision = 'given' and a.creator_split_pct is not null
+    )
+  then
+    raise exception 'creator_terms: this book has a signed agreement, so its rows stay' using errcode = 'check_violation';
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
   if exists (
-    select 1 from public.agreement_in_force(new.creator_id, new.product_id) a where a.creator_split_pct <> new.creator_split_pct
+    select 1 from public.agreement_in_force(new.creator_id, new.product_id) a
+    where a.decision = 'given' and a.creator_split_pct <> new.creator_split_pct
   ) then
     raise exception 'creator_terms: the share is not the one in the signed agreement of this book' using errcode = 'check_violation';
   end if;
@@ -146,7 +163,7 @@ end;
 $$;
 revoke all on function public.creator_terms_match_agreement() from public, anon, authenticated;
 drop trigger if exists creator_terms_match_agreement on public.creator_terms;
-create trigger creator_terms_match_agreement before insert or update on public.creator_terms
+create trigger creator_terms_match_agreement before insert or update or delete on public.creator_terms
   for each row execute function public.creator_terms_match_agreement();
 
 -- So the API sees the change at once, as in the other migrations.

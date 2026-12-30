@@ -88,12 +88,16 @@ async function assertNoOtherContract(sb: Admin, productId: string, sha: string, 
 async function shareNote(sb: Admin, productId: string, share: number): Promise<string> {
   const [product] = rowsOf("the product", await sb.from("products").select("creator_id, title").eq("id", productId));
   if (!product) throw new Error("product not found");
+  const now = new Date().toISOString();
   const [term] = rowsOf("the share in creator_terms", await sb
     .from("creator_terms").select("creator_split_pct").eq("creator_id", product.creator_id).eq("product_id", productId)
-    .lte("effective_from", new Date().toISOString()).order("effective_from", { ascending: false }).limit(1));
+    .lte("effective_from", now).order("effective_from", { ascending: false }).limit(1));
   const book = `${product.title}: the creator gets ${share}%`;
   if (!term) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
   const booked = Number.parseFloat(String(term.creator_split_pct)); // the database gives a number or its text
+  const later = rowsOf("the later shares in creator_terms", await sb
+    .from("creator_terms").select("creator_split_pct", { count: "exact" }).eq("creator_id", product.creator_id).eq("product_id", productId).gt("effective_from", now));
+  if (later.some((t) => Number.parseFloat(String(t.creator_split_pct)) !== share)) return `${book}, but creator_terms has another share with a later date: with that difference no sale is possible`;
   return booked === share ? `${book}, as in creator_terms` : `${book}, but creator_terms says ${booked}%: with that difference no sale is possible`;
 }
 
