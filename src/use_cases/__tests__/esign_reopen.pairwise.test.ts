@@ -134,7 +134,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
   });
 
   it("the rows are what PICT makes from the model", () => {
-    expect(execFileSync("/usr/local/bin/pict", [file("model.txt")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
+    expect(execFileSync("/usr/local/bin/pict", [file("model.txt"), `/e:${file("seed.tsv")}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).toBe(rowsText);
     expect(new Set(rows.map(expected))).toEqual(new Set([NEW, OPEN, DONE, FAULT]));
   });
 

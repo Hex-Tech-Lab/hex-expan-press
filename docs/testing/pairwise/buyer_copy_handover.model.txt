@@ -1,3 +1,4 @@
+# main: Switch=on, Event=first, Row=absent, Send=none, Release=pdf, Email=given, RowWrite=ok, Queue=ok
 # The webhook's part of a buyer's own copy (ADR 0104): src/use_cases/billing/hand_over_to_marking.ts. Ends: the job has the sale, the
 # ordinary path sends the shared file, or an error that makes the provider send the event again (or stops it, without a buyer address).
 # A factor after the step that ends the request is pinned to its first value: nothing reads it.

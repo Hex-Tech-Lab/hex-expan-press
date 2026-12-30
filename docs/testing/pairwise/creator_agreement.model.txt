@@ -1,3 +1,4 @@
+# main: Entry=action, Session=valid, Books=one, C1=given, C2=current, Agreement=none
 # What a creator sees about consents and the revenue agreement, and when a contract is made: the dashboard, the consents page, and the
 # action behind their button.
 # A factor after the step that ends the request is pinned to the value that would allow a contract, so a missed stop is seen.

@@ -1,3 +1,4 @@
+# main: Kind=C2, Decision=given, Name=full, Wording=released, Hash=file
 # PICT pairwise model for the database check on a creator's consent (supabase/migrations/20261226130000_consent_inputs.sql).
 #   Kind     : C3 is bound by esign_envelopes and is not checked here
 #   Decision : a refusal is always recorded

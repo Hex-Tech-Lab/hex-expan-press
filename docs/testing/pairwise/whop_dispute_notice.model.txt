@@ -1,7 +1,8 @@
+# main: event=dispute.created, status=needs_response, payment=payment_id, amount=whole
 # PICT pairwise model: which Whop notices about a dispute or a complaint case end the sale (src/adapters/payments/whop.adapter.ts disputeNotice)?
 # Expected: only a dispute that is lost or prevented and names its payment. Every notice is reported to a person, whatever it says.
 # Whop sends no refund notice for a lost dispute (docs.whop.com, refunds and disputes, read 27 Dec 2026).
-# Run: /usr/local/bin/pict docs/testing/pairwise/whop_dispute_notice.model.txt > docs/testing/pairwise/whop_dispute_notice.rows.tsv
+# Run: /usr/local/bin/pict docs/testing/pairwise/whop_dispute_notice.model.txt /e:docs/testing/pairwise/whop_dispute_notice.seed.tsv > docs/testing/pairwise/whop_dispute_notice.rows.tsv
 event: dispute.created, dispute.updated, dispute_alert.created, resolution_center_case.created, resolution_center_case.updated, resolution_center_case.decided
 # closed is a case's own status; the others belong to a dispute. A notice with a status of the other kind must not end a sale either.
 status: needs_response, under_review, warning_closed, won, lost, prevented, closed, absent

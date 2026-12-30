@@ -66,3 +66,4 @@ export { ShellSubstitutionFailOpenRule, GeneratedShellSingleQuotedInterpolationR
 export { AmountOrderedWithoutCurrencyRule, WriteFailureHiddenBeforeRethrowRule, WallClockCacheAgeRule, UnreadablePrivacySwitchStaysOnRule } from "./lessons-20261224";
 export { ErrorTextDecidesStatusRule, StoredFileOverwriteRule, LatestRowWithoutActorRule, ApiTableNotReadyRule } from "./lessons-20261225";
 export { SqlAbsenceCheckWithoutLockRule } from "./lessons-20261227";
+export { EveryOnPossiblyEmptyListRule, SettingKeyCanOverwriteRule } from "./lessons-20261230";

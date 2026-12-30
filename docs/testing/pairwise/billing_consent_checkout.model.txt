@@ -1,10 +1,11 @@
+# main: decision=given, provider=whop, checkout_mode=live, vercel_env=production, product_state=active_rail, buyer_email=valid, buyer_consent=checked, buyer_country=us, creator_kind=creator
 # PICT pairwise model for billing / consent / checkout parameters of /api/billing/checkout and webhook consent persistence.
 # Rev 3 (paddle-option-a): adds provider_path (overlay vs redirect) and asserts buyer_consent true/false reaching the webhook.
 # Rev 5 (sandbox-identity, 2026-12-09): adds sandbox_identity (I1, the sandbox database identity check). Sandbox checkout opens only when
 #   sandbox_flag (S2) is true AND sandbox_identity is matches AND the deployment is not production (docs/specs/payment-environment-switches.md).
 # Rev 4 (house-title-consent-exemption, 2026-11-19): adds creator_kind (creator vs house). A house title skips the creator consents
 #   C1-C3 (decision and consent_kind have no effect on it) and must still match its pinned release hash (house_release_pins).
-# Run: /usr/local/bin/pict docs/testing/pairwise/billing_consent_checkout.model.txt > docs/testing/pairwise/billing_consent_checkout.rows.tsv
+# Run: /usr/local/bin/pict docs/testing/pairwise/billing_consent_checkout.model.txt /e:docs/testing/pairwise/billing_consent_checkout.seed.tsv > docs/testing/pairwise/billing_consent_checkout.rows.tsv
 #
 # Parameters:
 #   consent_kind  : consent kind under evaluation (the other two gate kinds remain "given" in row setup)

@@ -1,0 +1,2 @@
+event	status	payment	amount
+dispute.created	needs_response	payment_id	whole

@@ -851,7 +851,7 @@ describe("WhopAdapter", () => {
   describe("a notice about a dispute or a complaint case", () => {
     it("the committed rows are what PICT makes of the model", () => {
       const file = (name: string) => fileURLToPath(new URL(`../../../../docs/testing/pairwise/${name}`, import.meta.url));
-      const made = execFileSync("/usr/local/bin/pict", [file("whop_dispute_notice.model.txt")], { encoding: "utf8" });
+      const made = execFileSync("/usr/local/bin/pict", [file("whop_dispute_notice.model.txt"), `/e:${file("whop_dispute_notice.seed.tsv")}`], { encoding: "utf8" });
       expect(readFileSync(file("whop_dispute_notice.rows.tsv"), "utf8").replaceAll("\r", "")).toBe(made.replaceAll("\r", ""));
     });
 

@@ -157,7 +157,7 @@ describe("billing / checkout: PICT pairwise artifact integrity (unpriced_checkou
       if (process.env.CI) throw new Error(`pict binary missing at ${PICT_BIN}`);
       return;
     }
-    const liveOut = execFileSync(PICT_BIN, [MODEL_PATH], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const liveOut = execFileSync(PICT_BIN, [MODEL_PATH, `/e:${MODEL_PATH.replace(".model.txt", ".seed.tsv")}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     expect(liveOut.trim()).toBe(ROWS_TSV.trim());
     expect(ROWS).toHaveLength(EXPECTED_ROW_COUNT);
   });

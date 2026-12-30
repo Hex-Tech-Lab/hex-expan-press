@@ -1,5 +1,6 @@
+# main: switch=on, contact_store=ok, sale=new, email=same, sale_age=inside, adjustment_hold=none, adjustment_record=none, launch_contacts=ok
 # Pairwise (PICT) model for buyer contact capture, retention purge, and launch refusal (ADR-0067).
-# Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/sale_contacts_capture.model.txt > docs/testing/pairwise/sale_contacts_capture.rows.tsv
+# Regenerate rows: /usr/local/bin/pict docs/testing/pairwise/sale_contacts_capture.model.txt /e:docs/testing/pairwise/sale_contacts_capture.seed.tsv > docs/testing/pairwise/sale_contacts_capture.rows.tsv
 
 switch: off, on
 # deleted: the buyer asked for deletion, so the database refuses the contact with its own code (20261227210000).

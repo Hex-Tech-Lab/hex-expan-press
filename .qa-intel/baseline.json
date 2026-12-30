@@ -1152,5 +1152,23 @@
     "fix": "Keep clearer() as the only caller. A new caller must compare the currencies itself.",
     "reason": "clearer() compares the named currencies and marks the refund as proving nothing when they differ, so this order only picks which row to keep (ADR 0103, PR #221). Every row order is tested in payments/test/refund_judgement.pairwise.test.ts.",
     "match": "42233766b54a836c"
+  },
+  {
+    "file": "web/src/lib/paddle-overlay-server.ts",
+    "severity": "high",
+    "title": "A setting names a key that can overwrite another one: o.buyer_consent_key",
+    "why": "When the setting has the name of another key in the same object, one value replaces the other without an error. A buyer's consent was one of them (PR #306).",
+    "fix": "Refuse such a name where the setting is read, test that, and record the place in the baseline.",
+    "match": "fc05483c5727dd69",
+    "reason": "Reviewed 2026-12-31: loadPaddleOverlay in payments/src/settings_registry.ts refuses one name for both keys, and reference_id for the consent. Test: payments/test/delivery_registry_keys.test.ts."
+  },
+  {
+    "file": "src/adapters/payments/whop_checkout.ts",
+    "severity": "high",
+    "title": "A setting names a key that can overwrite another one: GLOBAL.delivery.buyer_consent_metadata_key",
+    "why": "When the setting has the name of another key in the same object, one value replaces the other without an error. A buyer's consent was one of them (PR #306).",
+    "fix": "Refuse such a name where the setting is read, test that, and record the place in the baseline.",
+    "match": "322e19bc8f1e17d1",
+    "reason": "Reviewed 2026-12-31: loadDeliverySection in payments/src/settings_registry.ts refuses reference_id and product_id as the consent's name. Test: payments/test/delivery_registry_keys.test.ts."
   }
 ]

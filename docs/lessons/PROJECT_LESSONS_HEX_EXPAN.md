@@ -367,6 +367,18 @@ Note on the workflow: `.github/workflows/real-browser-latency.yml` on master had
 - **Origin.** cubic and CodeRabbit on PR #276, 2026-12-26 and 27. Two of the four were in the fix for the first.
 - **Lesson or rule.** Depends on meaning, so it goes into the prompt: does a check cover every value the later use can take, is input proven before it is parsed, does "present" also mean "not empty", and is our own mark told apart from text that looks like it. A fix is reviewed like new code.
 
+## P56. The test table never held the main case (PR #306)
+
+- **What happened.** A table of 17 generated combinations covered every pair of values, and no row was the normal one: a named link source, Whop answers, room is free. In every row where a source was named, something else failed. A second table of 288 rows had the same hole. Looking back, nine of our seventeen tables about money, signing and delivery lacked their main case, the checkout among them. All nine cases passed once they were tested.
+- **Origin.** CodeRabbit on PR #306, 2026-12-30. Two reviews with the version 5 prompt did not see it on the first commit; the third did.
+- **Lesson or rule.** Pairs are not cases. Each model names its main case in a line `# main:`, and `scripts/__tests__/pairwise-main-case.test.ts` fails when no row matches it. Seventeen older tables outside this list do not name theirs yet; the list in that test may only get shorter.
+
+## P57. Two shapes our own engine did not know (PR #306)
+
+- **What happened.** (a) `expect(calls.every(…)).toBe(true)` stayed green although nothing had been reported, because every() of an empty list is true. (b) The name of the consent key comes from a setting and shared one object with `reference_id` and `product_id`; a setting with one of those names would have replaced the buyer's consent. The engine said "no new issues" on every commit, because no rule knew either shape.
+- **Origin.** AGY found (a) and CodeRabbit (b) on PR #306, 2026-12-30.
+- **Lesson or rule.** Rules `lessons-20261230-every-on-possibly-empty-list` and `lessons-20261230-setting-key-can-overwrite`. On their first run over the repository they found seven more tests of shape (a), which now state the count, and the same fault (b) in Paddle's two names, which the settings refuse now. A clean engine means that no known shape was found, not that the change is right.
+
 ## How the review learns (2026-12-25)
 
 1. Every serious finding goes into `review_cases.jsonl` with the commit that had it and a class. Of the 86 from PRs #200 to #234, 21 fit the five classes "fencing, idempotency, credential mode, test harness, bounded work". The largest classes are others: money, the shape of input, and faults in our own checks. One reader sorted them, so read the numbers as an estimate.

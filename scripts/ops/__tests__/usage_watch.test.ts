@@ -167,6 +167,7 @@ describe("fetchSupabase", () => {
 
   it("returns UNKNOWN rows without a token and throws on a non-OK response", async () => {
     const none = await fetchSupabase(S, {}, (async () => jsonResponse([])) as typeof fetch);
+    expect(none).toHaveLength(3);
     expect(none.every((x) => x.used === null)).toBe(true);
     const bad = (async () => new Response("nope", { status: 403 })) as typeof fetch;
     await expect(fetchSupabase(S, ENV_OK, bad)).rejects.toThrow("HTTP 403");
