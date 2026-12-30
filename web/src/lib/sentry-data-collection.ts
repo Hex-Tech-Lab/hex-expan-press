@@ -1,8 +1,9 @@
 import type { init } from "@sentry/nextjs";
 
 type DataCollection = NonNullable<NonNullable<Parameters<typeof init>[0]>["dataCollection"]>;
-/** Every option of the installed SDK. The number of source lines around a stack frame is not data about a person. */
-type EveryOption = { readonly [K in Exclude<keyof DataCollection, "frameContextLines">]-?: unknown };
+type Off<T> = false extends T ? false : T extends readonly unknown[] ? readonly [] : { readonly [K in keyof T]-?: false };
+/** Every option of the installed SDK, switched off. The number of source lines around a stack frame is not data about a person. */
+type EveryOption = { readonly [K in Exclude<keyof DataCollection, "frameContextLines">]-?: Off<NonNullable<DataCollection[K]>> };
 
 /**
  * What the Sentry SDK may collect (Sentry 11 `dataCollection`). Sentry 11 removed `sendDefaultPii`, so the `false` the three

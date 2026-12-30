@@ -30,13 +30,22 @@ const DOWNLOAD_PATH_RE = /(\/|%2F)books\1d\1[A-Za-z0-9_-]+/gi;
 // The older /d/{token} links, which next.config.ts redirects. The prefix is generic, so only an exact token (TOKEN_RE) matches.
 const LEGACY_PATH_RE = /(\/|%2F)d\1[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi;
 
+// Next.js writes the page address with its query into these two fields itself, so the SDK's urlQueryParams: false does not reach
+// them. A query can carry an email address. A value is a string, or { value } once the SDK has typed it.
+const ADDRESS_KEYS = new Set(["http.target", "request_path"]);
+const withoutQuery = (value: unknown): unknown => {
+  if (typeof value === "string") return value.split("?", 1)[0];
+  if (typeof value === "object" && value !== null && "value" in value) return { ...value, value: withoutQuery(value.value) };
+  return value;
+};
+
 /**
  * The download token is a bearer secret, so /books/d/{token} and the older /d/{token} are masked in every string Sentry is about
  * to send. The server, edge and browser configs all use this, so this file must not import server-only code. It is their beforeSend
  * AND beforeSendSpan: the SDK records the incoming path on the request's own trace span (url.full, url.path), which is sent apart
  * from any error event, so masking only the reported error leaves the token in the trace. The whole payload is walked rather than a
  * list of fields, because the SDK and its integrations choose where they put the URL. Returns a copy. sdkProcessingMetadata holds
- * live SDK objects and is dropped by the SDK before sending, so it is passed through as is.
+ * live SDK objects and is dropped by the SDK before sending, so it is passed through as is. The two ADDRESS_KEYS also lose their query.
  */
 export function redactDownloadTokens<T>(payload: T): T {
   const seen = new WeakMap<object, unknown>();
@@ -55,7 +64,9 @@ export function redactDownloadTokens<T>(payload: T): T {
     if (proto !== Object.prototype && proto !== null) return value;
     const copy: Record<string, unknown> = {};
     seen.set(value, copy);
-    for (const [key, item] of Object.entries(value)) copy[key] = key === "sdkProcessingMetadata" ? item : walk(item);
+    for (const [key, item] of Object.entries(value)) {
+      copy[key] = key === "sdkProcessingMetadata" ? item : walk(ADDRESS_KEYS.has(key) ? withoutQuery(item) : item);
+    }
     return copy;
   };
   return walk(payload) as T;
