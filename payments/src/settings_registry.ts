@@ -240,6 +240,9 @@ export interface GlobalSettings {
     /** How many Whop checkouts with a link source one server process keeps at a time. The source comes from the page address, so anyone
      *  can invent one; past this number a sale goes on without its source. 0 switches the source off for Whop. */
     whop_source_checkouts_max: number;
+    /** How long, in ms, no checkout with only a link source is asked of Whop after one failed. Meanwhile buyers get the plain link at once,
+     *  so an outage neither delays them nor adds calls. A ticked consent is not affected. */
+    whop_source_pause_ms: number;
     /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
      *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
      *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
@@ -729,6 +732,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_checkout_timeout_ms: 3000,
     whop_consent_checkout_reuse_ms: 600_000,
     whop_source_checkouts_max: 50,
+    whop_source_pause_ms: 30_000,
     buyer_db_read_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
@@ -1148,6 +1152,7 @@ export const PAYMENTS_LIMITS = {
   // At most an hour, so a change to the rail's plan or its redirect at Whop reaches consenting buyers the same hour.
   whop_consent_checkout_reuse_ms: { min: 0, max: 3_600_000 },
   whop_source_checkouts_max: { min: 0, max: 1000 },
+  whop_source_pause_ms: { min: 0, max: 600_000 },
   // A buyer waits on each of these reads, so it stays short; a timeout answers the route's existing 503 or 500.
   buyer_db_read_timeout_ms: { min: 500, max: 10000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
@@ -1273,6 +1278,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const whopConsentCheckoutReuseMs = num("whop_consent_checkout_reuse_ms");
   const whopSourceCheckoutsMax = num("whop_source_checkouts_max");
+  const whopSourcePauseMs = num("whop_source_pause_ms");
   const buyerDbReadTimeoutMs = num("buyer_db_read_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
@@ -1379,6 +1385,7 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     whop_consent_checkout_reuse_ms: whopConsentCheckoutReuseMs,
     whop_source_checkouts_max: whopSourceCheckoutsMax,
+    whop_source_pause_ms: whopSourcePauseMs,
     buyer_db_read_timeout_ms: buyerDbReadTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,

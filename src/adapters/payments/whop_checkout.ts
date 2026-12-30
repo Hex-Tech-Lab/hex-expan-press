@@ -122,8 +122,14 @@ function sameOrigin(url: string, origin: string | null): boolean {
   return origin !== null && URL.canParse(url) && new URL(url).origin === origin;
 }
 
-function refused(reason: string, level: "error" | "warning" = "error"): WhopConsentCheckout {
-  reportPaymentFault(new Error(`whop consent checkout refused: ${reason}`), { area: AREA, level, tags: { path: "consent_checkout_refused" } });
+/** With a consent the buyer is stopped, so it is an error. With only a link source the sale goes on, so it is a warning of its own kind. */
+function refusal(consent: boolean | undefined, reason: string): WhopConsentCheckout {
+  const lost = consent === undefined;
+  reportPaymentFault(new Error(lost ? `whop checkout without its link source: ${reason}` : `whop consent checkout refused: ${reason}`), {
+    area: AREA,
+    level: lost ? "warning" : "error",
+    tags: { path: lost ? "source_checkout_refused" : "consent_checkout_refused" },
+  });
   return { ok: false, reason };
 }
 
@@ -163,6 +169,7 @@ export async function createWhopConsentCheckout(
   api?: WhopCheckoutApi,
   now: () => number = Date.now,
 ): Promise<WhopConsentCheckout> {
+  const refused = (reason: string): WhopConsentCheckout => refusal(input.consent, reason);
   const ref = whopRailRefFromUrl(input.railUrl);
   if (!ref) return refused("the rail checkout_url is not a Whop plan or checkout-configuration link (…/plan_<id> or …/ch_<id>)");
 

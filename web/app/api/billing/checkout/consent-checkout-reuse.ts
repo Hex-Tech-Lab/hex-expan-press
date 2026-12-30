@@ -22,17 +22,24 @@ function dropOld(now: number): void {
   }
 }
 
+/** Until when no checkout with only a link source is asked of Whop, because one just failed. */
+let sourcePauseUntil = 0;
+
+export type SourceRoom = "ok" | "off" | "paused" | "full";
+
 /**
- * False when a checkout with this source would be one more than payments.whop_source_checkouts_max. The source stands in the page
- * address, so invented ones must not use up our Whop quota. With no sharing (reuse time 0) nothing bounds them, so the answer is false.
+ * Whether a checkout may carry this link source. The source stands in the page address, so invented ones must not use up our Whop
+ * quota: "full" when it would be one more than payments.whop_source_checkouts_max. "off" when the settings switch it off (with no
+ * sharing, nothing would bound the calls). "paused" for a while after a failure, only for a checkout without a consent.
  */
-export function roomForSource(input: WhopConsentCheckoutInput, now: number = performance.now()): boolean {
+export function roomForSource(input: WhopConsentCheckoutInput, now: number = performance.now()): SourceRoom {
+  if (GLOBAL.payments.whop_consent_checkout_reuse_ms === 0 || GLOBAL.payments.whop_source_checkouts_max === 0) return "off";
   dropOld(now);
-  if (GLOBAL.payments.whop_consent_checkout_reuse_ms === 0) return false;
-  if (shared.has(keyOf(input))) return GLOBAL.payments.whop_source_checkouts_max > 0;
+  if (shared.has(keyOf(input))) return "ok";
+  if (input.consent === undefined && now < sourcePauseUntil) return "paused";
   let withSource = 0;
   for (const entry of shared.values()) if (entry.source) withSource += 1;
-  return withSource < GLOBAL.payments.whop_source_checkouts_max;
+  return withSource < GLOBAL.payments.whop_source_checkouts_max ? "ok" : "full";
 }
 
 export function sharedWhopConsentCheckout(input: WhopConsentCheckoutInput, now: number = performance.now()): Promise<WhopConsentCheckout> {
@@ -44,6 +51,7 @@ export function sharedWhopConsentCheckout(input: WhopConsentCheckoutInput, now: 
   shared.set(key, entry);
   const forget = (): void => {
     if (shared.get(key) === entry) shared.delete(key);
+    if (input.consent === undefined) sourcePauseUntil = now + GLOBAL.payments.whop_source_pause_ms;
   };
   // The caller still receives a rejection: it awaits entry.made itself.
   entry.made.then((result) => {
@@ -60,4 +68,5 @@ export function sharedConsentCheckoutCountForTest(): number {
 /** Test seam: forgets every shared checkout. */
 export function resetSharedConsentCheckoutsForTest(): void {
   shared.clear();
+  sourcePauseUntil = 0;
 }

@@ -58,7 +58,9 @@ function sourceForWhop(input: ConsentCarryInput): string | undefined {
   const source = input.attribution.split(":", 1)[0];
   if (source === "" || source === "direct") return undefined;
   const consent = input.consent === true ? { consent: true } : {};
-  if (roomForSource({ railUrl: input.rail.checkout_url, productId: input.productId, source, ...consent })) return source;
+  const room = roomForSource({ railUrl: input.rail.checkout_url, productId: input.productId, source, ...consent });
+  if (room === "ok") return source;
+  if (room !== "full") return undefined; // switched off, or paused after a failure that was already reported
   reportPaymentFault(new Error("whop checkout without its link source: too many different sources at the moment"), {
     area: CHECKOUT_AREA,
     level: "warning",

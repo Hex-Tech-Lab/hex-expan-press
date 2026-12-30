@@ -85,6 +85,15 @@ describe("the link source on the way to Whop", () => {
         expect(out).toEqual({ ok: true, redirectUrl: calls && r.Whop === "answers" ? MADE : PLAIN });
       }
     }
+    // Reports: a full list, or a rejected call that only cost the source. Never for a setting that is off.
+    const named = r.Source === "named" || r.Source === "named_with_click";
+    expect(h.report.mock.calls.map(([, c]) => [c.tags.path, c.level])).toEqual(
+      atWhop && named && r.Room === "full"
+        ? [["source_checkouts_full", "warning"]]
+        : sends && !ticked && r.Whop === "throws"
+          ? [["source_checkout_failed", "warning"]]
+          : [],
+    );
     expect(h.create.mock.calls.map(([sent]) => sent)).toEqual(
       calls ? [{ railUrl: PLAIN, productId: "p1", ...(ticked ? { consent: true } : {}), ...(sends ? { source: "creator_bio" } : {}) }] : [],
     );
@@ -106,6 +115,22 @@ describe("the link source on the way to Whop", () => {
     expect(await carryConsent(input("named", undefined, { redirectUrl: plain }))).toEqual({ ok: true, redirectUrl: plain });
   });
 
+  it("after a failure nobody waits for Whop again until the pause is over, and a ticked box is still tried", async () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    try {
+      h.create.mockResolvedValue({ ok: false, reason: "down" });
+      for (const name of ["a", "b", "a"]) expect(await carryConsent(input("named", undefined, { attribution: name }))).toEqual({ ok: true, redirectUrl: PLAIN });
+      expect(h.create).toHaveBeenCalledTimes(1);
+      expect((await carryConsent(input("named", true))).ok).toBe(false);
+      expect(h.create).toHaveBeenCalledTimes(2);
+      h.create.mockResolvedValue({ ok: true, url: MADE, planId: "plan_a" });
+      clock.mockReturnValue(1_000 + 30_000);
+      expect(await carryConsent(input("named", undefined))).toEqual({ ok: true, redirectUrl: MADE });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("buyers of the same link share one checkout, whatever their click id", async () => {
     await Promise.all(["a", "b", "c"].map((click) => carryConsent(input("named", undefined, { attribution: `creator_bio:${click}` }))));
     expect(h.create).toHaveBeenCalledTimes(1);
@@ -116,7 +141,7 @@ describe("the link source on the way to Whop", () => {
     const go = (name: string) => carryConsent(input("named", undefined, { attribution: name }));
     for (let i = 0; i < 20; i += 1) expect((await go(`made_up_${i}`)).ok).toBe(true);
     expect(h.create).toHaveBeenCalledTimes(3);
-    expect(h.report.mock.calls.every(([, c]) => c.tags.path === "source_checkouts_full" && c.level === "warning")).toBe(true);
+    expect(h.report.mock.calls.map(([, c]) => c.tags.path)).toEqual(Array.from({ length: 17 }, () => "source_checkouts_full"));
     expect(await go("made_up_1")).toEqual({ ok: true, redirectUrl: MADE });
     // A ticked box still gets its own checkout, without the source.
     await carryConsent(input("named", true, { attribution: "made_up_99" }));
