@@ -50,7 +50,7 @@ describe("download token in what Sentry receives", () => {
   it("is masked in the error event and in the request's trace span", async () => {
     const { port } = server.address() as AddressInfo;
     const link = `http://127.0.0.1:${port}/books/d/${TOKEN}`;
-    const res = await fetch(`${link}?utm=x`, { headers: { referer: link } });
+    const res = await fetch(`${link}?email=buyer%40example.com`, { headers: { referer: link } });
     expect(res.status).toBe(500);
     await res.text();
 
@@ -64,6 +64,7 @@ describe("download token in what Sentry receives", () => {
     expect(wire).toContain("admin_client_unavailable"); // the real report was captured
     expect(wire).toContain("/books/d/[token]"); // and the path was masked, not merely absent
     expect(wire).not.toContain(TOKEN);
+    expect(wire).not.toContain("buyer%40example.com"); // nor the query of the address
   });
 
   it("is masked by both hooks in the server, edge and browser configs", async () => {

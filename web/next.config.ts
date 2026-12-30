@@ -108,6 +108,8 @@ export default withSentryConfig(nextConfig, {
   // Uploads are skipped silently when no token is present (local dev)
   authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: true,
+  // Without this, Sentry 11.29 adds a public /sentry-tunnel route to every build on Vercel. Our browsers report to Sentry directly.
+  tunnelRoute: false,
   // v11 removed the top-level disableLogger (it was silently ignored); this is its
   // replacement for webpack builds — compiler.define above covers Turbopack.
   webpack: { treeshake: { removeDebugLogging: true } },
