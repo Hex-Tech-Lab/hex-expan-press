@@ -23,5 +23,8 @@ describe("the wording a creator signs", () => {
     const text = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replace(/ ,/g, ",");
     expect(text).toContain("My answers to the review questions are true and accurate to the best of my knowledge, and I will inform ExpanPress promptly, by email to legal@example.test, if any of them stops being true.");
     expect(text).toContain("I have had the chance to review the final Work, including the figures and data in it and the points flagged for my confirmation. I confirm that the content drawn from my Material is accurate, and I approve the Work for release. ExpanPress alone decides the title, cover, design, product description, language and price.");
+    // Agreement 1.8: the online documents rank below the signed agreement.
+    expect(text).toContain("If they differ from your signed agreement, the agreement comes first:");
+    expect(text).not.toContain("incorporates by reference");
   });
 });
