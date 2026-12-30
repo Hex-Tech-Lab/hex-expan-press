@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici";
 
@@ -179,7 +180,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
   }
 
     /** Fetch the agreement PDF bytes from Supabase Storage (service role). */
-  private async fetchAgreementPdf(path: string): Promise<Uint8Array> {
+  /** The PDF, only when it is the one recorded for the book: a file changed in the storage is never sent for signature. */
+  private async fetchAgreementPdf(path: string, sha256: string): Promise<Uint8Array> {
     const [bucket, ...rest] = path.split("/");
     const objectPath = rest.join("/");
     const url = process.env.SUPABASE_URL;
@@ -190,7 +192,10 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms),
     });
     if (!res.ok) throw new Error(`Agreement PDF fetch failed (${res.status}) for ${path}`);
-    return new Uint8Array(await res.arrayBuffer());
+    const pdf = new Uint8Array(await res.arrayBuffer());
+    const found = createHash("sha256").update(pdf).digest("hex");
+    if (found !== sha256) throw new Error(`Agreement PDF ${path} is not the recorded one: its SHA-256 is ${found}, recorded is ${sha256}`);
+    return pdf;
   }
 
   /** Live-verified resource shape (2026-10-05 probe): `status` is an OBJECT
@@ -664,7 +669,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     // Configuration faults first: nothing is fetched or created with a key that names no mode.
     this.authHeaders();
     const providerMode = this.keyMode();
-    const pdf = await this.fetchAgreementPdf(command.agreementPath);
+    const pdf = await this.fetchAgreementPdf(command.agreementPath, command.agreementSha256);
 
     const recipients = command.signers.map((signer, idx) => {
       const { firstName, lastName } = this.splitName(signer.name);

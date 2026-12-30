@@ -7,6 +7,8 @@ import { toError } from "./error-reporting";
 export const AGREEMENT_REFUSAL = {
   testMode: "revenue agreement (C3) was signed in test mode",
   noEnvelope: "revenue agreement (C3) has no recorded envelope",
+  noShare: "revenue agreement (C3) has no recorded share",
+  otherShare: "creator terms do not match the signed revenue agreement (C3)",
 } as const;
 
 export interface AgreementRead {
@@ -18,7 +20,7 @@ export interface AgreementRead {
 /**
  * What the creator pages may say about the revenue agreement. A given C3 consent alone is not enough: the same database rule that checkout
  * and the launch check ask (revenue_agreement_state) decides whether it is in force. `hasC3` comes from portalConsentState. A signature without a recorded envelope
- * means my own record is broken: it is reported here, at most once a minute for each book in each server process, and the page still opens. Never throws.
+ * or share, or with another share than the one booked, means my own records are wrong: it is reported here, at most once a minute for each book in each server process, and the page still opens. Never throws.
  */
 export async function readAgreement(hasC3: boolean, creatorId: string | null, productId: string): Promise<AgreementRead> {
   if (!hasC3) return { agreement: "none", error: null };
@@ -29,10 +31,10 @@ export async function readAgreement(hasC3: boolean, creatorId: string | null, pr
     if (error) throw error;
     if (data === "accepted") return { agreement: "signed", error: null };
     // Anything but its known answers is a fault: read as a refusal, it would let the creator send a second contract.
-    if (data !== AGREEMENT_REFUSAL.testMode && data !== AGREEMENT_REFUSAL.noEnvelope) {
+    if (!Object.values<unknown>(AGREEMENT_REFUSAL).includes(data)) {
       throw new Error(`revenue_agreement_state gave no known answer: ${JSON.stringify(data)?.slice(0, 200)}`);
     }
-    if (data === AGREEMENT_REFUSAL.noEnvelope) {
+    if (data !== AGREEMENT_REFUSAL.testMode) {
       console.error("[agreement] a given C3 consent is refused:", data);
       const slot = takeReportSlot(`agreement:${productId}`);
       if (slot.report) {

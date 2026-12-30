@@ -1,0 +1,148 @@
+// record_agreement.ts: records the agreement PDF a creator is asked to sign for one book, and the share it names (ADR 0118).
+//   1. Reads the PDF, already signed by ExpanPress, and takes its SHA-256.
+//   2. Refuses when a contract for this book is signed, or may still be open for signature with another PDF: two different contracts for
+//      one book must never be out at once. After you have cancelled the open one at the e-sign provider, repeat with --replace.
+//   3. Compares --share with the share the shop books (creator_terms) and says so when it differs or is missing.
+//   4. With --apply, stores the PDF in the private bucket under its SHA-256, reads it back, and writes the row in product_agreements.
+//
+// The share is typed by a person from the PDF: nothing here reads it out of the text. The signed share is compared with creator_terms by
+// the database (revenue_agreement_state) at every launch and every purchase.
+// Dry run by default. --apply also needs --database <project ref>. Uses SUPABASE_URL and SUPABASE_SECRET_KEY; values are never printed.
+//
+// Exit codes: 0 = recorded, or the dry run passed; 1 = refused or failed; 2 = wrong arguments.
+// Usage: node --env-file=.env --import tsx scripts/ops/record_agreement.ts <product id> <pdf file> --share <percent> --title <title>
+//          [--replace] [--apply --database <project ref>]
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
+import { ESIGN_CONFIG } from "../../src/config/esign.ts";
+import { databaseRef } from "./launch_product.ts";
+import { isDirectRun } from "./stuck_report.ts";
+
+const USAGE = "usage: record_agreement.ts <product id> <pdf file> --share <percent> --title <title> [--replace] [--apply --database <project ref>]";
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const SHARE = /^\d{1,3}(?:\.\d{1,2})?$/;
+const BUCKET = "legal-docs";
+const KIND = "C3_revenue_split";
+
+export interface RecordArgs {
+  productId: string;
+  file: string;
+  share: number;
+  title: string;
+  replace: boolean;
+  apply: boolean;
+  database?: string;
+}
+
+/** Null when the arguments are not exactly the documented form. */
+export function parseRecordArgs(argv: readonly string[]): RecordArgs | null {
+  try {
+    const { values, positionals } = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: { share: { type: "string" }, title: { type: "string" }, database: { type: "string" }, replace: { type: "boolean", default: false }, apply: { type: "boolean", default: false } },
+    });
+    const [productId, file, ...more] = positionals;
+    const title = values.title?.trim();
+    const share = values.share !== undefined && SHARE.test(values.share) ? Number(values.share) : Number.NaN;
+    if (!productId || !UUID.test(productId) || !file || more.length > 0 || !title || title.length > 120) return null;
+    if (!(share > 0 && share <= 100) || values.apply !== (values.database !== undefined)) return null;
+    return { productId, file, share, title, replace: values.replace, apply: values.apply, ...(values.database ? { database: values.database } : {}) };
+  } catch {
+    return null; // parseArgs throws on an unknown or incomplete option
+  }
+}
+
+type Admin = NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>;
+const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** The rows of a read, or a throw: an answer without rows and without an error is a fault too. */
+function rowsOf<T>(what: string, { data, error }: { data: T[] | null; error: { message: string } | null }): T[] {
+  if (error || !data) throw new Error(`${what} could not be read: ${error?.message ?? "neither rows nor an error"}`);
+  return data;
+}
+
+/** Throws when another contract for this book is signed, or may still be signed. */
+async function assertNoOtherContract(sb: Admin, productId: string, sha: string, replace: boolean): Promise<void> {
+  const consents = rowsOf("the consents", await sb.from("consents").select("external_ref, decision").eq("product_id", productId).eq("kind", KIND));
+  const envelopes = rowsOf("the envelopes", await sb.from("esign_envelopes").select("envelope_id, document_sha256, created_at").eq("product_id", productId).eq("kind", KIND));
+  const signed = new Set(consents.filter((c) => c.decision === "given").map((c) => String(c.external_ref)));
+  const other = envelopes.filter((e) => e.document_sha256 !== sha);
+  if (replace) return;
+  if (other.some((e) => signed.has(e.envelope_id))) {
+    throw new Error("a contract for this book with another PDF is already signed. If the creator is to sign a new one, repeat with --replace");
+  }
+  const oldest = Date.now() - ESIGN_CONFIG.envelope_lifetime_hours * 3_600_000;
+  const open = other.filter((e) => !(Date.parse(e.created_at) < oldest)); // a time that cannot be read counts as open
+  if (open.length > 0) {
+    throw new Error(`a contract with another PDF may still be open for signature (${open.map((e) => e.envelope_id).join(", ")}). Cancel it at the e-sign provider, then repeat with --replace`);
+  }
+}
+
+async function shareNote(sb: Admin, productId: string, share: number): Promise<string> {
+  const product = rowsOf("the product", await sb.from("products").select("creator_id, title").eq("id", productId))[0];
+  if (!product) throw new Error("product not found");
+  const terms = rowsOf("the share in creator_terms", await sb
+    .from("creator_terms").select("creator_split_pct").eq("creator_id", product.creator_id).eq("product_id", productId)
+    .lte("effective_from", new Date().toISOString()).order("effective_from", { ascending: false }).limit(1));
+  const book = `${product.title}: the creator gets ${share}%`;
+  if (terms.length === 0) return `${book}. creator_terms has no share for this book yet: the book cannot be sold before it has one`;
+  const booked = Number(terms[0].creator_split_pct);
+  return booked === share ? `${book}, as in creator_terms` : `${book}, but creator_terms says ${booked}%: with that difference no sale is possible`;
+}
+
+/** Stored under its own SHA-256 and never replaced, then read back. */
+async function store(sb: Admin, path: string, pdf: Uint8Array, sha: string): Promise<void> {
+  const bucket = sb.storage.from(BUCKET);
+  // A refusal can mean that this very file is there already. The read-back decides.
+  const { error: uploadError } = await bucket.upload(path, pdf, { contentType: "application/pdf", upsert: false });
+  const { data, error } = await bucket.download(path);
+  if (error || !data) throw new Error(`the PDF is not in the storage: ${uploadError?.message ?? error?.message ?? "no file"}`);
+  if (sha256(new Uint8Array(await data.arrayBuffer())) !== sha) throw new Error("the PDF in the storage is not the one given here");
+}
+
+/** Runs every check, then records when asked. Returns the line to print. Throws when it is refused. */
+export async function recordAgreement(args: RecordArgs): Promise<string> {
+  const ref = databaseRef(process.env.SUPABASE_URL);
+  if (!ref) throw new Error("SUPABASE_URL is not a Supabase project address");
+  if (args.apply && args.database !== ref) throw new Error(`--database ${args.database} is not the configured database ${ref}`);
+  const pdf = new Uint8Array(await readFile(args.file));
+  if (Buffer.from(pdf.subarray(0, 5)).toString("latin1") !== "%PDF-") throw new Error("the file is not a PDF");
+  const sb = await getSupabaseAdmin();
+  if (!sb) throw new Error("SUPABASE_SECRET_KEY is not set");
+
+  const sha = sha256(pdf);
+  const note = await shareNote(sb, args.productId, args.share);
+  await assertNoOtherContract(sb, args.productId, sha, args.replace);
+  const line = `"${args.title}", SHA-256 ${sha}. ${note}. Compare the share, the title and ExpanPress's signature with the PDF`;
+  if (!args.apply) return `can be recorded on ${ref}: ${line}. Dry run: nothing was changed`;
+
+  const object = `agreements/${sha}.pdf`;
+  await store(sb, object, pdf, sha);
+  const { error } = await sb.from("product_agreements").upsert(
+    { product_id: args.productId, document_path: `${BUCKET}/${object}`, document_sha256: sha, document_title: args.title, creator_split_pct: args.share, updated_at: new Date().toISOString() },
+    { onConflict: "product_id" },
+  );
+  if (error) throw new Error(`the database refused the row: ${error.message}`);
+  return `recorded on ${ref}: ${line}`;
+}
+
+/** Prints one line and returns the exit code. */
+export async function runCli(argv: readonly string[]): Promise<0 | 1 | 2> {
+  const args = parseRecordArgs(argv);
+  if (!args) {
+    console.error(USAGE);
+    return 2;
+  }
+  try {
+    console.log(await recordAgreement(args));
+    return 0;
+  } catch (err) {
+    console.error(`agreement not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) process.exitCode = await runCli(process.argv.slice(2));

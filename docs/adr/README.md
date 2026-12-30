@@ -26,6 +26,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0113](0113-one-shared-whop-consent-checkout.md) | One Whop consent checkout is shared by all buyers of a product |
 | [0116](0116-review-machines-first-then-one-prompt.md) | Review: machines first, then one measured prompt |
 | [0117](0117-daily-library-audit.md) | A daily audit of the libraries the shop runs with |
+| [0118](0118-agreement-per-book.md) | Each book has its own agreement PDF, and the signed share is the booked share |
 
 ## Held in the private register
 

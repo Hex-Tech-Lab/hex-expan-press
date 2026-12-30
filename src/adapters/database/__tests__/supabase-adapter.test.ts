@@ -90,6 +90,7 @@ describe("SupabaseAdapter e-sign envelope record", () => {
     provider: "firma", envelopeId: "env_1", kind: "C3_revenue_split", productId: "p1", signerId: "u1", textVersion: "v0.4", providerMode: "test",
   } as const;
   const ROW = { kind: "C3_revenue_split", product_id: "p1", signer_id: "u1", text_version: "v0.4", provider_mode: "test" };
+  const SENT = { documentSha256: "a".repeat(64), creatorSplitPct: 50 };
   const steps: unknown[][] = [];
 
   function adapterAnswering(answer: { data?: unknown; error: { message: string } | null }) {
@@ -111,12 +112,12 @@ describe("SupabaseAdapter e-sign envelope record", () => {
   });
 
   it("stores every fact of the envelope", async () => {
-    await adapterAnswering({ error: null }).saveEnvelope(RECORD);
-    expect(steps).toEqual([["from", "esign_envelopes"], ["insert", { provider: "firma", envelope_id: "env_1", ...ROW }]]);
+    await adapterAnswering({ error: null }).saveEnvelope({ ...RECORD, ...SENT });
+    expect(steps).toEqual([["from", "esign_envelopes"], ["insert", { provider: "firma", envelope_id: "env_1", ...ROW, document_sha256: SENT.documentSha256, creator_split_pct: 50 }]]);
   });
 
   it("throws when the envelope is not stored", async () => {
-    await expect(adapterAnswering({ error: { message: "refused" } }).saveEnvelope(RECORD)).rejects.toThrow("Failed to record e-sign envelope env_1: refused");
+    await expect(adapterAnswering({ error: { message: "refused" } }).saveEnvelope({ ...RECORD, ...SENT })).rejects.toThrow("Failed to record e-sign envelope env_1: refused");
   });
 
   it("reads back the same record, by provider and envelope", async () => {
@@ -128,6 +129,26 @@ describe("SupabaseAdapter e-sign envelope record", () => {
     await expect(adapterAnswering({ data: [], error: null }).findEnvelope("firma", "env_1")).resolves.toBeNull();
     await expect(adapterAnswering({ data: null, error: null }).findEnvelope("firma", "env_1")).rejects.toThrow("neither rows nor an error");
     await expect(adapterAnswering({ data: null, error: { message: "down" } }).findEnvelope("firma", "env_1")).rejects.toThrow("down");
+  });
+
+  const AGREEMENT = { document_path: "legal-docs/agreements/a.pdf", document_sha256: "a".repeat(64), document_title: "Creator Publishing Agreement", creator_split_pct: 50 };
+
+  it("reads the agreement recorded for a book, and null when there is none", async () => {
+    await expect(adapterAnswering({ data: [AGREEMENT], error: null }).readAgreement("p1")).resolves.toEqual({
+      documentPath: AGREEMENT.document_path, documentSha256: AGREEMENT.document_sha256, title: AGREEMENT.document_title, creatorSplitPct: 50,
+    });
+    expect(steps).toContainEqual(["eq", "product_id", "p1"]);
+    await expect(adapterAnswering({ data: [], error: null }).readAgreement("p1")).resolves.toBeNull();
+  });
+
+  it.each([
+    ["the read fails", { data: null, error: { message: "down" } }, "down"],
+    ["nothing comes back", { data: null, error: null }, "neither rows nor an error"],
+    ["the share is missing", { data: [{ ...AGREEMENT, creator_split_pct: null }], error: null }, "not usable"],
+    ["the share is 0", { data: [{ ...AGREEMENT, creator_split_pct: 0 }], error: null }, "not usable"],
+    ["the SHA-256 is none", { data: [{ ...AGREEMENT, document_sha256: "x" }], error: null }, "not usable"],
+  ])("throws when %s", async (_case, answer, text) => {
+    await expect(adapterAnswering(answer).readAgreement("p1")).rejects.toThrow(text);
   });
 });
 

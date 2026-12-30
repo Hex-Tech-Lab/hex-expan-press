@@ -18,6 +18,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
 const reportFault = vi.hoisted(() => vi.fn());
 vi.mock("../../infrastructure/fault_reporter.ts", () => ({ reportPaymentFault: reportFault }));
 
+import { AgreementNotReadyError } from "../../domain/esign/agreement_not_ready.ts";
 import { SignerEmailUnavailableError } from "../../domain/esign/signer_email_unavailable.ts";
 import { SignerNameUnavailableError } from "../../domain/esign/signer_name_unavailable.ts";
 import { createEsignEnvelopeUseCase } from "../create_esign_envelope.ts";
@@ -27,7 +28,6 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     getPortalSettings: vi.fn().mockResolvedValue({
       esign: {
         strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-        revenueSplitDocumentPath: "agreements/revenue_split.pdf",
         signerNameReadAttempts: 3,
       },
       payments: {
@@ -36,12 +36,15 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }),
   };
 
-  const envelopes = { saveEnvelope: vi.fn(async () => undefined), findEnvelope: vi.fn(async () => null), listUnsigned: vi.fn(async () => []), listEnvelopesWithoutConsent: vi.fn(async () => []) };
+  const AGREEMENT = { documentPath: "legal-docs/agreements/a.pdf", documentSha256: "a".repeat(64), title: "Creator Publishing Agreement", creatorSplitPct: 50 };
+  const readAgreement = vi.fn();
+  const envelopes = { readAgreement, saveEnvelope: vi.fn(async () => undefined), findEnvelope: vi.fn(async () => null), listUnsigned: vi.fn(async () => []), listEnvelopesWithoutConsent: vi.fn(async () => []) };
 
   afterEach(() => vi.restoreAllMocks());
 
   beforeEach(() => {
     vi.clearAllMocks();
+    readAgreement.mockResolvedValue(AGREEMENT);
     mockCreateEnvelope.mockResolvedValue({
       envelopeId: "env_fallback",
       signUrl: "https://app.firma.test/signing/fallback",
@@ -109,11 +112,23 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(warn.mock.calls.map(([line]) => String(line).split("failed, ")[1])).toEqual(logged);
     expect(mockCreateEnvelope).toHaveBeenCalledWith(expect.objectContaining({
       signers: [{ email: "creator@example.com", name: "Jane Example" }],
-      title: "Creator Revenue-Split Agreement — Jane Example",
+      title: "Creator Publishing Agreement — Jane Example",
+      agreementPath: AGREEMENT.documentPath,
+      agreementSha256: AGREEMENT.documentSha256,
     }));
     expect(reportFault.mock.calls).toEqual(logged.length === 0 ? [] : [
       [expect.objectContaining({ message: "the signer's name was read only at attempt 3 of 3", cause: expect.any(Error) }), { area: "esign.prepare", level: "warning" }],
     ]);
+  });
+
+  it.each([
+    ["no agreement is recorded for the book", () => readAgreement.mockResolvedValue(null), AgreementNotReadyError],
+    ["the agreement cannot be read", () => readAgreement.mockRejectedValue(new Error("down")), Error],
+  ])("sends nothing and reports it when %s", async (_case, arrange, kind) => {
+    arrange();
+    await expect(create([signed("Jane Example")]).run).rejects.toBeInstanceOf(kind);
+    expect(mockCreateEnvelope).not.toHaveBeenCalled();
+    expect(reportFault.mock.calls).toEqual([[expect.any(Error), { area: "esign.prepare", level: "error" }]]);
   });
 
   it.each(["", "creator", "creator@", "a@example.com, b@example.com"])("sends nothing and reports it when the account's email is %j", async (userEmail) => {
@@ -164,6 +179,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(orders).toHaveLength(258);
     for (const order of orders) {
       vi.clearAllMocks();
+      readAgreement.mockResolvedValue(AGREEMENT);
       const answeredAt = order.findIndex((kind) => kind !== "refused" && kind !== "broken");
       const sent = order[answeredAt] === "full";
       const { run, limit } = create(order.map((kind) => answers[kind]()), order.length);
@@ -225,14 +241,16 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(reportFault).not.toHaveBeenCalled();
   });
 
-  it("records the draft with this book, this person, the wording shown and the key mode, and lets a failed save stop the send", async () => {
+  it("records the draft with this book, this person, the wording shown, the PDF and the share in it, and the key mode, and lets a failed save stop the send", async () => {
     await create([signed("Jane Example")]).run;
     const { recordBeforeSend } = mockCreateEnvelope.mock.calls[0][0] as CreateEnvelopeCommand;
     expect(envelopes.saveEnvelope).not.toHaveBeenCalled();
     await recordBeforeSend({ provider: "firma", envelopeId: "env_1", providerMode: "test" });
     expect(envelopes.saveEnvelope).toHaveBeenCalledWith({
       provider: "firma", envelopeId: "env_1", providerMode: "test", kind: "C3_revenue_split", productId: "prod_1", signerId: "user_1", textVersion: expect.stringMatching(/^v\d+(\.\d+)*$/),
+      documentSha256: AGREEMENT.documentSha256, creatorSplitPct: 50,
     });
+    expect(readAgreement).toHaveBeenCalledExactlyOnceWith("prod_1");
     envelopes.saveEnvelope.mockRejectedValueOnce(new Error("insert refused"));
     await expect(recordBeforeSend({ provider: "firma", envelopeId: "env_2", providerMode: "test" })).rejects.toThrow("insert refused");
   });

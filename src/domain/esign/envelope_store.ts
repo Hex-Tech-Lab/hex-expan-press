@@ -15,16 +15,29 @@ export interface EsignEnvelopeRecord {
   providerMode: EsignProviderMode;
 }
 
+/** The agreement PDF recorded for a book, and the creator's share it names (table product_agreements). */
+export interface ProductAgreement {
+  documentPath: string;
+  documentSha256: string;
+  title: string;
+  creatorSplitPct: number;
+}
+
+/** What was sent for signature. Kept with the envelope, because the book's agreement can be replaced later. */
+export type SentAgreement = Pick<ProductAgreement, "documentSha256" | "creatorSplitPct">;
+
 export type EnvelopeRef = Pick<EsignEnvelopeRecord, "provider" | "envelopeId">;
 
 export interface EsignEnvelopeStore {
+  /** The agreement recorded for this book, or null when there is none. Throws when the read fails or the row is not usable. */
+  readAgreement(productId: string): Promise<ProductAgreement | null>;
   /** Throws unless the record is stored. */
-  saveEnvelope(record: EsignEnvelopeRecord): Promise<void>;
+  saveEnvelope(record: EsignEnvelopeRecord & SentAgreement): Promise<void>;
   /** The stored record, or null when this envelope was never recorded. Throws when the read fails. */
   findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null>;
-  /** This person's newest few envelopes for this book and wording made since `since` that `counts` accepts and that have no consent yet, newest first. Throws when a read fails. */
+  /** This person's newest few envelopes for this book, wording and PDF made since `since` that `counts` accepts and that have no consent yet, newest first. Throws when a read fails. */
   listUnsigned(
-    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & Pick<SentAgreement, "documentSha256">,
     since: Date,
     counts: (record: EsignEnvelopeRecord) => boolean,
   ): Promise<EsignEnvelopeRecord[]>;

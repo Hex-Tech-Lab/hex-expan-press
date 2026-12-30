@@ -23,6 +23,8 @@ describe("readAgreement", () => {
     ["accepted", "signed", 0],
     ["revenue agreement (C3) was signed in test mode", "not_in_force", 0],
     ["revenue agreement (C3) has no recorded envelope", "not_in_force", 1],
+    ["revenue agreement (C3) has no recorded share", "not_in_force", 1],
+    ["creator terms do not match the signed revenue agreement (C3)", "not_in_force", 1],
   ])("the database rule says %j: %s, reports sent: %i", async (data, agreement, reports) => {
     h.rpc.mockResolvedValue({ data, error: null });
     await expect(readAgreement(true, "cr1", "p1")).resolves.toEqual({ agreement, error: null });

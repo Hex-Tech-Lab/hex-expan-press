@@ -13,7 +13,7 @@ import { CompositeEsignAdapter } from "../../adapters/esign/esign.factory.ts";
 import { ESIGN_CONFIG } from "../../config/esign.ts";
 import { createEsignEnvelopeUseCase } from "../create_esign_envelope.ts";
 
-type Row = Record<"Records" | "Consent" | "Wording" | "Key" | "Firma" | "Signer", string>;
+type Row = Record<"Records" | "Consent" | "Wording" | "Key" | "Pdf" | "Firma" | "Signer", string>;
 const file = (kind: string) => fileURLToPath(new URL(`../../../docs/testing/pairwise/esign_reopen.${kind}`, import.meta.url));
 const rowsText = readFileSync(file("rows.tsv"), "utf8");
 const [header, ...lines] = rowsText.trim().split("\n").map((line) => line.trim().split("\t"));
@@ -24,13 +24,15 @@ const OPEN = "https://app.firma.dev/signing/rec_1";
 const DONE = "https://site.example.test/creator/consents/esign_done?product=p1";
 const FAULT = "fault";
 const OLD_WORDING = "v0.1";
+const PDF = "a".repeat(64);
+const AGREEMENT = { document_path: "legal-docs/agreements/a.pdf", document_sha256: PDF, document_title: "Creator Publishing Agreement", creator_split_pct: 50 };
 
 /** The recipients could not be read: a new agreement goes out, and that is reported. */
 const UNREADABLE = ["no_results", "no_id", "not_found", "down"];
 
 function expected(r: Row): string {
   if (r.Records === "read_fails" || r.Consent === "read_fails") return FAULT;
-  if (r.Records === "none" || r.Consent === "present" || r.Wording === "other" || r.Key === "other_mode") return NEW;
+  if (r.Records === "none" || r.Consent === "present" || r.Wording === "other" || r.Key === "other_mode" || r.Pdf === "replaced") return NEW;
   if (["down", "no_status", "no_sent"].includes(r.Firma)) return FAULT;
   if (r.Firma === "finished") return DONE;
   if (r.Firma !== "open" && r.Firma !== "partly_signed") return NEW;
@@ -64,10 +66,11 @@ const filters: unknown[][] = [];
 /** One table per from(); every filter returns the chain, and the last step answers. */
 function database(r: Row) {
   const answer = (table: string, columns: string) => {
+    if (table === "product_agreements") return { data: [AGREEMENT], error: null };
     if (table === "esign_envelopes") {
       if (r.Records === "read_fails") return { data: null, error: { message: "read down" } };
       // The wording now shown comes from the request itself: these tests are B2B and import nothing from payments/.
-      const row = { provider: "firma", envelope_id: "env_1", wording: r.Wording, provider_mode: r.Key === "same_mode" ? "test" : "live" };
+      const row = { provider: "firma", envelope_id: "env_1", wording: r.Wording, pdf: r.Pdf, provider_mode: r.Key === "same_mode" ? "test" : "live" };
       return { data: r.Records === "one" ? [row] : [], error: null };
     }
     if (columns.includes("typed_name")) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
@@ -83,7 +86,8 @@ function database(r: Row) {
           filters.push(["limit", most]);
           const found = answer(table, columns);
           const wording = filters.find(([, column]) => column === "text_version")?.[2];
-          return { ...found, data: found.data?.filter((row) => !("wording" in row) || wording === undefined || row.wording === (wording === OLD_WORDING ? "other" : "same")) ?? null };
+          const pdf = filters.find(([, column]) => column === "document_sha256")?.[2];
+          return { ...found, data: found.data?.filter((row) => !("wording" in row) || ((wording === undefined || row.wording === (wording === OLD_WORDING ? "other" : "same")) && (pdf !== PDF || row.pdf === "same"))) ?? null };
         },
       };
       for (const step of ["eq", "gte", "order"]) {
@@ -110,7 +114,7 @@ function firma(r: Row) {
 
 const settings = {
   getPortalSettings: async () => ({
-    esign: { strategy: { mode: "1d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "legal/a.pdf", signerNameReadAttempts: 1 },
+    esign: { strategy: { mode: "1d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, signerNameReadAttempts: 1 },
   }),
 } as unknown as Parameters<typeof createEsignEnvelopeUseCase>[1];
 
@@ -134,7 +138,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
     expect(new Set(rows.map(expected))).toEqual(new Set([NEW, OPEN, DONE, FAULT]));
   });
 
-  it.each(rows)("records $Records, consent $Consent, wording $Wording, key $Key, Firma $Firma, signer $Signer", async (r) => {
+  it.each(rows)("records $Records, consent $Consent, wording $Wording, key $Key, PDF $Pdf, Firma $Firma, signer $Signer", async (r) => {
     h.client.mockReturnValue(database(r));
     vi.stubGlobal("fetch", vi.fn(firma(r)));
     const create = vi.spyOn(CompositeEsignAdapter.prototype, "createEnvelope").mockResolvedValue({ envelopeId: "env_2", signUrl: NEW });
@@ -150,7 +154,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
     const path = result === FAULT ? "earlier_envelope" : UNREADABLE.includes(r.Signer) ? "earlier_recipients" : null;
     expect(h.report.mock.calls.map(([, context]) => context)).toEqual(path ? [{ area: "esign.prepare", level: "error", tags: { path } }] : []);
     // Firma is asked only about an envelope that could still stand.
-    const asked = r.Records === "one" && r.Consent === "absent" && r.Wording === "same" && r.Key === "same_mode";
+    const asked = r.Records === "one" && r.Consent === "absent" && r.Wording === "same" && r.Key === "same_mode" && r.Pdf === "same";
     expect(reads[0]).toBe(asked ? "env_1" : undefined);
   });
 
@@ -168,6 +172,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
       ["eq", "signer_id", "u1"],
       ["eq", "kind", "C3_revenue_split"],
       ["eq", "text_version", expect.stringMatching(/^v(?!0\.1$)\d+\.\d+/)],
+      ["eq", "document_sha256", PDF],
       ["gte", "created_at", "2026-12-19T10:00:00.000Z"],
       ["order", "created_at", { ascending: false }],
       ["order", "envelope_id", { ascending: true }],
@@ -184,6 +189,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
         const chain: Record<string, unknown> = { ...one.from(table), select: () => chain, gte: () => chain, order: () => chain };
         chain.eq = (column: string, value: unknown) => ((ref = column === "external_ref" ? value : ref), chain);
         chain.limit = async (most: number) => {
+          if (table === "product_agreements") return { data: [AGREEMENT], error: null };
           if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: envelope_id.startsWith("live") ? "live" : "test" })), error: null };
           if (ref === undefined) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
           return { data: Array.isArray(signed) ? (signed.includes(String(ref)) ? [{ id: "c3" }] : []) : signed, error: null };

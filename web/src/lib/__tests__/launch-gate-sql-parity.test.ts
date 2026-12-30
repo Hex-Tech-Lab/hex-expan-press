@@ -109,11 +109,11 @@ const FIXTURES: Record<string, Row[]> = {
 let db: PGlite;
 
 const ENVELOPE = "env_1";
-const LIVE = { envelope_id: ENVELOPE, kind: KINDS[2], product_id: P1, signer_id: SIGNER, provider_mode: "live" };
+const LIVE = { envelope_id: ENVELOPE, kind: KINDS[2], product_id: P1, signer_id: SIGNER, provider_mode: "live", creator_split_pct: TERM_BY_OWNER.creator as string | null };
 const addEnvelope = (e: typeof LIVE) =>
   db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', $1, $2, $3, $4, 'v1.1', $5)",
-    [e.envelope_id, e.kind, e.product_id, e.signer_id, e.provider_mode],
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct) values ('firma', $1, $2, $3, $4, 'v1.1', $5, $6)",
+    [e.envelope_id, e.kind, e.product_id, e.signer_id, e.provider_mode, e.creator_split_pct],
   );
 
 async function load(rows: Row[], release: string | null = SHA, mode = "gated", envelope: typeof LIVE | null = LIVE) {
@@ -429,8 +429,10 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     const owner = isHouse ? HOUSE_ID : CREATOR;
     const terms = termsForCase(owner, termsCase);
     const consents = isHouse ? [] : allGiven();
+    // The creator signed the share the case books. A share of 0 cannot be signed, so 0 stands against a signed 50.
+    const signedShare = termsCase === "max" ? TERMS_VALUES.max : TERMS_VALUES.mid;
 
-    await load(consents, SHA, "gated");
+    await load(consents, SHA, "gated", { ...LIVE, creator_split_pct: signedShare });
     await db.query("delete from public.creator_terms");
     if (isHouse) {
       await db.query("insert into public.creators (id, handle, display_name, is_house) values ($1, 'house_pw', 'ExpanPress', true)", [HOUSE_ID]);
@@ -446,7 +448,8 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
       [P1, owner, SHA],
     );
     const sqlReason = sqlRows[0].reason;
-    const want = expectedReason(house, termsCase);
+    // Both gates ask for the signed agreement first, so for a creator a booked 0 already differs from the signed share.
+    const want = !isHouse && termsCase === "zero" ? AGREEMENT_REFUSAL.otherShare : expectedReason(house, termsCase);
 
     expect(sqlReason).toBe(want);
     if (want === null) {
@@ -478,12 +481,16 @@ describe("SQL launch_block_reason ≡ TS assertLaunchConsents (creator_terms pai
     );
   });
 
-  const { testMode: TEST_MODE, noEnvelope: NO_ENVELOPE } = AGREEMENT_REFUSAL;
+  const { testMode: TEST_MODE, noEnvelope: NO_ENVELOPE, noShare: NO_SHARE, otherShare: OTHER_SHARE } = AGREEMENT_REFUSAL;
   it.each([
     ["a live envelope", LIVE, null, null],
     ["a test envelope", { ...LIVE, provider_mode: "test" }, null, TEST_MODE],
     ["a test envelope with test agreements switched off in the row", { ...LIVE, provider_mode: "test" }, false, TEST_MODE],
     ["a test envelope with test agreements switched on", { ...LIVE, provider_mode: "test" }, true, null],
+    ["an envelope without a share", { ...LIVE, creator_split_pct: null }, null, NO_SHARE],
+    ["a higher share than the one booked", { ...LIVE, creator_split_pct: "50.01" }, null, OTHER_SHARE],
+    ["a lower share than the one booked", { ...LIVE, creator_split_pct: "40.00" }, null, OTHER_SHARE],
+    ["a test envelope with another share", { ...LIVE, provider_mode: "test", creator_split_pct: "40.00" }, true, OTHER_SHARE],
     ["no envelope", null, null, NO_ENVELOPE],
     ["no envelope with test agreements switched on", null, true, NO_ENVELOPE],
     ["another envelope", { ...LIVE, envelope_id: "env_2" }, null, NO_ENVELOPE],

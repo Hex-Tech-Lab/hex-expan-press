@@ -138,6 +138,7 @@ describe("DashboardClient actionError banner", () => {
 
   it.each([
     ["name_missing", /signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/],
+    ["agreement_missing", /preparing the agreement for this book, so nothing was sent to you yet — contact \S+@\S+\.$/],
     ["email_missing", /no email address your agreement can be sent to, so it was not sent — contact \S+@\S+\.$/],
   ] as const)("does not ask for another try when that cannot help: %s", async (actionError, copy) => {
     const text = (await renderDashboard({ actionError })).querySelector('[role="alert"]')?.textContent;
