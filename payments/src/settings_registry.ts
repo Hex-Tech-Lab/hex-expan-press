@@ -1029,7 +1029,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   portal: { jwt_clock_skew_retry_delay_ms: 350, release_link_seconds: 3600, release_file_timeout_ms: 30_000, max_products_per_creator: 50 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
-    text_version: "v1.1",
+    text_version: "v1.4",
     // Object-path rules for consent evidence (`<userId>/<envelopeId>.pdf`). Enforced before any upload.
     // Mirrors the DB CHECK on consents.evidence_path (lowercase UUID directory, bounded envelope name).
     evidence_path: {

@@ -29,6 +29,10 @@ const USER = {
 
 function seed(): Record<string, Row[]> {
   return {
+    // Storage answers every file with the same bytes, so the agreement has their SHA-256 too.
+    product_agreements: [
+      { product_id: E2E.productId, document_path: "legal-docs/agreements/e2e.pdf", document_sha256: RELEASE_SHA, document_title: "Creator Publishing Agreement", creator_split_pct: 50 },
+    ],
     profiles: [{ user_id: E2E.userId, full_name: "E2E Creator", email: E2E.email }],
     products: [
       {

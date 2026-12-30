@@ -1,7 +1,17 @@
+import { z } from "zod";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
 import { ESIGN_CONFIG } from "../../config/esign.ts";
-import type { EnvelopeRef, EsignEnvelopeRecord, EsignEnvelopeStore } from "../../domain/esign/envelope_store.ts";
+import type { EnvelopeRef, EsignEnvelopeRecord, EsignEnvelopeStore, ProductAgreement, SentAgreement } from "../../domain/esign/envelope_store.ts";
+
+// The shape the table promises. A row that breaks it is a fault: no agreement is sent on a guess.
+const agreementRow = z.object({
+  document_path: z.string().min(1),
+  document_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  document_title: z.string().trim().min(1),
+  // PostgREST can give a numeric column as a number or as its text.
+  creator_split_pct: z.union([z.number(), z.string().regex(/^\d{1,3}(\.\d+)?$/).transform(Number.parseFloat)]).pipe(z.number().gt(0).lte(100)),
+});
 
 /**
  * Consent database adapter (service-role). The Supabase client is created
@@ -51,7 +61,21 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     }
   }
 
-  async saveEnvelope(record: EsignEnvelopeRecord): Promise<void> {
+  async readAgreement(productId: string): Promise<ProductAgreement | null> {
+    const { data, error } = await this.ensureClient()
+      .from("product_agreements")
+      .select("document_path, document_sha256, document_title, creator_split_pct")
+      .eq("product_id", productId)
+      .limit(1);
+    if (error || !data) throw new Error(`Failed to read the agreement of product ${productId}: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+    if (data.length === 0) return null;
+    const row = agreementRow.safeParse(data[0]);
+    if (!row.success) throw new Error(`The agreement recorded for product ${productId} is not usable: ${z.prettifyError(row.error)}`);
+    const { document_path, document_sha256, document_title, creator_split_pct } = row.data;
+    return { documentPath: document_path, documentSha256: document_sha256, title: document_title, creatorSplitPct: creator_split_pct };
+  }
+
+  async saveEnvelope(record: EsignEnvelopeRecord & SentAgreement): Promise<void> {
     const { error } = await this.ensureClient().from("esign_envelopes").insert({
       provider: record.provider,
       envelope_id: record.envelopeId,
@@ -60,6 +84,8 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       signer_id: record.signerId,
       text_version: record.textVersion,
       provider_mode: record.providerMode,
+      document_sha256: record.documentSha256,
+      creator_split_pct: record.creatorSplitPct,
     });
     if (error) throw new Error(`Failed to record e-sign envelope ${record.envelopeId}: ${error.message}`, { cause: error });
   }
@@ -88,7 +114,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
   }
 
   async listUnsigned(
-    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion">,
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & SentAgreement,
     since: Date,
     counts: (record: EsignEnvelopeRecord) => boolean,
   ): Promise<EsignEnvelopeRecord[]> {
@@ -99,6 +125,8 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       .eq("signer_id", of.signerId)
       .eq("kind", of.kind)
       .eq("text_version", of.textVersion)
+      .eq("document_sha256", of.documentSha256)
+      .eq("creator_split_pct", of.creatorSplitPct)
       .gte("created_at", since.toISOString())
       .order("created_at", { ascending: false })
       .order("envelope_id", { ascending: true })
@@ -107,7 +135,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
     const unsigned: EsignEnvelopeRecord[] = [];
     for (const row of data) {
       if (unsigned.length === ESIGN_CONFIG.reopen_check_limit) break;
-      const record: EsignEnvelopeRecord = { ...of, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode };
+      const record: EsignEnvelopeRecord = { kind: of.kind, productId: of.productId, signerId: of.signerId, textVersion: of.textVersion, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode };
       if (!counts(record) || (await this.hasConsentFor(of.kind, record.envelopeId))) continue;
       unsigned.push(record);
     }

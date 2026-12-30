@@ -11,7 +11,6 @@ export interface ProviderStrategy {
 
 export interface EsignSettings {
   strategy: ProviderStrategy;
-  revenueSplitDocumentPath: string;
   // Budget (ms) for the terminal-reject quarantine write on the e-sign webhook. Must be a positive integer; the route fails closed otherwise.
   terminalRejectAuditTimeoutMs: number;
   // How often the signer's legal name is read before the agreement is held back. Must be a positive integer.

@@ -108,7 +108,7 @@ describe("DashboardClient agreement status", () => {
   });
 
   it("a signature that is not in force leads to the explanation, and no button sends a second contract", async () => {
-    const step3 = (el: HTMLElement) => [...el.querySelectorAll("a, form")].find((node) => node.textContent?.includes("Publisher Agreement (C3)"));
+    const step3 = (el: HTMLElement) => [...el.querySelectorAll("a, form")].find((node) => node.textContent?.includes("Publishing Agreement (C3)"));
     const waiting = step3(await renderDashboard({ hasC3: false, agreementNotInForce: true }));
     expect(waiting?.tagName).toBe("A");
     expect(waiting?.getAttribute("href")).toBe("/creator/consents/");
@@ -117,7 +117,7 @@ describe("DashboardClient agreement status", () => {
 
   it("an agreement that was never signed keeps its sign button", async () => {
     const el = await renderDashboard({ hasC3: false, agreementNotInForce: false });
-    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Publisher Agreement (C3)"))).toBe(true);
+    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Publishing Agreement (C3)"))).toBe(true);
   });
 });
 
@@ -138,6 +138,7 @@ describe("DashboardClient actionError banner", () => {
 
   it.each([
     ["name_missing", /signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/],
+    ["agreement_missing", /preparing the agreement for this book, so nothing was sent to you yet — contact \S+@\S+\.$/],
     ["email_missing", /no email address your agreement can be sent to, so it was not sent — contact \S+@\S+\.$/],
   ] as const)("does not ask for another try when that cannot help: %s", async (actionError, copy) => {
     const text = (await renderDashboard({ actionError })).querySelector('[role="alert"]')?.textContent;

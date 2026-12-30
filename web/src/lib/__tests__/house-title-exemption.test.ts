@@ -3,7 +3,7 @@
 // pinned digest in house_release_pins. Creator products keep the consent gate. Only the operator can set is_house.
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
+import { addAgreement, CREATOR_TERMS_TABLE_SQL, insertCreatorTerms, TERM_BY_OWNER } from "./support/creator_terms";
 import { launchGateMigrations } from "./support/launch_gate_migrations";
 
 // Stand-ins for the tables the migrations depend on. The client roles mirror Supabase's anon/authenticated/service_role.
@@ -17,7 +17,8 @@ const SCHEMA = `
   );
   create table public.consents (
     id uuid primary key, kind public.consent_kind not null, product_id uuid, creator_id uuid,
-    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid
+    decision text not null, document_sha256 text, supersedes uuid, external_ref text, signed_by uuid,
+    auth_provider text not null default 'firma'
   );
   create schema auth; create schema private;
   create table auth.users (id uuid primary key);
@@ -52,6 +53,7 @@ async function reset(): Promise<void> {
     delete from public.creator_terms;
     delete from public.house_release_pins;
     delete from public.consents;
+    delete from public.product_agreements;
     delete from public.products;
     delete from public.creators;
   `);
@@ -76,9 +78,10 @@ async function giveAllConsents(creator: string, product: string, c2Sha: string):
       [u(500 + i + (product === PC ? 10 : 0)), kind, product, creator, decision, doc || null, kind === "C3_revenue_split" ? "env_1" : null, SIGNER],
     );
   }
+  await addAgreement(db, product, "d".repeat(64));
   await db.query(
-    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live')",
-    [product, SIGNER],
+    "insert into public.esign_envelopes (provider, envelope_id, kind, product_id, signer_id, text_version, provider_mode, creator_split_pct, document_sha256) values ('firma', 'env_1', 'C3_revenue_split', $1, $2, 'v1.1', 'live', $3, repeat('d', 64))",
+    [product, SIGNER, TERM_BY_OWNER.creator],
   );
 }
 
