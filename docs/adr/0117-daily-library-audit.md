@@ -32,3 +32,16 @@ A first `pnpm audit --prod` on 29 December showed three reports rated high, all 
 ## Sources
 
 - `pnpm audit --help` (pnpm 12.30.1); https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+
+## Amendment 1 (2026-12-30): all open reports closed, development tools included
+
+The founder asked for the GitHub warnings to be fixed, and Dependabot alerts are on now. `pnpm audit` without `--prod` went from 74
+reports (31 high) to none.
+
+1. A parent package is raised first. Raised here: `@sentry/node`, `@sentry/nextjs`, `vitest`, `@vitest/coverage-v8`, `glob`, `vercel`.
+   Each is on a stable release at least a week old.
+2. An override in `pnpm-workspace.yaml` is used only where no parent on a fixed version exists. `undici`, `tar`, `minimatch`, `ajv` and
+   `zod` are lifted this way, some by a major step, mostly below the `vercel` command line tool. No page, route or job loads that tool.
+3. An audit without a report is not a proof that the package still works. `cheerio` with the lifted `domutils` and `css-what` passed the
+   audit and then failed on the first selector. It has no release on the fixed versions, so it is removed. `getinsight_id_br.ts` reads
+   the page with `jsdom`, which this repository already used for its tests.

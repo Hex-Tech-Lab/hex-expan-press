@@ -24,7 +24,7 @@
     "@iconify-json/lucide": "^1.2.137",
     "@iconify/react": "^6.0.2",
     "@paddle/paddle-js": "^1.6.5",
-    "@sentry/nextjs": "^11.0.0",
+    "@sentry/nextjs": "^11.29.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.1",
     "@zootools/email-spell-checker": "1.13.0",
