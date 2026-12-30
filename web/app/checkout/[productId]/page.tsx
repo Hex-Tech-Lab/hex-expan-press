@@ -224,7 +224,7 @@ export default async function CheckoutPage({
             railProvider={activeProvider}
             domains={[...GLOBAL.email_address.typo_domains]}
             maxEmailLength={GLOBAL.email_address.max_length}
-            deliveryText={[buyerDeliveryNotice(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support), paddleClient ? null : emailAgainLine(activeProvider)].filter(Boolean).join(" ")}
+            deliveryText={[buyerDeliveryNotice(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support), emailAgainLine(activeProvider)].filter(Boolean).join(" ")}
             updatesConsentText={BUYER_UPDATES_CONSENT_LABEL}
             initialAttribution={initialAttribution}
             paddleClient={paddleClient}

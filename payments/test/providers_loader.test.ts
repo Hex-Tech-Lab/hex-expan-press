@@ -289,6 +289,19 @@ describe("providers.json: loader precedence through the real module", () => {
     );
   });
 
+  it.each(["", "   "])("a blank value (%j) is rejected: the catalogue value stays and Sentry records an error", async (blank) => {
+    fsState.files = {
+      "providers.json": JSON.stringify({ payments: { whop: { enabled: true, route: "whop", buyer_email_note: blank } } }),
+    };
+    const m = await import("../src/settings_registry");
+    const fr = await import("../src/fault_reporter");
+    expect(m.PAYMENT_PROVIDERS.whop.buyer_email_note).toBe(DEFAULT_PAYMENT_PROVIDERS.whop.buyer_email_note);
+    expect(fr.reportPaymentFault).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", tags: expect.objectContaining({ path: "catalogue_field_type_mismatch" }) }),
+    );
+  });
+
   it("a non-string on a catalogue-null field is rejected, not coerced into a query key", async () => {
     // creem's catalogue buyer_email_param is null. A number there would reach searchParams.set as a coerced key.
     fsState.files = {

@@ -16,6 +16,9 @@ describe("the buyers' pages promise only what the software does", () => {
     expect(privacy).toContain("They stay in our mailbox, not in the order database.");
     // Whop, for example, has no parameter for the address, so its page asks for it again.
     expect(privacy).toContain("some payment providers then show it filled in, with others you type it again");
+    // Delivery goes to the address the provider reports with the payment.
+    expect(privacy).toContain("We send your e-book to the address on the payment.");
+    expect(page("terms.html")).toContain("emailed after successful payment, to the address on your payment");
   });
 
   it("providers: every service names what it really keeps", () => {

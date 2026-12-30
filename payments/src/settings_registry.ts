@@ -3163,7 +3163,7 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     // A buyer who is signed in to Whop pays with the address of that account, whatever the link says (seen on its test site, 30 December
     // 2026), and the e-book goes to the address on the payment.
     buyer_email_note:
-      "On the payment page, please check the address, above all if you are signed in to Whop: your e-book is sent to the address shown there.",
+      "Your e-book is sent to the address on the payment page: please make sure that it is this one, above all if you are signed in to Whop.",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
@@ -3416,7 +3416,9 @@ function overlayDescriptor(
       rejected.push(at);
       continue;
     }
-    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    // A blank string says nothing, and would switch a checkout field off without a word: the catalogue value stays.
+    const blank = key !== "display_name" && typeof v === "string" && v.trim() === ""; // display_name has its own report
+    const accepted = !blank && (b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b));
     if (!accepted) {
       rejected.push(at);
       continue;

@@ -552,17 +552,18 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
   });
 
   const AGAIN = "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
-  async function deliveryTextFor(railProvider: string, fields: Record<string, unknown> = {}): Promise<string> {
+  async function stepFor(railProvider: string, fields: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product(fields, { railProvider }) as never);
     const steps: Array<Record<string, unknown>> = [];
     walk((await render("p1")) as unknown as Node, (el) => {
       if (el.type === "BuyerEmailStep") steps.push(el.props);
     });
-    return String(steps[0].deliveryText);
+    return steps[0];
   }
+  const deliveryTextFor = async (railProvider: string): Promise<string> => String((await stepFor(railProvider)).deliveryText);
 
   // Signed in to Whop, the buyer pays with that account's address, so Whop has a note of its own.
-  const WHOP = "On the payment page, please check the address, above all if you are signed in to Whop: your e-book is sent to the address shown there.";
+  const WHOP = "Your e-book is sent to the address on the payment page: please make sure that it is this one, above all if you are signed in to Whop.";
   it.each([["whop", WHOP], ["creem", AGAIN], ["paddle", "we will send it by hand."]])("%s: the delivery text ends with what the buyer must know about the address there", async (rail, end) => {
     const text = await deliveryTextFor(rail);
     expect(text).toMatch(/^ExpanPress will email your e-book to this address, usually within 2 minutes\./);
@@ -573,7 +574,9 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, "live_tok_123");
     vi.stubEnv(o.environment_env, "production");
-    expect(await deliveryTextFor("paddle", { paddle_price_id: "pri_live_1" })).not.toContain(AGAIN);
+    const step = await stepFor("paddle", { paddle_price_id: "pri_live_1" });
+    expect(step.paddleClient).not.toBeNull();
+    expect(String(step.deliveryText).endsWith("we will send it by hand.")).toBe(true);
   });
 
   it("asks again when the provider is unknown or not decided yet", () => {
