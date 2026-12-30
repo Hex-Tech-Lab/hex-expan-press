@@ -14,6 +14,8 @@ import { startPublisherAgreementAction } from "../dashboard/actions";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const EMPTY: ConsentFormState = {};
+/** The version of the texts of C1 and C2 in this file. The forms send it, so a signature is stored only for the words the creator read. */
+const WORDING_VERSION = "v1.4";
 
 export interface ConsentCardsProps {
   /** The book these consents are for. The forms send it. */
@@ -110,6 +112,7 @@ function ConsentFormCard({
         <form action={formAction} className="mt-4">
           <input type="hidden" name="kind" value={kindValue} />
           <input type="hidden" name="productId" value={productId} />
+          <input type="hidden" name="textVersion" value={WORDING_VERSION} />
           {children}
           <label htmlFor={`typedName-${kindValue}`} className="block text-sm font-semibold text-gray-900">
             Type your full legal name to sign

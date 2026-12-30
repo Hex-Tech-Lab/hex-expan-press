@@ -64,6 +64,16 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
   }
 
+  // The version on record must be that of the words on the page. It differs when the page was opened before a new wording went live, or
+  // when the setting names a version these cards do not show; the second stays until someone corrects it, so it is reported.
+  const shown = formData.get("textVersion");
+  if (shown !== consentTextVersion()) {
+    console.warn("[consents] consent refused: the page showed another wording");
+    Sentry.captureException(new Error("consent refused: the wording on the page is not the released version"), { level: "warning", tags: { surface: "consents", reason: "text_version" } });
+    revalidatePath("/creator/consents");
+    return { error: `The text of this consent changed after you opened this page, so nothing was signed. Please reload the page, read the text and sign again. If you see this message again, contact ${GLOBAL.email.support}.` };
+  }
+
   // C2 approves a specific release PDF — it must bind to that file's real hash
   // (the submit_consent RPC enforces the same rule). C1 has no document.
   let documentSha256 = ZEROS_HASH;

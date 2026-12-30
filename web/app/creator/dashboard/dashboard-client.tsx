@@ -168,7 +168,7 @@ export default function DashboardClient({
       title: "Publishing Agreement (C3)",
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
-        : "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
+        : "Review and electronically sign the Creator Publishing Agreement and distribution terms with automated audit trail via Firma.",
       href: `/creator/consents/${scope}`,
       status: step3Done ? "Executed" : agreementNotInForce ? "Signed, not in force yet" : "Publishing Terms",
       done: step3Done,

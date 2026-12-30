@@ -59,6 +59,7 @@ function fd(kind: string, name: string, shownSha: string | null = "a".repeat(64)
   const f = new FormData();
   f.set("kind", kind);
   f.set("typedName", name);
+  f.set("textVersion", "v1.4");
   if (kind === "C2_release_approval" && shownSha !== null) f.set("releaseSha256", shownSha);
   return f;
 }
@@ -105,6 +106,17 @@ describe("signConsentAction (Wave 6.1)", () => {
     headerMap.current = new Map([...hs, ["user-agent", "vitest-agent/1.0"]]);
     await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
     expect(rpcMock).toHaveBeenCalledWith("submit_consent", expect.objectContaining({ p_ip: want }));
+  });
+
+  it.each([["an older wording", "v1.1"], ["no version, as before this rule", null]])("signs nothing when the page showed %s", async (_case, version) => {
+    for (const kind of ["C1_data_accuracy", "C2_release_approval"]) {
+      const form = fd(kind, "Jane Example");
+      if (version) form.set("textVersion", version);
+      else form.delete("textVersion");
+      expect((await signConsentAction({}, form)).error).toContain("so nothing was signed. Please reload the page");
+    }
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).toHaveBeenCalledTimes(2);
   });
 
   it("records C1 with the zeros document hash and request IP/UA", async () => {
