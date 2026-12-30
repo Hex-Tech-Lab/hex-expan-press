@@ -21,7 +21,7 @@ describe("the buyers' pages promise only what the software does", () => {
   it("providers: every service names what it really keeps", () => {
     const providers = page("providers.html");
     expect(providers).not.toMatch(/support messages|Short-lived/);
-    expect(providers).toContain("Mailbox for our support addresses");
+    expect(providers).toContain("Mailbox for our contact addresses");
     expect(providers).toContain("for each click the time, country, city, device, browser, the page you came from and, outside the EU, the IP address");
     expect(providers).toContain("Resend keeps sent emails for 30 days.");
   });

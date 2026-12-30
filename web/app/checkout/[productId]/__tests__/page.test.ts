@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchCheckoutProduct } from "../../../../src/components/storefront/storefront";
 import { ATTRIBUTION_KEYS } from "../../../../src/lib/attribution";
 import { paddleOverlayConfig } from "../../../../src/lib/paddle-overlay-server";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { GLOBAL, emailAgainLine } from "../../../../../payments/src/settings_registry";
 import * as Sentry from "@sentry/nextjs";
 import CheckoutPage from "../page";
 
@@ -565,6 +565,18 @@ describe("checkout page: Paddle Option A client config, MoR provider line, and h
     const text = await deliveryTextFor(rail);
     expect(text).toMatch(/^ExpanPress will email your e-book to this address, usually within 2 minutes\./);
     expect(text.endsWith(AGAIN)).toBe(asks);
+  });
+
+  it("Paddle's overlay takes the typed address over, so nothing is asked again", async () => {
+    const o = GLOBAL.payments.paddle.overlay;
+    vi.stubEnv(o.client_token_env, "live_tok_123");
+    vi.stubEnv(o.environment_env, "production");
+    expect(await deliveryTextFor("paddle", { paddle_price_id: "pri_live_1" })).not.toContain(AGAIN);
+  });
+
+  it("asks again when the provider is unknown or not decided yet", () => {
+    expect(emailAgainLine(null)).toBe(AGAIN);
+    expect(emailAgainLine("unknown")).toBe(AGAIN);
   });
 
   it("states the format, how long the link works and the refund window before the buyer pays", async () => {
