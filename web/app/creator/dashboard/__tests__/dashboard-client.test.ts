@@ -108,7 +108,7 @@ describe("DashboardClient agreement status", () => {
   });
 
   it("a signature that is not in force leads to the explanation, and no button sends a second contract", async () => {
-    const step3 = (el: HTMLElement) => [...el.querySelectorAll("a, form")].find((node) => node.textContent?.includes("Publisher Agreement (C3)"));
+    const step3 = (el: HTMLElement) => [...el.querySelectorAll("a, form")].find((node) => node.textContent?.includes("Publishing Agreement (C3)"));
     const waiting = step3(await renderDashboard({ hasC3: false, agreementNotInForce: true }));
     expect(waiting?.tagName).toBe("A");
     expect(waiting?.getAttribute("href")).toBe("/creator/consents/");
@@ -117,7 +117,7 @@ describe("DashboardClient agreement status", () => {
 
   it("an agreement that was never signed keeps its sign button", async () => {
     const el = await renderDashboard({ hasC3: false, agreementNotInForce: false });
-    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Publisher Agreement (C3)"))).toBe(true);
+    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Publishing Agreement (C3)"))).toBe(true);
   });
 });
 

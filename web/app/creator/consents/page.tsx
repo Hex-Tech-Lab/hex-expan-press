@@ -114,6 +114,7 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
       hasC3={agreement === "signed"}
       agreementNotInForce={agreement === "not_in_force"}
       supportEmail={GLOBAL.email.support}
+      legalEmail={GLOBAL.email.legal}
     />
   );
 }

@@ -29,6 +29,8 @@ export interface ConsentCardsProps {
   hasC3: boolean;
   agreementNotInForce?: boolean;
   supportEmail?: string;
+  /** Where a creator reports an answer that stops being true. Part of the text of C1. */
+  legalEmail: string;
 }
 
 function LegalIncorporationClause() {
@@ -132,7 +134,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail }: ConsentCardsProps) {
+export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail, legalEmail }: ConsentCardsProps) {
   // The action revalidates this page, so its answer brings the new state. A second reload here made Firefox undo a click on a link.
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -160,7 +162,12 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
           heading="Data accuracy (C1)"
           legal={
             <>
-              I confirm that my answers to the review questions are true and accurate to the best of my knowledge.{" "}
+              My answers to the review questions are true and accurate to the best of my knowledge, and I will inform ExpanPress
+              promptly, by email to{" "}
+              <a href={`mailto:${legalEmail}`} className="underline text-[#296E50] hover:text-gray-900">
+                {legalEmail}
+              </a>
+              , if any of them stops being true.{" "}
               <LegalIncorporationClause />
             </>
           }
@@ -176,7 +183,9 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
           heading="Release approval (C2)"
           legal={
             <>
-              I approve the release of the final PDF for publication.{" "}
+              I have had the chance to review the final Work, including the figures and data in it and the points flagged for my
+              confirmation. I confirm that the content drawn from my Material is accurate, and I approve the Work for release.
+              ExpanPress alone decides the title, cover, design, product description, language and price.{" "}
               <LegalIncorporationClause />
               {release && (
                 <span className="mt-3 block rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-3 text-sm">
@@ -212,7 +221,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         {/* Outside the C1 and C2 condition: the dashboard sends the creator here for this text, also when a new release reopened C2. */}
         {agreementNotInForce && (
           <p className="mb-5 text-base font-medium text-[#8A4B2D]" role="status">
-            Your revenue split agreement (C3) is signed, but it is not in force yet, so your book is not cleared for release. Please contact
+            Your publishing agreement (C3) is signed, but it is not in force yet, so your book is not cleared for release. Please contact
             support{supportEmail ? ` (${supportEmail})` : ""} before you sign again.
           </p>
         )}
@@ -224,12 +233,12 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
               initial={{ opacity: 0, y: 32 }}
               animate={{ opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE, delay: 0.1 } }}
               className="neu-card mb-5 rounded-[32px] p-6 sm:p-8"
-              aria-label="Revenue split agreement"
+              aria-label="Publishing agreement"
             >
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">
-                3. Revenue Split Agreement
+                3. Creator Publishing Agreement
               </span>
-              <h2 className="mt-2 text-lg font-bold text-gray-900">Publisher agreement (C3)</h2>
+              <h2 className="mt-2 text-lg font-bold text-gray-900">Publishing agreement (C3)</h2>
               {hasC3 ? (
                 <p className="mt-3 text-base font-medium text-[#296E50]">
                   Agreement executed ✓ — your book is cleared for release.
@@ -237,7 +246,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
               ) : (
                 <>
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
-                    Sign the revenue split agreement electronically with our e-signature provider, Firma.{" "}
+                    Sign the Creator Publishing Agreement for this book electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
                   </p>
                   <form action={startPublisherAgreementAction} className="mt-4">

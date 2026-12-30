@@ -165,7 +165,7 @@ export default function DashboardClient({
     },
     {
       num: "Step 3",
-      title: "Publisher Agreement (C3)",
+      title: "Publishing Agreement (C3)",
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
         : "Review and electronically sign the author agreement and distribution terms with automated audit trail via Firma.",
@@ -189,7 +189,7 @@ export default function DashboardClient({
             className="mb-4 rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-4 text-sm font-medium text-[#8A4B2D]"
             role="alert"
           >
-            Please approve the release (step 2) before signing the publisher agreement.
+            Please approve the release (step 2) before signing the publishing agreement.
           </p>
         )}
 
