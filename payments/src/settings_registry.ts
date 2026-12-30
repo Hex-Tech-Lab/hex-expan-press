@@ -242,6 +242,12 @@ export interface GlobalSettings {
     /** How long, in ms, one Whop consent checkout is shared by the buyers of the same product and rail. It carries nothing about the
      *  buyer. 0 makes a new one for every request, which lets repeated requests use up the Whop quota. */
     whop_consent_checkout_reuse_ms: number;
+    /** How many Whop checkouts with a link source one server process keeps at a time. The source comes from the page address, so anyone
+     *  can invent one; past this number a sale goes on without its source. 0 switches the source off for Whop. */
+    whop_source_checkouts_max: number;
+    /** How long, in ms, no checkout with only a link source is asked of Whop after one failed. Meanwhile buyers get the plain link at once,
+     *  so an outage neither delays them nor adds calls. A ticked consent is carried meanwhile without the source. */
+    whop_source_pause_ms: number;
     /** Upper bound, in ms, on each call a buyer waits on outside the webhook (audit H4, 2026-12-19): the checkout route's product,
      *  consents, house pin and rails reads; the download route's link and product reads, signed-URL creation and download log
      *  insert; and the proxy's session check plus auth refresh. Past it a route call is aborted and the buyer gets the route's
@@ -730,6 +736,8 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     whop_quote_budget_reserve_ms: 1000,
     whop_checkout_timeout_ms: 3000,
     whop_consent_checkout_reuse_ms: 600_000,
+    whop_source_checkouts_max: 50,
+    whop_source_pause_ms: 30_000,
     buyer_db_read_timeout_ms: 3000,
     webhook_total_budget_ms: 3000,
     sync_http_timeout_ms: 30000,
@@ -891,7 +899,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         rate_suffix: "×",
         finished_announcement: "Finished reading preview pages.",
         fallback_advisory_text:
-          "ExpanPress uses its own high-quality, context-aware voices. Playback switched to your device's simpler built-in voice because studio audio isn't supported or couldn't load on this browser. For the full studio narration experience, please use or update to a modern browser.",
+          "The recorded narration could not be loaded or played, so your device's own, simpler voice is reading. If this keeps happening, an up-to-date browser may help.",
         fallback_advisory_link_label: "Browser upgrade options",
         fallback_advisory_link_url: "https://browsehappy.com/",
       },
@@ -1148,6 +1156,8 @@ export const PAYMENTS_LIMITS = {
   whop_checkout_timeout_ms: { min: 500, max: 8000 },
   // At most an hour, so a change to the rail's plan or its redirect at Whop reaches consenting buyers the same hour.
   whop_consent_checkout_reuse_ms: { min: 0, max: 3_600_000 },
+  whop_source_checkouts_max: { min: 0, max: 1000 },
+  whop_source_pause_ms: { min: 0, max: 600_000 },
   // A buyer waits on each of these reads, so it stays short; a timeout answers the route's existing 503 or 500.
   buyer_db_read_timeout_ms: { min: 500, max: 10000 },
   sync_http_timeout_ms: { min: 1000, max: 120000 },
@@ -1272,6 +1282,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
   const whopQuoteBudgetReserveMs = num("whop_quote_budget_reserve_ms");
   const whopCheckoutTimeoutMs = num("whop_checkout_timeout_ms");
   const whopConsentCheckoutReuseMs = num("whop_consent_checkout_reuse_ms");
+  const whopSourceCheckoutsMax = num("whop_source_checkouts_max");
+  const whopSourcePauseMs = num("whop_source_pause_ms");
   const buyerDbReadTimeoutMs = num("buyer_db_read_timeout_ms");
   const syncHttpTimeout = num("sync_http_timeout_ms");
   // Validate BEFORE the fallback warning below, so an invalid value is reported, not silently defaulted.
@@ -1377,6 +1389,8 @@ export function loadPaymentsSection(raw: Record<string, unknown> | undefined): G
     whop_quote_budget_reserve_ms: whopQuoteBudgetReserveMs,
     whop_checkout_timeout_ms: whopCheckoutTimeoutMs,
     whop_consent_checkout_reuse_ms: whopConsentCheckoutReuseMs,
+    whop_source_checkouts_max: whopSourceCheckoutsMax,
+    whop_source_pause_ms: whopSourcePauseMs,
     buyer_db_read_timeout_ms: buyerDbReadTimeoutMs,
     sync_http_timeout_ms: syncHttpTimeout,
     review_queue_page_size: reviewQueuePageSize,
@@ -2265,8 +2279,9 @@ export function loadDeliverySection(raw: Record<string, unknown> | undefined, sa
     stored_message_resend_max_age_hours: posInt("stored_message_resend_max_age_hours", 1, 24),
     buyer_typical_minutes: posInt("buyer_typical_minutes", 1, 60),
     buyer_support_after_hours: posInt("buyer_support_after_hours", 1, 24),
-    // A metadata key name, not a value: the charset keeps it a plain key in a checkout link query. Invalid falls back.
-    buyer_consent_metadata_key: /^[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
+    // A metadata key name, not a value: the charset keeps it a plain key in a checkout link query. The two names that already carry
+    // the link source and the product would overwrite the consent. Invalid falls back.
+    buyer_consent_metadata_key: /^(?!(?:reference_id|product_id)$)[a-z][a-z0-9_]{0,63}$/.test(str("buyer_consent_metadata_key"))
       ? str("buyer_consent_metadata_key")
       : defaults.buyer_consent_metadata_key,
   };
@@ -3032,6 +3047,10 @@ export interface PaymentProviderSetting {
   order_ref_param?: string | null;
   /** Checkout link capability: query param carrying buyer email prefill (`customer_email`, `user_email`, or null). */
   buyer_email_param?: string | null;
+  /** Checkout link capability: query param that, set to 1, stops the buyer from changing the address given in buyer_email_param. */
+  buyer_email_lock_param?: string | null;
+  /** Shown under the delivery promise on our checkout when the address on the provider's page can differ from the one typed on ours. */
+  buyer_email_note?: string | null;
   /** Checkout link capability: appends `metadata[<buyer_consent_metadata_key>]=true|false`. */
   supports_consent_metadata?: boolean;
   /** Checkout link capability: query param carrying internal product id metadata (`metadata[product_id]`). */
@@ -3161,8 +3180,16 @@ export const DEFAULT_PAYMENT_PROVIDERS = {
     provider_mode: "sandbox",
     // The merchant-of-record line a buyer reads on checkout.
     display_name: "Whop",
+    // docs.whop.com, checkout branding, "Add a known email address": the buyer typed the address twice on our page and the book goes
+    // to the address on the payment, so Whop shows that address and does not let it change.
+    buyer_email_param: "email",
+    buyer_email_lock_param: "email.disabled",
     // Whop's Seller Terms: merchant of record for card rules and settlement only; it must not be presented as the seller.
     seller_role: "processor",
+    // A buyer who is signed in to Whop pays with the address of that account, whatever the link says (seen on its test site, 30 December
+    // 2026), and the e-book goes to the address on the payment.
+    buyer_email_note:
+      "Your e-book is sent to the address on the payment page: please make sure that it is this one, above all if you are signed in to Whop.",
     // Payment object (SDK types/Payment.d.ts). total is a Money object: amount is a major-unit decimal string
     // ("10.50" = ten dollars, per SDK types/Money.d.ts), currency is lowercase ISO 4217.
     field_map: {
@@ -3415,7 +3442,9 @@ function overlayDescriptor(
       rejected.push(at);
       continue;
     }
-    const accepted = b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b);
+    // A blank string says nothing, and would switch a checkout field off without a word: the catalogue value stays.
+    const blank = key !== "display_name" && typeof v === "string" && v.trim() === ""; // display_name has its own report
+    const accepted = !blank && (b === undefined || b === null ? typeof v === "string" : kindOf(v) === kindOf(b));
     if (!accepted) {
       rejected.push(at);
       continue;
@@ -3647,6 +3676,17 @@ export function paymentProviderDisplayName(name: string): string {
 export function sellerIsUs(provider: string): boolean {
   const defaults = DEFAULT_PAYMENT_PROVIDERS as Record<string, PaymentProviderSetting>;
   return (paymentProviderSetting(provider)?.seller_role ?? defaults[provider]?.seller_role) === "processor";
+}
+
+/**
+ * What the buyer must know about the address on the provider's page, because the sale is delivered to that one. The provider's own note
+ * (buyer_email_note, Whop), or a request to type the address again when its link cannot carry it (buyer_email_param is null).
+ * Null when the provider shows the typed address.
+ */
+export function emailAgainLine(provider: string | null): string | null {
+  const setting = provider ? paymentProviderSetting(provider) : undefined;
+  if (setting?.buyer_email_note) return setting.buyer_email_note;
+  return setting?.buyer_email_param ? null : "On the payment page, please type this same address again: your e-book is sent to the address you give there.";
 }
 
 /** The seller line on checkout for the one provider that takes the order. */

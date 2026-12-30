@@ -39,7 +39,8 @@ import { WhopClient } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { z } from "zod";
 import { parseBuyerConsent } from "./buyer_consent.ts";
-import { hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
+import { REFERENCE_KEY } from "./whop_checkout.ts";
+import { cleanAttributionId, hashEmail, MAX_MONEY_DECIMALS, NUMERIC_14_4_MAX, rate4 } from "../../../payments/src/provider.ts";
 import { credentialMode } from "../../../payments/src/credential_mode.ts";
 import { GLOBAL, isAllowedCurrency, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { budgetLeftAfterReserveMs } from "../../../payments/src/webhook_budget.ts";
@@ -283,7 +284,7 @@ const WhopPaymentSucceededSchema = z.object({
       .nullish(),
     paid_at: z.unknown().optional(),
     quote_id: z.string().nullish(),
-    // Copied by Whop from the checkout configuration our checkout created (whop_checkout.ts). Read for buyer consent only.
+    // Copied by Whop from the checkout configuration our checkout created (whop_checkout.ts). Read for the buyer's consent and the link source.
     metadata: z.record(z.string(), z.unknown()).nullish(),
   }),
 });
@@ -846,6 +847,8 @@ export class WhopAdapter implements PaymentProviderPort {
           key: GLOBAL.delivery.buyer_consent_metadata_key,
           transactionId: data.id,
         }),
+        // The source named in the link the buyer followed. Absent (no link known) or unsafe: not stored, the sale is booked all the same.
+        attributionId: cleanAttributionId(data.metadata?.[REFERENCE_KEY]),
         occurredAt,
         saleSnapshot: {
           occurred_at: occurredAt,

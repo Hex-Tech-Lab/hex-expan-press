@@ -19,7 +19,7 @@ import { BUYER_UPDATES_CONSENT_LABEL, buyerDeliveryNotice } from "../../../src/l
 import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
-import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
+import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, emailAgainLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { routedRails } from "../../../../payments/src/checkout_routes";
 import { railProblem, type RailProblem } from "../../api/billing/checkout/bookable-rail";
@@ -224,7 +224,7 @@ export default async function CheckoutPage({
             railProvider={activeProvider}
             domains={[...GLOBAL.email_address.typo_domains]}
             maxEmailLength={GLOBAL.email_address.max_length}
-            deliveryText={buyerDeliveryNotice(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support)}
+            deliveryText={[buyerDeliveryNotice(GLOBAL.delivery.buyer_typical_minutes, GLOBAL.delivery.buyer_support_after_hours, GLOBAL.email.support), emailAgainLine(activeProvider)].filter(Boolean).join(" ")}
             updatesConsentText={BUYER_UPDATES_CONSENT_LABEL}
             initialAttribution={initialAttribution}
             paddleClient={paddleClient}
