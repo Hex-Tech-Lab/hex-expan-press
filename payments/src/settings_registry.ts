@@ -886,7 +886,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
         rate_suffix: "×",
         finished_announcement: "Finished reading preview pages.",
         fallback_advisory_text:
-          "ExpanPress uses its own high-quality, context-aware voices. Playback switched to your device's simpler built-in voice because studio audio isn't supported or couldn't load on this browser. For the full studio narration experience, please use or update to a modern browser.",
+          "The recorded narration could not be played in this browser, so your device's own, simpler voice is reading. For the recorded narration, please use or update to a modern browser.",
         fallback_advisory_link_label: "Browser upgrade options",
         fallback_advisory_link_url: "https://browsehappy.com/",
       },

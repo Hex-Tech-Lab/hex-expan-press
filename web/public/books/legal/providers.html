@@ -18,7 +18,7 @@
       <a class="back" href="https://expanpress.com/books" data-books-link>&larr; Back to books</a>
       <p class="kicker">Legal</p>
       <h1>Service providers</h1>
-      <p class="updated">Last updated: 23 December 2026</p>
+      <p class="updated">Last updated: 30 December 2026</p>
 
       <p>This page lists the infrastructure and payment providers involved in delivering buyer orders for <span data-setting="storefront.seller_name">ExpanPress</span>. We update it whenever an active buyer-path provider changes.</p>
 
@@ -44,13 +44,14 @@
       <table>
         <thead><tr><th scope="col">Provider</th><th scope="col">Role</th><th scope="col">Data processed</th></tr></thead>
         <tbody>
-          <tr><td class="name">Supabase</td><td>Database for order and download records and support messages</td><td>Email address, order and download records, support messages</td></tr>
-          <tr><td class="name">Resend</td><td>Transactional email: sends your download link after a purchase</td><td>Buyer email address, product title, download link and reply-to address</td></tr>
+          <tr><td class="name">Supabase</td><td>Database for order and download records</td><td>Email address, order and download records</td></tr>
+          <tr><td class="name">Resend</td><td>Transactional email: sends your download link after a purchase</td><td>Buyer email address, product title, download link and reply-to address. Resend keeps sent emails for 30 days.</td></tr>
+          <tr><td class="name">Namecheap and Google (Gmail)</td><td>Mailbox for our support addresses</td><td>The messages you send us, with your email address</td></tr>
           <tr><td class="name">Vercel</td><td>Website hosting and delivery</td><td>IP address, request and device data</td></tr>
           <tr><td class="name">Cloudflare (R2 and CDN)</td><td>Storage for digital product files, and content delivery</td><td>IP address, request headers, and download bandwidth data</td></tr>
           <tr><td class="name">Sentry</td><td>Error monitoring, so we can fix faults</td><td>Technical error data, which may include IP address and browser details</td></tr>
-          <tr><td class="name">Upstash</td><td>Short-lived payment locks and routing settings</td><td>Transaction reference IDs and routing settings only. No names or email addresses.</td></tr>
-          <tr><td class="name">Dub</td><td>Short links for download links (go.expanpress.com)</td><td>The destination download link URL passed through the HTTP redirect</td></tr>
+          <tr><td class="name">Upstash</td><td>Payment locks, counters, routing settings and background jobs</td><td>Order and product reference numbers and settings. No names or email addresses.</td></tr>
+          <tr><td class="name">Dub</td><td>Short links for download links (go.expanpress.com)</td><td>The download link it leads to, and for each click the time, approximate place, device, browser and, outside the EU, the IP address</td></tr>
         </tbody>
       </table>
     </main>
