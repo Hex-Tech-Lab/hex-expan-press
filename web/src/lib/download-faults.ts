@@ -34,8 +34,9 @@ const LEGACY_PATH_RE = /(\/|%2F)d\1[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi;
 // them. A query can carry an email address. A value is a string, or { value } once the SDK has typed it.
 const ADDRESS_KEYS = new Set(["http.target", "request_path"]);
 const withoutQuery = (value: unknown): unknown => {
-  if (typeof value === "string") return value.split("?", 1)[0];
-  if (typeof value === "object" && value !== null && "value" in value) return { ...value, value: withoutQuery(value.value) };
+  const cut = (address: string): string => address.split("?", 1)[0];
+  if (typeof value === "string") return cut(value);
+  if (typeof value === "object" && value !== null && "value" in value && typeof value.value === "string") return { ...value, value: cut(value.value) };
   return value;
 };
 

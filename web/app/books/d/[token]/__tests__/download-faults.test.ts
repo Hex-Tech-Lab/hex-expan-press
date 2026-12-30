@@ -187,6 +187,10 @@ describe("download route faults (audit H4)", () => {
       data: { "http.target": "/books" },
       extra: { note: "why? because", "http.target": null },
     });
+    const loop: Record<string, unknown> = {};
+    loop.value = loop;
+    const kept = redactDownloadTokens({ request_path: loop }) as { request_path: Record<string, unknown> };
+    expect(kept.request_path.value).toBe(kept.request_path); // a value that holds itself ends the walk, not the report
   });
 
   it("masks the legacy /d/{token} path, and only for a token-shaped segment", () => {

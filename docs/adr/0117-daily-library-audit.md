@@ -42,7 +42,7 @@ reports (31 high) to none.
    Each is on a stable release at least a week old.
 2. An override in `pnpm-workspace.yaml` is used only where no parent on a fixed version exists. New or wider
    here: `undici`, `tar`, `zod`, `semver` 7.5.4 and `ajv` below the `vercel` command line tool, which no page, route or job loads;
-   `minimatch` below ESLint and the build plugins of Sentry; `hono` below `creem`, which is switched off. `undici`, `tar`,
+   `minimatch` below ESLint, `ts-morph`, `glob`, `vercel` and the build plugins of Sentry; `hono` below `creem`, which is switched off. `undici`, `tar`,
    `zod` and `minimatch` go up by a major step.
 3. An audit without a report is not a proof that the package still works. `cheerio` with the lifted `domutils` and `css-what` passed the
    audit and then failed on the first selector. It has no release on the fixed versions, so it is removed. `getinsight_id_br.ts` reads
@@ -52,3 +52,6 @@ reports (31 high) to none.
 5. Measured with a built shop and a local catcher in place of Sentry: cookies, request headers and download tokens did not arrive, on 11.0
    and on 11.29. The query of the page address did, on both: Next.js writes it into `request_path` and `http.target` itself. It is cut
    off now in `redactDownloadTokens`, which all three Sentry configs use.
+6. Sentry 11.29 also writes a public route, `/sentry-tunnel`, into every build on Vercel. It passes reports of browsers on to our own
+   Sentry project. We do not use it, so `tunnelRoute: false` in `web/next.config.ts` switches it off, and a test with the real package
+   watches it. Only a build with `VERCEL=1` shows it: an upgrade of a build plugin is tried that way from now on.
