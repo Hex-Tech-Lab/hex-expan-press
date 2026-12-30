@@ -33,7 +33,7 @@ const rows = lines.map((line) => Object.fromEntries(line.trim().split("\t").map(
 
 const CURRENT = "a".repeat(64);
 const SIGN_URL = "https://sign.example.test/env_1";
-const NOTHING_SIGNED = /Agreement Executed|Agreement executed|Agreement Signed|>Executed</;
+const NOTHING_SIGNED = /Agreement Signed|Agreement executed|>Executed<|Agreement signed ✓/;
 
 /** Answers any chain of filters with the rows of the table that match its eq() calls. */
 function clientFor(tables: Record<string, Record<string, unknown>[]>) {
@@ -150,8 +150,9 @@ describe("creator consents and agreement (pairwise, docs/testing/pairwise/creato
       expect(result.includes("Sign Release Approval")).toBe(r.C2 !== "current");
       expect(result.includes("Open the agreement")).toBe(approved && r.Agreement !== "in_force");
     } else {
-      expect(result.includes("Consents on file")).toBe(approved);
-      expect(result.includes("Review &amp; sign agreement")).toBe(r.Agreement === "none");
+      expect(result.includes("Read them again")).toBe(approved);
+      // Not offered before both consents: the action refuses it then.
+      expect(result.includes("Read and sign the agreement")).toBe(r.Agreement === "none" && approved);
     }
   });
 });

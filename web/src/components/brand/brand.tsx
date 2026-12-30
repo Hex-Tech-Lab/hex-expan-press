@@ -63,7 +63,7 @@ export function BrandFooter({ tagline, children }: { tagline?: string; children:
           </>
         )}
       </div>
-      <div className="flex items-center gap-4">{children}</div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 [overflow-wrap:anywhere]">{children}</div>
     </footer>
   );
 }

@@ -73,7 +73,6 @@ async function renderDashboard(overrides: Partial<DashboardClientProps> = {}): P
     hasC1: true,
     hasC2: true,
     hasC3: false,
-    journeyActive: 1,
         productId: "p1",
         scope: "",
     ...overrides,
@@ -98,8 +97,8 @@ afterEach(async () => {
 describe("DashboardClient agreement status", () => {
   it.each([
     ["in force", { hasC3: true }, "Consents and Agreement Signed", true],
-    ["in force, but the current release is not approved", { hasC2: false, hasC3: true }, "Pending Review & Release", false],
-    ["in force, but the accuracy consent is missing", { hasC1: false, hasC3: true }, "Pending Review & Release", false],
+    ["in force, but the current release is not approved", { hasC2: false, hasC3: true }, "Your next step: ", false],
+    ["in force, but the accuracy consent is missing", { hasC1: false, hasC3: true }, "Your next step: ", false],
     ["signed but not in force", { hasC3: false, agreementNotInForce: true }, "Signed, not in force yet", false],
   ])("%s", async (_case, props, text, ready) => {
     const el = await renderDashboard(props);
@@ -116,7 +115,7 @@ describe("DashboardClient agreement status", () => {
   });
 
   it("a signature that is not in force leads to the explanation, and no button sends a second contract", async () => {
-    const step3 = (el: HTMLElement) => [...el.querySelectorAll("a, form")].find((node) => node.textContent?.includes("Publishing Agreement (C3)"));
+    const step3 = (el: HTMLElement) => [...el.querySelectorAll("main a, main form")].find((node) => node.textContent?.includes("Sign your agreement"));
     const waiting = step3(await renderDashboard({ hasC3: false, agreementNotInForce: true }));
     expect(waiting?.tagName).toBe("A");
     expect(waiting?.getAttribute("href")).toBe("/creator/consents/");
@@ -125,7 +124,43 @@ describe("DashboardClient agreement status", () => {
 
   it("an agreement that was never signed keeps its sign button", async () => {
     const el = await renderDashboard({ hasC3: false, agreementNotInForce: false });
-    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Publishing Agreement (C3)"))).toBe(true);
+    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(true);
+  });
+});
+
+describe("DashboardClient: one clear next step", () => {
+  const FRESH = { answersCount: 0, answersTarget: 3, hasC1: false, hasC2: false, hasC3: false };
+  it.each([
+    ["nothing done", {}, "Start with the questions →", 1],
+    ["some answers", { answersCount: 1 }, "Go on with the questions →", 1],
+    ["all answers", { answersCount: 3 }, "Read and sign →", 2],
+    ["one consent", { answersCount: 3, hasC1: true }, "Read and sign →", 2],
+    ["both consents", { answersCount: 3, hasC1: true, hasC2: true }, "Read and sign the agreement →", 3],
+    ["signed, not in force", { answersCount: 3, hasC1: true, hasC2: true, agreementNotInForce: true }, "See what to do →", 3],
+    ["a book without questions", { answersTarget: 0 }, "Read and sign →", 2],
+  ])("%s", async (_case, props, cta, step) => {
+    const el = await renderDashboard({ ...FRESH, ...props });
+    expect([...el.querySelectorAll("[data-next-step]")].map((node) => node.textContent)).toEqual([cta]);
+    expect(el.textContent).toContain(`Step ${step} of 3`);
+  });
+
+  it("everything signed: no step is asked for", async () => {
+    const el = await renderDashboard({ answersCount: 3, answersTarget: 3, hasC1: true, hasC2: true, hasC3: true });
+    expect(el.querySelector("[data-next-step]")).toBeNull();
+    expect(el.textContent).toContain("nothing left for you to do");
+  });
+
+  it("the agreement cannot be started before both consents", async () => {
+    const el = await renderDashboard({ ...FRESH, hasC1: true });
+    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(false);
+    expect(el.textContent).toContain("Opens after step 2");
+  });
+
+  it("uses no word that only we understand", async () => {
+    for (const props of [FRESH, {}, { hasC3: true }]) {
+      const el = await renderDashboard(props);
+      expect(el.textContent).not.toMatch(/C1|C2|C3|stepper|Executed|Assets|Interactive/);
+    }
   });
 });
 

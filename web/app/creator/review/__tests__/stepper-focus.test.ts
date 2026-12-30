@@ -183,7 +183,7 @@ describe("review stepper focus management", () => {
 
     const h1s = container!.querySelectorAll("h1");
     expect(h1s.length).toBe(1);
-    expect(h1s[0].textContent).toBe("Manuscript review");
+    expect(h1s[0].textContent).toBe("Check your book");
     expect(questionHeading().tagName).toBe("H2");
   });
 });

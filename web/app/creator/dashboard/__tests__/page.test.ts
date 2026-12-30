@@ -96,8 +96,8 @@ describe("DashboardPage", () => {
   });
 
   it.each([
-    ["signed", { hasC3: true, agreementNotInForce: false, journeyActive: 2 }],
-    ["not_in_force", { hasC3: false, agreementNotInForce: true, journeyActive: 0 }],
+    ["signed", { hasC3: true, agreementNotInForce: false }],
+    ["not_in_force", { hasC3: false, agreementNotInForce: true }],
   ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
