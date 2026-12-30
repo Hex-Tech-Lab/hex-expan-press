@@ -38,6 +38,8 @@ vi.mock("../dashboard-client", () => ({
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
 
+import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { ESIGN_CONFIG } from "../../../../../src/config/esign";
 import DashboardPage from "../page";
 
 const RELEASE_SHA = "a".repeat(64);
@@ -105,6 +107,21 @@ describe("DashboardPage", () => {
     expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
     const [[given]] = dashboardClientMock.mock.calls as unknown as [[Record<string, unknown>]];
     expect(given).toMatchObject(props);
+  });
+
+  it.each([
+    ["", GLOBAL.email.support],
+    ["agreements@example.test", "agreements@example.test"],
+  ])("questions go to the address %j of the settings, else to support", async (setting, shown) => {
+    const before = ESIGN_CONFIG.questions_email;
+    Object.assign(ESIGN_CONFIG, { questions_email: setting });
+    try {
+      await renderDashboard();
+    } finally {
+      Object.assign(ESIGN_CONFIG, { questions_email: before });
+    }
+    const [[given]] = dashboardClientMock.mock.calls as unknown as [[Record<string, unknown>]];
+    expect(given).toMatchObject({ supportEmail: shown });
   });
 
   it("shows the load error and reports it when the agreement check fails", async () => {

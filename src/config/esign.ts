@@ -6,6 +6,9 @@ import { siteOrigin } from "./site.ts";
 // primary and fallbacks (ESIGN_PRIMARY_PROVIDER, ESIGN_FALLBACKS); the values below are the defaults.
 export const ESIGN_CONFIG = {
   primary: "firma",
+  // Where creators write with questions about their consents and agreement. Empty: the pages show the general support address. Set it only
+  // once a test message has arrived there.
+  questions_email: "" as string,
   fallbacks: [] as string[],
   revenueSplitDocumentPath: "legal-docs/revenue_split_agreement_v0.4.pdf",
   // Budget (ms) for the terminal-reject audit insert on the e-sign webhook. The value is explicit here and reaches the route only

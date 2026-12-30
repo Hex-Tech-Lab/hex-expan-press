@@ -40,6 +40,7 @@ vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAg
 const releaseFileLinkMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/release-file", () => ({ releaseFileLink: releaseFileLinkMock }));
 
+import { ESIGN_CONFIG } from "../../../../../src/config/esign";
 import ConsentsPage from "../page";
 
 describe("ConsentsPage query failures", () => {
@@ -96,6 +97,23 @@ describe("ConsentsPage query failures", () => {
     expect(loadCreatorConsentRowsMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["", "support@expanpress.com"],
+    ["agreements@example.test", "agreements@example.test"],
+  ])("questions go to the address %j of the settings, else to support", async (setting, shown) => {
+    const before = ESIGN_CONFIG.questions_email;
+    Object.assign(ESIGN_CONFIG, { questions_email: setting });
+    try {
+      resolveProductMock.mockResolvedValueOnce({ product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64) }, error: null });
+      loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+      readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
+      renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
+    } finally {
+      Object.assign(ESIGN_CONFIG, { questions_email: before });
+    }
+    expect(cards).toHaveBeenLastCalledWith(expect.objectContaining({ supportEmail: shown }));
   });
 
   it.each([

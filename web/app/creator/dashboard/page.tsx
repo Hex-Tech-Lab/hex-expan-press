@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { ESIGN_CONFIG } from "../../../../src/config/esign";
 import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
@@ -171,7 +172,7 @@ export default async function DashboardPage({
     <DashboardClient
       name={name}
       email={email}
-      supportEmail={GLOBAL.email.support}
+      supportEmail={ESIGN_CONFIG.questions_email || GLOBAL.email.support}
       answersCount={answered}
       answersTarget={total}
       hasC1={hasC1}
