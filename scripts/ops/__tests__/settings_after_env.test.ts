@@ -26,4 +26,8 @@ it.each([
     env: { PATH: process.env.PATH, HOME: folder },
   });
   expect(run.stdout, run.stderr).toMatch(shown);
+  // Only the result goes to stdout. What is said about the settings goes to stderr.
+  if (command === "usage_watch.ts") expect(() => JSON.parse(run.stdout) as unknown, run.stdout).not.toThrow();
+  expect(run.stdout).not.toContain("[settings_registry]");
+  expect(run.stderr).toContain("[settings_registry] EXPAN_SETTINGS_GLOBAL supplies global.json");
 }, 40_000);
