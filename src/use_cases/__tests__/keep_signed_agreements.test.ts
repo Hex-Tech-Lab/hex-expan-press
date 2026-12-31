@@ -67,8 +67,10 @@ describe("the daily check", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("fails as a whole when agreements exist and the second store is not set up", async () => {
-    await expect(keepSignedAgreementsUseCase(stores("good", "good").files, () => { throw new Error("not set up"); })).rejects.toThrow("not set up");
+  it.each(FIRST)("a second store that is not set up is one fault, and the first copy is still checked: first %s", async (first) => {
+    const result = await keepSignedAgreementsUseCase(stores(first, "good").files, () => { throw new Error("not set up"); });
+    expect(result).toEqual({ compared: 1, copied: 0, failed: 1, complete: true });
+    expect(report.mock.calls.map(([, o]) => o.tags.path)).toEqual(first === "good" ? ["second_store"] : ["second_store", "copy_check_failed"]);
   });
 
   it("stops at its time budget and says so; every agreement is reached over the runs", async () => {

@@ -34,7 +34,13 @@ export async function keepSignedAgreementsUseCase(files: AgreementFiles, openSec
   const result: KeepResult = { compared: 0, copied: 0, failed: 0, complete: true };
   const listed = await files.listSignedAgreements(AbortSignal.timeout(ESIGN_CONFIG.agreement_copies_budget_ms));
   if (listed.length === 0) return result;
-  const second = openSecond();
+  // A second store that is not set up is one fault, and the first copies are still checked.
+  let second: SecondAgreementStore | null = null;
+  try {
+    second = openSecond();
+  } catch (err) {
+    reportPaymentFault(err, { area: AREA, level: "error", tags: { path: "second_store" } });
+  }
   // Each run starts at another place, so none is always left out when the budget ends a run.
   const first = started % listed.length;
   for (const agreement of [...listed.slice(first), ...listed.slice(0, first)]) {
@@ -45,7 +51,7 @@ export async function keepSignedAgreementsUseCase(files: AgreementFiles, openSec
     }
     result.compared++;
     // Both are always read, so a fault of one store never hides a fault of the other.
-    const [original, copy] = await Promise.allSettled([files.readAgreementFile(agreement.path), second.read(agreement.path)]);
+    const [original, copy] = await Promise.allSettled([files.readAgreementFile(agreement.path), second?.read(agreement.path)]);
     let faults = 0;
     const context: PaymentFaultContext = { area: AREA, level: "error", tags: { path: "copy_check_failed" }, extra: { agreement: agreement.path } };
     const reportCopyFault = (err: unknown) => {
@@ -55,7 +61,8 @@ export async function keepSignedAgreementsUseCase(files: AgreementFiles, openSec
     if (original.status === "rejected") reportCopyFault(original.reason);
     else if (!isTheSigned(original.value, agreement)) reportCopyFault(new Error(`the first copy of ${agreement.path} is not the signed PDF`));
     const firstIsGood = faults === 0;
-    if (copy.status === "rejected") reportCopyFault(copy.reason);
+    if (!second) faults++;
+    else if (copy.status === "rejected") reportCopyFault(copy.reason);
     else if (copy.value && !isTheSigned(copy.value, agreement)) reportCopyFault(new Error(`the second copy of ${agreement.path} is not the signed PDF`));
     else if (!copy.value && !firstIsGood) reportCopyFault(new Error(`the second copy of ${agreement.path} is missing too`));
     else if (!copy.value && original.status === "fulfilled") {

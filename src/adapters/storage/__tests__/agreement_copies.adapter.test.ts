@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ESIGN_CONFIG } from "../../../config/esign.ts";
 import { getAgreementCopiesAdapter } from "../agreement_copies.adapter.ts";
 
 const ENV = { R2_ACCOUNT_ID: "acc", R2_AGREEMENTS_ACCESS_KEY_ID: "id", R2_AGREEMENTS_SECRET_ACCESS_KEY: "unit-fixture", R2_AGREEMENTS_BUCKET_NAME: "agreements" };
@@ -22,6 +23,11 @@ describe("the second store for signed agreements", () => {
   it("names itself in a fault, never the signed address", async () => {
     fetchMock.mockResolvedValue(new Response("no", { status: 403, statusText: "Forbidden" }));
     await expect(getAgreementCopiesAdapter(ENV).read("user/env.pdf")).rejects.toThrow(/^agreement copies: GET answered 403 Forbidden$/);
+  });
+
+  it("reads no file that is larger than the first bucket takes", async () => {
+    fetchMock.mockResolvedValue(new Response(new Uint8Array(ESIGN_CONFIG.signed_pdf_max_bytes + 1)));
+    await expect(getAgreementCopiesAdapter(ENV).read("user/env.pdf")).rejects.toThrow();
   });
 
   it.each(Object.keys(ENV))("is not set up without %s, and never takes the buyers' bucket instead", (name) => {

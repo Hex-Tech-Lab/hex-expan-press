@@ -20,7 +20,9 @@ provider as soon as it is signed and stored in our private bucket `consents`, wi
 3. The daily e-sign check reads both copies of every signed agreement and compares each with the recorded fingerprint. It makes a missing
    second copy. A file with other bytes, or a missing first copy, is reported and repaired by hand: nothing is ever replaced or deleted.
 4. The creator downloads the agreement from our site (`/creator/consents/agreement`), from R2 first and from Supabase second. Only the PDF
-   with the recorded fingerprint is handed out. This also holds for a signed agreement that is not in force.
+   with the recorded fingerprint is handed out. It is the agreement
+   the pages call signed, by the same rule for the chain of consents: a signature that arrived late or was made in test mode can be newer and
+   still retired. When none counts, the newest one the creator gave is handed out, because it is theirs.
 5. The provider's own storage and its email are extras. No promise of ours stands on them.
 
 ## Consequences / Tradeoffs

@@ -36,6 +36,8 @@ export const ESIGN_CONFIG = {
   // which is 18.6 % wide. Measure again when the agreement's table changes.
   signature_box: { width: 16, height: 5 },
   storage_fetch_timeout_ms: 15_000,
+  // The largest signed PDF, in bytes: the limit of the bucket "consents" (20261005000000_consents_storage_bucket.sql).
+  signed_pdf_max_bytes: 20_971_520,
   download_timeout_ms: 30_000,
   // Oldest (or most future) Firma webhook signature timestamp accepted, in seconds. Firma documents 5 minutes and signs every
   // retry again with a fresh timestamp, so an honest retry is never too old.
@@ -59,7 +61,8 @@ export const ESIGN_CONFIG = {
   reconcile_page_size: 100,
   reconcile_budget_ms: 120_000,
   // The same run then compares both copies of every signed agreement (ADR 0121), within this time (ms).
-  agreement_copies_budget_ms: 90_000,
+  // Both steps with their last open requests must fit into the route's maxDuration (a test adds them up).
+  agreement_copies_budget_ms: 60_000,
   // Its QStash schedule (cron in UTC). scripts/ops/register-esign-reconcile-schedule.ts registers it.
   reconcile_cron: "30 1 * * *",
   reconcile_schedule_id: "esign-reconcile-daily",

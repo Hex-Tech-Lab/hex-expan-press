@@ -15,6 +15,8 @@ export interface BuyerCopiesConfig {
   timeoutMs: () => number;
   /** What its errors call the store. The signed agreements use this class too (agreement_copies.adapter.ts). */
   name?: string;
+  /** The largest file it reads. Without it, that of a buyer's copy. */
+  maxBytes?: number;
 }
 
 /**
@@ -58,7 +60,7 @@ export class BuyerCopiesAdapter implements CopyStore {
     if (!res.ok) await res.body?.cancel();
     if (res.status === 404) return null;
     if (!res.ok) throw this.refused("GET", res);
-    return readBody(res, MAX_COPY_BYTES);
+    return readBody(res, this.config.maxBytes ?? MAX_COPY_BYTES);
   }
 
   async exists(key: string): Promise<boolean> {

@@ -14,7 +14,7 @@ vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: () => ({ 
 
 import { ESIGN_CONFIG } from "../../../../../src/config/esign";
 import { POST as complete } from "../complete/route";
-import { POST as reconcile } from "../reconcile/route";
+import { maxDuration, POST as reconcile } from "../reconcile/route";
 
 const ORIGIN = "https://site.example.test";
 const URL_COMPLETE = `${ORIGIN}/api/esign/complete`;
@@ -166,6 +166,13 @@ describe("job routes: deployment faults", () => {
 
 describe("POST /api/esign/reconcile", () => {
   const run = () => call(reconcile, URL_RECONCILE, "{}", qstashSignature("{}", URL_RECONCILE, KEY));
+
+  it("both steps with their last open requests fit into the time of the route", () => {
+    const c = ESIGN_CONFIG;
+    const missed = c.reconcile_budget_ms + c.api_read_timeout_ms + c.queue_publish_timeout_ms;
+    const copies = c.agreement_copies_budget_ms + 3 * c.storage_fetch_timeout_ms;
+    expect(missed + copies).toBeLessThan(maxDuration * 1000 - 30_000);
+  });
 
   const NOTHING = { compared: 0, copied: 0, failed: 0, complete: true };
 

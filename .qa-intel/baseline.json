@@ -1170,14 +1170,5 @@
     "fix": "Refuse such a name where the setting is read, test that, and record the place in the baseline.",
     "match": "322e19bc8f1e17d1",
     "reason": "Reviewed 2026-12-31: loadDeliverySection in payments/src/settings_registry.ts refuses reference_id and product_id as the consent's name. Test: payments/test/delivery_registry_keys.test.ts."
-  },
-  {
-    "file": "web/app/creator/consents/agreement/route.ts",
-    "severity": "high",
-    "title": "The newest row of consents is read without naming the person (signed_by)",
-    "why": "With two users of one creator this can return the other person's row: their name, signature or answer (PR #226).",
-    "fix": "Filter by signed_by. If the question is about the book and not a person, record that in the baseline.",
-    "match": "5c314a6c478989be",
-    "reason": "Reviewed 2026-12-31: the question is about the book. Its agreement belongs to the creator, and every person of a creator reads the creator's consents (ADR 0120, point 5). Row level security keeps other creators out."
   }
 ]
