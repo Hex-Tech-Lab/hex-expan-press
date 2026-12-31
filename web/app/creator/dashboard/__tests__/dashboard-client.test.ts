@@ -144,6 +144,19 @@ describe("DashboardClient: one clear next step", () => {
     expect(el.textContent).toContain(`Step ${step} of 3`);
   });
 
+  it.each([
+    ["no book is linked yet", { productId: "" }, "We are preparing your book"],
+    ["no question points to a page yet", { questionsWithheld: true }, "We are checking the questions about your book"],
+  ])("%s: the page offers no text to sign and says that there is nothing to do yet", async (_case, props, text) => {
+    const el = await renderDashboard({ ...FRESH, answersTarget: 0, ...props });
+    expect(el.textContent).toContain(`${text}. There is nothing for you to do yet`);
+    expect(el.textContent).toContain("Step 1 of 3");
+    expect(el.textContent).not.toContain("Read and sign →");
+    expect(el.textContent).not.toContain("2 short texts to sign");
+    expect(el.querySelector("[data-next-step]")).toBeNull();
+    expect(el.querySelector('a[href^="/creator/consents"]')).toBeNull();
+  });
+
   it("everything signed: no step is asked for", async () => {
     const el = await renderDashboard({ answersCount: 3, answersTarget: 3, hasC1: true, hasC2: true, hasC3: true });
     expect(el.querySelector("[data-next-step]")).toBeNull();

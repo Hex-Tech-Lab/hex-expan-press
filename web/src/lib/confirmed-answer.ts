@@ -32,13 +32,14 @@ export async function readConfirmedAt(
   return error ? { at: null, error } : { at: answersConfirmedAt(rows, productId), error: null };
 }
 
-/** Whether the newest answer to this question stands under the creator's signature. A question without an answer is open. */
+/** Whether the creator signed for an answer to this question. The oldest one decides: once one is signed for, a newer one that slipped
+ *  in does not open the question again. A question without an answer is open. */
 export async function answerIsConfirmed(
   supabase: SupabaseClient,
   itemId: string,
   productId: string,
 ): Promise<{ confirmed: boolean; error: { message: string } | null }> {
-  const answer = await supabase.from("review_answers").select("answered_at").eq("item_id", itemId).order("answered_at", { ascending: false }).limit(1);
+  const answer = await supabase.from("review_answers").select("answered_at").eq("item_id", itemId).order("answered_at", { ascending: true }).limit(1);
   if (answer.error) return { confirmed: false, error: answer.error };
   if (!answer.data?.length) return { confirmed: false, error: null };
   const product = await supabase.from("products").select("creator_id").eq("id", productId).maybeSingle();

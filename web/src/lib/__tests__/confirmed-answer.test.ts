@@ -38,7 +38,7 @@ describe("an answer the creator has signed for", () => {
     ["given before the signature", "i1", {}, true],
     ["a question without an answer", "i2", {}, false],
     ["given after the signature", "i3", {}, false],
-    ["changed after the signature: the newest one counts", "i4", {}, false],
+    ["signed for, and a newer one slipped in: it stays closed", "i4", {}, true],
     ["no signature", "i1", { consents: [] }, false],
     ["signature of another book only", "i1", { consents: [{ ...C1, product_id: "p2" }] }, false],
     ["signature taken back", "i1", { consents: [C1, { ...C1, id: "c2", decision: "refused", supersedes: "c1", signed_at: T3 }] }, false],
