@@ -191,6 +191,14 @@ describe("DashboardClient: one clear next step", () => {
     expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(false);
   });
 
+  it.each([
+    ["open questions", { answersCount: 1 }, "Please finish steps 1 and 2 first."],
+    ["all answered", { answersCount: 3 }, "Please finish step 2 first."],
+    ["questions withheld", { answersTarget: 0, questionsWithheld: true }, "We are checking the questions about your book. After that you can sign"],
+  ])("an agreement asked for too early names what is missing: %s", async (_case, props, text) => {
+    expect((await renderDashboard({ ...FRESH, c2RequiredBanner: true, ...props })).querySelector('[role="alert"]')?.textContent).toContain(text);
+  });
+
   it("the texts to sign open after the last answer, as in the database", async () => {
     const open = await renderDashboard({ ...FRESH, answersCount: 2 });
     expect(open.querySelector('a[href^="/creator/consents"]')).toBeNull();

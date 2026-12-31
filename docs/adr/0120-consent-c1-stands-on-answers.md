@@ -16,7 +16,8 @@ With consent C1 a creator signs that the answers about the book are true. Three 
 
 1. The database takes C1 only when every shown question has an answer. A question is shown when it points to a page of the book. The rule
    stands in SQL and in `anchorPageOf`, and a test compares the two.
-2. Once an answer stands under C1 in force, its question is closed: no further answer, by nobody.
+2. Once an answer stands under C1 in force, its question is closed: no further answer, by nobody. A question that is not shown yet takes
+   no answer at all, or it could be signed for unseen.
 3. Both writes take the same lock, and both times are taken under it. So the times alone say which answers a signature covers. The pages
    compare them to the microsecond, as the database does.
 4. A question that is added or first answered after C1 stays open. The dashboard and the consents page then ask for the answer and for C1
