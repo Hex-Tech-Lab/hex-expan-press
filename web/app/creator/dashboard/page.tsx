@@ -163,6 +163,7 @@ export default async function DashboardPage({
       supportEmail={creatorContact()}
       answersCount={answered}
       answersTarget={total}
+      questionsWithheld={itemIds.length === 0 && (itemsRes.data ?? []).length > 0}
       hasC1={hasC1}
       hasC2={hasC2}
       hasC3={signed}

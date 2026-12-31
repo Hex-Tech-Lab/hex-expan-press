@@ -47,6 +47,8 @@ export interface DashboardClientProps {
   supportEmail: string;
   answersCount: number;
   answersTarget: number;
+  /** The book has questions, but none of them points to a page yet, so the review page shows none. */
+  questionsWithheld?: boolean;
   hasC1: boolean;
   hasC2: boolean;
   /** The agreement is in force, not only signed. */
@@ -104,6 +106,7 @@ export default function DashboardClient({
   supportEmail,
   answersCount,
   answersTarget,
+  questionsWithheld = false,
   hasC1,
   hasC2,
   hasC3,
@@ -129,12 +132,14 @@ export default function DashboardClient({
   }, []);
 
   const step1Done = answersTarget > 0 && answersCount >= answersTarget; // 0 of 0 = nothing assigned, not done
+  // Nothing to do yet: no book is linked, or none of its questions points to a page so far.
+  const waiting = !productId ? "We are preparing your book" : questionsWithheld ? "We are checking the questions about your book" : null;
   const step1Status =
     step1Done
       ? `Done (${answersCount} of ${answersTarget} answered)`
       : answersTarget > 0
         ? `${answersCount} of ${answersTarget} answered`
-        : "No questions yet";
+        : waiting ? "Not ready yet" : "No questions yet";
   const step2Done = hasC1 && hasC2;
   const step3Done = hasC3;
   // The launch check also asks for the approval of the current release, so the agreement alone is not enough.
@@ -157,7 +162,7 @@ export default function DashboardClient({
       title: STEP_TITLES[1],
       desc: "Confirm that your answers are right. Then read the finished book and approve it for release.",
       href: `/creator/consents/${scope}`,
-      status: step2Done ? "Done" : hasC1 || hasC2 ? "1 of 2 signed" : "2 short texts to sign",
+      status: step2Done ? "Done" : hasC1 || hasC2 ? "1 of 2 signed" : waiting ? "Opens after step 1" : "2 short texts to sign",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
       cta: step2Done ? "Read them again →" : "Read and sign →",
@@ -177,8 +182,11 @@ export default function DashboardClient({
   ];
   // One clear next step: the first one that is open. The others stay readable, without a button of their own.
   // A book without questions has nothing to do in step 1.
-  const nextIdx = steps.findIndex((step, idx) => !step.done && !(idx === 0 && answersTarget === 0));
-  const placeIdx = (nextIdx === -1 ? 2 : nextIdx) as 0 | 1 | 2;
+  const nextIdx = waiting ? -1 : steps.findIndex((step, idx) => !step.done && !(idx === 0 && answersTarget === 0));
+  const placeIdx = (waiting ? 0 : nextIdx === -1 ? 2 : nextIdx) as 0 | 1 | 2;
+  const statusText = waiting
+    ? `${waiting}. There is nothing for you to do yet`
+    : `${allSigned ? "Consents and Agreement Signed" : ""}${allSigned && nextIdx !== -1 ? ". " : ""}${nextIdx === -1 ? ": nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}`;
 
   return (
     <BrandFrame outerClassName="justify-between">
@@ -225,7 +233,7 @@ export default function DashboardClient({
             animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
-          <span>{allSigned ? "Consents and Agreement Signed" : ""}{allSigned && nextIdx !== -1 ? ". " : ""}{nextIdx === -1 ? ": nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}</span>
+          <span>{statusText}</span>
         </m.div>
 
         {/* Account card */}
@@ -285,8 +293,9 @@ export default function DashboardClient({
         )}
         <AnimatePresence>
           {steps.map((step, idx) => {
-            // The server refuses an agreement without both consents, so the page does not offer it before.
-            const locked = idx === 2 && !step.done && !agreementNotInForce && !step2Done;
+            // The server refuses an agreement without both consents, so the page does not offer it before. While we are still
+            // preparing, there is no text to sign either.
+            const locked = (idx === 2 && !step.done && !agreementNotInForce && !step2Done) || (idx === 1 && waiting !== null && !hasC1 && !hasC2);
             const body = (
               <>
                 <div className="mb-2.5 flex items-center justify-between">

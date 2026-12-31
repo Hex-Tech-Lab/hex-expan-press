@@ -37,6 +37,8 @@ export interface ReviewClientProps {
   bookTitle: string;
   /** Ids of the questions whose answer the creator has signed for: not changed here any more. "unknown" when that could not be read. */
   confirmed: string[] | "unknown";
+  /** The creator has signed that the answers are right. An answer that is not in `confirmed` then came later. */
+  hasSigned?: boolean;
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -70,7 +72,7 @@ function reportReviewFault(step: "pdf_load" | "page_render" | "page_text" | "ans
   Sentry.captureException(new Error(`review ${step} failed: ${name}`), { tags: { surface: "review", step } });
 }
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirmed, bookTitle, scope, supportEmail }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirmed, hasSigned = false, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
   const hydrated = useHydrated();
 
@@ -113,7 +115,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
   const showsQuestions = !allAnswered || again;
   const isClosed = (it: ReviewItemView): boolean => (confirmed === "unknown" ? saved[it.id] !== undefined : confirmed.includes(it.id));
   const firstToChange = items.findIndex((it) => !isClosed(it));
-  const toGoBackTo = items.reduce((last, it, k) => (k < index && !isClosed(it) ? k : last), -1);
+  const toGoBackTo = items.reduce((last, it, at) => (at < index && !isClosed(it) ? at : last), -1);
   const isNoAnswerNeeded = /no answer needed/i.test(item?.question ?? "");
   const hasBlank = /_{3,}/.test(item?.question ?? "");
 
@@ -146,12 +148,20 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
     }
   }
 
-  /** After a saved answer: the next question without one, else any other without one, else the next that can be changed, else the end. */
+  /** Something was typed for this question and never saved. An empty draft is no answer, so the saved one stays. */
+  function hasUnsavedDraft(id: string, stored: SavedAnswer | undefined): boolean {
+    const draft = draftsRef.current[id];
+    if (!draft || (!draft.choice && !draft.freeText)) return false;
+    return draft.choice !== (stored?.choice?.trim() || null) || draft.freeText !== (stored?.freeText?.trim() || null);
+  }
+
+  /** After a saved answer: the next open question (without an answer, or with an unsaved change), else any other open one, else the
+   *  next that can be changed, else the end. */
   function moveOn(now: Record<string, SavedAnswer>) {
-    const isOpen = (it: ReviewItemView): boolean => !now[it.id];
-    const later = items.findIndex((it, k) => k > index && isOpen(it));
+    const isOpen = (it: ReviewItemView): boolean => !now[it.id] || hasUnsavedDraft(it.id, now[it.id]);
+    const later = items.findIndex((it, at) => at > index && isOpen(it));
     const open = later !== -1 ? later : items.findIndex(isOpen);
-    const next = open !== -1 || !again ? open : items.findIndex((it, k) => k > index && !isClosed(it));
+    const next = open !== -1 || !again ? open : items.findIndex((it, at) => at > index && !isClosed(it));
     if (next === -1) setAgain(false);
     else showItem(next, false);
     window.scrollTo?.(0, 0);
@@ -368,6 +378,13 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
     }
   }
 
+  function endText(): string {
+    if (confirmed !== "unknown" && firstToChange === -1) return "You have confirmed these answers.";
+    // Consent C1 is signed once. Answers from after it are not covered, and only we can offer the text again.
+    if (hasSigned) return `You gave some of these answers after you confirmed the others. Please write to ${supportEmail ?? "us"}, so that you can confirm them too.`;
+    return "Thank you. Next, please confirm that your answers are right and approve your book.";
+  }
+
   const printed = (p: number) => (folio !== null ? Math.max(1, p - folio) : p);
 
   if (!showsQuestions) {
@@ -387,7 +404,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              {confirmed !== "unknown" && firstToChange === -1 ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
+              {endText()}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
               Go on to step 2 →
@@ -499,8 +516,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
               </p>
             )}
 
-            {/* An answer given before the scripts run would be lost, so nothing here can be used until then. */}
-            <fieldset disabled={!hydrated} className="min-w-0" aria-labelledby="review-question-text">
+            {/* An answer given before the scripts run would be lost, so nothing here can be used until then. The same holds for a change while the
+                answer is being saved. */}
+            <fieldset disabled={!hydrated || busy} className="min-w-0" aria-labelledby="review-question-text">
               {item.options.length > 0 && (
                 <div
                   className="mt-4 flex flex-col gap-2"

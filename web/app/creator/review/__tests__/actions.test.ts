@@ -10,7 +10,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: sentryCaptureMock }));
 const rpcMock = vi.fn();
 // The action reads the item's anchor before the RPC. Default: an anchored item on page 3.
 const itemMock = vi.fn(
-  async (): Promise<{ data: { anchor: unknown } | null; error: { message: string } | null }> => ({
+  async (): Promise<{ data: { anchor: unknown; product_id?: string } | null; error: { message: string } | null }> => ({
     data: { anchor: { page: 3 } },
     error: null,
   }),
@@ -52,7 +52,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     rpcMock.mockResolvedValue({ error: null });
     confirmedMock.mockReset().mockResolvedValue({ confirmed: false, error: null });
     itemMock.mockReset();
-    itemMock.mockResolvedValue({ data: { anchor: { page: 3 } }, error: null });
+    itemMock.mockResolvedValue({ data: { anchor: { page: 3 }, product_id: "p1" }, error: null });
   });
 
   it("refuses an unanchored item without calling the RPC, so it cannot be answered by id", async () => {
@@ -111,6 +111,7 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     confirmedMock.mockResolvedValueOnce({ confirmed: true, error: null });
     const res = await submitReviewAnswerAction("item-1", "A", null);
     expect(res.error).toMatch(/already confirmed this answer.*write to \S+@\S+\.$/);
+    expect(confirmedMock.mock.calls.map((call) => call.slice(1))).toEqual([["item-1", "p1"]]);
     expect(rpcMock).not.toHaveBeenCalled();
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
