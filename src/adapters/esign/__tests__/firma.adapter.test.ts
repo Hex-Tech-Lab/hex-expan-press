@@ -853,6 +853,9 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
     const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
     expect(sent.completion_redirect_url).toBe("https://example.com/done");
     expect(sent).not.toHaveProperty("redirect_url");
+    // The box fits the creator's column, and the page does not jump to it before the agreement is read.
+    expect(sent.anchor_tags).toEqual([{ anchor_string: "{{CREATOR_SIGN}}", type: "signature", recipient_id: "temp_1", width: 16, height: 5 }]);
+    expect(sent.settings).toEqual({ use_signing_order: true, send_signing_email: true, attach_pdf_on_finish: true, allow_download: true, disable_guided_navigation: true });
   });
 
   it.each([

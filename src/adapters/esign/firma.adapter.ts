@@ -685,8 +685,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
 
     // Anchor tags in the agreement PDF are converted to positioned fields.
     // Only the signature is interactive — name/date live in the audit trail (v0.2).
-    const anchorTags: Array<{ anchor_string: string; type: string; recipient_id: string }> = [
-      { anchor_string: "{{CREATOR_SIGN}}", type: "signature", recipient_id: "temp_1" }
+    const anchorTags = [
+      { anchor_string: "{{CREATOR_SIGN}}", type: "signature", recipient_id: "temp_1", ...ESIGN_CONFIG.signature_box }
     ];
 
     const nameMax = ESIGN_CONFIG.envelope_name_max_chars;
@@ -700,7 +700,9 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
         use_signing_order: true,
         send_signing_email: true,
         attach_pdf_on_finish: true,
-        allow_download: true
+        allow_download: true,
+        // No jump to the signature on the last page: the creator is to read the agreement first.
+        disable_guided_navigation: true
       }
     };
     if (command.redirectUrl) body.completion_redirect_url = command.redirectUrl;

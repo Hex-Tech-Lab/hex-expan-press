@@ -25,3 +25,8 @@ describe.each([
     expect(html).toContain("support@expanpress.com");
   });
 });
+
+it("the first mail to a new address says the same as every later one, because the invitation announces a sign-in link", () => {
+  const text = (file: string) => readFileSync(path.join(dir, file), "utf8").replace(/<!--[\s\S]*?-->/, "").replaceAll("type=signup", "type=magiclink");
+  expect(text("confirmation.html")).toBe(text("magic_link.html"));
+});

@@ -32,6 +32,9 @@ export const ESIGN_CONFIG = {
   send_check_pause_ms: 2_000,
   // The longest envelope name Firma accepts, in characters. The title carries the signer's typed name, which has no limit of its own.
   envelope_name_max_chars: 255,
+  // Size of the signature box, in percent of the page. Firma's own size (25 x 5) is wider than the creator's column in the agreement,
+  // which is 18.6 % wide. Measure again when the agreement's table changes.
+  signature_box: { width: 16, height: 5 },
   storage_fetch_timeout_ms: 15_000,
   download_timeout_ms: 30_000,
   // Oldest (or most future) Firma webhook signature timestamp accepted, in seconds. Firma documents 5 minutes and signs every
