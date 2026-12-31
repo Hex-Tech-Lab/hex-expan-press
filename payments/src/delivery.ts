@@ -431,7 +431,8 @@ async function resendStoredMessage(
   // A full refund closes the sale, even in the moment before it expires the link. Nothing is owed to the buyer, so the claim and
   // its stored message are closed and the provider is told to stop retrying.
   if (refunded) {
-    await deps.db.releaseDeliverySend({ ...key, fence: input.fence });
+    // Closed, not deleted: a deleted claim lets the next repeat start a delivery again. It also clears the stored message.
+    await deps.db.markDeliverySent({ ...key, fence: input.fence });
     return "refunded";
   }
   if (!live) {

@@ -168,6 +168,21 @@ describe("withIdempotencyLock", () => {
     },
   );
 
+  it("logs the names of a fault and its cause, never a message: it can hold the buyer's address", async () => {
+    redis.setnx.mockResolvedValue(1);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fault = new TypeError("refused for ann@example.com", { cause: new RangeError("to: ann@example.com") });
+    try {
+      await expect(withIdempotencyLock("lock:sale:whop:n1", async () => { throw fault; })).rejects.toBe(fault);
+      const line = log.mock.calls.flat().map(String).join(" ");
+      expect(line).toContain("lock=lock:sale:whop:n1");
+      expect(line).toContain("TypeError, caused by RangeError");
+      expect(line).not.toContain("@example.com");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("throws when payments.webhook_lock_ttl_seconds in GLOBAL is invalid", async () => {
     const origTtl = GLOBAL.payments.webhook_lock_ttl_seconds;
     GLOBAL.payments.webhook_lock_ttl_seconds = 0;

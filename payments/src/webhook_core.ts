@@ -248,7 +248,9 @@ export async function withIdempotencyLock(
     }
     return result;
   } catch (err) {
-    console.error(`[webhook] locked fn threw (lock=${lockKey}) — releasing lock:`, err);
+    // Names only: the message of a refused email, or of its cause, can hold the buyer's address. The handler reports the fault.
+    const names = err instanceof Error ? [err.name, ...(err.cause instanceof Error ? [err.cause.name] : [])] : ["unknown"];
+    console.error(`[webhook] locked fn threw (lock=${lockKey}), releasing lock: ${names.join(", caused by ")}`);
     // The caller's error must reach the handler unchanged. A failed release is logged; the lock TTL bounds it.
     if (stillOwned) {
       // A send cut at the request deadline is still running: hold the lock until it settles (the TTL bounds it), so a retry
