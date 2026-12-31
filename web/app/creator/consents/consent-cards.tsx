@@ -165,7 +165,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
     </>
   ) : undefined;
   // The agreement is offered when the server would send it. A signed one stays on the page, whatever came after it.
-  const allLegal = hasC1 && hasC2 && (hasC3 || !openText);
+  const allLegal = hasC3 || (hasC1 && hasC2 && !openText);
 
   return (
     <BrandFrame outerClassName="justify-between">

@@ -123,6 +123,13 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 
+  it("another rule of the database that refuses the answer is a fault, and is reported", async () => {
+    rpcMock.mockResolvedValueOnce({ error: { code: "23514", message: "some other rule" } });
+    const res = await submitReviewAnswerAction("item-1", "A", null);
+    expect(res.error).toMatch(/could not save/i);
+    expect(sentryCaptureMock).toHaveBeenCalledOnce();
+  });
+
   it("writes nothing when it cannot be read whether the answer is confirmed", async () => {
     confirmedMock.mockResolvedValueOnce({ confirmed: false, error: { message: "consents down" } });
     const res = await submitReviewAnswerAction("item-1", "A", null);

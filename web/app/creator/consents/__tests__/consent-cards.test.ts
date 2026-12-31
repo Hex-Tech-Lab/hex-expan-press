@@ -83,6 +83,7 @@ describe("the card for the answers", () => {
   it.each([[{}, true], [{ openQuestions: 1 }, false], [{ questionsWithheld: true }, false]])("the agreement is offered only when the server sends it: %j", (props, offered) => {
     expect(render({ hasC1: true, hasC2: true, hasC3: false, ...props }).includes("Open the agreement")).toBe(offered);
     expect(render({ hasC1: true, hasC2: true, hasC3: true, ...props })).toContain("Agreement executed");
+    expect(render({ hasC1: false, laterAnswers: true, hasC2: true, hasC3: true, ...props })).toContain("Agreement executed");
   });
 
   it("leads to the questions of this book", () => {
