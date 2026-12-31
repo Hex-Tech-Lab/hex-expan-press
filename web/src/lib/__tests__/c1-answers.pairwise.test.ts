@@ -99,6 +99,11 @@ async function writeC1(r: Row): Promise<RegExp | null> {
   const before = r.C1 !== "none" && r.C1 !== "refused";
   if (r.Questions === "all_hidden") await question(HIDDEN, null);
   if (r.Questions === "some_hidden") await question(HIDDEN, null);
+  if (before && r.Questions === "none") {
+    await record(r.C1);
+    if (r.C1 === "given_twice") await c1();
+    return null;
+  }
   if (before) {
     // Signed while Q1 was the only shown question; Q2 came later.
     await question(Q1);

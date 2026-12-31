@@ -206,7 +206,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         >
           {laterAnswers && (
             <p className="mb-4 text-sm font-medium text-[#8A4B2D]" role="status">
-              You answered a question after you signed this. Please sign it once more, so that it covers all your answers.
+              A question was answered after this was signed. Please sign it once more, so that it covers all answers.
             </p>
           )}
         </ConsentFormCard>

@@ -10,7 +10,7 @@ import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import BookPicker from "../book-picker";
 import DashboardClient from "./dashboard-client";
-import { cutListFault, loadReviewAnswers, reviewState } from "../../../src/lib/review-state";
+import { cutListFault, loadReviewAnswers, reviewState, shownIds } from "../../../src/lib/review-state";
 import { reviewProgress } from "./progress";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import type { Metadata } from "next";
@@ -83,7 +83,7 @@ export default async function DashboardPage({
     : [{ data: [], error: null }, { rows: [], error: null }];
   const consentsRes = { data: consentsLoad.rows, error: consentsLoad.error };
 
-  const answersRes = await loadReviewAnswers(supabase, (itemsRes.data ?? []).map((it) => it.id));
+  const answersRes = await loadReviewAnswers(supabase, shownIds(itemsRes.data ?? []));
   // Progress counts only the questions the review page serves: an unanchored question is hidden there
   // (review/page.tsx gate), so counting it here would make Step 1 impossible to complete.
   const review = reviewState(itemsRes.data ?? [], answersRes.rows, consentsRes.data, product?.id ?? "");

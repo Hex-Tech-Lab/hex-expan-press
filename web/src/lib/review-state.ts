@@ -5,6 +5,7 @@ import { anchorPageOf } from "./review-anchor";
 
 const PAGE_SIZE = 500;
 const SAFETY_CAP = 5000;
+const NO_ANSWER = "the database returned neither rows nor an error";
 
 export interface AnswerRow {
   item_id: string;
@@ -18,7 +19,7 @@ type ReadError = { message: string };
 export async function loadReviewAnswers(supabase: SupabaseClient, itemIds: string[]): Promise<{ rows: AnswerRow[]; error: ReadError | null }> {
   const rows: AnswerRow[] = [];
   if (itemIds.length === 0) return { rows, error: null };
-  for (let offset = 0; offset < SAFETY_CAP; offset += PAGE_SIZE) {
+  for (let offset = 0; offset <= SAFETY_CAP; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("review_answers")
       .select("item_id, choice, free_text, answered_at")
@@ -27,9 +28,9 @@ export async function loadReviewAnswers(supabase: SupabaseClient, itemIds: strin
       .order("id", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
     if (error) return { rows: [], error };
-    if (!data) return { rows: [], error: { message: "the database returned neither rows nor an error" } };
+    if (!data) return { rows: [], error: { message: NO_ANSWER } };
     rows.push(...(data as AnswerRow[]));
-    if (data.length < PAGE_SIZE) return { rows, error: null };
+    if (data.length < PAGE_SIZE && rows.length <= SAFETY_CAP) return { rows, error: null };
   }
   return { rows: [], error: { message: "answer history exceeds the safety cap" } };
 }
@@ -45,8 +46,12 @@ export interface ReviewState {
   later: number;
 }
 
+/** The questions the review page shows. The answers to the others are not read. */
+export const shownIds = (items: { id: string; anchor: unknown }[]): string[] =>
+  items.filter((item) => anchorPageOf(item.anchor) !== null).map((item) => item.id);
+
 export function reviewState(items: { id: string; anchor: unknown }[], answers: AnswerRow[], consents: PortalConsentRow[], productId: string): ReviewState {
-  const shown = items.filter((item) => anchorPageOf(item.anchor) !== null).map((item) => item.id);
+  const shown = shownIds(items);
   const confirmedAt = answersConfirmedAt(consents, productId);
   const answered = new Set(answers.map((answer) => answer.item_id));
   const signedFor = new Set(answers.filter((answer) => isSignedFor(answer.answered_at, confirmedAt)).map((answer) => answer.item_id));
@@ -61,9 +66,9 @@ export function reviewState(items: { id: string; anchor: unknown }[], answers: A
 /** C1 covers every question that is there now. The agreement is sent only then. */
 export const c1CoversAll = (state: ReviewState): boolean => state.open === 0 && state.later === 0 && !state.withheld;
 
-/** The fault of a list of questions that reached the read limit: questions may be missing from it. */
+/** The fault of a list of questions that did not come, or that reached the read limit: questions may be missing from it. */
 export const cutListFault = (rows: unknown[] | null | undefined): ReadError | null =>
-  (rows?.length ?? 0) >= PAGE_SIZE ? { message: "the list of questions may be cut" } : null;
+  !rows ? { message: NO_ANSWER } : rows.length >= PAGE_SIZE ? { message: "the list of questions may be cut" } : null;
 
 /** The state of one book's questions, read under the caller's own rights. */
 export async function loadReviewState(
@@ -72,9 +77,8 @@ export async function loadReviewState(
   consents: PortalConsentRow[],
 ): Promise<{ state: ReviewState; error: null } | { state: null; error: ReadError }> {
   const items = await supabase.from("review_items").select("id, anchor").eq("product_id", productId).limit(PAGE_SIZE);
-  if (items.error || !items.data) return { state: null, error: items.error ?? { message: "the database returned neither rows nor an error" } };
-  const cut = cutListFault(items.data);
-  if (cut) return { state: null, error: cut };
-  const answers = await loadReviewAnswers(supabase, items.data.map((item) => item.id));
+  const fault = items.error ?? cutListFault(items.data);
+  if (fault || !items.data) return { state: null, error: fault ?? { message: NO_ANSWER } };
+  const answers = await loadReviewAnswers(supabase, shownIds(items.data));
   return answers.error ? { state: null, error: answers.error } : { state: reviewState(items.data, answers.rows, consents, productId), error: null };
 }
