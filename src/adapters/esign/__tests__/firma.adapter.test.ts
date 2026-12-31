@@ -717,6 +717,24 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
     vi.unstubAllGlobals();
   });
 
+  it.each(["POST", "GET"])("a store that does not answer the %s ends at the time limit, and no consent can follow", async (silent) => {
+    vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
+    vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) =>
+      (init.method ?? "GET") === silent
+        ? new Promise((_resolve, reject) => {
+            init.signal!.addEventListener("abort", () => reject(init.signal!.reason));
+            queueMicrotask(() => limit.abort(new Error("time limit")));
+          })
+        : Promise.resolve(jsonResponse(200, {})));
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    await expect(adapter.uploadConsentEvidence("user_9/env_f125.pdf", EVIDENCE_BYTES)).rejects.toThrow("time limit");
+    expect(timeout).toHaveBeenCalledWith(ESIGN_CONFIG.storage_fetch_timeout_ms);
+    timeout.mockRestore();
+  });
+
   it("POSTs the raw PDF bytes with service-role headers and verifies with a read-back GET", async () => {
     vi.stubEnv("SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("SUPABASE_SECRET_KEY", SUPABASE_KEY);
