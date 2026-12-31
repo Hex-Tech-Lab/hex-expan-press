@@ -165,7 +165,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
     </>
   ) : undefined;
   // The agreement is offered when the server would send it. A signed one stays on the page, whatever came after it.
-  const allLegal = hasC3 || (hasC1 && hasC2 && !openText);
+  const showsAgreement = hasC2 && (hasC3 ? hasC1 || laterAnswers : hasC1 && !openText);
 
   return (
     <BrandFrame outerClassName="justify-between">
@@ -261,7 +261,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
         )}
 
         <AnimatePresence>
-          {allLegal && (
+          {showsAgreement && (
             <m.section
               key="c3"
               initial={{ opacity: 0, y: 32 }}
@@ -275,7 +275,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
               <h2 className="mt-2 text-lg font-bold text-gray-900">Publishing agreement</h2>
               {hasC3 ? (
                 <p className="mt-3 text-base font-medium text-[#296E50]">
-                  Agreement executed ✓. Your consents and your agreement are complete.
+                  Agreement executed ✓.{hasC1 && !openText ? " Your consents and your agreement are complete." : ""}
                 </p>
               ) : (
                 <>
