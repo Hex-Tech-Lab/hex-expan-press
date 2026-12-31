@@ -157,6 +157,18 @@ describe("DashboardClient: one clear next step", () => {
     expect(el.querySelector('a[href^="/creator/consents"]')).toBeNull();
   });
 
+  it.each([
+    ["one consent", { hasC1: true }, "Read and sign →", "Your next step: Confirm and approve"],
+    ["both consents", { hasC1: true, hasC2: true }, "Read and sign the agreement →", "Your next step:"],
+    ["signed, not in force", { hasC1: true, hasC2: true, agreementNotInForce: true }, "See what to do →", "Your next step:"],
+    ["everything", { hasC1: true, hasC2: true, hasC3: true }, undefined, "nothing left for you to do"],
+  ])("questions withheld after %s: what is open stays the next step", async (_case, props, cta, text) => {
+    const el = await renderDashboard({ ...FRESH, answersTarget: 0, questionsWithheld: true, ...props });
+    expect(el.querySelector("[data-next-step]")?.textContent).toBe(cta);
+    expect(el.textContent).toContain(text);
+    expect(el.textContent).not.toContain("nothing for you to do yet");
+  });
+
   it("everything signed: no step is asked for", async () => {
     const el = await renderDashboard({ answersCount: 3, answersTarget: 3, hasC1: true, hasC2: true, hasC3: true });
     expect(el.querySelector("[data-next-step]")).toBeNull();

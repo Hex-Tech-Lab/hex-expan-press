@@ -140,15 +140,11 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   // The answers that stand under the creator's signature are not changed any more. When that cannot be read, the page offers no change
   // of a saved answer and says that it could not check.
-  let confirmed: string[] | "unknown" = [];
-  let hasSigned = false;
-  if (saved.size > 0) {
-    const { at, error } = await readConfirmedAt(supabase, product.creator_id, product.id);
-    if (error) reportReadFault("consents", error);
-    hasSigned = at !== null;
-    // Every answer counts, not the newest only: a newer one that slipped in must not open a question the creator signed for.
-    confirmed = error ? "unknown" : [...new Set((answersRes.data ?? []).filter((a) => isSignedFor(a.answered_at, at)).map((a) => a.item_id))];
-  }
+  const { at: confirmedAt, error: confirmedFault } = await readConfirmedAt(supabase, product.creator_id, product.id);
+  if (confirmedFault) reportReadFault("consents", confirmedFault);
+  // Every answer counts, not the newest only: a newer one that slipped in must not open a question the creator signed for.
+  const signedFor = (answersRes.data ?? []).filter((a) => isSignedFor(a.answered_at, confirmedAt)).map((a) => a.item_id);
+  const confirmed = confirmedFault ? "unknown" : [...new Set(signedFor)];
 
   const items: ReviewItemView[] = allItems.map((it) => {
     const anchorPage = anchorPageOf(it.anchor);
@@ -171,7 +167,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       bookTitle={product.title}
       scope={productRes.scope}
       confirmed={confirmed}
-      hasSigned={hasSigned}
+      hasSigned={confirmedAt !== null}
       supportEmail={creatorContact()}
     />
   );

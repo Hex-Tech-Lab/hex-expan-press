@@ -148,10 +148,41 @@ it("a text that was cleared does not come back", async () => {
   expect(box().value).toBe("");
 });
 
+it("a text that was cleared and never saved does not hide the saved answer after the end", async () => {
+  const { i3: _open, ...two } = SAVED;
+  await render({ saved: two as typeof SAVED });
+  await press("Back");
+  await write("");
+  await press("Back");
+  await press("Save & next");
+  expect(box().value).toBe(""); // question 3, the open one
+  await write("the third");
+  await press("Save & next");
+  expect(container.textContent).toContain("Every answer is saved and logged");
+  await press("Look at or change my answers");
+  await press("Save & next");
+  expect(box().value).toBe("answer Q2");
+});
+
+it("Back in the same moment as Save & next does not move the page", async () => {
+  await render({ saved: SAVED });
+  await press("Look at or change my answers");
+  await press("Save & next");
+  await write("corrected");
+  await act(async () => {
+    button("Save & next").click();
+    button("Back").click();
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  expect(h.submit).toHaveBeenCalledExactlyOnceWith("i2", null, "corrected");
+  expect(box().value).toBe("answer Q3");
+});
+
 it("when it could not be read whether the answers are confirmed, the page says so", async () => {
   await render({ saved: SAVED, confirmed: "unknown" });
   expect(button("Look at or change my answers")).toBeUndefined();
   expect(container.textContent).toContain("please reload this page in a moment");
+  expect(container.textContent).not.toContain("Next, please confirm");
   expect(container.textContent).not.toContain("You have confirmed");
 });
 

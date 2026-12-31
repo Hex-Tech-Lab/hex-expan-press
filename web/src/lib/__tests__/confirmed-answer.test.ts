@@ -16,8 +16,9 @@ const TABLES: Record<string, Row[]> = {
 /** Filters like the database, so a filter that is left out changes the answer. */
 function database(changed: Record<string, Row[]> = {}, down = ""): SupabaseClient {
   const from = (table: string) => {
-    let rows = [...({ ...TABLES, ...changed }[table] ?? [])];
-    const reply = () => (table === down ? { data: null, error: { message: `${table} down` } } : { data: rows, error: null });
+    const content = { ...TABLES, ...changed }[table];
+    let rows = [...(content ?? [])];
+    const reply = () => (table === down ? { data: null, error: { message: `${table} down` } } : { data: content === null ? null : rows, error: null });
     const q = {
       select: () => q,
       eq: (column: string, value: unknown) => ((rows = rows.filter((r) => r[column] === value)), q),
@@ -49,6 +50,11 @@ describe("an answer the creator has signed for", () => {
   it.each(["review_answers", "products", "consents"])("a failed read of %s is an error, never 'not confirmed'", async (table) => {
     const { error } = await answerIsConfirmed(database({}, table), "i1", "p1");
     expect(error?.message).toContain(`${table} down`);
+  });
+
+  it("a reply with neither rows nor an error is an error too", async () => {
+    const { error } = await answerIsConfirmed(database({ review_answers: null as unknown as Row[] }), "i1", "p1");
+    expect(error?.message).toContain("neither rows nor an error");
   });
 
   it("a time that cannot be read closes the answer", () => {
