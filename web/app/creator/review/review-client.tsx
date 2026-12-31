@@ -35,8 +35,8 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
-  /** The creator has signed that these answers are right: they are not changed here any more. "unknown" when that could not be read. */
-  answersConfirmed: boolean | "unknown";
+  /** Ids of the questions whose answer the creator has signed for: not changed here any more. "unknown" when that could not be read. */
+  confirmed: string[] | "unknown";
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -70,7 +70,7 @@ function reportReviewFault(step: "pdf_load" | "page_render" | "page_text" | "ans
   Sentry.captureException(new Error(`review ${step} failed: ${name}`), { tags: { surface: "review", step } });
 }
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersConfirmed, bookTitle, scope, supportEmail }: ReviewClientProps) {
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirmed, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
   const hydrated = useHydrated();
 
@@ -109,6 +109,11 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
   const item = items[index];
   const answeredCount = items.filter((it) => answers[it.id]).length;
   const allAnswered = answeredCount === items.length;
+  /** The questions are on the screen, and with them the book. */
+  const showsQuestions = !allAnswered || again;
+  const isClosed = (it: ReviewItemView): boolean => (confirmed === "unknown" ? saved[it.id] !== undefined : confirmed.includes(it.id));
+  const firstToChange = items.findIndex((it) => !isClosed(it));
+  const toGoBackTo = items.reduce((last, it, k) => (k < index && !isClosed(it) ? k : last), -1);
   const isNoAnswerNeeded = /no answer needed/i.test(item?.question ?? "");
   const hasBlank = /_{3,}/.test(item?.question ?? "");
 
@@ -141,10 +146,14 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
     }
   }
 
-  /** After a saved answer: the next open question, else the next one, else the end. */
-  function moveOn(nextOpen: number) {
-    if (nextOpen === -1 && (answersConfirmed || index === items.length - 1)) setAgain(false);
-    else showItem(nextOpen !== -1 ? nextOpen : index + 1, false);
+  /** After a saved answer: the next question without one, else any other without one, else the next that can be changed, else the end. */
+  function moveOn(now: Record<string, SavedAnswer>) {
+    const isOpen = (it: ReviewItemView): boolean => !now[it.id];
+    const later = items.findIndex((it, k) => k > index && isOpen(it));
+    const open = later !== -1 ? later : items.findIndex(isOpen);
+    const next = open !== -1 || !again ? open : items.findIndex((it, k) => k > index && !isClosed(it));
+    if (next === -1) setAgain(false);
+    else showItem(next, false);
     window.scrollTo?.(0, 0);
     busyRef.current = false;
     setBusy(false);
@@ -169,16 +178,16 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
   // the load effect below depends only on pdfUrl and does not rely on the hydrated props keeping their identity.
   const openAtFirstUnanswered = useEffectEvent((numPages: number) => {
     const start = items.findIndex((it) => !answers[it.id]);
-    const opening = items[start === -1 ? 0 : start];
+    const opening = items[start === -1 ? index : start];
     // An anchor outside the loaded PDF still opens a real page (page 0 renders nothing), and the creator is told why.
     const view = viewerPageFor(opening?.anchorPage ?? null, numPages, opening?.code ?? "");
     setPage(view.page);
     setAnchorNotice(view.notice);
   });
 
-  // Load the document once per pdfUrl; re-render on page/zoom changes.
+  // Load the document once per pdfUrl, when it is on the screen; re-render on page/zoom changes.
   useEffect(() => {
-    if (!pdfUrl) return;
+    if (!pdfUrl || !showsQuestions || docRef.current) return;
     let disposed = false;
     (async () => {
       try {
@@ -199,7 +208,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
     return () => {
       disposed = true;
     };
-  }, [pdfUrl]);
+  }, [pdfUrl, showsQuestions]);
 
   useEffect(() => {
     const doc = docRef.current;
@@ -236,7 +245,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
     return () => {
       task?.cancel();
     };
-  }, [page, zoom, viewerReady]);
+    // showsQuestions: the end page has no canvas, so the page is drawn again when the questions come back.
+  }, [page, zoom, viewerReady, showsQuestions]);
 
   // Screen-reader text for the canvas: the real text layer of the shown page.
   useEffect(() => {
@@ -322,10 +332,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
     if (currentSaved && savedChoice === a && savedFreeText === f) {
       delete draftsRef.current[item.id];
       setJustSaved(true);
-      const nextOpen = items.findIndex((it, k) => k > index && !answers[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
       navTimerRef.current = setTimeout(() => {
-        moveOn(nextOpen);
+        moveOn(answers);
       }, 300);
       return;
     }
@@ -343,10 +352,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
       setAnswers(updated);
       setJustSaved(true);
       willNavigate = true;
-      const nextOpen = items.findIndex((it, k) => k > index && !updated[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
       navTimerRef.current = setTimeout(() => {
-        moveOn(nextOpen);
+        moveOn(updated);
       }, 500);
     } catch (err) {
       // Network/runtime rejection: keep the typed answer and let the creator retry.
@@ -362,7 +370,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
 
   const printed = (p: number) => (folio !== null ? Math.max(1, p - folio) : p);
 
-  if (allAnswered && !again) {
+  if (!showsQuestions) {
     return (
       <BrandFrame outerClassName="justify-between">
         <header className="flex items-center justify-between">
@@ -379,16 +387,16 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              {answersConfirmed === true ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
+              {confirmed !== "unknown" && firstToChange === -1 ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
               Go on to step 2 →
             </BrandButton>
-            {answersConfirmed === "unknown" ? (
+            {confirmed === "unknown" ? (
               <p className="mt-4 text-base text-gray-700">
                 To look at or change your answers, please reload this page in a moment.
               </p>
-            ) : answersConfirmed ? (
+            ) : firstToChange === -1 ? (
               <p className="mt-4 text-base text-gray-700">
                 Is something no longer right? Please write to {supportEmail ?? "us"} and we will correct it with you.
               </p>
@@ -402,7 +410,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
                   busyRef.current = false;
                   setBusy(false);
                   setAgain(true);
-                  showItem(0, false);
+                  showItem(firstToChange, false);
                 }}
                 className="min-h-11 text-base font-semibold text-[#296E50] underline"
               >
@@ -549,9 +557,10 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
                 <BrandButton
                   variant="secondary"
                   type="button"
-                  onClick={() => index > 0 && showItem(index - 1)}
-                  // A question added after the confirmation is open; the confirmed ones before it are not.
-                  disabled={index === 0 || busy || answersConfirmed !== false}
+                  onClick={() => {
+                    showItem(toGoBackTo);
+                  }}
+                  disabled={toGoBackTo === -1 || busy}
                   className="min-h-11 px-5"
                 >
                   ← Back

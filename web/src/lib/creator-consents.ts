@@ -35,7 +35,7 @@ export async function loadCreatorConsentRows(
   while (offset < SAFETY_CAP) {
     let query = supabase
       .from("consents")
-      .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256")
+      .select("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256, signed_at")
       .eq("creator_id", creatorId);
     if (options.kinds) query = query.in("kind", [...options.kinds]);
     const { data, error } = (await query
