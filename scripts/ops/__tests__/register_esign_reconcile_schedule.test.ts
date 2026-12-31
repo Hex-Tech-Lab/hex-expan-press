@@ -39,6 +39,7 @@ describe("register-esign-reconcile-schedule", () => {
   it.each([
     ["https://expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
     ["https://www.expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://expanpress.com.", ESIGN_CONFIG.reconcile_schedule_id],
     ["https://expanpress.com:8443", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
     ["https://test.expanpress.com", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
     ["https://hex-pay-sandbox.vercel.app", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
