@@ -8,6 +8,7 @@ import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { normalizeSha256, portalConsentState } from "../../../src/lib/consent-chain";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
+import { loadReviewState } from "../../../src/lib/review-state";
 import { releaseFileLink } from "../../../src/lib/release-file";
 import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
@@ -78,6 +79,18 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
     );
   }
 
+  const review = await loadReviewState(supabase, product.id, rows);
+  if (review.error) {
+    console.error("[consents] review questions query failed:", review.error.message);
+    Sentry.captureException(toError(review.error), { tags: { surface: "consents", query: "review_state" } });
+    return (
+      <ConsentNotice
+        title="We couldn't check your answers."
+        body="Please reload in a moment — your progress is safe."
+      />
+    );
+  }
+
   const state = portalConsentState(rows, product.id, product.release_sha256);
 
   const { agreement, error: agreementError } = await readAgreement(state.hasC3, product.creator_id, product.id);
@@ -110,7 +123,10 @@ export default async function ConsentsPage({ searchParams }: { searchParams: Pro
       scope={productRes.scope}
       bookTitle={product.title}
       release={release}
-      hasC1={state.hasC1}
+      hasC1={state.hasC1 && review.state.later === 0}
+      laterAnswers={state.hasC1 && review.state.later > 0}
+      openQuestions={review.state.open}
+      questionsWithheld={review.state.withheld}
       hasC2={state.hasC2}
       hasC3={agreement === "signed"}
       agreementNotInForce={agreement === "not_in_force"}

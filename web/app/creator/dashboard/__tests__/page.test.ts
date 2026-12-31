@@ -48,7 +48,7 @@ type Tables = "profiles" | "review_items" | "review_answers";
 /** A chainable PostgREST-style builder that resolves to `result` when awaited. */
 function query(result: QueryResult) {
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "in", "order", "limit", "maybeSingle"]) {
+  for (const method of ["select", "eq", "in", "order", "limit", "range", "maybeSingle"]) {
     builder[method] = () => builder;
   }
   builder.then = (resolve: (v: QueryResult) => unknown, reject?: (e: unknown) => unknown) =>
@@ -163,6 +163,31 @@ describe("DashboardPage", () => {
     // i2 has no page anchor, so review/page.tsx never shows it: it must not raise the target or count as answered.
     expect(props.answersTarget).toBe(2);
     expect(props.answersCount).toBe(1);
+  });
+
+  it.each([
+    ["before", "2026-12-31T09:00:00Z", true],
+    ["after", "2026-12-31T11:00:00Z", false],
+  ])("an answer from %s the signature: the consent counts as signed: %s", async (_when, answered_at, hasC1) => {
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [{ id: "c1", product_id: "p1", kind: "C1_data_accuracy", decision: "given", signed_at: "2026-12-31T10:00:00Z" }], error: null });
+    getPortalSessionMock.mockResolvedValueOnce({
+      user: { id: "u1", email: "creator@creator.test" },
+      supabase: supabaseWith({
+        review_items: { data: [{ id: "i1", product_id: "p1", code: "A1", anchor: { page: 3 } }], error: null },
+        review_answers: { data: [{ item_id: "i1", answered_at }], error: null },
+      }),
+    });
+    await renderDashboard();
+    expect(dashboardClientMock.mock.calls.flat()[0]).toMatchObject({ answersCount: 1, answersTarget: 1, hasC1 });
+  });
+
+  it("shows the load error when the list of questions may be cut", async () => {
+    getPortalSessionMock.mockResolvedValueOnce({
+      user: { id: "u1", email: "creator@creator.test" },
+      supabase: supabaseWith({ review_items: { data: Array.from({ length: 500 }, (_, i) => ({ id: `i${i}`, product_id: "p1", code: `A${i}`, anchor: { page: 1 } })), error: null } }),
+    });
+    expect(await renderDashboard()).toContain("couldn&#x27;t load your dashboard");
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("may be cut") }), { tags: { surface: "dashboard", query: "review_items" } });
   });
 
   it("says that the questions are withheld when none of them points to a page", async () => {

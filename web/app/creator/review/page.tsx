@@ -6,6 +6,7 @@ import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
+import { cutListFault, loadReviewAnswers } from "../../../src/lib/review-state";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileLink } from "../../../src/lib/release-file";
@@ -73,7 +74,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     .order("code", { ascending: true })
     .limit(500);
 
-  const itemsFault = listFault(itemsRes);
+  const itemsFault = listFault(itemsRes) ?? cutListFault(itemsRes.data);
   if (itemsFault) reportReadFault("review_items", itemsFault);
   const sortedItems = (itemsRes.data ?? []).sort((a, b) => naturalCode(a.code, b.code));
   // Gate: a question with no page anchor used to highlight page 1. Serve only anchored questions.
@@ -105,12 +106,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   const itemIds = allItems.map((it) => it.id);
   const [answersRes, pdfUrl] = await Promise.all([
-    supabase
-      .from("review_answers")
-      .select("item_id, choice, free_text, answered_at")
-      .in("item_id", itemIds)
-      .order("answered_at", { ascending: false })
-      .limit(500),
+    loadReviewAnswers(supabase, itemIds),
     // Short-lived link to the release file. Row level security decided the product read above; the server role makes the link.
     (async (): Promise<string | null> => {
       if (!product.release_path?.trim()) return null;
@@ -121,7 +117,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   ]);
 
   // A failed answers read must not look like "nothing answered yet".
-  const answersFault = listFault(answersRes);
+  const answersFault = answersRes.error;
   if (answersFault) {
     reportReadFault("review_answers", answersFault);
     return (
@@ -134,7 +130,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
 
   // First hit per item = most recent answer (resume parity with legacy).
   const saved = new Map<string, { choice: string | null; freeText: string | null; answeredAt: string }>();
-  for (const a of answersRes.data ?? []) {
+  for (const a of answersRes.rows) {
     if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text, answeredAt: a.answered_at });
   }
 
@@ -143,7 +139,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const { at: confirmedAt, error: confirmedFault } = await readConfirmedAt(supabase, product.creator_id, product.id);
   if (confirmedFault) reportReadFault("consents", confirmedFault);
   // Every answer counts, not the newest only: a newer one that slipped in must not open a question the creator signed for.
-  const signedFor = (answersRes.data ?? []).filter((a) => isSignedFor(a.answered_at, confirmedAt)).map((a) => a.item_id);
+  const signedFor = answersRes.rows.filter((a) => isSignedFor(a.answered_at, confirmedAt)).map((a) => a.item_id);
   const confirmed = confirmedFault ? "unknown" : [...new Set(signedFor)];
 
   const items: ReviewItemView[] = allItems.map((it) => {

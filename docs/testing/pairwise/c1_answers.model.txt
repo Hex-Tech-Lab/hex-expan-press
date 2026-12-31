@@ -1,0 +1,22 @@
+# main: Write=c1, Questions=shown, Answered=all, C1=none
+# PICT model (every combination) for what consent C1 stands on (supabase/migrations/20261231030000_answers_and_consent_c1.sql).
+#   Write     : c1 = the creator signs C1; answer = an answer to one question is sent
+#   Questions : of the book. shown = each points to a page; some_hidden = one more that points to no page and has no answer
+#   Answered  : which of the shown questions have an answer when C1 is signed
+#   C1        : on record before the write. given_twice = signed again after a later answer; forked = two heads, given and refused
+#   Target    : the question the answer goes to. signed = answered before C1; later = added and answered after C1; new = added after, no answer
+#   By        : the person who writes. The earlier answers and consents are always from the first person
+# Run: /usr/local/bin/pict docs/testing/pairwise/c1_answers.model.txt /o:6 > docs/testing/pairwise/c1_answers.rows.tsv
+
+Write: c1, answer
+Questions: shown, none, some_hidden, all_hidden
+Answered: all, one, none
+C1: none, given, given_twice, refused, forked
+Target: signed, later, new
+By: same_person, other_member
+
+IF [Write] = "c1" THEN [Target] = "signed";
+IF [Write] = "answer" THEN [Questions] = "shown" AND [Answered] = "all";
+IF [Questions] IN {"none", "all_hidden"} THEN [Answered] = "none";
+# A book signed before whose questions are all hidden now has a test of its own.
+IF [Questions] = "all_hidden" THEN [C1] IN {"none", "refused"};

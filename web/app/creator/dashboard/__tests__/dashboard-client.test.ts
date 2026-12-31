@@ -123,7 +123,7 @@ describe("DashboardClient agreement status", () => {
   });
 
   it("an agreement that was never signed keeps its sign button", async () => {
-    const el = await renderDashboard({ hasC3: false, agreementNotInForce: false });
+    const el = await renderDashboard({ answersCount: 3, hasC3: false, agreementNotInForce: false });
     expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(true);
   });
 });
@@ -159,7 +159,6 @@ describe("DashboardClient: one clear next step", () => {
 
   it.each([
     ["one consent", { hasC1: true }, "Read and sign →", "Your next step: Confirm and approve"],
-    ["both consents", { hasC1: true, hasC2: true }, "Read and sign the agreement →", "Your next step:"],
     ["signed, not in force", { hasC1: true, hasC2: true, agreementNotInForce: true }, "See what to do →", "Your next step:"],
     ["everything", { hasC1: true, hasC2: true, hasC3: true }, undefined, "nothing left for you to do"],
   ])("questions withheld after %s: what is open stays the next step", async (_case, props, cta, text) => {
@@ -179,6 +178,32 @@ describe("DashboardClient: one clear next step", () => {
     const el = await renderDashboard({ answersCount: 1, answersTarget: 3, hasC1: true, hasC2: true, hasC3: true });
     expect(el.textContent).toContain("Consents and Agreement Signed. Your next step: Check your book");
     expect(el.textContent).not.toContain("nothing left");
+  });
+
+  it.each([
+    ["a new question after both consents", { answersCount: 2 }, "Go on with the questions →", "Your next step: Check your book"],
+    ["the questions are withheld after both consents", { answersCount: 0, answersTarget: 0, questionsWithheld: true }, undefined, "There is nothing for you to do yet"],
+  ])("%s: the agreement waits, as on the server", async (_case, props, cta, text) => {
+    const el = await renderDashboard({ ...FRESH, hasC1: true, hasC2: true, ...props });
+    expect(el.querySelector("[data-next-step]")?.textContent).toBe(cta);
+    expect(el.textContent).toContain(text);
+    expect(el.textContent).toContain("Opens after step 1");
+    expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(false);
+  });
+
+  it.each([
+    ["open questions", { answersCount: 1 }, "Please finish steps 1 and 2 first."],
+    ["all answered", { answersCount: 3 }, "Please finish step 2 first."],
+    ["questions withheld", { answersTarget: 0, questionsWithheld: true }, "We are checking the questions about your book. After that you can sign"],
+  ])("an agreement asked for too early names what is missing: %s", async (_case, props, text) => {
+    expect((await renderDashboard({ ...FRESH, c2RequiredBanner: true, ...props })).querySelector('[role="alert"]')?.textContent).toContain(text);
+  });
+
+  it("the texts to sign open after the last answer, as in the database", async () => {
+    const open = await renderDashboard({ ...FRESH, answersCount: 2 });
+    expect(open.querySelector('a[href^="/creator/consents"]')).toBeNull();
+    expect(open.textContent).toContain("Opens after step 1");
+    expect(open.textContent).not.toContain("2 short texts to sign");
   });
 
   it("the agreement cannot be started before both consents", async () => {
