@@ -4,11 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { qstashSignature } from "../../../../../tests/helpers/qstash-signature";
 
-const h = vi.hoisted(() => ({ report: vi.fn(), fetchPdf: vi.fn(), upload: vi.fn(), state: vi.fn(), db: { findEnvelope: vi.fn(), hasConsentFor: vi.fn(), submitConsent: vi.fn(), listEnvelopesWithoutConsent: vi.fn() }, audit: vi.fn(), enqueue: vi.fn() }));
+const h = vi.hoisted(() => ({ report: vi.fn(), fetchPdf: vi.fn(), upload: vi.fn(), state: vi.fn(), db: { findEnvelope: vi.fn(), hasConsentFor: vi.fn(), submitConsent: vi.fn(), listEnvelopesWithoutConsent: vi.fn(), listSignedAgreements: vi.fn(), readAgreementFile: vi.fn() }, copies: new Map<string, Uint8Array>(), openCopies: vi.fn(), audit: vi.fn(), enqueue: vi.fn() }));
 vi.mock("../../../../../src/infrastructure/fault_reporter", () => ({ reportPaymentFault: h.report }));
 vi.mock("../../../../../src/adapters/database/supabase.adapter", () => ({ SupabaseAdapter: class { constructor() { return h.db; } } }));
 vi.mock("../../../../../src/adapters/esign/qstash_evidence_queue", () => ({ QstashEvidenceQueue: class { enqueue = h.enqueue; } }));
 vi.mock("../../../../../src/adapters/esign/firma.adapter", () => ({ FirmaAdapter: class { fetchCompletedDocument = h.fetchPdf; uploadConsentEvidence = h.upload; envelopeState = h.state; } }));
+vi.mock("../../../../../src/adapters/storage/agreement_copies.adapter", () => ({ getAgreementCopiesAdapter: h.openCopies }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: () => ({ upsert: (row: unknown, options: unknown) => ({ abortSignal: () => h.audit(row, options) }) }) }) }));
 
 import { ESIGN_CONFIG } from "../../../../../src/config/esign";
@@ -33,6 +34,12 @@ const call = (post: typeof complete, url: string, body: string, signature?: stri
 
 beforeEach(() => {
   vi.resetAllMocks();
+  h.copies.clear();
+  h.openCopies.mockImplementation(() => ({
+    put: async (key: string, bytes: Uint8Array) => (h.copies.has(key) ? "already_there" : (h.copies.set(key, bytes), "written")),
+    read: async (key: string) => h.copies.get(key) ?? null,
+  }));
+  h.db.listSignedAgreements.mockResolvedValue([]);
   vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", ORIGIN);
   vi.stubEnv("QSTASH_CURRENT_SIGNING_KEY", KEY);
   vi.stubEnv("QSTASH_NEXT_SIGNING_KEY", "next-key");
@@ -127,6 +134,19 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     for (const [command] of h.db.submitConsent.mock.calls) expect(command.documentSha256).toBe(createHash("sha256").update(file!).digest("hex"));
   });
 
+  it("the signed PDF also goes to the second store, and a fault there never fails the job", async () => {
+    h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record }));
+    h.db.hasConsentFor.mockResolvedValue(false);
+    h.fetchPdf.mockResolvedValue(new Uint8Array([1]));
+    h.upload.mockImplementation(async (_path: string, bytes: Uint8Array) => bytes);
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(200);
+    expect(h.copies.get(`${SIGNER}/env_1.pdf`)).toEqual(new Uint8Array([1]));
+    expect(h.report).not.toHaveBeenCalled();
+    h.openCopies.mockImplementation(() => { throw new Error("not set up"); });
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(200);
+    expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ level: "warning", tags: { path: "after_signing" } }));
+  });
+
   it("a passing fault whose text says 'validation failed' is tried again, never ended", async () => {
     h.db.findEnvelope.mockRejectedValue(new Error("certificate validation failed"));
     expect((await signedCall(BODIES.from_webhook)).status).toBe(500);
@@ -147,6 +167,23 @@ describe("job routes: deployment faults", () => {
 describe("POST /api/esign/reconcile", () => {
   const run = () => call(reconcile, URL_RECONCILE, "{}", qstashSignature("{}", URL_RECONCILE, KEY));
 
+  const NOTHING = { compared: 0, copied: 0, failed: 0, complete: true };
+
+  it("the check of the copies runs also when the other step fails, and its faults make the answer 500", async () => {
+    const pdf = new Uint8Array([1]);
+    const signed = { path: "user/env.pdf", sha256: createHash("sha256").update(pdf).digest("hex") };
+    h.db.listEnvelopesWithoutConsent.mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);
+    h.db.listSignedAgreements.mockResolvedValue([signed]);
+    h.db.readAgreementFile.mockResolvedValue(pdf);
+    const first = await run();
+    expect(first.status).toBe(500);
+    await expect(first.json()).resolves.toEqual({ ok: false, copies: { compared: 1, copied: 1, failed: 0, complete: true } });
+    h.db.readAgreementFile.mockRejectedValue(new Error("gone"));
+    const second = await run();
+    expect(second.status).toBe(500);
+    await expect(second.json()).resolves.toMatchObject({ ok: false, failed: 0, copies: { compared: 1, copied: 0, failed: 1 } });
+  });
+
   it("does nothing without a signature for this address", async () => {
     expect((await call(reconcile, URL_RECONCILE, "{}")).status).toBe(401);
     expect((await call(reconcile, URL_RECONCILE, "{}", qstashSignature("{}", URL_COMPLETE, KEY))).status).toBe(401);
@@ -158,7 +195,7 @@ describe("POST /api/esign/reconcile", () => {
     h.state.mockResolvedValue("finished");
     const res = await run();
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, failed: 0, complete: true });
+    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, failed: 0, complete: true, copies: NOTHING });
   });
 
   it("answers 500 when the run ends at its time budget, so that QStash repeats it", async () => {
@@ -169,7 +206,7 @@ describe("POST /api/esign/reconcile", () => {
     });
     const res = await run().finally(() => vi.useRealTimers());
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, failed: 0, complete: false });
+    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, failed: 0, complete: false, copies: NOTHING });
   });
 
   it.each([["one envelope cannot be checked", () => { h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1" }]); h.state.mockRejectedValue(new Error("down")); }],

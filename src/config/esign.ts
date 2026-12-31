@@ -58,6 +58,8 @@ export const ESIGN_CONFIG = {
   reconcile_window_days: 14,
   reconcile_page_size: 100,
   reconcile_budget_ms: 120_000,
+  // The same run then compares both copies of every signed agreement (ADR 0121), within this time (ms).
+  agreement_copies_budget_ms: 90_000,
   // Its QStash schedule (cron in UTC). scripts/ops/register-esign-reconcile-schedule.ts registers it.
   reconcile_cron: "30 1 * * *",
   reconcile_schedule_id: "esign-reconcile-daily",

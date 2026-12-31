@@ -4,6 +4,10 @@ import { createEsignAdapter } from "../adapters/esign/esign.factory.ts";
 import { ConsentDatabasePort } from "../domain/governance/consent.port.ts";
 import { WebhookValidationError } from "../domain/webhook/webhook_errors.ts";
 import type { EsignEnvelopeStore } from "../domain/esign/envelope_store.ts";
+import type { SecondAgreementStore } from "../domain/esign/agreement_files.ts";
+import { getAgreementCopiesAdapter } from "../adapters/storage/agreement_copies.adapter.ts";
+import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
+import { copyAgreement } from "./keep_signed_agreements.ts";
 import { ADAPTER_MISSING_ENVELOPE_ID, type EsignEvidenceJob } from "../domain/esign/evidence_queue.ts";
 import { consentEvidencePathRules, CONSENT_EVIDENCE_SEGMENT_CONTRACT } from "../../payments/src/settings_registry.ts";
 
@@ -15,7 +19,8 @@ import { consentEvidencePathRules, CONSENT_EVIDENCE_SEGMENT_CONTRACT } from "../
 export async function completeEsignEnvelopeUseCase(
   job: EsignEvidenceJob,
   settingsRegistry: SettingsRegistryPort,
-  database: ConsentDatabasePort & Pick<EsignEnvelopeStore, "findEnvelope">
+  database: ConsentDatabasePort & Pick<EsignEnvelopeStore, "findEnvelope">,
+  openSecond: () => SecondAgreementStore = getAgreementCopiesAdapter
 ): Promise<void> {
   const { envelopeId, provider } = job;
   const esignAdapter = createEsignAdapter((await settingsRegistry.getPortalSettings()).esign).forProvider(provider);
@@ -116,5 +121,13 @@ export async function completeEsignEnvelopeUseCase(
       return;
     }
     throw caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
+  }
+
+  // 4. The second copy, with another company (ADR 0121). The signature is stored already, so a fault here never fails the job: the daily
+  // check makes the copy.
+  try {
+    await copyAgreement(openSecond(), { path: pdfPath, sha256: documentSha256 }, stored);
+  } catch (err) {
+    reportPaymentFault(err, { area: "esign.agreement_copies", level: "warning", tags: { path: "after_signing" }, extra: { agreement: pdfPath } });
   }
 }

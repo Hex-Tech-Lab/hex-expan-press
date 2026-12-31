@@ -129,6 +129,7 @@ describe("EsignDonePage", () => {
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Publishing agreement signed");
     expect(html).toContain("emails you a copy of the signed agreement");
+    expect(html).toContain('href="/creator/consents/agreement?product=p1"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 

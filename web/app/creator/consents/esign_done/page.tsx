@@ -31,7 +31,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type C3Status = "recorded" | "not_in_force" | "pending" | "failed";
+type C3Status = { recorded: string } | "not_in_force" | "pending" | "failed";
 
 /** The books to choose from when the return address names none of several. */
 async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
@@ -70,7 +70,7 @@ async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
       Sentry.captureException(agreementError, { tags: { surface: "esign_done", query: "agreement" } });
       return "failed";
     }
-    return ({ signed: "recorded", not_in_force: "not_in_force", none: "pending" } as const)[agreement];
+    return ({ signed: { recorded: product.id }, not_in_force: "not_in_force", none: "pending" } as const)[agreement];
   } catch (err) {
     const error = toError(err);
     console.error("[esign_done] C3 status check failed:", error);
@@ -82,7 +82,7 @@ async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
 export default async function EsignDonePage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
   const status = await readC3Status((await searchParams).product);
   if (Array.isArray(status)) return <BookPicker path="/creator/consents/esign_done" books={status} />;
-  const recorded = status === "recorded";
+  const recorded = typeof status === "object" ? status.recorded : null;
   const failed = status === "failed";
   const notInForce = status === "not_in_force";
   return (
@@ -122,7 +122,10 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
               </p>
               {recorded && (
                 <p className="mt-2 text-base text-gray-700">
-                  The signing service emails you a copy of the signed agreement. Please keep it. If it has not arrived within a day, write to {creatorContact()} and we will send it to you.
+                  <a href={`/creator/consents/agreement?product=${encodeURIComponent(recorded)}`} className="underline text-[#296E50] hover:text-gray-900">
+                    Download your signed agreement (PDF)
+                  </a>{" "}
+                  and keep it. You also find it on your consents page. The signing service also emails you a copy of the signed agreement.
                 </p>
               )}
             </>
