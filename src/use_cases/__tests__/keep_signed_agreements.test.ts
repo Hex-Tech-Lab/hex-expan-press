@@ -20,7 +20,7 @@ type Second = (typeof SECOND)[number];
 const ALL = FIRST.flatMap((first) => SECOND.map((second) => ({ first, second })));
 
 function stores(first: First, second: Second) {
-  let copy = { good: SIGNED, missing: null, other_bytes: OTHER, unreadable: null, refuses_writes: null }[second];
+  let copy: Uint8Array | null = { good: SIGNED, missing: null, other_bytes: OTHER, unreadable: null, refuses_writes: null }[second];
   const put = vi.fn(async (_key: string, bytes: Uint8Array) => {
     if (second === "refuses_writes") throw new Error("no writes");
     if (copy) return "already_there" as const;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ESIGN_CONFIG } from "../config/esign.ts";
 import type { AgreementFiles, SecondAgreementStore, SignedAgreement } from "../domain/esign/agreement_files.ts";
-import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
+import { reportPaymentFault, type PaymentFaultContext } from "../infrastructure/fault_reporter.ts";
 
 const AREA = "esign.agreement_copies";
 const isTheSigned = (bytes: Uint8Array, agreement: SignedAgreement) => createHash("sha256").update(bytes).digest("hex") === agreement.sha256;
@@ -46,23 +46,28 @@ export async function keepSignedAgreementsUseCase(files: AgreementFiles, openSec
     result.compared++;
     // Both are always read, so a fault of one store never hides a fault of the other.
     const [original, copy] = await Promise.allSettled([files.readAgreementFile(agreement.path), second.read(agreement.path)]);
-    const faults: unknown[] = [];
-    if (original.status === "rejected") faults.push(original.reason);
-    else if (!isTheSigned(original.value, agreement)) faults.push(new Error(`the first copy of ${agreement.path} is not the signed PDF`));
-    const firstIsGood = faults.length === 0;
-    if (copy.status === "rejected") faults.push(copy.reason);
-    else if (copy.value && !isTheSigned(copy.value, agreement)) faults.push(new Error(`the second copy of ${agreement.path} is not the signed PDF`));
-    else if (!copy.value && !firstIsGood) faults.push(new Error(`the second copy of ${agreement.path} is missing too`));
+    let faults = 0;
+    const context: PaymentFaultContext = { area: AREA, level: "error", tags: { path: "copy_check_failed" }, extra: { agreement: agreement.path } };
+    const reportCopyFault = (err: unknown) => {
+      faults++;
+      reportPaymentFault(err, context);
+    };
+    if (original.status === "rejected") reportCopyFault(original.reason);
+    else if (!isTheSigned(original.value, agreement)) reportCopyFault(new Error(`the first copy of ${agreement.path} is not the signed PDF`));
+    const firstIsGood = faults === 0;
+    if (copy.status === "rejected") reportCopyFault(copy.reason);
+    else if (copy.value && !isTheSigned(copy.value, agreement)) reportCopyFault(new Error(`the second copy of ${agreement.path} is not the signed PDF`));
+    else if (!copy.value && !firstIsGood) reportCopyFault(new Error(`the second copy of ${agreement.path} is missing too`));
     else if (!copy.value && original.status === "fulfilled") {
       try {
         await copyAgreement(second, agreement, original.value);
         result.copied++;
       } catch (err) {
-        faults.push(err);
+        faults++;
+        reportPaymentFault(err, context);
       }
     }
-    if (faults.length > 0) result.failed++;
-    for (const fault of faults) reportPaymentFault(fault, { area: AREA, level: "error", tags: { path: "copy_check_failed" }, extra: { agreement: agreement.path } });
+    if (faults > 0) result.failed++;
   }
   return result;
 }
