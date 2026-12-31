@@ -78,6 +78,7 @@ function ConsentFormCard({
   state,
   formAction,
   notReady,
+  afterwards,
   productId,
   children,
 }: {
@@ -90,6 +91,8 @@ function ConsentFormCard({
   formAction: (fd: FormData) => void;
   /** Shown in place of the form while there is nothing to sign. */
   notReady?: React.ReactNode;
+  /** Shown under a consent that is recorded, when something came up after it. */
+  afterwards?: React.ReactNode;
   productId: string;
   /** Extra fields of the form. */
   children?: React.ReactNode;
@@ -111,7 +114,10 @@ function ConsentFormCard({
       <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">{legal}</p>
 
       {done ? (
-        <p className="mt-3 text-sm font-medium text-[#296E50]">Consent recorded — thank you.</p>
+        <>
+          <p className="mt-3 text-sm font-medium text-[#296E50]">Consent recorded — thank you.</p>
+          {afterwards && <p className="mt-2 text-sm font-medium text-[#8A4B2D]" role="status">{afterwards}</p>}
+        </>
       ) : notReady ? (
         <p className="mt-3 text-sm font-medium text-[#8A4B2D]" role="status">{notReady}</p>
       ) : (
@@ -148,7 +154,18 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
 
-  const allLegal = hasC1 && hasC2;
+  const openText = questionsWithheld ? (
+    "We are still checking the questions about your book. There is nothing to confirm yet."
+  ) : openQuestions > 0 ? (
+    <>
+      Please answer all questions about your book first ({openQuestions} still open).{" "}
+      <a href={`/creator/review${scope}`} className="underline text-[#296E50] hover:text-gray-900">
+        Go to the questions
+      </a>
+    </>
+  ) : undefined;
+  // The agreement is offered when the server would send it. A signed one stays on the page, whatever came after it.
+  const allLegal = hasC1 && hasC2 && (hasC3 || !openText);
 
   return (
     <BrandFrame outerClassName="justify-between">
@@ -184,18 +201,8 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
           state={c1State}
           formAction={c1Action}
           productId={productId}
-          notReady={
-            questionsWithheld ? (
-              "We are still checking the questions about your book. There is nothing to confirm yet."
-            ) : openQuestions > 0 ? (
-              <>
-                Please answer all questions about your book first ({openQuestions} still open).{" "}
-                <a href={`/creator/review${scope}`} className="underline text-[#296E50] hover:text-gray-900">
-                  Go to the questions
-                </a>
-              </>
-            ) : undefined
-          }
+          notReady={openText}
+          afterwards={openText}
         >
           {laterAnswers && (
             <p className="mb-4 text-sm font-medium text-[#8A4B2D]" role="status">

@@ -10,7 +10,7 @@ import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import BookPicker from "../book-picker";
 import DashboardClient from "./dashboard-client";
-import { loadReviewAnswers, reviewState } from "../../../src/lib/review-state";
+import { cutListFault, loadReviewAnswers, reviewState } from "../../../src/lib/review-state";
 import { reviewProgress } from "./progress";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import type { Metadata } from "next";
@@ -97,7 +97,7 @@ export default async function DashboardPage({
     [
       ["profiles", profileRes],
       ["products", productRes],
-      ["review_items", itemsRes],
+      ["review_items", { error: itemsRes.error ?? cutListFault(itemsRes.data) }],
       ["review_answers", answersRes],
       ["consents", consentsRes],
       ["agreement", agreementRes],

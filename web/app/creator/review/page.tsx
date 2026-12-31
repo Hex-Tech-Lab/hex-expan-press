@@ -6,7 +6,7 @@ import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
-import { loadReviewAnswers } from "../../../src/lib/review-state";
+import { cutListFault, loadReviewAnswers } from "../../../src/lib/review-state";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileLink } from "../../../src/lib/release-file";
@@ -74,7 +74,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     .order("code", { ascending: true })
     .limit(500);
 
-  const itemsFault = listFault(itemsRes);
+  const itemsFault = listFault(itemsRes) ?? cutListFault(itemsRes.data);
   if (itemsFault) reportReadFault("review_items", itemsFault);
   const sortedItems = (itemsRes.data ?? []).sort((a, b) => naturalCode(a.code, b.code));
   // Gate: a question with no page anchor used to highlight page 1. Serve only anchored questions.

@@ -17,9 +17,10 @@ With consent C1 a creator signs that the answers about the book are true. Three 
 1. The database takes C1 only when every shown question has an answer. A question is shown when it points to a page of the book. The rule
    stands in SQL and in `anchorPageOf`, and a test compares the two.
 2. Once an answer stands under C1 in force, its question is closed: no further answer, by nobody.
-3. Both writes take the same lock, and the time of an answer is taken under it. So the times alone say which answers a signature covers.
-4. A question that is added or first answered after C1 stays open. The dashboard and the consents page then ask for C1 once more, and no
-   agreement is sent before that. The new C1 replaces the old one and covers all answers.
+3. Both writes take the same lock, and both times are taken under it. So the times alone say which answers a signature covers. The pages
+   compare them to the microsecond, as the database does.
+4. A question that is added or first answered after C1 stays open. The dashboard and the consents page then ask for the answer and for C1
+   once more, and no agreement is sent before that. The new C1 replaces the old one and covers all answers.
 5. Every person of a creator reads all answers about the creator's books, as with the questions and the consents.
 6. The rules are triggers on the two tables, so they hold for every writer, and the two large functions stay as they are.
 7. The private bucket of the agreements comes from a migration too.
@@ -39,4 +40,5 @@ With consent C1 a creator signs that the answers about the book are true. Three 
 ## Verification
 
 `docs/testing/pairwise/c1_answers.model.txt`: every combination of questions, answers, earlier consents, target and person, run on the real
-functions. Migration: `supabase/migrations/20261231030000_answers_and_consent_c1.sql`, before or after the code.
+functions. Migration: `supabase/migrations/20261231030000_answers_and_consent_c1.sql`. Apply it before the code: without it, a second person of a creator sees the
+others' answers as open. The old wordings on LIVE were read on 2026-12-31: four rows, two test accounts, no agreement.

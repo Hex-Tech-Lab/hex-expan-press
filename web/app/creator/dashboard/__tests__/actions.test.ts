@@ -37,7 +37,7 @@ vi.mock("../../../../../src/use_cases/create_esign_envelope", () => ({
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
 const reviewStateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ state: { shown: ["i1"], withheld: false, open: 0, later: 0 }, error: null })));
-vi.mock("../../../../src/lib/review-state", () => ({ loadReviewState: reviewStateMock }));
+vi.mock("../../../../src/lib/review-state", async (original) => ({ ...(await original<object>()), loadReviewState: reviewStateMock }));
 
 vi.mock("../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: vi.fn(async () => ({
@@ -157,10 +157,14 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     expect(createEnvelopeMock).not.toHaveBeenCalled();
   });
 
-  it("creates no envelope while an answer is not covered by C1", async () => {
+  it.each([
+    ["an answer came after C1", { open: 0, later: 1, withheld: false }],
+    ["a new question is open", { open: 1, later: 0, withheld: false }],
+    ["the questions are withheld", { open: 0, later: 0, withheld: true }],
+  ])("creates no envelope while C1 does not cover every question: %s", async (_case, review) => {
     consentsData = [c1("c1_1"), c2("c2_1")];
-    reviewStateMock.mockResolvedValueOnce({ state: { shown: ["i1"], withheld: false, open: 0, later: 1 }, error: null });
-    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=c2_required");
+    reviewStateMock.mockResolvedValueOnce({ state: { shown: ["i1"], ...review }, error: null });
+    await expect(startPublisherAgreementAction()).rejects.toThrow(C2_REQUIRED);
     expect(createEnvelopeMock).not.toHaveBeenCalled();
   });
 

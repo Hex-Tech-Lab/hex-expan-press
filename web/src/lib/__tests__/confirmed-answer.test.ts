@@ -57,6 +57,15 @@ describe("an answer the creator has signed for", () => {
     expect(error?.message).toContain("neither rows nor an error");
   });
 
+  it.each([
+    ["2026-12-31T10:00:00.1231+00:00", "2026-12-31T10:00:00.1239+00:00", false],
+    ["2026-12-31T10:00:00.123100+00:00", "2026-12-31T10:00:00.123099+00:00", true],
+    ["2026-12-31T10:00:00.12345+00:00", "2026-12-31T10:00:00.12345+00:00", true],
+    ["2026-12-31T10:00:00+00:00", "2026-12-31T10:00:00.000001+00:00", false],
+  ])("times are compared as in the database, to the microsecond: signed %s, answered %s", (signed_at, answered_at, signedFor) => {
+    expect(isSignedFor(answered_at, answersConfirmedAt([{ ...C1, signed_at }], "p1"))).toBe(signedFor);
+  });
+
   it("a time that cannot be read closes the answer", () => {
     expect(answersConfirmedAt([{ ...C1, signed_at: "?" }], "p1")).toBe(Infinity);
     expect(isSignedFor(null, Date.parse(T2))).toBe(true);

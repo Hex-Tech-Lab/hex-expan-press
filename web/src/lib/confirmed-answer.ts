@@ -4,21 +4,28 @@ import { loadCreatorConsentRows } from "./creator-consents";
 
 const C1 = "C1_data_accuracy";
 
+/** A time of the database in microseconds. Date.parse alone drops the last three digits, and an answer from the same millisecond as the
+ *  signature would then count otherwise than in the database. NaN when it cannot be read. */
+function microseconds(time: string | null | undefined): number {
+  const beyond = /\.\d{3}(\d{1,3})/.exec(time ?? "")?.[1] ?? "";
+  return Date.parse(time ?? "") * 1000 + Number(beyond.padEnd(3, "0"));
+}
+
 /**
- * When the creator signed that the answers about this book are right, in milliseconds, or null while that does not stand. An answer from
+ * When the creator signed that the answers about this book are right, in microseconds, or null while that does not stand. An answer from
  * before that moment is not changed any more: the signature would stand under another one. A signature without a readable time closes all.
  */
 export function answersConfirmedAt(rows: PortalConsentRow[], productId: string): number | null {
   const head = strictChainHead(rows, productId, C1);
   if (head?.decision !== "given") return null;
-  const at = Date.parse(head.signed_at ?? "");
+  const at = microseconds(head.signed_at);
   return Number.isNaN(at) ? Infinity : at;
 }
 
 /** Whether an answer of this time stands under the signature. An answer without a readable time counts as signed for. */
 export function isSignedFor(answeredAt: string | null | undefined, confirmedAt: number | null): boolean {
   if (confirmedAt === null) return false;
-  const at = Date.parse(answeredAt ?? "");
+  const at = microseconds(answeredAt);
   return Number.isNaN(at) || at <= confirmedAt;
 }
 
