@@ -35,8 +35,8 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
-  /** The creator has signed that these answers are right: they are not changed here any more. */
-  answersConfirmed: boolean;
+  /** The creator has signed that these answers are right: they are not changed here any more. "unknown" when that could not be read. */
+  answersConfirmed: boolean | "unknown";
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -125,8 +125,10 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
     const target = items[i];
     setIndex(i);
     const cached = draftsRef.current[target.id];
-    setChoice(cached?.choice ?? answers[target.id]?.choice ?? "");
-    setFreeText(cached?.freeText ?? answers[target.id]?.freeText ?? "");
+    // A draft stands for the whole answer: a text that was cleared must not come back from the saved one.
+    const shown = cached ?? answers[target.id];
+    setChoice(shown?.choice ?? "");
+    setFreeText(shown?.freeText ?? "");
     setError(null);
     setJustSaved(false);
     focusQuestionRef.current = true;
@@ -141,7 +143,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
 
   /** After a saved answer: the next open question, else the next one, else the end. */
   function moveOn(nextOpen: number) {
-    if (nextOpen === -1 && index === items.length - 1) setAgain(false);
+    if (nextOpen === -1 && (answersConfirmed || index === items.length - 1)) setAgain(false);
     else showItem(nextOpen !== -1 ? nextOpen : index + 1, false);
     window.scrollTo?.(0, 0);
     busyRef.current = false;
@@ -286,7 +288,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
         }
       } catch (err) {
         // Folio detection is best-effort — log and fall back to raw page numbers.
-        if (!cancelled) console.warn("[review] folio detection failed:", err);
+        if (!cancelled) console.warn("[review] folio detection failed:", err instanceof Error ? err.name : "unknown");
       }
     })();
     return () => {
@@ -377,12 +379,16 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              {answersConfirmed ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
+              {answersConfirmed === true ? "You have confirmed these answers." : "Thank you. Next, please confirm that your answers are right and approve your book."}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
               Go on to step 2 →
             </BrandButton>
-            {answersConfirmed ? (
+            {answersConfirmed === "unknown" ? (
+              <p className="mt-4 text-base text-gray-700">
+                To look at or change your answers, please reload this page in a moment.
+              </p>
+            ) : answersConfirmed ? (
               <p className="mt-4 text-base text-gray-700">
                 Is something no longer right? Please write to {supportEmail ?? "us"} and we will correct it with you.
               </p>
@@ -391,6 +397,10 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
               <button
                 type="button"
                 onClick={() => {
+                  // The step to the next question may still be waiting; it would close the questions again.
+                  if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
+                  busyRef.current = false;
+                  setBusy(false);
                   setAgain(true);
                   showItem(0, false);
                 }}
@@ -540,7 +550,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, answersC
                   variant="secondary"
                   type="button"
                   onClick={() => index > 0 && showItem(index - 1)}
-                  disabled={index === 0 || busy}
+                  // A question added after the confirmation is open; the confirmed ones before it are not.
+                  disabled={index === 0 || busy || answersConfirmed !== false}
                   className="min-h-11 px-5"
                 >
                   ← Back

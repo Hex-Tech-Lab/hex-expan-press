@@ -3,6 +3,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
+import { answerIsConfirmed } from "../../../src/lib/confirmed-answer";
+import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 
@@ -32,7 +34,7 @@ export async function submitReviewAnswerAction(
   // and belongs to the caller. Refuse an unanchored item here, so it cannot be answered by id.
   const { data: item, error: itemError } = await session.supabase
     .from("review_items")
-    .select("anchor")
+    .select("anchor, product_id")
     .eq("id", itemId)
     .maybeSingle();
   if (itemError) {
@@ -49,6 +51,15 @@ export async function submitReviewAnswerAction(
     });
     return { ok: false, error: "This question is not available to answer." };
   }
+
+  // The page offers no change after the creator has confirmed the answers. An older tab still can, so it is refused here too.
+  const signed = await answerIsConfirmed(session.supabase, itemId, item.product_id);
+  if (signed.error) {
+    console.error("[review] confirmed-answer check failed:", signed.error.message);
+    Sentry.captureException(toError(signed.error), { tags: { surface: "review", query: "confirmed_answer" } });
+    return { ok: false, error: "Could not save your answer — please try again." };
+  }
+  if (signed.confirmed) return { ok: false, error: `You have already confirmed this answer. To change it, please write to ${creatorContact()}.` };
 
   const { error } = await session.supabase.rpc("submit_review_answer", {
     item_id: itemId,

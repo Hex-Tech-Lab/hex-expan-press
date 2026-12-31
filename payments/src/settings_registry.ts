@@ -2109,9 +2109,14 @@ export function jwtSkewRetryDelayMs(): number {
 /** Where the purge route file sits (web/app/api/privacy/retention-purge/route.ts). Not a setting: no other path has a handler. */
 const RETENTION_PURGE_PATH = "/api/privacy/retention-purge";
 
-/** The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. */
+/**
+ * The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. A sandbox site
+ * without an address of its own gets none: it would register, or call, the purge of the live site.
+ */
 export function retentionPurgeUrl(): string {
-  return `${GLOBAL.delivery.download_origin}${RETENTION_PURGE_PATH}`;
+  const origin = buyerLinkOrigin();
+  if (origin === null) throw new Error("this sandbox deployment has no address of its own (set DELIVERY_DOWNLOAD_ORIGIN); the purge of the live site is not used");
+  return `${origin}${RETENTION_PURGE_PATH}`;
 }
 
 const MARK_COPY_PATH = "/api/billing/mark-copy";
@@ -2201,7 +2206,7 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     buyer_contact_days: contactDays,
     deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
-    purge_schedule_id: matchingText("purge_schedule_id", /\S/),
+    purge_schedule_id: matchingText("purge_schedule_id", /^[A-Za-z0-9._-]{1,128}$/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);
