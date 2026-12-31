@@ -1,0 +1,184 @@
+import { z } from "zod";
+import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
+import { ESIGN_CONFIG } from "../../config/esign.ts";
+import type { EnvelopeRef, EsignEnvelopeRecord, EsignEnvelopeStore, ProductAgreement, SentAgreement } from "../../domain/esign/envelope_store.ts";
+
+// The shape the table promises. A row that breaks it is a fault: no agreement is sent on a guess.
+const agreementRow = z.object({
+  document_path: z.string().min(1),
+  document_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  document_title: z.string().trim().min(1),
+  // PostgREST can give a numeric column as a number or as its text.
+  creator_split_pct: z.union([z.number(), z.string().regex(/^\d{1,3}(\.\d+)?$/).transform(Number.parseFloat)]).pipe(z.number().gt(0).lte(100)),
+});
+
+/**
+ * Consent database adapter (service-role). The Supabase client is created
+ * LAZILY on first use rather than in the constructor: webhook routes must
+ * be able to reject unsigned requests (HMAC fail-closed) BEFORE any env /
+ * DB dependency is touched — an unconfigured environment must surface as a
+ * clean error at the point of real DB work, never as a pre-auth 500.
+ */
+export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore {
+  private client: SupabaseClient | null = null;
+
+  private ensureClient(): SupabaseClient {
+    if (!this.client) {
+      this.client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
+    }
+    return this.client;
+  }
+
+  async submitConsent(command: SubmitConsentCommand): Promise<void> {
+    const { error } = await this.ensureClient().rpc("submit_consent", {
+      p_product_id: command.productId,
+      p_kind: command.kind,
+      p_decision: command.decision,
+      p_text_version: command.textVersion,
+      p_document_sha256: command.documentSha256,
+      p_typed_name: command.typedName,
+      p_ip: command.ip,
+      p_user_agent: command.userAgent,
+      p_auth_provider: command.authProvider,
+      p_external_ref: command.externalRef,
+      p_evidence_path: command.evidencePath,
+      p_user_id: command.userId
+    });
+
+    if (error) {
+      // Keep the Postgres SQLSTATE and constraint/message so callers can tell a unique violation
+      // (23505 = replayed envelope) from a real failure.
+      const errPayload = error as { code?: string; message?: string; details?: string; hint?: string; constraint?: string };
+      // Extract constraint name from error message (or fall back to error.constraint)
+      const constraintMatch = (errPayload.message ?? "").match(/violates unique constraint "([^"]+)"/);
+      const constraint = constraintMatch?.[1] ?? errPayload.constraint;
+      throw Object.assign(new Error(`Failed to submit consent: ${error.message}`), {
+        code: error.code,
+        constraint,
+        details: errPayload.details,
+      });
+    }
+  }
+
+  async readAgreement(productId: string): Promise<ProductAgreement | null> {
+    const { data, error } = await this.ensureClient()
+      .from("product_agreements")
+      .select("document_path, document_sha256, document_title, creator_split_pct")
+      .eq("product_id", productId)
+      .limit(1);
+    if (error || !data) throw new Error(`Failed to read the agreement of product ${productId}: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+    if (data.length === 0) return null;
+    const row = agreementRow.safeParse(data[0]);
+    if (!row.success) throw new Error(`The agreement recorded for product ${productId} is not usable: ${z.prettifyError(row.error)}`);
+    const { document_path, document_sha256, document_title, creator_split_pct } = row.data;
+    return { documentPath: document_path, documentSha256: document_sha256, title: document_title, creatorSplitPct: creator_split_pct };
+  }
+
+  async saveEnvelope(record: EsignEnvelopeRecord & SentAgreement): Promise<void> {
+    const { error } = await this.ensureClient().from("esign_envelopes").insert({
+      provider: record.provider,
+      envelope_id: record.envelopeId,
+      kind: record.kind,
+      product_id: record.productId,
+      signer_id: record.signerId,
+      text_version: record.textVersion,
+      provider_mode: record.providerMode,
+      document_sha256: record.documentSha256,
+      creator_split_pct: record.creatorSplitPct,
+    });
+    if (error) throw new Error(`Failed to record e-sign envelope ${record.envelopeId}: ${error.message}`, { cause: error });
+  }
+
+  async findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null> {
+    const { data, error } = await this.ensureClient()
+      .from("esign_envelopes")
+      .select("kind, product_id, signer_id, text_version, provider_mode")
+      .eq("provider", provider)
+      .eq("envelope_id", envelopeId)
+      .limit(1);
+    if (error) throw new Error(`Failed to read e-sign envelope ${envelopeId}: ${error.message}`, { cause: error });
+    // "Never recorded" is a final refusal, so an answer with neither rows nor an error must not be read as one.
+    if (!data) throw new Error(`Failed to read e-sign envelope ${envelopeId}: neither rows nor an error`);
+    const row = data[0];
+    if (!row) return null;
+    return {
+      provider,
+      envelopeId,
+      kind: row.kind,
+      productId: row.product_id,
+      signerId: row.signer_id,
+      textVersion: row.text_version,
+      providerMode: row.provider_mode,
+    };
+  }
+
+  async listUnsigned(
+    of: Pick<EsignEnvelopeRecord, "kind" | "productId" | "signerId" | "textVersion"> & SentAgreement,
+    since: Date,
+    counts: (record: EsignEnvelopeRecord) => boolean,
+  ): Promise<EsignEnvelopeRecord[]> {
+    const { data, error } = await this.ensureClient()
+      .from("esign_envelopes")
+      .select("provider, envelope_id, provider_mode")
+      .eq("product_id", of.productId)
+      .eq("signer_id", of.signerId)
+      .eq("kind", of.kind)
+      .eq("text_version", of.textVersion)
+      .eq("document_sha256", of.documentSha256)
+      .eq("creator_split_pct", of.creatorSplitPct)
+      .gte("created_at", since.toISOString())
+      .order("created_at", { ascending: false })
+      .order("envelope_id", { ascending: true })
+      .limit(ESIGN_CONFIG.reopen_read_limit);
+    if (error || !data) throw new Error(`Failed to read earlier e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+    const unsigned: EsignEnvelopeRecord[] = [];
+    for (const row of data) {
+      if (unsigned.length === ESIGN_CONFIG.reopen_check_limit) break;
+      const record: EsignEnvelopeRecord = { kind: of.kind, productId: of.productId, signerId: of.signerId, textVersion: of.textVersion, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode };
+      if (!counts(record) || (await this.hasConsentFor(of.kind, record.envelopeId))) continue;
+      unsigned.push(record);
+    }
+    return unsigned;
+  }
+
+  async listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]> {
+    const found: EnvelopeRef[] = [];
+    const size = ESIGN_CONFIG.reconcile_page_size;
+    for (let from = 0; ; from += size) {
+      const { data: envelopes, error } = await this.ensureClient()
+        .from("esign_envelopes")
+        .select("provider, envelope_id, kind")
+        .gte("created_at", since.toISOString())
+        .order("created_at", { ascending: true })
+        .order("envelope_id", { ascending: true })
+        .range(from, from + size - 1)
+        .abortSignal(signal);
+      if (error || !envelopes) throw new Error(`Failed to list e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+      if (envelopes.length === 0) return found;
+      const { data: consents, error: consentError } = await this.ensureClient()
+        .from("consents")
+        .select("kind, external_ref")
+        .in("external_ref", envelopes.map((e) => e.envelope_id))
+        .abortSignal(signal);
+      if (consentError || !consents) throw new Error(`Failed to list consents of e-sign envelopes: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
+      const signed = new Set(consents.map((c) => `${c.kind} ${c.external_ref}`));
+      for (const e of envelopes) {
+        if (!signed.has(`${e.kind} ${e.envelope_id}`)) found.push({ provider: e.provider, envelopeId: e.envelope_id });
+      }
+      if (envelopes.length < size) return found;
+    }
+  }
+
+  async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {
+    const { data, error } = await this.ensureClient()
+      .from("consents")
+      .select("id")
+      .eq("kind", kind)
+      .eq("external_ref", externalRef)
+      .order("id", { ascending: true })
+      .limit(1);
+    if (error || !Array.isArray(data)) throw new Error(`Failed to check existing consent: ${error?.message ?? "neither rows nor an error"}`);
+    return data.length > 0;
+  }
+}
