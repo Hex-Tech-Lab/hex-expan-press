@@ -103,7 +103,7 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     }
   });
 
-  it.each(["a b", "a/b", "a?x=1", "a#b", "../x"])("rejects a schedule name that does not fit into an address (%s)", (bad) => {
+  it.each(["a b", "a/b", "a?x=1", "a#b", "../x", ".", "..", "a".repeat(121)])("rejects a schedule name that does not fit into an address (%s)", (bad) => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(loadRetentionSection({ purge_schedule_id: bad }).purge_schedule_id).toBe("retention-purge-buyer-data");
     expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_schedule_id"));

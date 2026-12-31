@@ -28,7 +28,7 @@ async function renderClient(saved: Record<string, { choice: string | null; freeT
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved, pdfUrl: null, pdfFailed: false, answersConfirmed: false, bookTitle: "Test Book", scope: "" }));
+    root!.render(React.createElement(ReviewClient, { items: ITEMS, saved, pdfUrl: null, pdfFailed: false, confirmed: [], bookTitle: "Test Book", scope: "" }));
   });
 }
 

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import * as Sentry from "@sentry/nextjs";
 import { redirect } from "next/navigation";
-import { portalConsentState } from "../../../src/lib/consent-chain";
-import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
+import { isSignedFor, readConfirmedAt } from "../../../src/lib/confirmed-answer";
 import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
@@ -134,18 +133,18 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
 
   // First hit per item = most recent answer (resume parity with legacy).
-  const saved = new Map<string, { choice: string | null; freeText: string | null }>();
+  const saved = new Map<string, { choice: string | null; freeText: string | null; answeredAt: string }>();
   for (const a of answersRes.data ?? []) {
-    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text });
+    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text, answeredAt: a.answered_at });
   }
 
-  // Once the creator has signed that the answers are right, a change would leave that signature under other answers. When the read
-  // fails, the page offers no change and says that it could not check.
-  let answersConfirmed: boolean | "unknown" = false;
+  // The answers that stand under the creator's signature are not changed any more. When that cannot be read, the page offers no change
+  // of a saved answer and says that it could not check.
+  let confirmed: string[] | "unknown" = [];
   if (saved.size > 0) {
-    const consents = await loadCreatorConsentRows(supabase, product.creator_id, { kinds: ["C1_data_accuracy"] });
-    if (consents.error) reportReadFault("consents", consents.error);
-    answersConfirmed = consents.error ? "unknown" : portalConsentState(consents.rows, product.id, null).hasC1;
+    const { at, error } = await readConfirmedAt(supabase, product.creator_id, product.id);
+    if (error) reportReadFault("consents", error);
+    confirmed = error ? "unknown" : [...saved].filter(([, answer]) => isSignedFor(answer.answeredAt, at)).map(([id]) => id);
   }
 
   const items: ReviewItemView[] = allItems.map((it) => {
@@ -168,7 +167,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       pdfFailed={pdfUrl === null && !!product.release_path?.trim()}
       bookTitle={product.title}
       scope={productRes.scope}
-      answersConfirmed={answersConfirmed}
+      confirmed={confirmed}
       supportEmail={creatorContact()}
     />
   );

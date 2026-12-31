@@ -51,16 +51,17 @@ describe("review page: a failed read is reported, not only shown", () => {
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
-  const ANSWERED = { review_answers: { data: [{ item_id: "i1", choice: "yes", free_text: null, answered_at: "2026-12-31" }], error: null } };
-  const C1 = { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: "p1", supersedes: null, supersedes_ids: null, document_sha256: null };
+  const ANSWERED = { review_answers: { data: [{ item_id: "i1", choice: "yes", free_text: null, answered_at: "2026-12-31T11:00:00Z" }], error: null } };
+  const C1 = { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: "p1", supersedes: null, supersedes_ids: null, document_sha256: null, signed_at: "2026-12-31T12:00:00Z" };
   it.each([
-    ["no consent yet", { ...ANSWERED, consents: { data: [], error: null } }, false, 0],
-    ["signed for", { ...ANSWERED, consents: { data: [C1], error: null } }, true, 0],
+    ["no consent yet", { ...ANSWERED, consents: { data: [], error: null } }, [], 0],
+    ["signed for", { ...ANSWERED, consents: { data: [C1], error: null } }, ["i1"], 0],
+    ["answered after the signature", { ...ANSWERED, consents: { data: [{ ...C1, signed_at: "2026-12-31T10:00:00Z" }], error: null } }, [], 0],
     ["the consents cannot be read", { ...ANSWERED, consents: down("consents") }, "unknown", 1],
-    ["a question is still open", { consents: down("consents") }, false, 0],
+    ["nothing answered yet", { consents: down("consents") }, [], 0],
   ])("answers count as confirmed: %s", async (_case, changed, confirmed, reports) => {
     const page = await open(changed);
-    expect(page.props.answersConfirmed).toBe(confirmed);
+    expect(page.props.confirmed).toEqual(confirmed);
     expect(captureException).toHaveBeenCalledTimes(reports);
   });
 

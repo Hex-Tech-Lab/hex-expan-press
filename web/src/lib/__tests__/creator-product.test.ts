@@ -268,7 +268,7 @@ describe("C3 binding (startPublisherAgreementAction)", () => {
     await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:https://firma.example/sign/abc");
 
     // Creator-wide loader (loadCreatorConsentRows): the complete chain, with the set-supersession column.
-    expect(selectMock).toHaveBeenCalledWith("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256");
+    expect(selectMock).toHaveBeenCalledWith("id, kind, decision, product_id, supersedes, supersedes_ids, document_sha256, signed_at");
     expect(mockCreateEsignEnvelopeUseCase).toHaveBeenCalledWith(
       expect.objectContaining({
         productId: "prod-new",

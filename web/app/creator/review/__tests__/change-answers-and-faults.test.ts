@@ -19,10 +19,10 @@ const SAVED = Object.fromEntries(ITEMS.map((item) => [item.id, { choice: null, f
 let container: HTMLDivElement;
 let root: Root;
 
-const render = (props: { saved?: typeof SAVED; answersConfirmed?: boolean | "unknown"; pdfUrl?: string | null; kind?: string } = {}) =>
+const render = (props: { saved?: typeof SAVED; confirmed?: string[] | "unknown"; pdfUrl?: string | null; kind?: string } = {}) =>
   act(async () => {
     const items = ITEMS.map((item) => ({ ...item, kind: props.kind ?? item.kind }));
-    root.render(React.createElement(ReviewClient, { items, saved: props.saved ?? {}, pdfUrl: props.pdfUrl ?? null, pdfFailed: false, answersConfirmed: props.answersConfirmed ?? false, supportEmail: "agreements@example.test", bookTitle: "Book", scope: "" }));
+    root.render(React.createElement(ReviewClient, { items, saved: props.saved ?? {}, pdfUrl: props.pdfUrl ?? null, pdfFailed: false, confirmed: props.confirmed ?? [], supportEmail: "agreements@example.test", bookTitle: "Book", scope: "" }));
   });
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 const box = () => container.querySelector("textarea") as HTMLTextAreaElement;
@@ -86,6 +86,28 @@ it("the wait after the last answer does not close the questions that were just o
   expect(button("Save & next").disabled).toBe(false);
 });
 
+it("a question added after the signature can be answered and corrected; the signed ones before it stay closed", async () => {
+  await render({ saved: SAVED, confirmed: ["i1", "i2"] });
+  expect(container.textContent).not.toContain("You have confirmed");
+  await press("Look at or change my answers");
+  expect(box().value).toBe("answer Q3");
+  expect(button("Back").disabled).toBe(true);
+  await write("without the typing error");
+  await press("Save & next");
+  expect(h.submit).toHaveBeenCalledExactlyOnceWith("i3", null, "without the typing error");
+  expect(container.textContent).toContain("Every answer is saved and logged");
+});
+
+it("answering the last open question in the middle ends the review, and nothing moves behind the end page", async () => {
+  const { i2: _open, ...others } = SAVED;
+  await render({ saved: others as typeof SAVED });
+  await write("the missing one");
+  await press("Save & next");
+  expect(container.textContent).toContain("Every answer is saved and logged");
+  await press("Look at or change my answers");
+  expect(box().value).toBe("answer Q1");
+});
+
 it("a text that was cleared does not come back", async () => {
   await render({ saved: SAVED });
   await press("Look at or change my answers");
@@ -97,14 +119,14 @@ it("a text that was cleared does not come back", async () => {
 });
 
 it("when it could not be read whether the answers are confirmed, the page says so", async () => {
-  await render({ saved: SAVED, answersConfirmed: "unknown" });
+  await render({ saved: SAVED, confirmed: "unknown" });
   expect(button("Look at or change my answers")).toBeUndefined();
   expect(container.textContent).toContain("please reload this page in a moment");
   expect(container.textContent).not.toContain("You have confirmed");
 });
 
 it("answers the creator has signed for are not opened again; the page says whom to write to", async () => {
-  await render({ saved: SAVED, answersConfirmed: true });
+  await render({ saved: SAVED, confirmed: ["i1", "i2", "i3"] });
   expect(button("Look at or change my answers")).toBeUndefined();
   expect(container.textContent).toContain("Please write to agreements@example.test");
 });
@@ -118,6 +140,24 @@ describe("a fault in the creator's browser", () => {
     expect(container.textContent).toContain("The book did not open. Please reload the page.");
     expect(h.capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "review pdf_load failed: ResponseException" }), { tags: { surface: "review", step: "pdf_load" } });
     expect(container.textContent + JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("token=");
+  });
+
+  it("the book is loaded and drawn when the questions come back, and not for the end page", async () => {
+    const draw = vi.fn(() => ({ promise: Promise.resolve(), cancel: () => {} }));
+    const pdfPage = { getViewport: () => ({ width: 100, height: 150 }), render: draw, getTextContent: async () => ({ items: [] }) };
+    h.getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 3, getPage: async () => pdfPage }) });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+    await render({ saved: SAVED, pdfUrl: SIGNED });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    expect(h.getDocument).not.toHaveBeenCalled();
+    await press("Look at or change my answers");
+    expect(draw).toHaveBeenCalled();
+    // To the end and back: the same page, on a new canvas.
+    for (let i = 0; i < 3; i += 1) await press("Save & next");
+    const before = draw.mock.calls.length;
+    await press("Look at or change my answers");
+    expect(draw.mock.calls.length).toBeGreaterThan(before);
+    expect(h.getDocument).toHaveBeenCalledTimes(1);
   });
 
   it("an answer that cannot be sent is reported and stays in the box", async () => {
