@@ -225,7 +225,7 @@ export default function DashboardClient({
             animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
-          <span>{allSigned ? "Consents and Agreement Signed: nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}</span>
+          <span>{allSigned ? "Consents and Agreement Signed" : ""}{allSigned && nextIdx !== -1 ? ". " : ""}{nextIdx === -1 ? ": nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}</span>
         </m.div>
 
         {/* Account card */}

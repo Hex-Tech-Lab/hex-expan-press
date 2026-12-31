@@ -19,7 +19,7 @@ const SAVED = Object.fromEntries(ITEMS.map((item) => [item.id, { choice: null, f
 let container: HTMLDivElement;
 let root: Root;
 
-const render = (props: { saved?: typeof SAVED; answersConfirmed?: boolean; pdfUrl?: string | null; kind?: string } = {}) =>
+const render = (props: { saved?: typeof SAVED; answersConfirmed?: boolean | "unknown"; pdfUrl?: string | null; kind?: string } = {}) =>
   act(async () => {
     const items = ITEMS.map((item) => ({ ...item, kind: props.kind ?? item.kind }));
     root.render(React.createElement(ReviewClient, { items, saved: props.saved ?? {}, pdfUrl: props.pdfUrl ?? null, pdfFailed: false, answersConfirmed: props.answersConfirmed ?? false, supportEmail: "agreements@example.test", bookTitle: "Book", scope: "" }));
@@ -68,6 +68,39 @@ describe("a creator who has answered everything", () => {
     await press("Save & next");
     expect(container.textContent).toContain("Every answer is saved and logged");
   });
+});
+
+it("the wait after the last answer does not close the questions that were just opened again", async () => {
+  const { i3: _open, ...two } = SAVED;
+  await render({ saved: two as typeof SAVED });
+  await write("last answer");
+  await act(async () => {
+    button("Save & next").click();
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  await act(async () => {
+    button("Look at or change my answers").click();
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  expect(box().value).toBe("answer Q1");
+  expect(button("Save & next").disabled).toBe(false);
+});
+
+it("a text that was cleared does not come back", async () => {
+  await render({ saved: SAVED });
+  await press("Look at or change my answers");
+  await press("Save & next");
+  await write("");
+  await press("Back");
+  await press("Save & next");
+  expect(box().value).toBe("");
+});
+
+it("when it could not be read whether the answers are confirmed, the page says so", async () => {
+  await render({ saved: SAVED, answersConfirmed: "unknown" });
+  expect(button("Look at or change my answers")).toBeUndefined();
+  expect(container.textContent).toContain("please reload this page in a moment");
+  expect(container.textContent).not.toContain("You have confirmed");
 });
 
 it("answers the creator has signed for are not opened again; the page says whom to write to", async () => {

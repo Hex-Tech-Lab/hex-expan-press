@@ -56,7 +56,7 @@ describe("review page: a failed read is reported, not only shown", () => {
   it.each([
     ["no consent yet", { ...ANSWERED, consents: { data: [], error: null } }, false, 0],
     ["signed for", { ...ANSWERED, consents: { data: [C1], error: null } }, true, 0],
-    ["the consents cannot be read", { ...ANSWERED, consents: down("consents") }, true, 1],
+    ["the consents cannot be read", { ...ANSWERED, consents: down("consents") }, "unknown", 1],
     ["a question is still open", { consents: down("consents") }, false, 0],
   ])("answers count as confirmed: %s", async (_case, changed, confirmed, reports) => {
     const page = await open(changed);

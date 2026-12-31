@@ -150,6 +150,12 @@ describe("DashboardClient: one clear next step", () => {
     expect(el.textContent).toContain("nothing left for you to do");
   });
 
+  it("everything signed, but a question is open: the page never says that nothing is left", async () => {
+    const el = await renderDashboard({ answersCount: 1, answersTarget: 3, hasC1: true, hasC2: true, hasC3: true });
+    expect(el.textContent).toContain("Consents and Agreement Signed. Your next step: Check your book");
+    expect(el.textContent).not.toContain("nothing left");
+  });
+
   it("the agreement cannot be started before both consents", async () => {
     const el = await renderDashboard({ ...FRESH, hasC1: true });
     expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(false);

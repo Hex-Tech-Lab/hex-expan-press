@@ -140,12 +140,12 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
 
   // Once the creator has signed that the answers are right, a change would leave that signature under other answers. When the read
-  // fails, the page takes them as confirmed: nothing is lost, and the creator is told whom to write to.
-  let answersConfirmed = false;
-  if (allItems.every((it) => saved.has(it.id))) {
+  // fails, the page offers no change and says that it could not check.
+  let answersConfirmed: boolean | "unknown" = false;
+  if (saved.size > 0) {
     const consents = await loadCreatorConsentRows(supabase, product.creator_id, { kinds: ["C1_data_accuracy"] });
     if (consents.error) reportReadFault("consents", consents.error);
-    answersConfirmed = consents.error !== null || portalConsentState(consents.rows, product.id, null).hasC1;
+    answersConfirmed = consents.error ? "unknown" : portalConsentState(consents.rows, product.id, null).hasC1;
   }
 
   const items: ReviewItemView[] = allItems.map((it) => {
