@@ -9,11 +9,11 @@
 --      page has nothing to sign yet. A book without questions can be signed.
 --   2. A question is closed once an answer to it stands under C1 in force: no further answer. A question that was added or first answered
 --      later stays open, and a new C1 covers it.
---   3. Both take the lock of submit_consent for this book and C1, and the time of an answer is taken under that lock. So an answer from
---      before the signature always has the earlier time, and one from after it the later.
+--   3. Both take the lock of submit_consent for this book and C1, and both times are taken under that lock. So an answer from before the
+--      signature always has the earlier time, and one from after it the later.
 -- Also: every member of a creator reads all answers about the creator's books, as with the questions and the consents; and the private
 -- bucket for the agreements (record_agreement.ts) exists by migration.
--- Stored rows are not read or changed. Safe to apply twice, and before or after a deploy.
+-- Stored rows are not read or changed. Safe to apply twice. Apply it before the code (ADR 0120).
 
 create or replace function private.is_page_number(p_value jsonb) returns boolean
 language sql immutable set search_path = '' as $$
@@ -36,6 +36,7 @@ begin
     raise exception 'a consent requires READ COMMITTED' using errcode = 'serialization_failure';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(new.product_id::text || ':C1_data_accuracy', 0));
+  new.signed_at := clock_timestamp();
   if exists (select 1 from public.review_items i where i.product_id = new.product_id)
      and not exists (select 1 from public.review_items i where i.product_id = new.product_id and private.review_item_is_shown(i.anchor)) then
     raise exception 'C1_data_accuracy: the review questions are not ready' using errcode = 'check_violation';
@@ -63,14 +64,13 @@ begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'an answer requires READ COMMITTED' using errcode = 'serialization_failure';
   end if;
-  select p.id, p.creator_id into v_product, v_creator
-  from public.review_items i join public.products p on p.id = i.product_id
-  where i.id = new.item_id;
+  select i.product_id into v_product from public.review_items i where i.id = new.item_id;
   if v_product is null then
     return new; -- the foreign key refuses it
   end if;
   perform pg_advisory_xact_lock(hashtextextended(v_product::text || ':C1_data_accuracy', 0));
   new.answered_at := clock_timestamp();
+  select p.creator_id into v_creator from public.products p where p.id = v_product; -- under the lock, as it can change
 
   -- C1 in force: one head for this book, given. Supersession is creator-wide, the rule of strict_active_consent_kinds.
   select count(*), bool_and(c.decision = 'given'), max(c.signed_at) into v_heads, v_given, v_signed

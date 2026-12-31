@@ -72,11 +72,17 @@ describe("the card for the answers", () => {
     ["questions still being checked", { questionsWithheld: true }, false, "There is nothing to confirm yet."],
     ["a later answer", { laterAnswers: true }, true, "sign it once more"],
     ["a later answer and an open question", { laterAnswers: true, openQuestions: 1 }, false, "(1 still open)"],
-    ["signed, and a new question is open", { hasC1: true, openQuestions: 1 }, false, "Consent recorded"],
+    ["signed, and a new question is open", { hasC1: true, openQuestions: 1 }, false, "(1 still open)"],
+    ["signed, and the questions are withheld", { hasC1: true, questionsWithheld: true }, false, "Consent recorded"],
   ])("%s", (_case, props, form, text) => {
     const html = render({ hasC1: false, ...props });
     expect(html.includes(FORM)).toBe(form);
     expect(html).toContain(text);
+  });
+
+  it.each([[{}, true], [{ openQuestions: 1 }, false], [{ questionsWithheld: true }, false]])("the agreement is offered only when the server sends it: %j", (props, offered) => {
+    expect(render({ hasC1: true, hasC2: true, hasC3: false, ...props }).includes("Open the agreement")).toBe(offered);
+    expect(render({ hasC1: true, hasC2: true, hasC3: true, ...props })).toContain("Agreement executed");
   });
 
   it("leads to the questions of this book", () => {

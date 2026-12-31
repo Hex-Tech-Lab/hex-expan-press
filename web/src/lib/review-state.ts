@@ -58,6 +58,13 @@ export function reviewState(items: { id: string; anchor: unknown }[], answers: A
   };
 }
 
+/** C1 covers every question that is there now. The agreement is sent only then. */
+export const c1CoversAll = (state: ReviewState): boolean => state.open === 0 && state.later === 0 && !state.withheld;
+
+/** The fault of a list of questions that reached the read limit: questions may be missing from it. */
+export const cutListFault = (rows: unknown[] | null | undefined): ReadError | null =>
+  (rows?.length ?? 0) >= PAGE_SIZE ? { message: "the list of questions may be cut" } : null;
+
 /** The state of one book's questions, read under the caller's own rights. */
 export async function loadReviewState(
   supabase: SupabaseClient,
@@ -66,7 +73,8 @@ export async function loadReviewState(
 ): Promise<{ state: ReviewState; error: null } | { state: null; error: ReadError }> {
   const items = await supabase.from("review_items").select("id, anchor").eq("product_id", productId).limit(PAGE_SIZE);
   if (items.error || !items.data) return { state: null, error: items.error ?? { message: "the database returned neither rows nor an error" } };
-  if (items.data.length === PAGE_SIZE) return { state: null, error: { message: "the list of questions may be cut" } };
+  const cut = cutListFault(items.data);
+  if (cut) return { state: null, error: cut };
   const answers = await loadReviewAnswers(supabase, items.data.map((item) => item.id));
   return answers.error ? { state: null, error: answers.error } : { state: reviewState(items.data, answers.rows, consents, productId), error: null };
 }

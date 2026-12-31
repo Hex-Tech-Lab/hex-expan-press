@@ -181,6 +181,15 @@ describe("DashboardPage", () => {
     expect(dashboardClientMock.mock.calls.flat()[0]).toMatchObject({ answersCount: 1, answersTarget: 1, hasC1 });
   });
 
+  it("shows the load error when the list of questions may be cut", async () => {
+    getPortalSessionMock.mockResolvedValueOnce({
+      user: { id: "u1", email: "creator@creator.test" },
+      supabase: supabaseWith({ review_items: { data: Array.from({ length: 500 }, (_, i) => ({ id: `i${i}`, product_id: "p1", code: `A${i}`, anchor: { page: 1 } })), error: null } }),
+    });
+    expect(await renderDashboard()).toContain("couldn&#x27;t load your dashboard");
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("may be cut") }), { tags: { surface: "dashboard", query: "review_items" } });
+  });
+
   it("says that the questions are withheld when none of them points to a page", async () => {
     getPortalSessionMock.mockResolvedValueOnce({
       user: { id: "u1", email: "creator@creator.test" },

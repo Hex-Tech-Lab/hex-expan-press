@@ -185,6 +185,42 @@ describe("consent C1 and the answers it stands on", () => {
     expect(covered).toEqual([]);
   });
 
+  it("a consent written with a time of its own gets the time of the write", async () => {
+    await question(Q1);
+    await answer(Q1);
+    await db.query(
+      `insert into public.consents (kind, product_id, creator_id, decision, text_version, document_sha256, typed_name, signed_by, auth_provider, signed_at)
+       values ('C1_data_accuracy', $1, $2, 'given', 'v1.4', $3, 'Jane Example', $4, 'email', '2020-01-01')`,
+      [BOOK, CREATOR, ZERO, FIRST],
+    );
+    await expect(answer(Q1, "no")).rejects.toThrow(/already signed for/);
+  });
+
+  it("a refusal of C1 is recorded while questions are open", async () => {
+    await question(Q1);
+    await c1("refused");
+    expect(await count("consents")).toBe(1);
+  });
+
+  it("a book signed before whose questions are all hidden now cannot be signed again", async () => {
+    await question(Q1);
+    await answer(Q1);
+    await c1();
+    await db.query("update public.review_items set anchor = null");
+    await expect(c1()).rejects.toThrow(/questions are not ready/);
+  });
+
+  // An older snapshot would not see what was written while the transaction waited for the lock.
+  it.each([
+    ["an answer", () => answer(Q1), /an answer requires READ COMMITTED/],
+    ["a consent", () => c1(), /requires READ COMMITTED/],
+  ])("%s is refused in a transaction with a fixed snapshot", async (_what, write, why) => {
+    await db.exec("rollback; begin isolation level repeatable read");
+    await as(FIRST);
+    await question(Q1);
+    await expect(write()).rejects.toThrow(why);
+  });
+
   it("every member reads all answers about the creator's books, and nobody else does", async () => {
     await question(Q1);
     await answer(Q1);

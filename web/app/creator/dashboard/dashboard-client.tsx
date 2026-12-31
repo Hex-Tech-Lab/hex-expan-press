@@ -146,11 +146,11 @@ export default function DashboardClient({
   // Names only what the creator has signed. Whether the book may be sold is decided by the launch gate, which checks more than this.
   const allSigned = step2Done && step3Done;
 
-  // The server refuses the first consent while a question is open, and an agreement without both consents, so the page does not offer
+  // The server refuses the first consent and the agreement while a question is open, and an agreement without both consents, so the page does not offer
   // them before. While we are still preparing, there is no text to sign either. What the creator has already begun stays open.
+  const questionsOpen = waiting !== null || (answersTarget > 0 && !step1Done);
   const isLocked = (idx: number): boolean =>
-    (idx === 2 && !step3Done && !agreementNotInForce && !step2Done) ||
-    (idx === 1 && (waiting !== null || (answersTarget > 0 && !step1Done)) && !hasC1 && !hasC2);
+    (idx === 2 && !step3Done && !agreementNotInForce && (!step2Done || questionsOpen)) || (idx === 1 && questionsOpen && !hasC1 && !hasC2);
   const steps: StepCard[] = [
     {
       num: "Step 1",
@@ -179,7 +179,7 @@ export default function DashboardClient({
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
         : "Read and sign the Creator Publishing Agreement. It opens at Firma, our signing service, and you get a copy by email.",
       href: `/creator/consents/${scope}`,
-      status: step3Done ? "Done" : agreementNotInForce ? "Signed, not in force yet" : step2Done ? "Ready to sign" : "Opens after step 2",
+      status: step3Done ? "Done" : agreementNotInForce ? "Signed, not in force yet" : !step2Done ? "Opens after step 2" : questionsOpen ? "Opens after step 1" : "Ready to sign",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",
       cta: step3Done ? "Agreement signed ✓" : agreementNotInForce ? "See what to do →" : "Read and sign the agreement →",
@@ -206,7 +206,7 @@ export default function DashboardClient({
             className="mb-4 rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-4 text-sm font-medium text-[#8A4B2D]"
             role="alert"
           >
-            Please finish step 2 first. After that you can sign the agreement.
+            Please finish steps 1 and 2 first. After that you can sign the agreement.
           </p>
         )}
 

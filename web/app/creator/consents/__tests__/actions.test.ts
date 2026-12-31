@@ -234,6 +234,12 @@ describe("signConsentAction (Wave 6.1)", () => {
     expect(res.error).toMatch(/question about your book without an answer.*answer it first/);
   });
 
+  it("does not ask for an answer when no question is shown", async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "C1_data_accuracy: the review questions are not ready" } });
+    const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
+    expect(res.error).toMatch(/nothing was signed. Please contact/);
+  });
+
   it("does not say try again when a rule of the database refused the consent, and still reports it", async () => {
     rpcMock.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "consent needs a full legal name" } });
     const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
