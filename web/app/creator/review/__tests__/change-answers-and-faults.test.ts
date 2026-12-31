@@ -89,9 +89,8 @@ it("the wait after the last answer does not close the questions that were just o
 it("a question added after the signature can be answered and corrected; the signed ones before it stay closed", async () => {
   await render({ saved: SAVED, confirmed: ["i1", "i2"], hasSigned: true });
   expect(container.textContent).not.toContain("You have confirmed");
-  // The consents page offers no second signature, so the page must not send the creator there to confirm.
   expect(container.textContent).not.toContain("Next, please confirm");
-  expect(container.textContent).toContain("Please write to agreements@example.test, so that you can confirm them too.");
+  expect(container.textContent).toContain("Please sign once more in step 2");
   await press("Look at or change my answers");
   expect(box().value).toBe("answer Q3");
   expect(button("Back").disabled).toBe(true);

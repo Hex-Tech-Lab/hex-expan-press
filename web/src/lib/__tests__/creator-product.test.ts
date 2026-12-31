@@ -14,6 +14,7 @@ vi.mock("../../../../src/use_cases/create_esign_envelope", () => ({
 }));
 
 let currentPortalSession: { user: { id: string; email: string }; supabase: SupabaseClient } | null = null;
+vi.mock("../review-state", () => ({ loadReviewState: async () => ({ state: { shown: ["i1"], withheld: false, open: 0, later: 0 }, error: null }) }));
 vi.mock("../supabase-server", () => ({
   getPortalSession: vi.fn(async () => currentPortalSession),
   // startPublisherAgreementAction reads the session through the verified helper (revoked sessions refused).

@@ -13,6 +13,8 @@ export interface SubmitAnswerResult {
   error?: string;
 }
 
+const alreadyConfirmed = (): string => `You have already confirmed this answer. To change it, please write to ${creatorContact()}.`;
+
 /**
  * Persist one review answer (Wave 6.1). Auth is the ssr HttpOnly session
  * (fail-closed); the write goes through the submit_review_answer RPC under
@@ -59,7 +61,7 @@ export async function submitReviewAnswerAction(
     Sentry.captureException(toError(signed.error), { tags: { surface: "review", query: "confirmed_answer" } });
     return { ok: false, error: "Could not save your answer — please try again." };
   }
-  if (signed.confirmed) return { ok: false, error: `You have already confirmed this answer. To change it, please write to ${creatorContact()}.` };
+  if (signed.confirmed) return { ok: false, error: alreadyConfirmed() };
 
   const { error } = await session.supabase.rpc("submit_review_answer", {
     item_id: itemId,
@@ -67,6 +69,8 @@ export async function submitReviewAnswerAction(
     free_text: trimmedText,
   });
   if (error) {
+    // Signed for in the same moment, in another tab or by another person of this creator (migration 20261231030000).
+    if (error.code === "23514") return { ok: false, error: alreadyConfirmed() };
     console.error("[review] submit_review_answer failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "review", query: "submit_review_answer" } });
     return { ok: false, error: "Could not save your answer — please try again." };

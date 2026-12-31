@@ -28,6 +28,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0117](0117-daily-library-audit.md) | A daily audit of the libraries the shop runs with |
 | [0118](0118-agreement-per-book.md) | Each book has its own agreement PDF, and the signed share is the booked share |
 | [0119](0119-whop-checkout-carries-address-and-link.md) | Whop's checkout carries the buyer's address and the link source |
+| [0120](0120-consent-c1-stands-on-answers.md) | Consent C1 stands on a full set of answers, and the database keeps it so |
 
 ## Held in the private register
 

@@ -122,6 +122,11 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   if (error) {
     console.error("[consents] submit_consent failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
+    // The page offers C1 only when every question has an answer; a question was added since it was opened (migration 20261231030000).
+    if (error.code === "23514" && error.message.startsWith(`${SIGNABLE_KINDS.C1}: `)) {
+      revalidatePath("/creator/consents");
+      return { error: "There is a question about your book without an answer, so nothing was signed. Please answer it first, then sign." };
+    }
     // A rule of the database refused what was sent (check_violation), so the same consent is refused each time.
     if (error.code === "23514") {
       return { error: `Your consent could not be recorded, and nothing was signed. Please contact ${creatorContact()}.` };

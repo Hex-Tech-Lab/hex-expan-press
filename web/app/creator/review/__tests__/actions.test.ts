@@ -116,6 +116,13 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 
+  it("an answer signed for in the same moment is refused by the database, and that is no fault", async () => {
+    rpcMock.mockResolvedValueOnce({ error: { code: "23514", message: "the creator has already signed for the answer to this question" } });
+    const res = await submitReviewAnswerAction("item-1", "A", null);
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/already confirmed this answer/) });
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
   it("writes nothing when it cannot be read whether the answer is confirmed", async () => {
     confirmedMock.mockResolvedValueOnce({ confirmed: false, error: { message: "consents down" } });
     const res = await submitReviewAnswerAction("item-1", "A", null);

@@ -37,6 +37,8 @@ vi.mock("../consent-cards", () => ({
 }));
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+const reviewStateMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/review-state", () => ({ loadReviewState: reviewStateMock }));
 const releaseFileLinkMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/release-file", () => ({ releaseFileLink: releaseFileLinkMock }));
 
@@ -51,6 +53,7 @@ describe("ConsentsPage query failures", () => {
     getPortalSessionMock.mockReset();
     resolveProductMock.mockReset();
     loadCreatorConsentRowsMock.mockReset();
+    reviewStateMock.mockReset().mockResolvedValue({ state: { shown: ["i1"], withheld: false, open: 0, later: 0 }, error: null });
     getPortalSessionMock.mockResolvedValue({ supabase: {} });
     releaseFileLinkMock.mockReset().mockResolvedValue({ url: "https://files.example.test/x", error: null });
   });
@@ -143,6 +146,31 @@ describe("ConsentsPage query failures", () => {
     readAgreementMock.mockResolvedValueOnce({ agreement: "none", error });
     expect(renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }))).toContain("load your agreement status");
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "consents", query: "agreement" } });
+  });
+
+  const BOOK = { product: { id: "p1", title: "Book", creator_id: "cr1", release_sha256: "a".repeat(64), release_path: null }, error: null };
+  const C1 = { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: "p1", supersedes: null, supersedes_ids: null, signed_at: "2026-12-31T10:00:00Z" };
+  it.each([
+    ["open questions, not signed", [], { open: 2, later: 0, withheld: false }, { hasC1: false, laterAnswers: false, openQuestions: 2 }],
+    ["everything answered and signed", [C1], { open: 0, later: 0, withheld: false }, { hasC1: true, laterAnswers: false, openQuestions: 0 }],
+    ["an answer from after the signature", [C1], { open: 0, later: 1, withheld: false }, { hasC1: false, laterAnswers: true, openQuestions: 0 }],
+    ["questions still being checked", [], { open: 0, later: 0, withheld: true }, { hasC1: false, questionsWithheld: true }],
+  ])("hands C1 what the questions say: %s", async (_case, rows, state, props) => {
+    resolveProductMock.mockResolvedValueOnce(BOOK);
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows, error: null });
+    readAgreementMock.mockResolvedValueOnce({ agreement: "none", error: null });
+    reviewStateMock.mockResolvedValueOnce({ state: { shown: [], ...state }, error: null });
+    renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }));
+    expect(cards).toHaveBeenLastCalledWith(expect.objectContaining(props));
+    expect(reviewStateMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), "p1", rows);
+  });
+
+  it("offers nothing to sign when the questions cannot be read, and reports it once", async () => {
+    resolveProductMock.mockResolvedValueOnce(BOOK);
+    loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
+    reviewStateMock.mockResolvedValueOnce({ state: null, error: { message: "answers down" } });
+    expect(renderToStaticMarkup(await ConsentsPage({ searchParams: Promise.resolve({}) }))).toContain("check your answers");
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "answers down" }), { tags: { surface: "consents", query: "review_state" } });
   });
 
   it("reports a consents read failure to Sentry as an Error carrying the message", async () => {

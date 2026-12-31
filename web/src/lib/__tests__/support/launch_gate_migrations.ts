@@ -12,6 +12,7 @@ export const NOT_LOADED: Record<string, string> = {
   "20261118090100_deny_client_policies_restrictive.sql": "client policies on six tables, most of them not in these fixtures",
   "20261225040000_agreement_order.sql": "submit_consent; reads esign_envelopes and is tested in agreement-order.sql.test.ts",
   "20261226130000_consent_inputs.sql": "consent input rules; names esign_envelopes in a comment only",
+  "20261231030000_answers_and_consent_c1.sql": "names a gate function in a comment only; tested in c1-answers.pairwise.test.ts",
 };
 
 const read = (name: string) => readFileSync(`${DIR}${name}`, "utf8");

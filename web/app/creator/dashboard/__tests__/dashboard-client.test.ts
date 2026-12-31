@@ -181,6 +181,13 @@ describe("DashboardClient: one clear next step", () => {
     expect(el.textContent).not.toContain("nothing left");
   });
 
+  it("the texts to sign open after the last answer, as in the database", async () => {
+    const open = await renderDashboard({ ...FRESH, answersCount: 2 });
+    expect(open.querySelector('a[href^="/creator/consents"]')).toBeNull();
+    expect(open.textContent).toContain("Opens after step 1");
+    expect(open.textContent).not.toContain("2 short texts to sign");
+  });
+
   it("the agreement cannot be started before both consents", async () => {
     const el = await renderDashboard({ ...FRESH, hasC1: true });
     expect([...el.querySelectorAll("form")].some((form) => form.textContent?.includes("Sign your agreement"))).toBe(false);

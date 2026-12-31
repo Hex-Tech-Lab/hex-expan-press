@@ -385,8 +385,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
   function endText(): string {
     if (confirmed === "unknown") return "Thank you. We could not check just now whether you have confirmed them.";
     if (firstToChange === -1) return "You have confirmed these answers.";
-    // Consent C1 is signed once. Answers from after it are not covered, and only we can offer the text again.
-    if (hasSigned) return `You gave some of these answers after you confirmed the others. Please write to ${supportEmail ?? "us"}, so that you can confirm them too.`;
+    // Step 2 then offers consent C1 once more.
+    if (hasSigned) return "You gave some of these answers after you confirmed the others. Please sign once more in step 2, so that they are covered too.";
     return "Thank you. Next, please confirm that your answers are right and approve your book.";
   }
 

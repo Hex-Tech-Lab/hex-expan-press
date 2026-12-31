@@ -7,6 +7,7 @@ import { clearPortalCookies, getVerifiedPortalSession } from "../../../src/lib/s
 import { EnvSettingsAdapter } from "../../../../src/adapters/settings/env_settings.adapter";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
+import { loadReviewState } from "../../../src/lib/review-state";
 import { loadCreatorConsentRows } from "../../../src/lib/creator-consents";
 import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
@@ -86,6 +87,14 @@ export async function startPublisherAgreementAction(formData?: FormData): Promis
   if (!state.hasC1 || !state.hasC2) {
     redirect(back("c2_required"));
   }
+  // An answer from after C1 is not covered by it. The dashboard and the consents page ask for C1 again, so nothing is sent before that.
+  const review = await loadReviewState(supabase, product.id, rows);
+  if (review.error) {
+    console.error("[dashboard] review questions query failed:", review.error.message);
+    Sentry.captureException(toError(review.error), { tags: { surface: "dashboard", query: "review_state" } });
+    redirect(back("load_failed"));
+  }
+  if (review.state.later > 0) redirect(back("c2_required"));
 
   // A page opened before signing, or a repeated request, must not mail a second contract while one is in force. A signature that is
   // not in force may be replaced: the consents page offers that after its explanation.

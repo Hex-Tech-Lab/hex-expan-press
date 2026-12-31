@@ -64,6 +64,26 @@ describe("an agreement that is not in force", () => {
   });
 });
 
+describe("the card for the answers", () => {
+  const FORM = 'value="C1_data_accuracy"';
+  it.each([
+    ["all answered", {}, true, ""],
+    ["open questions", { openQuestions: 2, scope: "?product=p1" }, false, "(2 still open)"],
+    ["questions still being checked", { questionsWithheld: true }, false, "There is nothing to confirm yet."],
+    ["a later answer", { laterAnswers: true }, true, "sign it once more"],
+    ["a later answer and an open question", { laterAnswers: true, openQuestions: 1 }, false, "(1 still open)"],
+    ["signed, and a new question is open", { hasC1: true, openQuestions: 1 }, false, "Consent recorded"],
+  ])("%s", (_case, props, form, text) => {
+    const html = render({ hasC1: false, ...props });
+    expect(html.includes(FORM)).toBe(form);
+    expect(html).toContain(text);
+  });
+
+  it("leads to the questions of this book", () => {
+    expect(render({ hasC1: false, openQuestions: 2, scope: "?product=p1" })).toContain('href="/creator/review?product=p1"');
+  });
+});
+
 it("no card shows a word that only we use", () => {
   for (const state of [{}, { hasC1: true }, { hasC1: true, hasC2: true }, { hasC1: true, hasC2: true, agreementNotInForce: true }]) {
     expect(render(state)).not.toMatch(/\(C[123]\)|SHA-256|[Ff]ingerprint/);

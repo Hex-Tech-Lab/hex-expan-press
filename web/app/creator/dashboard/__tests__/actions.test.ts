@@ -36,6 +36,8 @@ vi.mock("../../../../../src/use_cases/create_esign_envelope", () => ({
 
 const readAgreementMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/lib/agreement-in-force", () => ({ readAgreement: readAgreementMock }));
+const reviewStateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ state: { shown: ["i1"], withheld: false, open: 0, later: 0 }, error: null })));
+vi.mock("../../../../src/lib/review-state", () => ({ loadReviewState: reviewStateMock }));
 
 vi.mock("../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: vi.fn(async () => ({
@@ -152,6 +154,22 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
     readAgreementMock.mockResolvedValueOnce({ agreement: "signed", error: null });
     await expect(startPublisherAgreementAction()).rejects.toThrow(/^NEXT_REDIRECT:\/creator\/dashboard$/);
     expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
+    expect(createEnvelopeMock).not.toHaveBeenCalled();
+  });
+
+  it("creates no envelope while an answer is not covered by C1", async () => {
+    consentsData = [c1("c1_1"), c2("c2_1")];
+    reviewStateMock.mockResolvedValueOnce({ state: { shown: ["i1"], withheld: false, open: 0, later: 1 }, error: null });
+    await expect(startPublisherAgreementAction()).rejects.toThrow("NEXT_REDIRECT:/creator/dashboard?error=c2_required");
+    expect(createEnvelopeMock).not.toHaveBeenCalled();
+  });
+
+  it("creates no envelope when the answers cannot be read, and reports it once", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    consentsData = [c1("c1_1"), c2("c2_1")];
+    reviewStateMock.mockResolvedValueOnce({ state: null, error: { message: "answers down" } });
+    await expect(startPublisherAgreementAction()).rejects.toThrow(LOAD_FAILED);
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: "answers down" }), { tags: { surface: "dashboard", query: "review_state" } });
     expect(createEnvelopeMock).not.toHaveBeenCalled();
   });
 

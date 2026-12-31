@@ -10,6 +10,7 @@ import { toError } from "../../../src/lib/error-reporting";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import BookPicker from "../book-picker";
 import DashboardClient from "./dashboard-client";
+import { loadReviewAnswers, reviewState } from "../../../src/lib/review-state";
 import { reviewProgress } from "./progress";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
 import type { Metadata } from "next";
@@ -82,18 +83,10 @@ export default async function DashboardPage({
     : [{ data: [], error: null }, { rows: [], error: null }];
   const consentsRes = { data: consentsLoad.rows, error: consentsLoad.error };
 
+  const answersRes = await loadReviewAnswers(supabase, (itemsRes.data ?? []).map((it) => it.id));
   // Progress counts only the questions the review page serves: an unanchored question is hidden there
   // (review/page.tsx gate), so counting it here would make Step 1 impossible to complete.
-  const itemIds = (itemsRes.data ?? []).filter((it) => anchorPageOf(it.anchor) !== null).map((it) => it.id);
-  const answersRes =
-    itemIds.length > 0
-      ? await supabase
-          .from("review_answers")
-          .select("item_id, answered_at")
-          .in("item_id", itemIds)
-          .order("answered_at", { ascending: false })
-          .limit(500)
-      : { data: [], error: null };
+  const review = reviewState(itemsRes.data ?? [], answersRes.rows, consentsRes.data, product?.id ?? "");
 
   // Same rule and product binding as the consents page, esign_done and checkout.
   const { hasC1, hasC2, hasC3 } = portalConsentState(consentsRes.data, product?.id ?? "", product?.release_sha256);
@@ -149,7 +142,7 @@ export default async function DashboardPage({
   const email = profileRes.data?.email || user.email || "";
   // Mirror the review page's data model: the chosen book, the
   // review items belonging to it, and answers counted as DISTINCT item_ids.
-  const { answered, total } = reviewProgress(itemIds, (answersRes.data ?? []).map((a) => a.item_id));
+  const { answered, total } = reviewProgress(review.shown, answersRes.rows.map((a) => a.item_id));
   // NOTE: DB enum kind is C2_release_approval (the legacy HTML checked a
   // non-existent "C2_marketing_release" — step 2 could never complete there).
 
@@ -163,8 +156,9 @@ export default async function DashboardPage({
       supportEmail={creatorContact()}
       answersCount={answered}
       answersTarget={total}
-      questionsWithheld={itemIds.length === 0 && (itemsRes.data ?? []).length > 0}
-      hasC1={hasC1}
+      questionsWithheld={review.withheld}
+      // A question the creator answered after signing C1 needs a new C1, so that step is open again.
+      hasC1={hasC1 && review.later === 0}
       hasC2={hasC2}
       hasC3={signed}
       agreementNotInForce={agreementRes.agreement === "not_in_force"}

@@ -26,6 +26,12 @@ export interface ConsentCardsProps {
   /** The file C2 approves, with a link to it when one could be made. Null while there is nothing to approve. */
   release: { sha256: string; fileName: string; url: string | null } | null;
   hasC1: boolean;
+  /** The creator signed C1 and answered another question after that, so C1 is asked for again. */
+  laterAnswers?: boolean;
+  /** Questions without an answer. The database takes C1 only when there is none. */
+  openQuestions?: number;
+  /** The book has questions, but we still check them, so there is nothing to confirm yet. */
+  questionsWithheld?: boolean;
   hasC2: boolean;
   /** The agreement is in force, not only signed. */
   hasC3: boolean;
@@ -83,7 +89,7 @@ function ConsentFormCard({
   state: ConsentFormState;
   formAction: (fd: FormData) => void;
   /** Shown in place of the form while there is nothing to sign. */
-  notReady?: string;
+  notReady?: React.ReactNode;
   productId: string;
   /** Extra fields of the form. */
   children?: React.ReactNode;
@@ -137,7 +143,7 @@ function ConsentFormCard({
   );
 }
 
-export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, hasC2, hasC3, agreementNotInForce, supportEmail, legalEmail }: ConsentCardsProps) {
+export default function ConsentCards({ productId, scope, bookTitle, release, hasC1, laterAnswers = false, openQuestions = 0, questionsWithheld = false, hasC2, hasC3, agreementNotInForce, supportEmail, legalEmail }: ConsentCardsProps) {
   // The action revalidates this page, so its answer brings the new state. A second reload here made Firefox undo a click on a link.
   const [c1State, c1Action] = useActionState(signConsentAction, EMPTY);
   const [c2State, c2Action] = useActionState(signConsentAction, EMPTY);
@@ -178,7 +184,25 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
           state={c1State}
           formAction={c1Action}
           productId={productId}
-        />
+          notReady={
+            questionsWithheld ? (
+              "We are still checking the questions about your book. There is nothing to confirm yet."
+            ) : openQuestions > 0 ? (
+              <>
+                Please answer all questions about your book first ({openQuestions} still open).{" "}
+                <a href={`/creator/review${scope}`} className="underline text-[#296E50] hover:text-gray-900">
+                  Go to the questions
+                </a>
+              </>
+            ) : undefined
+          }
+        >
+          {laterAnswers && (
+            <p className="mb-4 text-sm font-medium text-[#8A4B2D]" role="status">
+              You answered a question after you signed this. Please sign it once more, so that it covers all your answers.
+            </p>
+          )}
+        </ConsentFormCard>
 
         <ConsentFormCard
           kindValue="C2_release_approval"
