@@ -212,3 +212,46 @@ describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
     await expect(list(answers as Answer[])).rejects.toThrow(/Failed to list/);
   });
 });
+
+describe("SupabaseAdapter signed agreements (ADR 0121)", () => {
+  const calls: unknown[][] = [];
+  const pages: unknown[] = [];
+  const download = vi.fn();
+  const query: Record<string, unknown> = {};
+  for (const name of ["select", "eq", "not", "order", "range"]) query[name] = (...args: unknown[]) => (calls.push([name, ...args]), query);
+  query.abortSignal = async () => pages.shift();
+
+  beforeEach(() => {
+    calls.length = 0;
+    pages.length = 0;
+    download.mockReset();
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "secret");
+    createClientMock.mockReset().mockReturnValue({ from: () => query, storage: { from: () => ({ download }) } });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("lists every given agreement with a file, over all pages", async () => {
+    const row = (i: number) => ({ evidence_path: `u/${i}.pdf`, document_sha256: `s${i}` });
+    const size = ESIGN_CONFIG.reconcile_page_size;
+    pages.push({ data: Array.from({ length: size }, (_, i) => row(i)), error: null }, { data: [row(size)], error: null });
+    const found = await new SupabaseAdapter().listSignedAgreements(AbortSignal.timeout(1000));
+    expect(found).toHaveLength(size + 1);
+    expect(found[size]).toEqual({ path: `u/${size}.pdf`, sha256: `s${size}` });
+    expect(calls).toContainEqual(["eq", "decision", "given"]);
+    expect(calls).toContainEqual(["not", "evidence_path", "is", null]);
+    expect(calls.filter(([name]) => name === "range")).toEqual([["range", 0, size - 1], ["range", size, 2 * size - 1]]);
+  });
+
+  it.each([{ data: null, error: { message: "down" } }, { data: null, error: null }])("a list or a file that cannot be read is a fault: %o", async (answer) => {
+    pages.push(answer);
+    download.mockResolvedValue(answer);
+    await expect(new SupabaseAdapter().listSignedAgreements(AbortSignal.timeout(1000))).rejects.toThrow("Failed to list signed agreements");
+    await expect(new SupabaseAdapter().readAgreementFile("u/1.pdf")).rejects.toThrow("Failed to read the signed agreement u/1.pdf");
+  });
+
+  it("reads the bytes of a file", async () => {
+    download.mockResolvedValue({ data: new Blob([new Uint8Array([5, 6])]), error: null });
+    await expect(new SupabaseAdapter().readAgreementFile("u/1.pdf")).resolves.toEqual(new Uint8Array([5, 6]));
+  });
+});

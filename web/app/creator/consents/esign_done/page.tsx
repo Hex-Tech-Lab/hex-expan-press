@@ -31,7 +31,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type C3Status = "recorded" | "not_in_force" | "pending" | "failed";
+type C3Status = { signedBook: string; inForce: boolean } | "pending" | "failed";
 
 /** The books to choose from when the return address names none of several. */
 async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
@@ -70,7 +70,7 @@ async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
       Sentry.captureException(agreementError, { tags: { surface: "esign_done", query: "agreement" } });
       return "failed";
     }
-    return ({ signed: "recorded", not_in_force: "not_in_force", none: "pending" } as const)[agreement];
+    return agreement === "none" ? "pending" : { signedBook: product.id, inForce: agreement === "signed" };
   } catch (err) {
     const error = toError(err);
     console.error("[esign_done] C3 status check failed:", error);
@@ -82,9 +82,10 @@ async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
 export default async function EsignDonePage({ searchParams }: { searchParams: Promise<{ product?: string | string[] }> }) {
   const status = await readC3Status((await searchParams).product);
   if (Array.isArray(status)) return <BookPicker path="/creator/consents/esign_done" books={status} />;
-  const recorded = status === "recorded";
+  const signed = typeof status === "object" ? status : null;
+  const recorded = signed?.inForce === true;
   const failed = status === "failed";
-  const notInForce = status === "not_in_force";
+  const notInForce = signed?.inForce === false;
   return (
     <BrandFrame outerClassName="justify-between">
       <header className="flex items-center justify-between">
@@ -120,9 +121,12 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${creatorContact()} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
-              {recorded && (
+              {signed && (
                 <p className="mt-2 text-base text-gray-700">
-                  The signing service emails you a copy of the signed agreement. Please keep it. If it has not arrived within a day, write to {creatorContact()} and we will send it to you.
+                  <a href={`/creator/consents/agreement?product=${encodeURIComponent(signed.signedBook)}`} className="underline text-[#296E50] hover:text-gray-900">
+                    Download your signed agreement (PDF)
+                  </a>{" "}
+                  and keep it. You also find it on your consents page.{recorded && " The signing service also emails you a copy of the signed agreement."}
                 </p>
               )}
             </>

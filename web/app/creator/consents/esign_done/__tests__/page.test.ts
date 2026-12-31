@@ -72,6 +72,7 @@ describe("EsignDonePage", () => {
     expect(html).toContain("not in force yet");
     expect(html).not.toContain("Publishing agreement signed");
     expect(html).not.toContain("✓");
+    expect(html).toContain('href="/creator/consents/agreement?product=p1"');
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
@@ -129,6 +130,7 @@ describe("EsignDonePage", () => {
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Publishing agreement signed");
     expect(html).toContain("emails you a copy of the signed agreement");
+    expect(html).toContain('href="/creator/consents/agreement?product=p1"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 

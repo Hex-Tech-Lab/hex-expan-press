@@ -260,6 +260,15 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
           </p>
         )}
 
+        {/* Also outside: a signed agreement stays the creator's own, whatever is asked for again later. */}
+        {(hasC3 || agreementNotInForce) && (
+          <p className="mb-5 text-base text-gray-700">
+            <a href={`/creator/consents/agreement${scope}`} className="underline text-[#296E50] hover:text-gray-900">
+              Download your signed agreement (PDF)
+            </a>
+          </p>
+        )}
+
         <AnimatePresence>
           {showsAgreement && (
             <m.section

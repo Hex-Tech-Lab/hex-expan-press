@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
 import { ESIGN_CONFIG } from "../../config/esign.ts";
+import type { AgreementFiles, SignedAgreement } from "../../domain/esign/agreement_files.ts";
 import type { EnvelopeRef, EsignEnvelopeRecord, EsignEnvelopeStore, ProductAgreement, SentAgreement } from "../../domain/esign/envelope_store.ts";
 
 // The shape the table promises. A row that breaks it is a fault: no agreement is sent on a guess.
@@ -20,7 +21,7 @@ const agreementRow = z.object({
  * DB dependency is touched — an unconfigured environment must surface as a
  * clean error at the point of real DB work, never as a pre-auth 500.
  */
-export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore {
+export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore, AgreementFiles {
   private client: SupabaseClient | null = null;
 
   private ensureClient(): SupabaseClient {
@@ -168,6 +169,32 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore 
       }
       if (envelopes.length < size) return found;
     }
+  }
+
+  async listSignedAgreements(signal: AbortSignal): Promise<SignedAgreement[]> {
+    const found: SignedAgreement[] = [];
+    const size = ESIGN_CONFIG.reconcile_page_size;
+    for (let from = 0; ; from += size) {
+      const { data, error } = await this.ensureClient()
+        .from("consents")
+        .select("evidence_path, document_sha256")
+        .eq("kind", "C3_revenue_split")
+        .eq("decision", "given")
+        .not("evidence_path", "is", null)
+        .order("signed_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + size - 1)
+        .abortSignal(signal);
+      if (error || !data) throw new Error(`Failed to list signed agreements: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
+      found.push(...data.map((row) => ({ path: row.evidence_path, sha256: row.document_sha256 })));
+      if (data.length < size) return found;
+    }
+  }
+
+  async readAgreementFile(path: string): Promise<Uint8Array> {
+    const { data, error } = await this.ensureClient().storage.from("consents").download(path, undefined, { signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms) });
+    if (error || !data) throw new Error(`Failed to read the signed agreement ${path}: ${error?.message ?? "neither a file nor an error"}`, { cause: error });
+    return new Uint8Array(await data.arrayBuffer());
   }
 
   async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {

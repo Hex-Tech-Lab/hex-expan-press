@@ -41,6 +41,19 @@ describe("release approval card", () => {
   });
 });
 
+describe("the signed agreement", () => {
+  const LINK = 'href="/creator/consents/agreement?product=p1"';
+
+  it.each([
+    ["in force", { hasC3: true }, true],
+    ["in force, while a new release asks for C2 again", { hasC3: true, hasC2: false }, true],
+    ["not in force", { agreementNotInForce: true }, true],
+    ["not signed", { hasC2: true }, false],
+  ] as const)("%s: the creator can download it only when it is signed", (_name, change, shown) => {
+    expect(render({ scope: "?product=p1", ...change }).includes(LINK)).toBe(shown);
+  });
+});
+
 describe("an agreement that is not in force", () => {
   const OPEN = "Open the agreement";
 

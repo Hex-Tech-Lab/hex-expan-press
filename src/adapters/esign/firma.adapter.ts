@@ -562,7 +562,8 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
     const post = await this.fetchWithRelease(objectUrl, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/pdf" },
-      body: Buffer.from(bytes)
+      body: Buffer.from(bytes),
+      signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms)
     });
     // Read in every case: an unread answer keeps its connection open.
     const detail = await post.text().catch(() => "");
@@ -574,7 +575,7 @@ export class FirmaAdapter implements EsignProviderPort, EsignWebhookPort, EsignE
       taken = isObjectTaken(post.status, detail);
       if (!taken) throw new Error(`Consent evidence upload failed (${post.status}) for ${objectPath}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
-    const verify = await this.fetchWithRelease(objectUrl, { headers });
+    const verify = await this.fetchWithRelease(objectUrl, { headers, signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms) });
     if (!verify.ok) throw new Error(`Consent evidence verification failed (${verify.status}) for ${objectPath}`);
     const stored = new Uint8Array(await verify.arrayBuffer());
     if (Buffer.from(stored).equals(Buffer.from(bytes))) return stored;

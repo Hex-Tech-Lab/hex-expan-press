@@ -11,9 +11,12 @@ export interface BuyerCopiesConfig {
   accessKeyId: string;
   secretAccessKey: string;
   bucket: string;
-  /** For one request to the store. */
   /** Longest time (ms) of the next request, asked when it starts. */
   timeoutMs: () => number;
+  /** What its errors call the store. The signed agreements use this class too (agreement_copies.adapter.ts). */
+  name?: string;
+  /** The largest file it reads. Without it, that of a buyer's copy. */
+  maxBytes?: number;
 }
 
 /**
@@ -22,6 +25,10 @@ export interface BuyerCopiesConfig {
  */
 export class BuyerCopiesAdapter implements CopyStore {
   constructor(private readonly config: BuyerCopiesConfig) {}
+
+  private get name(): string {
+    return this.config.name ?? "buyer copies";
+  }
 
   private target(key: string) {
     const { accountId, accessKeyId, secretAccessKey, bucket } = this.config;
@@ -34,17 +41,17 @@ export class BuyerCopiesAdapter implements CopyStore {
     try {
       return await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(this.config.timeoutMs()) });
     } catch (err) {
-      throw new Error(`buyer copies: ${method} failed: ${err instanceof Error ? err.name : "unknown error"}`);
+      throw new Error(`${this.name}: ${method} failed: ${err instanceof Error ? err.name : "unknown error"}`);
     }
   }
 
-  private static refused(method: string, res: Response): Error {
-    return new Error(`buyer copies: ${method} answered ${`${res.status} ${res.statusText}`.trim()}`);
+  private refused(method: string, res: Response): Error {
+    return new Error(`${this.name}: ${method} answered ${`${res.status} ${res.statusText}`.trim()}`);
   }
 
   async put(key: string, bytes: Uint8Array): Promise<"written" | "already_there"> {
     const result = await putR2ObjectIf({ ...this.target(key), body: bytes, contentType: "application/pdf", ifNoneMatch: "*", timeoutMs: this.config.timeoutMs() });
-    if (result.status === "failed") throw new Error(`buyer copies: PUT failed: ${result.reason}`);
+    if (result.status === "failed") throw new Error(`${this.name}: PUT failed: ${result.reason}`);
     return result.status === "written" ? "written" : "already_there";
   }
 
@@ -52,14 +59,14 @@ export class BuyerCopiesAdapter implements CopyStore {
     const res = await this.send("GET", key);
     if (!res.ok) await res.body?.cancel();
     if (res.status === 404) return null;
-    if (!res.ok) throw BuyerCopiesAdapter.refused("GET", res);
-    return readBody(res, MAX_COPY_BYTES);
+    if (!res.ok) throw this.refused("GET", res);
+    return readBody(res, this.config.maxBytes ?? MAX_COPY_BYTES);
   }
 
   async exists(key: string): Promise<boolean> {
     const res = await this.send("HEAD", key);
     if (res.status === 404) return false;
-    if (!res.ok) throw BuyerCopiesAdapter.refused("HEAD", res);
+    if (!res.ok) throw this.refused("HEAD", res);
     return true;
   }
 
@@ -67,7 +74,7 @@ export class BuyerCopiesAdapter implements CopyStore {
   async remove(key: string): Promise<void> {
     const res = await this.send("DELETE", key);
     await res.body?.cancel();
-    if (!res.ok) throw BuyerCopiesAdapter.refused("DELETE", res);
+    if (!res.ok) throw this.refused("DELETE", res);
   }
 
   /** The address a buyer's browser downloads from. */

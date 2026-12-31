@@ -9,6 +9,8 @@ import { classifyEsignFault, settleEsignFault } from "../../../../src/lib/esign-
 import { readSignedJob } from "../../../../src/lib/esign-job";
 
 export const runtime = "nodejs";
+/** Reading the signed PDF, storing it, and the second copy, each with its own time limit. */
+export const maxDuration = 300;
 
 const Job = z.object({ provider: z.string().min(1), envelopeId: z.string().min(1), ip: z.string().nullable(), userAgent: z.string().nullable() });
 
