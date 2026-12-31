@@ -671,6 +671,24 @@ describe("D: an unreadable stored message escalates with its key id and sends no
     }
   });
 
+  it("a stored message that is broken JSON is logged without the piece of text the fault repeats", async () => {
+    const provider = fakeProvider();
+    const { db, claims } = fakeDb();
+    const broken = encryptClaimMessage('{"to":"ann@example.com"X}', KEY, CLAIM, "k1");
+    claims.set(CLAIM, { state: "claimed", fence: 0, message: broken, createdAt: NOW.toISOString() });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(deliverSale(SALE, makeDeps(provider, db))).rejects.toMatchObject({ httpStatus: 503, cause: { name: "SyntaxError" } });
+      expect(provider.send).not.toHaveBeenCalled();
+      const logged = errSpy.mock.calls.flat().map(String).join(" ");
+      expect(logged).toContain("link key id k1");
+      expect(logged).toContain("SyntaxError");
+      expect(logged).not.toContain("example.com");
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it("an envelope written under another key id names that key id in the escalation", async () => {
     const provider = fakeProvider();
     const { db, claims } = fakeDb();

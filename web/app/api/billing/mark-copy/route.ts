@@ -6,6 +6,7 @@ import { WebhookInFlightError } from "../../../../../payments/src/webhook_core";
 import { MarkCopyStoppedError } from "../../../../../src/use_cases/billing/mark_buyer_copy";
 import { runMarkCopyJob } from "../../../../../src/use_cases/billing/run_mark_copy_job";
 import { readQstashJob, stopJob } from "../../../../src/lib/qstash-job";
+import { withheldMessageFault } from "../webhook/withheld_message_fault";
 
 export const runtime = "nodejs";
 // Next.js reads this as a literal. watermark.job_budget_ms is bounded below it (WATERMARK_LIMITS).
@@ -41,17 +42,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Whole numbers only: the count is written to the row, and decides which try is the last.
   const retried = Number(/^\d+$/.exec(request.headers.get("upstash-retried") ?? "")?.[0] ?? 0);
   const lastTry = retried >= retries;
+  // The answer of the email service can repeat the buyer's address, so a report holds the names of the fault and its causes only.
+  const withheld = (err: unknown, status: number) => withheldMessageFault(err, status, "marking job");
   try {
     const outcome = await runMarkCopyJob(job, { tries: retried + 1, lastTry });
     return NextResponse.json({ ok: true, outcome });
   } catch (err) {
     if (err instanceof MarkCopyStoppedError) {
-      reportPaymentFault(err, { ...about(err.code), level: "error" });
+      reportPaymentFault(withheld(err, 489), { ...about(err.code), level: "error" });
       return stopJob();
     }
     // Another run of this job holds the lock. It does the work, so this is no fault, unless nothing comes after it to finish the job.
-    if (lastTry) reportPaymentFault(err, { ...about("last_try_failed"), level: "error" });
-    else if (!(err instanceof WebhookInFlightError)) reportPaymentFault(err, { ...about("try_failed"), level: "warning" });
+    if (lastTry) reportPaymentFault(withheld(err, 503), { ...about("last_try_failed"), level: "error" });
+    else if (!(err instanceof WebhookInFlightError)) reportPaymentFault(withheld(err, 503), { ...about("try_failed"), level: "warning" });
     return NextResponse.json({ ok: false, error: "Service Unavailable" }, { status: 503 });
   }
 }

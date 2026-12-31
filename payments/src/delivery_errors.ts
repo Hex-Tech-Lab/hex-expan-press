@@ -28,7 +28,8 @@ export class DeliveryBlockedError extends Error {
 /**
  * A buyer send whose outcome is not confirmed (ambiguous transport or provider failure, or a held claim that could not be
  * resent). The stored claim keeps the message, so the provider's retry resends the identical email under the same
- * idempotency key. Answers 503 so the provider retries. The message carries the cause text only, never buyer data.
+ * idempotency key. Answers 503 so the provider retries. The message repeats the cause's text, which can hold the buyer's address: a log line or a report takes the names only
+ * (errorNames, withheldMessageFault).
  */
 export class DeliveryPendingError extends Error {
   readonly httpStatus = 503;
@@ -43,7 +44,7 @@ export class DeliveryPendingError extends Error {
     readonly backgroundWork?: Promise<void>,
   ) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    super(`delivery unconfirmed for sale ${saleId}: ${detail}; the provider will retry`);
+    super(`delivery unconfirmed for sale ${saleId}: ${detail}; the provider will retry`, { cause });
     this.name = "DeliveryPendingError";
   }
 }

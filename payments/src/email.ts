@@ -127,7 +127,7 @@ export async function sendEmailSafe(
     return { ok: true, id };
   } catch (err) {
     const e = err instanceof EmailSendError ? err : new EmailSendError(String(err), true);
-    console.error(`[email] send failed retryable=${e.retryable} status=${e.statusCode ?? "-"}: ${e.message}`);
+    console.error(`[email] send failed retryable=${e.retryable} status=${e.statusCode ?? "-"} (${e.name})`);
     return { ok: false, error: e.message, retryable: e.retryable };
   }
 }
