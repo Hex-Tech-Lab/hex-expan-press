@@ -162,7 +162,11 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
     const later = items.findIndex((it, at) => at > index && isOpen(it));
     const open = later !== -1 ? later : items.findIndex(isOpen);
     const next = open !== -1 || !again ? open : items.findIndex((it, at) => at > index && !isClosed(it));
-    if (next === -1) setAgain(false);
+    if (next === -1) {
+      // At the end only saved answers count: a text that was cleared and not saved must not hide the saved one later.
+      draftsRef.current = {};
+      setAgain(false);
+    }
     else showItem(next, false);
     window.scrollTo?.(0, 0);
     busyRef.current = false;
@@ -379,7 +383,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
   }
 
   function endText(): string {
-    if (confirmed !== "unknown" && firstToChange === -1) return "You have confirmed these answers.";
+    if (confirmed === "unknown") return "Thank you. We could not check just now whether you have confirmed them.";
+    if (firstToChange === -1) return "You have confirmed these answers.";
     // Consent C1 is signed once. Answers from after it are not covered, and only we can offer the text again.
     if (hasSigned) return `You gave some of these answers after you confirmed the others. Please write to ${supportEmail ?? "us"}, so that you can confirm them too.`;
     return "Thank you. Next, please confirm that your answers are right and approve your book.";
@@ -576,6 +581,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
                   variant="secondary"
                   type="button"
                   onClick={() => {
+                    // Pressed in the same moment as Save & next: the button is not yet disabled on the screen.
+                    if (busyRef.current) return;
                     showItem(toGoBackTo);
                   }}
                   disabled={toGoBackTo === -1 || busy}

@@ -180,11 +180,16 @@ export default function DashboardClient({
       cta: step3Done ? "Agreement signed ✓" : agreementNotInForce ? "See what to do →" : "Read and sign the agreement →",
     },
   ];
+  // The server refuses an agreement without both consents, so the page does not offer it before. While we are still preparing, there
+  // is no text to sign either; what the creator has already begun stays open.
+  const isLocked = (idx: number): boolean =>
+    (idx === 2 && !step3Done && !agreementNotInForce && !step2Done) || (idx === 1 && waiting !== null && !hasC1 && !hasC2);
   // One clear next step: the first one that is open. The others stay readable, without a button of their own.
   // A book without questions has nothing to do in step 1.
-  const nextIdx = waiting ? -1 : steps.findIndex((step, idx) => !step.done && !(idx === 0 && answersTarget === 0));
-  const placeIdx = (waiting ? 0 : nextIdx === -1 ? 2 : nextIdx) as 0 | 1 | 2;
-  const statusText = waiting
+  const nextIdx = steps.findIndex((step, idx) => !step.done && !isLocked(idx) && !(idx === 0 && answersTarget === 0));
+  const onlyWaiting = waiting !== null && nextIdx === -1 && !allSigned;
+  const placeIdx = (onlyWaiting ? 0 : nextIdx === -1 ? 2 : nextIdx) as 0 | 1 | 2;
+  const statusText = onlyWaiting
     ? `${waiting}. There is nothing for you to do yet`
     : `${allSigned ? "Consents and Agreement Signed" : ""}${allSigned && nextIdx !== -1 ? ". " : ""}${nextIdx === -1 ? ": nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}`;
 
@@ -293,9 +298,7 @@ export default function DashboardClient({
         )}
         <AnimatePresence>
           {steps.map((step, idx) => {
-            // The server refuses an agreement without both consents, so the page does not offer it before. While we are still
-            // preparing, there is no text to sign either.
-            const locked = (idx === 2 && !step.done && !agreementNotInForce && !step2Done) || (idx === 1 && waiting !== null && !hasC1 && !hasC2);
+            const locked = isLocked(idx);
             const body = (
               <>
                 <div className="mb-2.5 flex items-center justify-between">

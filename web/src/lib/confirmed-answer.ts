@@ -41,7 +41,8 @@ export async function answerIsConfirmed(
 ): Promise<{ confirmed: boolean; error: { message: string } | null }> {
   const answer = await supabase.from("review_answers").select("answered_at").eq("item_id", itemId).order("answered_at", { ascending: true }).limit(1);
   if (answer.error) return { confirmed: false, error: answer.error };
-  if (!answer.data?.length) return { confirmed: false, error: null };
+  if (!answer.data) return { confirmed: false, error: { message: "review_answers returned neither rows nor an error" } };
+  if (answer.data.length === 0) return { confirmed: false, error: null };
   const product = await supabase.from("products").select("creator_id").eq("id", productId).maybeSingle();
   if (product.error) return { confirmed: false, error: product.error };
   const { at, error } = await readConfirmedAt(supabase, product.data?.creator_id, productId);
