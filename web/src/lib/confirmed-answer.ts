@@ -8,7 +8,7 @@ const C1 = "C1_data_accuracy";
  *  signature would then count otherwise than in the database. NaN when it cannot be read. */
 function microseconds(time: string | null | undefined): number {
   const beyond = /\.\d{3}(\d{1,3})/.exec(time ?? "")?.[1] ?? "";
-  return Date.parse(time ?? "") * 1000 + Number(beyond.padEnd(3, "0"));
+  return Date.parse(time ?? "") * 1000 + Number.parseInt(beyond.padEnd(3, "0"), 10);
 }
 
 /**

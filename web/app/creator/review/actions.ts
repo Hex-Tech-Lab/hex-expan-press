@@ -70,7 +70,7 @@ export async function submitReviewAnswerAction(
   });
   if (error) {
     // Signed for in the same moment, in another tab or by another person of this creator (migration 20261231030000).
-    if (error.code === "23514") return { ok: false, error: alreadyConfirmed() };
+    if (error.code === "23514" && error.message.includes("already signed for")) return { ok: false, error: alreadyConfirmed() };
     console.error("[review] submit_review_answer failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "review", query: "submit_review_answer" } });
     return { ok: false, error: "Could not save your answer — please try again." };
