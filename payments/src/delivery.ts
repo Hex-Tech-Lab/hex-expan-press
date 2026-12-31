@@ -43,6 +43,7 @@ import { buyerLinkOrigin, DEFAULT_GLOBAL, GLOBAL, paymentProviderProductIdColumn
 import { EmailSendError, sendEmail as realSendEmail } from "./email.ts";
 import { DeliveryBlockedError, DeliveryPendingError, StaleFenceError } from "./delivery_errors.ts";
 import { createDeliverySendsStore, type DeliverySendClaim } from "./delivery_sends_store.ts";
+import { errorNames } from "./error_names.ts";
 import { claimMessageKeyId, decryptClaimMessage, encryptClaimMessage, loadDeliveryLinkKey } from "./delivery_link_crypto.ts";
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { saleIsRefunded } from "./refund_mark.ts";
@@ -410,10 +411,11 @@ async function resendStoredMessage(
     const linkKey = deps.linkKey ?? loadDeliveryLinkKey();
     message = parseBuyerMessage(decryptClaimMessage(stored, linkKey, idempotencyKey));
   } catch (err) {
-    // Logged once per attempt. The key id names the envelope's key so a rotation or a corrupt row is diagnosable.
+    // Logged once per attempt. The key id names the envelope's key so a rotation or a corrupt row is diagnosable. Names only: the
+    // message of a JSON fault repeats a piece of the text, and the text holds the buyer's address and link.
     console.error(
       `[delivery] sale ${input.saleId} provider=${input.provider}: stored claim message is unreadable (link key id ${claimMessageKeyId(stored) ?? "unknown"}); ` +
-        `not sent, answering 503. Check DELIVERY_LINK_KEY against that key id. ${errorText(err)}`,
+        `not sent, answering 503. Check DELIVERY_LINK_KEY against that key id. ${errorNames(err)}`,
     );
     throw new DeliveryPendingError(input.saleId, err);
   }

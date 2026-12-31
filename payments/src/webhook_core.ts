@@ -13,6 +13,7 @@ import { isHouse } from "../../web/src/lib/house.ts";
 import { WebhookValidationError } from "../../src/domain/webhook/webhook_errors.ts";
 import type { ProviderName } from "./provider.ts";
 import { DeliveryPendingError } from "./delivery_errors.ts";
+import { errorNames } from "./error_names.ts";
 
 // Polar is not routable (PR 102), so it has no fallback secret. Partial because "polar" stays in ProviderName for historical rows.
 const FALLBACK_SECRET_ENV: Partial<Record<ProviderName, string>> = {
@@ -196,7 +197,7 @@ async function releaseLock(lockKey: string, token: string): Promise<void> {
   try {
     await expanRedis.compareAndDel(lockKey, token);
   } catch (delErr) {
-    console.error(`[webhook] lock release failed (lock=${lockKey}); the TTL will clear it:`, delErr);
+    console.error(`[webhook] lock release failed (lock=${lockKey}); the TTL will clear it: ${errorNames(delErr)}`);
   }
 }
 
@@ -249,8 +250,7 @@ export async function withIdempotencyLock(
     return result;
   } catch (err) {
     // Names only: the message of a refused email, or of its cause, can hold the buyer's address. The handler reports the fault.
-    const names = err instanceof Error ? [err.name, ...(err.cause instanceof Error ? [err.cause.name] : [])] : ["unknown"];
-    console.error(`[webhook] locked fn threw (lock=${lockKey}), releasing lock: ${names.join(", caused by ")}`);
+    console.error(`[webhook] locked fn threw (lock=${lockKey}): ${errorNames(err)}`);
     // The caller's error must reach the handler unchanged. A failed release is logged; the lock TTL bounds it.
     if (stillOwned) {
       // A send cut at the request deadline is still running: hold the lock until it settles (the TTL bounds it), so a retry

@@ -171,12 +171,15 @@ describe("withIdempotencyLock", () => {
   it("logs the names of a fault and its cause, never a message: it can hold the buyer's address", async () => {
     redis.setnx.mockResolvedValue(1);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fault = new TypeError("refused for ann@example.com", { cause: new RangeError("to: ann@example.com") });
+    redis.compareAndDel.mockRejectedValue(new SyntaxError("lock value of ann@example.com"));
+    const inner = new RangeError("to: ann@example.com", { cause: "ann@example.com" });
+    const fault = new TypeError("refused for ann@example.com", { cause: inner });
     try {
       await expect(withIdempotencyLock("lock:sale:whop:n1", async () => { throw fault; })).rejects.toBe(fault);
       const line = log.mock.calls.flat().map(String).join(" ");
       expect(line).toContain("lock=lock:sale:whop:n1");
-      expect(line).toContain("TypeError, caused by RangeError");
+      expect(line).toContain("TypeError, caused by RangeError, caused by non-Error");
+      expect(line).toContain("the TTL will clear it: SyntaxError");
       expect(line).not.toContain("@example.com");
     } finally {
       log.mockRestore();

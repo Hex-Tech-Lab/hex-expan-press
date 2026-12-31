@@ -13,6 +13,7 @@ import {
 import { applyCheckoutUrlTheme } from "../../../../../payments/src/checkout_branding";
 import { credentialMode } from "../../../../../payments/src/credential_mode";
 import { paddleServerEnvironment } from "../../../../../src/adapters/payments/paddle.adapter";
+import { errorNames } from "../../../../../payments/src/error_names";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { attributionRef } from "../../../../src/lib/attribution";
 import { buyerEmailsMatch, isValidBuyerEmail } from "../../../../src/lib/buyer-email";
@@ -388,7 +389,7 @@ export async function parsePostBody(
     try {
       raw = await request.json();
     } catch (err) {
-      console.warn("[billing/checkout] invalid JSON POST body:", err instanceof Error ? err.message : String(err));
+      console.warn("[billing/checkout] invalid JSON POST body:", errorNames(err));
       return { ok: false, response: jsonError(400, "Invalid request body") };
     }
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -426,7 +427,7 @@ export async function parsePostBody(
     try {
       formMap = await request.formData();
     } catch (err) {
-      console.warn("[billing/checkout] invalid multipart POST body:", err instanceof Error ? err.message : String(err));
+      console.warn("[billing/checkout] invalid multipart POST body:", errorNames(err));
       return { ok: false, response: jsonError(400, "Invalid request body") };
     }
   } else {
@@ -434,7 +435,7 @@ export async function parsePostBody(
     try {
       text = await request.text();
     } catch (err) {
-      console.warn("[billing/checkout] unreadable POST body:", err instanceof Error ? err.message : String(err));
+      console.warn("[billing/checkout] unreadable POST body:", errorNames(err));
       return { ok: false, response: jsonError(400, "Invalid request body") };
     }
     formMap = new URLSearchParams(text);
