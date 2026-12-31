@@ -158,7 +158,7 @@ describe("consent C1 and the answers it stands on", () => {
       if (why) return expect(c1()).rejects.toThrow(why);
       await c1();
       expect(await count("consents")).toBe(before + 1);
-      const { rows: late } = await db.query("select 1 from public.review_answers where answered_at >= (select max(signed_at) from public.consents)");
+      const { rows: late } = await db.query("select 1 from public.review_answers where answered_at > (select max(signed_at) from public.consents)");
       expect(late).toEqual([]);
       return;
     }
@@ -199,6 +199,23 @@ describe("consent C1 and the answers it stands on", () => {
       [BOOK, CREATOR, ZERO, FIRST],
     );
     await expect(answer(Q1, "no")).rejects.toThrow(/already signed for/);
+  });
+
+  it("a question that is not shown takes no answer, so nobody signs for it unseen", async () => {
+    await question(HIDDEN, null);
+    await expect(answer(HIDDEN)).rejects.toThrow(/not shown yet/);
+  });
+
+  it("an answer after the signature gets the later time, also when the clock was set back", async () => {
+    await question(Q1);
+    await answer(Q1);
+    await c1();
+    await db.exec("alter table public.consents disable trigger user; update public.consents set signed_at = clock_timestamp() + interval '1 hour'; alter table public.consents enable trigger user");
+    await question(Q2);
+    await answer(Q2);
+    const { rows: covered } = await db.query("select 1 from public.review_answers where item_id = $1 and answered_at <= (select max(signed_at) from public.consents)", [Q2]);
+    expect(covered).toEqual([]);
+    await answer(Q2, "changed");
   });
 
   it("a refusal of C1 is recorded while questions are open", async () => {

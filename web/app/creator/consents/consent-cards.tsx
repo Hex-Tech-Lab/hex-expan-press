@@ -164,7 +164,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
       </a>
     </>
   ) : undefined;
-  // The agreement is offered when the server would send it. A signed one stays on the page, whatever came after it.
+  // The agreement is offered when the server would send it. A signed one stays on the page when a question or an answer came after it.
   const showsAgreement = hasC2 && (hasC3 ? hasC1 || laterAnswers : hasC1 && !openText);
 
   return (

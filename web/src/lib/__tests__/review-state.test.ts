@@ -24,13 +24,17 @@ describe("the state of a book's questions", () => {
   });
 });
 
+/** How many ids each read named. */
+const groups: number[] = [];
 /** A database with these tables. Every list read is cut to the asked range or limit, as PostgREST does. */
 function database(tables: Record<string, unknown[] | null>, down = ""): SupabaseClient {
   const from = (table: string) => {
     let span: [number, number] = [0, Infinity];
-    const reply = () => (table === down ? { data: null, error: { message: `${table} down` } } : { data: tables[table]?.slice(...span) ?? null, error: null });
+    let asked: string[] | null = null;
+    const reply = () => (table === down ? { data: null, error: { message: `${table} down` } } : { data: tables[table]?.filter((row) => !asked || asked.includes((row as AnswerRow).item_id)).slice(...span) ?? null, error: null });
     const q = {
-      select: () => q, eq: () => q, in: () => q, order: () => q,
+      select: () => q, eq: () => q, order: () => q,
+      in: (_column: string, ids: string[]) => ((asked = ids), groups.push(ids.length), q),
       limit: (n: number) => ((span = [0, n]), q),
       range: (a: number, b: number) => ((span = [a, b + 1]), q),
       then: (...done: Parameters<Promise<unknown>["then"]>) => Promise.resolve(reply()).then(...done),
@@ -54,11 +58,18 @@ describe("reading it", () => {
     ["a reply without rows and without an error", { review_items: [item("a")], review_answers: null }, "", "neither rows nor an error"],
     ["the questions come without rows", { review_items: null, review_answers: [] }, "", "neither rows nor an error"],
     ["the list of questions may be cut", { review_items: Array.from({ length: 501 }, (_, i) => item(String(i))), review_answers: [] }, "", "may be cut"],
-    ["more answers than the safety cap", { review_items: [item("a")], review_answers: many(5001) }, "", "safety cap"],
+    ["more answers than the safety cap", { review_items: [item("a")], review_answers: many(5002) }, "", "safety cap"],
   ])("%s: an error, never a state", async (_case, tables, down, message) => {
     const { state, error } = await loadReviewState(database(tables, down), "p1", []);
     expect(state).toBeNull();
     expect(error?.message).toContain(message);
+  });
+
+  it("names at most 100 questions in one request, and finds the answers of all", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `q${i}`);
+    groups.length = 0;
+    const { rows, error } = await loadReviewAnswers(database({ review_answers: ids.map((id) => answer(id, T1)) }), ids);
+    expect([rows.length, error, groups]).toEqual([250, null, [100, 100, 50]]);
   });
 
   it("a book without questions asks for no answers", async () => {

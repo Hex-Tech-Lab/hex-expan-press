@@ -5,6 +5,7 @@ import { anchorPageOf } from "./review-anchor";
 
 const PAGE_SIZE = 500;
 const SAFETY_CAP = 5000;
+const IDS_PER_READ = 100;
 const NO_ANSWER = "the database returned neither rows nor an error";
 
 export interface AnswerRow {
@@ -15,10 +16,16 @@ export interface AnswerRow {
 }
 type ReadError = { message: string };
 
-/** Every answer to these questions, the newest first. A cut or empty-handed read is an error: a missing answer would open a closed question. */
+/** Every answer to these questions, for each question the newest first. A cut or empty-handed read is an error: a missing answer would open
+ *  a closed question. The ids stand in the address of the request, so they go in groups. */
 export async function loadReviewAnswers(supabase: SupabaseClient, itemIds: string[]): Promise<{ rows: AnswerRow[]; error: ReadError | null }> {
+  const groups = Array.from({ length: Math.ceil(itemIds.length / IDS_PER_READ) }, (_, i) => itemIds.slice(i * IDS_PER_READ, (i + 1) * IDS_PER_READ));
+  const reads = await Promise.all(groups.map((ids) => loadGroup(supabase, ids)));
+  return { rows: reads.flatMap((read) => read.rows), error: reads.find((read) => read.error)?.error ?? null };
+}
+
+async function loadGroup(supabase: SupabaseClient, itemIds: string[]): Promise<{ rows: AnswerRow[]; error: ReadError | null }> {
   const rows: AnswerRow[] = [];
-  if (itemIds.length === 0) return { rows, error: null };
   for (let offset = 0; offset <= SAFETY_CAP; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("review_answers")

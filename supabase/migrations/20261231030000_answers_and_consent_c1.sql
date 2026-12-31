@@ -8,7 +8,7 @@
 --      private.review_item_is_shown is the same rule as anchorPageOf (web/src/lib/review-anchor.ts). A book whose questions all point to no
 --      page has nothing to sign yet. A book without questions can be signed.
 --   2. A question is closed once an answer to it stands under C1 in force: no further answer. A question that was added or first answered
---      later stays open, and a new C1 covers it.
+--      later stays open, and a new C1 covers it. A question that is not shown takes no answer: it would be signed for unseen.
 --   3. Both take the lock of submit_consent for this book and C1, and both times are taken under that lock. So an answer from before the
 --      signature always has the earlier time, and one from after it the later.
 -- Also: every member of a creator reads all answers about the creator's books, as with the questions and the consents; and the private
@@ -71,6 +71,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(v_product::text || ':C1_data_accuracy', 0));
   new.answered_at := clock_timestamp();
   select p.creator_id into v_creator from public.products p where p.id = v_product; -- under the lock, as it can change
+  if not exists (select 1 from public.review_items i where i.id = new.item_id and private.review_item_is_shown(i.anchor)) then
+    raise exception 'the question is not shown yet' using errcode = 'check_violation';
+  end if;
 
   -- C1 in force: one head for this book, given. Supersession is creator-wide, the rule of strict_active_consent_kinds.
   select count(*), bool_and(c.decision = 'given'), max(c.signed_at) into v_heads, v_given, v_signed
@@ -85,6 +88,10 @@ begin
   if v_heads = 1 and v_given
      and exists (select 1 from public.review_answers a where a.item_id = new.item_id and a.answered_at <= v_signed) then
     raise exception 'the creator has already signed for the answer to this question' using errcode = 'check_violation';
+  end if;
+  if v_heads = 1 and v_given then
+    -- Also when the server's clock was set back: an answer from after the signature never has the earlier or the same time.
+    new.answered_at := greatest(new.answered_at, v_signed + interval '1 microsecond');
   end if;
   return new;
 end $$;
