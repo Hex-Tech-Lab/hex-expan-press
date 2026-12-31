@@ -11,6 +11,7 @@ vi.mock("../../../../../../src/infrastructure/fault_reporter", () => ({ reportPa
 import { GLOBAL, markCopyUrl } from "../../../../../../payments/src/settings_registry";
 import { WebhookInFlightError } from "../../../../../../payments/src/webhook_core";
 import { MarkCopyStoppedError } from "../../../../../../src/use_cases/billing/mark_buyer_copy";
+import { DeliveryPendingError } from "../../../../../../payments/src/delivery_errors";
 import { POST } from "../route";
 
 const JOB = { provider: "whop", saleId: "pay_1", productAlias: "prod_1" };
@@ -88,7 +89,7 @@ describe("POST /api/billing/mark-copy", () => {
     h.run.mockRejectedValue(new MarkCopyStoppedError("wrong_sha", "the file is not the approved one"));
     const res = await call(JSON.stringify(QUEUED));
     expect([res.status, res.headers.get("Upstash-NonRetryable-Error")]).toEqual([489, "true"]);
-    expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.any(MarkCopyStoppedError), expect.objectContaining({ level: "error", tags: { path: "wrong_sha", provider: "whop" } }));
+    expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "MarkCopyStoppedError" }), expect.objectContaining({ level: "error", tags: { path: "wrong_sha", provider: "whop" } }));
   });
 
   it("asks for another try after any other fault, and reports it", async () => {
@@ -108,6 +109,21 @@ describe("POST /api/billing/mark-copy", () => {
     h.run.mockRejectedValue(fault());
     expect((await call(JSON.stringify(QUEUED), { "upstash-retried": String(QUEUED.retries) })).status).toBe(503);
     expect(h.report).toHaveBeenCalledExactlyOnceWith(expect.any(Error), expect.objectContaining({ level: "error", tags: { path: "last_try_failed", provider: "whop" } }));
+  });
+
+  it.each([
+    ["ends the job", 489, (cause: Error) => new MarkCopyStoppedError("tries_used_up", `the last try failed: ${cause.message}`, { cause })],
+    ["asks for another try", 503, (cause: Error) => cause],
+  ])("reports a refused address that %s with the names of the fault only", async (_name, status, wrap) => {
+    const refused = new DeliveryPendingError("pay_1", new RangeError("refused for ann@example.com"));
+    h.run.mockRejectedValue(wrap(refused));
+    expect((await call(JSON.stringify(QUEUED))).status).toBe(status);
+    expect(h.report).toHaveBeenCalledOnce();
+    const seen: Error[] = [];
+    for (let at: unknown = h.report.mock.calls[0]?.[0]; at instanceof Error; at = at.cause) seen.push(at);
+    expect(seen.map((err) => err.name).slice(-2)).toEqual(["DeliveryPendingError", "RangeError"]);
+    expect(seen.map((err) => `${err.message} ${err.stack}`).join(" ")).not.toContain("@example.com");
+    expect(seen[0]?.message).toContain("marking job failed");
   });
 
   it("knows its last try from the count QStash sends", async () => {

@@ -921,7 +921,17 @@ describe("a refunded sale never keeps a working download link", () => {
     else await expect(deliverSale(SALE, deps)).rejects.toMatchObject({ httpStatus: 503 });
     expect(await activeLinks()).toBe(1); // still live in the table, so only the refund check stopped the send
     expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
-    expect((await pg.query("select 1 from public.delivery_sends")).rows).toHaveLength(marked ? 0 : 1);
+    const claims = (await pg.query("select state, link_ciphertext is null as cleared from public.delivery_sends")).rows;
+    expect(claims).toEqual([marked ? { state: "sent", cleared: true } : { state: "claimed", cleared: false }]);
+    if (!marked) return;
+    // The claim is closed, so a further repeat makes neither a new link nor a new short link, and sends nothing.
+    const shortLink = vi.fn(async (u: string) => u);
+    const again = makeDeps(sendEmail, shortLink);
+    again.db.saleRefunded = async () => true;
+    expect(await deliverSale(SALE, again)).toBe("refunded");
+    expect(shortLink).not.toHaveBeenCalled();
+    expect(await activeLinks()).toBe(1);
+    expect(sendEmail).toHaveBeenCalledTimes(sentBefore);
   });
 
   it("a refund of another provider's sale with the same id does not stop this delivery", async () => {
