@@ -2176,7 +2176,7 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     buyer_contact_days: contactDays,
     deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
-    purge_schedule_id: matchingText("purge_schedule_id", /^[A-Za-z0-9._-]{1,128}$/),
+    purge_schedule_id: matchingText("purge_schedule_id", /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);

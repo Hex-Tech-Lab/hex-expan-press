@@ -46,7 +46,9 @@ async function register(name: string, schedule: JobSchedule, token: string | und
   const { origin, protocol, host } = new URL(destination);
   // LIVE and TEST share one QStash account, where a name exists once. The name follows the address that is called, so TEST can never
   // take LIVE's name, whatever else is missing in its environment.
-  const scheduleId = host.replace(/^www\./, "") === LIVE_SITE_HOST ? schedule.scheduleId : `${schedule.scheduleId}-test`;
+  const isLive = host.replace(/\.$/, "").replace(/^www\./, "") === LIVE_SITE_HOST;
+  const scheduleId = isLive ? schedule.scheduleId : `${schedule.scheduleId}-test`;
+  console.log(`${name}: this is ${isLive ? "the LIVE site" : "not the live site"} (${origin}).`);
   if (protocol !== "https:") {
     console.error(`${name}: the configured site ${origin} is not https. Nothing was registered.`);
     return 1;

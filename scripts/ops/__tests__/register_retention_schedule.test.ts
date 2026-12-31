@@ -70,6 +70,22 @@ describe("registerRetentionSchedule", () => {
     expect(q.publishJSON).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["https://test.example.org", 0, `${registered.scheduleId}-test`],
+    ["", 1, undefined],
+  ])("on TEST with the address %j", async (address, code, scheduleId) => {
+    vi.stubEnv("SUPABASE_URL", "https://testref00000000000000.supabase.co");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref00000000000000");
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", address);
+    try {
+      expect(await registerRetentionSchedule("token", address || ORIGIN)).toBe(code);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(q.create.mock.calls.map(([made]) => made.scheduleId)).toEqual(scheduleId ? [scheduleId] : []);
+    if (code === 1) expect(q.config).not.toHaveBeenCalled();
+  });
+
   it("refuses another site before it contacts QStash", async () => {
     expect(await registerRetentionSchedule("token", "https://other.test")).toBe(1);
     expect(q.config).not.toHaveBeenCalled();
