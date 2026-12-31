@@ -386,7 +386,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
     if (confirmed === "unknown") return "Thank you. We could not check just now whether you have confirmed them.";
     if (firstToChange === -1) return "You have confirmed these answers.";
     // Step 2 then offers consent C1 once more.
-    if (hasSigned) return "You gave some of these answers after you confirmed the others. Please sign once more in step 2, so that they are covered too.";
+    if (hasSigned) return "Some of these answers came after the others were confirmed. Please sign once more in step 2, so that they are covered too.";
     return "Thank you. Next, please confirm that your answers are right and approve your book.";
   }
 

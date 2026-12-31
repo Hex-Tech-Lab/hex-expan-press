@@ -106,7 +106,10 @@ for (const viewport of [
       }
 
       await next("/creator/consents");
-      await expect(page.locator("#typedName-C1_data_accuracy")).toHaveAttribute("placeholder", "Full legal name");
+      // The questions of this book are open, so the text about the answers has no form yet.
+      await expect(page.getByText("Please answer all questions about your book first")).toBeVisible();
+      await expect(page.locator("#typedName-C1_data_accuracy")).toHaveCount(0);
+      await expect(page.locator("#typedName-C2_release_approval")).toHaveAttribute("placeholder", "Full legal name");
 
       await next("/creator/review");
       await expect(page.getByTestId("review-back-to-dashboard")).toBeVisible();

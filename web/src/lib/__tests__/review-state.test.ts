@@ -43,9 +43,9 @@ function database(tables: Record<string, unknown[] | null>, down = ""): Supabase
 describe("reading it", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => answer(i === n - 1 ? "oldest" : "a", T3));
 
-  it("reads more than one page of answers, up to the oldest one", async () => {
-    const { rows, error } = await loadReviewAnswers(database({ review_answers: many(1001) }), ["a", "oldest"]);
-    expect([rows.length, rows.at(-1)?.item_id, error]).toEqual([1001, "oldest", null]);
+  it.each([1000, 1001, 5000])("reads %i answers, up to the oldest one", async (n) => {
+    const { rows, error } = await loadReviewAnswers(database({ review_answers: many(n) }), ["a", "oldest"]);
+    expect([rows.length, rows.at(-1)?.item_id, error]).toEqual([n, "oldest", null]);
   });
 
   it.each([

@@ -18,5 +18,5 @@ By: same_person, other_member
 IF [Write] = "c1" THEN [Target] = "signed";
 IF [Write] = "answer" THEN [Questions] = "shown" AND [Answered] = "all";
 IF [Questions] IN {"none", "all_hidden"} THEN [Answered] = "none";
-# A book signed before had every answer at that time; a new question is what leaves one open.
-IF [Questions] IN {"none", "all_hidden"} THEN [C1] IN {"none", "refused"};
+# A book signed before whose questions are all hidden now has a test of its own.
+IF [Questions] = "all_hidden" THEN [C1] IN {"none", "refused"};

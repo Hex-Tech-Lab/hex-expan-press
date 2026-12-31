@@ -206,7 +206,7 @@ export default function DashboardClient({
             className="mb-4 rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-4 text-sm font-medium text-[#8A4B2D]"
             role="alert"
           >
-            Please finish steps 1 and 2 first. After that you can sign the agreement.
+            Please finish {questionsOpen ? "steps 1 and 2" : "step 2"} first. After that you can sign the agreement.
           </p>
         )}
 
