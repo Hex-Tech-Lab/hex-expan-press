@@ -47,12 +47,13 @@ export interface DashboardClientProps {
   supportEmail: string;
   answersCount: number;
   answersTarget: number;
+  /** The book has questions, but none of them points to a page yet, so the review page shows none. */
+  questionsWithheld?: boolean;
   hasC1: boolean;
   hasC2: boolean;
   /** The agreement is in force, not only signed. */
   hasC3: boolean;
   agreementNotInForce?: boolean;
-  journeyActive: number;
   /** The book this dashboard shows. Step 3 sends it. */
   productId: string;
   /** Keeps a creator with several books on this one. */
@@ -86,7 +87,7 @@ function actionErrorCopy(
   }
 }
 
-const JOURNEY_LABELS = ["Bio & Content", "Legal & Assets", "Revenue & Publish"];
+const STEP_TITLES = ["Check your book", "Confirm and approve", "Sign your agreement"];
 
 interface StepCard {
   num: string;
@@ -105,11 +106,11 @@ export default function DashboardClient({
   supportEmail,
   answersCount,
   answersTarget,
+  questionsWithheld = false,
   hasC1,
   hasC2,
   hasC3,
   agreementNotInForce,
-  journeyActive,
   productId,
   scope,
   actionError,
@@ -131,12 +132,14 @@ export default function DashboardClient({
   }, []);
 
   const step1Done = answersTarget > 0 && answersCount >= answersTarget; // 0 of 0 = nothing assigned, not done
+  // Nothing to do yet: no book is linked, or none of its questions points to a page so far.
+  const waiting = !productId ? "We are preparing your book" : questionsWithheld ? "We are checking the questions about your book" : null;
   const step1Status =
     step1Done
-      ? `Completed (${answersCount} of ${answersTarget})`
-      : answersCount > 0
-        ? `In Progress (${answersCount} of ${answersTarget})`
-        : "Interactive Reader";
+      ? `Done (${answersCount} of ${answersTarget} answered)`
+      : answersTarget > 0
+        ? `${answersCount} of ${answersTarget} answered`
+        : waiting ? "Not ready yet" : "No questions yet";
   const step2Done = hasC1 && hasC2;
   const step3Done = hasC3;
   // The launch check also asks for the approval of the current release, so the agreement alone is not enough.
@@ -146,37 +149,49 @@ export default function DashboardClient({
   const steps: StepCard[] = [
     {
       num: "Step 1",
-      title: "Manuscript & Quote Review",
-      desc: "Review quotes, confirm facts, and verify figures in your manuscript draft page by page.",
+      title: STEP_TITLES[0],
+      desc: "We ask a few questions about the quotes, facts and figures in your book. You can stop at any time and go on later.",
       href: `/creator/review/${scope}`,
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
-      cta: "Open review stepper →",
+      cta: answersTarget === 0 ? "Open this page →" : step1Done ? (hasC1 ? "Open this page →" : "Look at or change my answers →") : answersCount > 0 ? "Go on with the questions →" : "Start with the questions →",
     },
     {
       num: "Step 2",
-      title: "Accuracy & Release Consents (C1 & C2)",
-      desc: "Confirm factual accuracy of your answers (C1) and sign release approval for publication of the completed book (C2).",
+      title: STEP_TITLES[1],
+      desc: "Confirm that your answers are right. Then read the finished book and approve it for release.",
       href: `/creator/consents/${scope}`,
-      status: step2Done ? "Completed & Signed" : "Legal Consents",
+      status: step2Done ? "Done" : hasC1 || hasC2 ? "1 of 2 signed" : waiting ? "Opens after step 1" : "2 short texts to sign",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
-      cta: step2Done ? "Consents on file ✓" : "Sign consents →",
+      cta: step2Done ? "Read them again →" : "Read and sign →",
     },
     {
       num: "Step 3",
-      title: "Publishing Agreement (C3)",
+      title: STEP_TITLES[2],
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
-        : "Review and electronically sign the Creator Publishing Agreement and distribution terms via Firma.",
+        : "Read and sign the Creator Publishing Agreement. It opens at Firma, our signing service, and you get a copy by email.",
       href: `/creator/consents/${scope}`,
-      status: step3Done ? "Executed" : agreementNotInForce ? "Signed, not in force yet" : "Publishing Terms",
+      status: step3Done ? "Done" : agreementNotInForce ? "Signed, not in force yet" : step2Done ? "Ready to sign" : "Opens after step 2",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",
-      cta: step3Done ? "Agreement Executed ✓" : agreementNotInForce ? "See what to do →" : "Review & sign agreement →",
+      cta: step3Done ? "Agreement signed ✓" : agreementNotInForce ? "See what to do →" : "Read and sign the agreement →",
     },
   ];
+  // The server refuses an agreement without both consents, so the page does not offer it before. While we are still preparing, there
+  // is no text to sign either; what the creator has already begun stays open.
+  const isLocked = (idx: number): boolean =>
+    (idx === 2 && !step3Done && !agreementNotInForce && !step2Done) || (idx === 1 && waiting !== null && !hasC1 && !hasC2);
+  // One clear next step: the first one that is open. The others stay readable, without a button of their own.
+  // A book without questions has nothing to do in step 1.
+  const nextIdx = steps.findIndex((step, idx) => !step.done && !isLocked(idx) && !(idx === 0 && answersTarget === 0));
+  const onlyWaiting = waiting !== null && nextIdx === -1 && !allSigned;
+  const placeIdx = (onlyWaiting ? 0 : nextIdx === -1 ? 2 : nextIdx) as 0 | 1 | 2;
+  const statusText = onlyWaiting
+    ? `${waiting}. There is nothing for you to do yet`
+    : `${allSigned ? "Consents and Agreement Signed" : ""}${allSigned && nextIdx !== -1 ? ". " : ""}${nextIdx === -1 ? ": nothing left for you to do" : `Your next step: ${STEP_TITLES[placeIdx]}`}`;
 
   return (
     <BrandFrame outerClassName="justify-between">
@@ -190,7 +205,7 @@ export default function DashboardClient({
             className="mb-4 rounded-2xl border border-[#dcc7b4] bg-[#fff2e4]/60 p-4 text-sm font-medium text-[#8A4B2D]"
             role="alert"
           >
-            Please approve the release (step 2) before signing the publishing agreement.
+            Please finish step 2 first. After that you can sign the agreement.
           </p>
         )}
 
@@ -223,7 +238,7 @@ export default function DashboardClient({
             animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           />
-          <span>{allSigned ? "Publication Status: Consents and Agreement Signed" : "Publication Status: Pending Review & Release"}</span>
+          <span>{statusText}</span>
         </m.div>
 
         {/* Account card */}
@@ -251,10 +266,10 @@ export default function DashboardClient({
             <div>
               <p className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">Your journey</p>
               <p className="mt-0.5 text-sm font-medium text-gray-700">
-                {JOURNEY_LABELS[journeyActive]} — you are here
+                Step {placeIdx + 1} of 3: {STEP_TITLES[placeIdx]}
               </p>
             </div>
-            <JourneyDots active={journeyActive} reduced={Boolean(reduced)} className="shrink-0" />
+            <JourneyDots active={placeIdx} reduced={Boolean(reduced)} className="shrink-0" />
           </div>
         </m.section>
 
@@ -263,7 +278,7 @@ export default function DashboardClient({
           animate={{ opacity: 1, transition: { duration: 0.4, ease: EASE, delay: 0.3 } }}
           className="mb-4 mt-7 text-xl sm:text-2xl font-bold tracking-tight text-gray-900"
         >
-          Required Release Steps
+          Three steps to your published book
         </m.h2>
 
         {/* Staggered spring entrance for the step cards (Wave 4 mandate).
@@ -283,6 +298,7 @@ export default function DashboardClient({
         )}
         <AnimatePresence>
           {steps.map((step, idx) => {
+            const locked = isLocked(idx);
             const body = (
               <>
                 <div className="mb-2.5 flex items-center justify-between">
@@ -290,7 +306,7 @@ export default function DashboardClient({
                     {step.num}
                   </span>
                   <span
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold"
                     style={{ color: step.done ? "#2E7D5B" : "#4b5563" }}
                   >
                     {iconsReady && (
@@ -300,15 +316,19 @@ export default function DashboardClient({
                   </span>
                 </div>
                 <p className="text-lg font-bold text-gray-900">{step.title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-gray-700">{step.desc}</p>
-                <p className="mt-2.5 inline-flex items-center gap-1 text-sm font-semibold text-[#296E50]">
-                  {step.cta}
-                </p>
+                <p className="mt-1 text-base leading-relaxed text-gray-700">{step.desc}</p>
+                {locked ? null : idx === nextIdx ? (
+                  <p data-next-step className="mt-4 inline-flex min-h-12 items-center rounded-full bg-[#2A2A2A] px-6 py-3 text-base font-semibold text-white">
+                    {step.cta}
+                  </p>
+                ) : (
+                  <p className="mt-2.5 inline-flex items-center gap-1 text-base font-semibold text-[#296E50]">{step.cta}</p>
+                )}
               </>
             );
 
             // One click here sends a new contract. After a signature that is not in force, the consents page explains first.
-            if (idx === 2 && !step.done && !agreementNotInForce) {
+            if (idx === 2 && !step.done && !agreementNotInForce && !locked) {
               return (
                 <m.form
                   key={step.num}
@@ -321,12 +341,6 @@ export default function DashboardClient({
                 >
                   <input type="hidden" name="productId" value={productId} />
                   <Step3SubmitButton>{body}</Step3SubmitButton>
-                  <a
-                    href={step.href}
-                    className="mt-2 inline-flex items-center gap-1 text-sm text-gray-600 no-underline hover:text-gray-900 hover:underline"
-                  >
-                    Review documents first →
-                  </a>
                 </m.form>
               );
             }
@@ -334,16 +348,16 @@ export default function DashboardClient({
             return (
               <m.a
                 key={step.num}
-                href={step.done && idx === 2 ? undefined : step.href}
+                href={(step.done && idx === 2) || locked ? undefined : step.href}
                 initial={{ opacity: 0, y: 40, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.5, ease: EASE, delay: 0.34 + idx * 0.09 }}
                 whileTap={{ scale: 1.01, transition: WOBBLE }}
-                aria-disabled={step.done && idx === 2}
+                aria-disabled={(step.done && idx === 2) || locked}
                 className={`neu-card mb-4 block rounded-[32px] p-6 no-underline text-inherit transition-shadow ${
                   step.done ? "hover:shadow-none" : "hover:shadow-[0_4px_12px_rgba(43,37,32,0.05)]"
-                } ${step.done && idx === 2 ? "cursor-default" : ""}`}
+                } ${(step.done && idx === 2) || locked ? "cursor-default" : ""}`}
               >
                 {body}
               </m.a>

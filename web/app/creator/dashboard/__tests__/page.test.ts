@@ -96,8 +96,8 @@ describe("DashboardPage", () => {
   });
 
   it.each([
-    ["signed", { hasC3: true, agreementNotInForce: false, journeyActive: 2 }],
-    ["not_in_force", { hasC3: false, agreementNotInForce: true, journeyActive: 0 }],
+    ["signed", { hasC3: true, agreementNotInForce: false }],
+    ["not_in_force", { hasC3: false, agreementNotInForce: true }],
   ])("shows the agreement as the database rule says: %s", async (agreement, props) => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [{ id: "c3", product_id: "p1", kind: "C3_revenue_split", decision: "given" }], error: null });
     readAgreementMock.mockResolvedValueOnce({ agreement, error: null });
@@ -158,10 +158,21 @@ describe("DashboardPage", () => {
       }),
     });
     await renderDashboard();
-    const [props] = (dashboardClientMock.mock.calls as unknown as Array<[{ answersCount: number; answersTarget: number }]>)[0];
+    const [props] = (dashboardClientMock.mock.calls as unknown as Array<[{ answersCount: number; answersTarget: number; questionsWithheld: boolean }]>)[0];
+    expect(props.questionsWithheld).toBe(false);
     // i2 has no page anchor, so review/page.tsx never shows it: it must not raise the target or count as answered.
     expect(props.answersTarget).toBe(2);
     expect(props.answersCount).toBe(1);
+  });
+
+  it("says that the questions are withheld when none of them points to a page", async () => {
+    getPortalSessionMock.mockResolvedValueOnce({
+      user: { id: "u1", email: "creator@creator.test" },
+      supabase: supabaseWith({ review_items: { data: [{ id: "i2", product_id: "p1", code: "A2", anchor: null }], error: null } }),
+    });
+    await renderDashboard();
+    expect(dashboardClientMock).toHaveBeenCalledOnce();
+    expect(dashboardClientMock.mock.calls.flat()[0]).toMatchObject({ answersTarget: 0, questionsWithheld: true });
   });
 
   it("offers the books of a creator with several, but reports a failed profiles read first", async () => {

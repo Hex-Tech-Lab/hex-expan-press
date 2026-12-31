@@ -16,9 +16,10 @@ import ReviewPage from "../page";
 type Answer = { data: unknown; error: { message: string } | null };
 const down = (what: string): Answer => ({ data: null, error: { message: `${what} down` } });
 const good: Record<string, Answer> = {
-  products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: "p1/book.pdf" }], error: null },
+  products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: "p1/book.pdf", creator_id: "cr1" }], error: null },
   review_items: { data: [{ id: "i1", code: "Q1", kind: "choice", question: "?", options: [], anchor: { page: 3 }, product_id: "p1" }], error: null },
   review_answers: { data: [], error: null },
+  consents: { data: [], error: null },
   release_file_link: { data: { signedUrl: "https://files.example/book.pdf" }, error: null },
 };
 
@@ -49,6 +50,23 @@ describe("review page: a failed read is reported, not only shown", () => {
     getPortalSession.mockResolvedValue(null);
     await expect(ReviewPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/creator/signin") });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  const ANSWERED = { review_answers: { data: [{ item_id: "i1", choice: "yes", free_text: null, answered_at: "2026-12-31T11:00:00Z" }], error: null } };
+  const C1 = { id: "c1", kind: "C1_data_accuracy", decision: "given", product_id: "p1", supersedes: null, supersedes_ids: null, document_sha256: null, signed_at: "2026-12-31T12:00:00Z" };
+  it.each([
+    ["no consent yet", { ...ANSWERED, consents: { data: [], error: null } }, [], 0],
+    ["signed for", { ...ANSWERED, consents: { data: [C1], error: null } }, ["i1"], 0],
+    ["answered after the signature", { ...ANSWERED, consents: { data: [{ ...C1, signed_at: "2026-12-31T10:00:00Z" }], error: null } }, [], 0],
+    ["signed for, and a newer one slipped in", { consents: { data: [C1], error: null }, review_answers: { data: [{ ...ANSWERED.review_answers.data[0], answered_at: "2026-12-31T13:00:00Z" }, ANSWERED.review_answers.data[0]], error: null } }, ["i1"], 0],
+    ["the consents cannot be read", { ...ANSWERED, consents: down("consents") }, "unknown", 1],
+    ["nothing answered yet", { consents: { data: [], error: null } }, [], 0],
+    ["nothing answered yet, but signed for already", { consents: { data: [C1], error: null } }, [], 0],
+  ])("answers count as confirmed: %s", async (_case, changed, confirmed, reports) => {
+    const page = await open(changed);
+    expect(page.props.confirmed).toEqual(confirmed);
+    expect(page.props.hasSigned).toBe(/signed for|after the signature/.test(_case));
+    expect(captureException).toHaveBeenCalledTimes(reports);
   });
 
   it("reports nothing when every read works", async () => {
@@ -101,7 +119,7 @@ describe("review page: a failed read is reported, not only shown", () => {
   });
 
   it("a product without a PDF is not a fault", async () => {
-    const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null }], error: null }, release_file_link: down("release_file_link") });
+    const page = await open({ products: { data: [{ id: "p1", slug: "book", title: "Book", release_path: null, creator_id: "cr1" }], error: null }, release_file_link: down("release_file_link") });
     expect(page.props).toMatchObject({ pdfUrl: null, pdfFailed: false });
     expect(captureException).not.toHaveBeenCalled();
   });

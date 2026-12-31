@@ -10,7 +10,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: sentryCaptureMock }));
 const rpcMock = vi.fn();
 // The action reads the item's anchor before the RPC. Default: an anchored item on page 3.
 const itemMock = vi.fn(
-  async (): Promise<{ data: { anchor: unknown } | null; error: { message: string } | null }> => ({
+  async (): Promise<{ data: { anchor: unknown; product_id?: string } | null; error: { message: string } | null }> => ({
     data: { anchor: { page: 3 } },
     error: null,
   }),
@@ -40,6 +40,9 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
+const confirmedMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/lib/confirmed-answer", () => ({ answerIsConfirmed: confirmedMock }));
+
 import { submitReviewAnswerAction } from "../actions";
 
 describe("submitReviewAnswerAction (Wave 6.1)", () => {
@@ -47,8 +50,9 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     rpcMock.mockReset();
     sentryCaptureMock.mockReset();
     rpcMock.mockResolvedValue({ error: null });
+    confirmedMock.mockReset().mockResolvedValue({ confirmed: false, error: null });
     itemMock.mockReset();
-    itemMock.mockResolvedValue({ data: { anchor: { page: 3 } }, error: null });
+    itemMock.mockResolvedValue({ data: { anchor: { page: 3 }, product_id: "p1" }, error: null });
   });
 
   it("refuses an unanchored item without calling the RPC, so it cannot be answered by id", async () => {
@@ -101,6 +105,23 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
       choice: "A",
       free_text: "about $9,000 a year",
     });
+  });
+
+  it("an answer the creator has signed for is not changed, also from an older tab", async () => {
+    confirmedMock.mockResolvedValueOnce({ confirmed: true, error: null });
+    const res = await submitReviewAnswerAction("item-1", "A", null);
+    expect(res.error).toMatch(/already confirmed this answer.*write to \S+@\S+\.$/);
+    expect(confirmedMock.mock.calls.map((call) => call.slice(1))).toEqual([["item-1", "p1"]]);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when it cannot be read whether the answer is confirmed", async () => {
+    confirmedMock.mockResolvedValueOnce({ confirmed: false, error: { message: "consents down" } });
+    const res = await submitReviewAnswerAction("item-1", "A", null);
+    expect(res.error).toMatch(/could not save/i);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock.mock.calls).toEqual([[expect.objectContaining({ message: "consents down" }), { tags: { surface: "review", query: "confirmed_answer" } }]]);
   });
 
   it("reports a failed question read once, and writes nothing", async () => {

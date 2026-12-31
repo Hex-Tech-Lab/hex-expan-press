@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { BrandButton, BrandField, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
+import { useHydrated } from "../../../src/lib/use-hydrated";
 import { AppleIcon, GoogleIcon } from "./icons";
 import { signInWithGoogleAction, signInWithOtpAction } from "./actions";
 
@@ -44,6 +45,7 @@ export default function SignInClient({
 }) {
   // One tick for both ways to sign in: each form sends it along, so it never needs a button of its own.
   const [optin, setOptin] = useState(optinDefault);
+  const hydrated = useHydrated();
   const optinField = <input type="hidden" name="optin" value={optin ? "on" : "off"} />;
 
   return (
@@ -129,6 +131,8 @@ export default function SignInClient({
                 type="checkbox"
                 id="optin"
                 checked={optin}
+                // A change made before the scripts run would not be sent, so the box waits for them.
+                disabled={!hydrated}
                 onChange={(event) => setOptin(event.target.checked)}
                 className="mt-0.5 h-6 w-6 flex-[0_0_auto] accent-[#E8622C]"
               />

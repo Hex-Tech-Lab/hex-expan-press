@@ -30,7 +30,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   await expect(page.getByRole("heading", { name: "Your creator dashboard" })).toBeVisible();
 
   // 3. Manuscript review: answer both items.
-  await page.getByText("Open review stepper →").click();
+  await page.getByText("Start with the questions →").click();
   await expect(page).toHaveURL(/\/creator\/review/);
   for (const code of ["Q1", "Q2"]) {
     // The stepper advances ~500ms after a save — wait for THIS question first.
@@ -67,7 +67,7 @@ test("creator funnel: sign in → review → consents → e-sign → gated buyer
   );
   // By its link, at once, as a creator would.
   await page.getByRole("link", { name: "← Back to dashboard" }).click();
-  await page.getByText("Review & sign agreement →").click();
+  await page.getByText("Read and sign the agreement →").click();
   await expect(page).toHaveURL(`https://app.firma.dev/signing/${E2E.firmaRecipientId}`);
   const signing = (await rpcCalls()).filter((c) => c.fn.startsWith("firma.") || c.fn === "insert.esign_envelopes");
   expect(signing.map((c) => c.fn)).toEqual(["firma.create", "insert.esign_envelopes", "firma.send"]); // recorded before it is sent

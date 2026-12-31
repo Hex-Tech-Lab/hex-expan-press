@@ -32,16 +32,6 @@ export const metadata: Metadata = {
  * via auth.getUser().
  */
 
-/** Journey state mapping (Wave 4 mandate, founder contract): the tracker
- * tracks LEGAL milestones only — it advances on signed consents regardless of
- * manuscript answer count; review progress lives on the Step 1 card status.
- *   Step 1 (Bio/Content)  — user exists, C1/C2 pending
- *   Step 2 (Legal/Assets) — C1+C2 signed, C3 pending
- *   Step 3 (Rev/Publish)  — C3 executed */
-function computeJourneyStep(state: { hasC1: boolean; hasC2: boolean; hasC3: boolean }): 0 | 1 | 2 {
-  return state.hasC3 ? 2 : state.hasC1 && state.hasC2 ? 1 : 0;
-}
-
 const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "preparing", "name_missing", "email_missing", "agreement_missing"] as const;
 type ActionError = (typeof ACTION_ERRORS)[number];
 
@@ -162,7 +152,6 @@ export default async function DashboardPage({
   const { answered, total } = reviewProgress(itemIds, (answersRes.data ?? []).map((a) => a.item_id));
   // NOTE: DB enum kind is C2_release_approval (the legacy HTML checked a
   // non-existent "C2_marketing_release" — step 2 could never complete there).
-  const journeyActive = computeJourneyStep({ hasC1, hasC2, hasC3: signed });
 
   const clientActionError =
     actionError && actionError !== "c2_required" ? actionError : undefined;
@@ -174,11 +163,11 @@ export default async function DashboardPage({
       supportEmail={creatorContact()}
       answersCount={answered}
       answersTarget={total}
+      questionsWithheld={itemIds.length === 0 && (itemsRes.data ?? []).length > 0}
       hasC1={hasC1}
       hasC2={hasC2}
       hasC3={signed}
       agreementNotInForce={agreementRes.agreement === "not_in_force"}
-      journeyActive={journeyActive}
       productId={product?.id ?? ""}
       scope={productRes.scope}
       actionError={clientActionError}

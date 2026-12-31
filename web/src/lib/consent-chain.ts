@@ -99,6 +99,7 @@ export function normalizeSha256(raw: unknown): string | null {
 /** A consent row as the portal reads it (creator-wide, with the approved document hash). */
 export interface PortalConsentRow extends ConsentChainRow {
   document_sha256?: string | null;
+  signed_at?: string | null;
 }
 
 export interface PortalConsentState {

@@ -13,6 +13,7 @@
  * containers (neu-card), peach accents, sans-serif headings (font-sans).
  */
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import * as Sentry from "@sentry/nextjs";
 import { m, useReducedMotion } from "framer-motion";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
 import { submitReviewAnswerAction } from "./actions";
@@ -34,6 +35,10 @@ export interface ReviewClientProps {
   /** The product has a review PDF, but its link could not be made just now. */
   pdfFailed: boolean;
   bookTitle: string;
+  /** Ids of the questions whose answer the creator has signed for: not changed here any more. "unknown" when that could not be read. */
+  confirmed: string[] | "unknown";
+  /** The creator has signed that the answers are right. An answer that is not in `confirmed` then came later. */
+  hasSigned?: boolean;
   /** Keeps a creator with several books on this one. */
   scope: string;
   supportEmail?: string;
@@ -52,14 +57,22 @@ type PdfPage = {
   getTextContent(): Promise<{ items: { str?: string }[] }>;
 };
 
+/** In words a creator knows. A kind that is not listed is ours alone and is not shown. */
 const KIND_LABEL: Record<string, string> = {
-  contradiction: "Contradiction",
-  confirm: "Confirm",
-  source: "Source",
-  premise: "Premise",
+  contradiction: "Two places disagree",
+  confirm: "Please confirm",
+  source: "Source needed",
+  premise: "Please check",
 };
 
-export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitle, scope, supportEmail }: ReviewClientProps) {
+/** Reports a fault in the creator's browser. Only the error's name: a message of the PDF reader holds the signed address of the book. */
+function reportReviewFault(step: "pdf_load" | "page_render" | "page_text" | "answer_save", err: unknown): void {
+  const name = err instanceof Error ? err.name : "unknown";
+  console.error(`[review] ${step} failed:`, name);
+  Sentry.captureException(new Error(`review ${step} failed: ${name}`), { tags: { surface: "review", step } });
+}
+
+export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirmed, hasSigned = false, bookTitle, scope, supportEmail }: ReviewClientProps) {
   const reduced = useReducedMotion();
   const hydrated = useHydrated();
 
@@ -68,6 +81,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
   const [answers, setAnswers] = useState<Record<string, SavedAnswer>>(saved);
   const [choice, setChoice] = useState<string>(saved[items[firstOpen === -1 ? items.length - 1 : firstOpen]?.id]?.choice ?? "");
   const [freeText, setFreeText] = useState<string>(saved[items[firstOpen === -1 ? items.length - 1 : firstOpen]?.id]?.freeText ?? "");
+  // All questions are answered, and the creator wants to look at or change them.
+  const [again, setAgain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,6 +111,11 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
   const item = items[index];
   const answeredCount = items.filter((it) => answers[it.id]).length;
   const allAnswered = answeredCount === items.length;
+  /** The questions are on the screen, and with them the book. */
+  const showsQuestions = !allAnswered || again;
+  const isClosed = (it: ReviewItemView): boolean => (confirmed === "unknown" ? saved[it.id] !== undefined : confirmed.includes(it.id));
+  const firstToChange = items.findIndex((it) => !isClosed(it));
+  const toGoBackTo = items.reduce((last, it, at) => (at < index && !isClosed(it) ? at : last), -1);
   const isNoAnswerNeeded = /no answer needed/i.test(item?.question ?? "");
   const hasBlank = /_{3,}/.test(item?.question ?? "");
 
@@ -112,8 +132,10 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     const target = items[i];
     setIndex(i);
     const cached = draftsRef.current[target.id];
-    setChoice(cached?.choice ?? answers[target.id]?.choice ?? "");
-    setFreeText(cached?.freeText ?? answers[target.id]?.freeText ?? "");
+    // A draft stands for the whole answer: a text that was cleared must not come back from the saved one.
+    const shown = cached ?? answers[target.id];
+    setChoice(shown?.choice ?? "");
+    setFreeText(shown?.freeText ?? "");
     setError(null);
     setJustSaved(false);
     focusQuestionRef.current = true;
@@ -124,6 +146,31 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       setPage(view.page);
       setAnchorNotice(view.notice);
     }
+  }
+
+  /** Something was typed for this question and never saved. An empty draft is no answer, so the saved one stays. */
+  function hasUnsavedDraft(id: string, stored: SavedAnswer | undefined): boolean {
+    const draft = draftsRef.current[id];
+    if (!draft || (!draft.choice && !draft.freeText)) return false;
+    return draft.choice !== (stored?.choice?.trim() || null) || draft.freeText !== (stored?.freeText?.trim() || null);
+  }
+
+  /** After a saved answer: the next open question (without an answer, or with an unsaved change), else any other open one, else the
+   *  next that can be changed, else the end. */
+  function moveOn(now: Record<string, SavedAnswer>) {
+    const isOpen = (it: ReviewItemView): boolean => !now[it.id] || hasUnsavedDraft(it.id, now[it.id]);
+    const later = items.findIndex((it, at) => at > index && isOpen(it));
+    const open = later !== -1 ? later : items.findIndex(isOpen);
+    const next = open !== -1 || !again ? open : items.findIndex((it, at) => at > index && !isClosed(it));
+    if (next === -1) {
+      // At the end only saved answers count: a text that was cleared and not saved must not hide the saved one later.
+      draftsRef.current = {};
+      setAgain(false);
+    }
+    else showItem(next, false);
+    window.scrollTo?.(0, 0);
+    busyRef.current = false;
+    setBusy(false);
   }
 
   useEffect(() => {
@@ -145,16 +192,16 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
   // the load effect below depends only on pdfUrl and does not rely on the hydrated props keeping their identity.
   const openAtFirstUnanswered = useEffectEvent((numPages: number) => {
     const start = items.findIndex((it) => !answers[it.id]);
-    const opening = items[start === -1 ? 0 : start];
+    const opening = items[start === -1 ? index : start];
     // An anchor outside the loaded PDF still opens a real page (page 0 renders nothing), and the creator is told why.
     const view = viewerPageFor(opening?.anchorPage ?? null, numPages, opening?.code ?? "");
     setPage(view.page);
     setAnchorNotice(view.notice);
   });
 
-  // Load the document once per pdfUrl; re-render on page/zoom changes.
+  // Load the document once per pdfUrl, when it is on the screen; re-render on page/zoom changes.
   useEffect(() => {
-    if (!pdfUrl) return;
+    if (!pdfUrl || !showsQuestions || docRef.current) return;
     let disposed = false;
     (async () => {
       try {
@@ -167,13 +214,15 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
         setViewerReady(true);
         openAtFirstUnanswered(doc.numPages);
       } catch (err) {
-        if (!disposed) setViewerError(`Could not load the book (${err instanceof Error ? err.message : "unknown error"}). You can still answer from the questions shown.`);
+        if (disposed) return;
+        reportReviewFault("pdf_load", err);
+        setViewerError("The book did not open. Please reload the page. You can also answer the questions without it.");
       }
     })();
     return () => {
       disposed = true;
     };
-  }, [pdfUrl]);
+  }, [pdfUrl, showsQuestions]);
 
   useEffect(() => {
     const doc = docRef.current;
@@ -204,13 +253,14 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     })().catch((err: unknown) => {
       // A superseded render (page/zoom changed) is cancelled on purpose — ignore it.
       if (my !== seqRef.current || (err as { name?: string })?.name === "RenderingCancelledException") return;
-      console.error("[review] page render failed:", err);
-      setViewerError("Could not display this page. You can still answer from the questions shown.");
+      reportReviewFault("page_render", err);
+      setViewerError("This page of the book could not be shown. Please reload the page. You can also answer the questions without it.");
     });
     return () => {
       task?.cancel();
     };
-  }, [page, zoom, viewerReady]);
+    // showsQuestions: the end page has no canvas, so the page is drawn again when the questions come back.
+  }, [page, zoom, viewerReady, showsQuestions]);
 
   // Screen-reader text for the canvas: the real text layer of the shown page.
   useEffect(() => {
@@ -223,8 +273,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       if (cancelled) return;
       setPageText({ page, text: content.items.map((it) => it.str ?? "").join(" ").replace(/\s+/g, " ").trim() });
     })().catch((err: unknown) => {
-      console.error("[review] page text extraction failed:", err);
-      if (!cancelled) setPageText({ page, text: "" });
+      if (cancelled) return;
+      reportReviewFault("page_text", err);
+      setPageText({ page, text: "" });
     });
     return () => {
       cancelled = true;
@@ -261,7 +312,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
         }
       } catch (err) {
         // Folio detection is best-effort — log and fall back to raw page numbers.
-        if (!cancelled) console.warn("[review] folio detection failed:", err);
+        if (!cancelled) console.warn("[review] folio detection failed:", err instanceof Error ? err.name : "unknown");
       }
     })();
     return () => {
@@ -295,13 +346,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     if (currentSaved && savedChoice === a && savedFreeText === f) {
       delete draftsRef.current[item.id];
       setJustSaved(true);
-      const nextOpen = items.findIndex((it, k) => k > index && !answers[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
       navTimerRef.current = setTimeout(() => {
-        showItem(nextOpen !== -1 ? nextOpen : (index < items.length - 1 ? index + 1 : index), false);
-        if (typeof window !== "undefined") window.scrollTo?.(0, 0);
-        busyRef.current = false;
-        setBusy(false);
+        moveOn(answers);
       }, 300);
       return;
     }
@@ -319,17 +366,13 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
       setAnswers(updated);
       setJustSaved(true);
       willNavigate = true;
-      const nextOpen = items.findIndex((it, k) => k > index && !updated[it.id]);
       if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
       navTimerRef.current = setTimeout(() => {
-        showItem(nextOpen !== -1 ? nextOpen : index, false);
-        if (typeof window !== "undefined") window.scrollTo?.(0, 0);
-        busyRef.current = false;
-        setBusy(false);
+        moveOn(updated);
       }, 500);
     } catch (err) {
       // Network/runtime rejection: keep the typed answer and let the creator retry.
-      console.error("[review] save failed:", err);
+      reportReviewFault("answer_save", err);
       setError("Could not save — check your connection and try again.");
     } finally {
       if (!willNavigate) {
@@ -339,9 +382,17 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
     }
   }
 
+  function endText(): string {
+    if (confirmed === "unknown") return "Thank you. We could not check just now whether you have confirmed them.";
+    if (firstToChange === -1) return "You have confirmed these answers.";
+    // Consent C1 is signed once. Answers from after it are not covered, and only we can offer the text again.
+    if (hasSigned) return `You gave some of these answers after you confirmed the others. Please write to ${supportEmail ?? "us"}, so that you can confirm them too.`;
+    return "Thank you. Next, please confirm that your answers are right and approve your book.";
+  }
+
   const printed = (p: number) => (folio !== null ? Math.max(1, p - folio) : p);
 
-  if (allAnswered) {
+  if (!showsQuestions) {
     return (
       <BrandFrame outerClassName="justify-between">
         <header className="flex items-center justify-between">
@@ -358,11 +409,37 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               Every answer is saved and logged
             </h1>
             <p className="mt-3 text-base text-gray-700">
-              Thank you — your manuscript review is done. Continue to the legal consents to move your book toward release.
+              {endText()}
             </p>
             <BrandButton href={`/creator/consents${scope}`} className="mt-6 mx-auto">
-              Continue to consents →
+              Go on to step 2 →
             </BrandButton>
+            {confirmed === "unknown" ? (
+              <p className="mt-4 text-base text-gray-700">
+                To look at or change your answers, please reload this page in a moment.
+              </p>
+            ) : firstToChange === -1 ? (
+              <p className="mt-4 text-base text-gray-700">
+                Is something no longer right? Please write to {supportEmail ?? "us"} and we will correct it with you.
+              </p>
+            ) : (
+              <p className="mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  // The step to the next question may still be waiting; it would close the questions again.
+                  if (navTimerRef.current !== null) clearTimeout(navTimerRef.current);
+                  busyRef.current = false;
+                  setBusy(false);
+                  setAgain(true);
+                  showItem(firstToChange, false);
+                }}
+                className="min-h-11 text-base font-semibold text-[#296E50] underline"
+              >
+                Look at or change my answers
+              </button>
+              </p>
+            )}
           </m.div>
         </main>
         <BrandFooter>
@@ -392,12 +469,12 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
         <p className="mb-2 text-[11px] sm:text-xs font-mono font-medium uppercase tracking-[0.16em] text-gray-600">
           Creator Portal
         </p>
-        <h1 className="text-3xl sm:text-4xl font-bold leading-[1.15] tracking-tight text-gray-900">Manuscript review</h1>
-        <p className="mt-2 mb-4 text-sm text-gray-700">{bookTitle} — confirm quotes and facts, then sign off.</p>
+        <h1 className="text-3xl sm:text-4xl font-bold leading-[1.15] tracking-tight text-gray-900">Check your book</h1>
+        <p className="mt-2 mb-4 text-sm text-gray-700">{bookTitle}: please answer these questions one by one.</p>
 
         {/* Progress */}
         <p className="mb-1 text-sm font-medium text-gray-700" aria-live="polite">
-          {answeredCount} of {items.length} confirmed
+          Question {index + 1} of {items.length}, {answeredCount} answered
         </p>
         <div className="mb-6 h-1.5 w-full overflow-hidden rounded-full bg-[#dcc7b4]/50" aria-hidden>
           <div
@@ -416,7 +493,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#b3401e]">{item.code}</span>
-              <span className="text-xs font-semibold text-gray-600">{KIND_LABEL[item.kind] ?? item.kind}</span>
+              <span className="text-sm font-semibold text-gray-600">{KIND_LABEL[item.kind] ?? ""}</span>
             </div>
             <h2
               id="review-question-text"
@@ -444,8 +521,9 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               </p>
             )}
 
-            {/* An answer given before the scripts run would be lost, so nothing here can be used until then. */}
-            <fieldset disabled={!hydrated} className="min-w-0" aria-labelledby="review-question-text">
+            {/* An answer given before the scripts run would be lost, so nothing here can be used until then. The same holds for a change while the
+                answer is being saved. */}
+            <fieldset disabled={!hydrated || busy} className="min-w-0" aria-labelledby="review-question-text">
               {item.options.length > 0 && (
                 <div
                   className="mt-4 flex flex-col gap-2"
@@ -474,8 +552,8 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               <label htmlFor="freetext" className="mt-4 block text-sm font-semibold text-gray-900">
                 Other / the correct fact
               </label>
-              <p className="mt-1 text-xs text-gray-600">
-                Use this box for anything the choices don&apos;t cover — especially blanks: write the dollar figure and the reason in full.
+              <p className="mt-1 text-sm text-gray-600">
+                If no choice fits, or a figure is missing, please write it here in full.
               </p>
               <textarea
                 id="freetext"
@@ -494,7 +572,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
               )}
               {justSaved && !error && (
                 <p className="mt-3 text-sm text-[#296E50]" aria-live="polite">
-                  Saved — you can safely stop here and continue later; your answer is already recorded.
+                  Saved. You can stop here and go on later.
                 </p>
               )}
 
@@ -502,8 +580,12 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, bookTitl
                 <BrandButton
                   variant="secondary"
                   type="button"
-                  onClick={() => index > 0 && showItem(index - 1)}
-                  disabled={index === 0 || busy}
+                  onClick={() => {
+                    // Pressed in the same moment as Save & next: the button is not yet disabled on the screen.
+                    if (busyRef.current) return;
+                    showItem(toGoBackTo);
+                  }}
+                  disabled={toGoBackTo === -1 || busy}
                   className="min-h-11 px-5"
                 >
                   ← Back

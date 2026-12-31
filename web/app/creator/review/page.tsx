@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import * as Sentry from "@sentry/nextjs";
 import { redirect } from "next/navigation";
-import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { isSignedFor, readConfirmedAt } from "../../../src/lib/confirmed-answer";
+import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
@@ -43,9 +44,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
   const { supabase } = session;
 
-  const productRes = await resolveCreatorProduct<{ id: string; slug: string; title: string; release_path: string | null }>(
+  const productRes = await resolveCreatorProduct<{ id: string; slug: string; title: string; release_path: string | null; creator_id: string | null }>(
     supabase,
-    "id, slug, title, release_path",
+    "id, slug, title, release_path, creator_id",
     (await searchParams).product,
   );
 
@@ -89,7 +90,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     return (
       <ReviewNotice
         title={itemsFault ? "We couldn't load your review items." : "No review items yet."}
-        body={`Please reload in a moment, or contact ${GLOBAL.email.support} if this persists.`}
+        body={`Please reload in a moment, or contact ${creatorContact()} if this persists.`}
       />
     );
   }
@@ -132,10 +133,18 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   }
 
   // First hit per item = most recent answer (resume parity with legacy).
-  const saved = new Map<string, { choice: string | null; freeText: string | null }>();
+  const saved = new Map<string, { choice: string | null; freeText: string | null; answeredAt: string }>();
   for (const a of answersRes.data ?? []) {
-    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text });
+    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text, answeredAt: a.answered_at });
   }
+
+  // The answers that stand under the creator's signature are not changed any more. When that cannot be read, the page offers no change
+  // of a saved answer and says that it could not check.
+  const { at: confirmedAt, error: confirmedFault } = await readConfirmedAt(supabase, product.creator_id, product.id);
+  if (confirmedFault) reportReadFault("consents", confirmedFault);
+  // Every answer counts, not the newest only: a newer one that slipped in must not open a question the creator signed for.
+  const signedFor = (answersRes.data ?? []).filter((a) => isSignedFor(a.answered_at, confirmedAt)).map((a) => a.item_id);
+  const confirmed = confirmedFault ? "unknown" : [...new Set(signedFor)];
 
   const items: ReviewItemView[] = allItems.map((it) => {
     const anchorPage = anchorPageOf(it.anchor);
@@ -157,7 +166,9 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       pdfFailed={pdfUrl === null && !!product.release_path?.trim()}
       bookTitle={product.title}
       scope={productRes.scope}
-      supportEmail={GLOBAL.email.support}
+      confirmed={confirmed}
+      hasSigned={confirmedAt !== null}
+      supportEmail={creatorContact()}
     />
   );
 }
@@ -190,7 +201,7 @@ function ReviewNotice({ title, body }: { title: string; body: string }) {
       <BrandFooter>
         <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
         <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-        <span>{GLOBAL.email.support}</span>
+        <span>{creatorContact()}</span>
       </BrandFooter>
     </BrandFrame>
   );

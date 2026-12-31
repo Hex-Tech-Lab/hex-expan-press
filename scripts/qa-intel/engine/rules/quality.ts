@@ -341,7 +341,7 @@ function isRetryLoopWithTerminalThrow(catchClause: CatchClause): boolean {
 
 // The project's fault reporters: each writes a console line and sends the error to Sentry (payments/src/fault_reporter.ts and
 // web/src/lib/auth-faults.ts), so a catch that calls one is observed. reportUnlessVisitorRejection is left out: it may stay silent.
-const FAULT_REPORTERS = new Set(['reportPaymentFault', 'reportAuthFault']);
+const FAULT_REPORTERS = new Set(['reportPaymentFault', 'reportAuthFault', 'reportReviewFault']);
 
 export const ErrorObservabilityRule: IRule = {
   name: "error-observability-enforcer",
