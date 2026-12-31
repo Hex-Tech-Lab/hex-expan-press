@@ -89,6 +89,26 @@ describe("retention settings loader (GLOBAL.retention)", () => {
     expect(existsSync(new URL("../../web/app/api/privacy/retention-purge/route.ts", import.meta.url))).toBe(true);
   });
 
+  it.each([undefined, "", "not an address", "https://expanpress.com"])("a sandbox site with the address %j never gets the live site's purge", (origin) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("SUPABASE_URL", "https://testref00000000000000.supabase.co");
+    vi.stubEnv("PAYMENTS_SANDBOX_DATABASE_REF", "testref00000000000000");
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", origin);
+    try {
+      expect(() => retentionPurgeUrl()).toThrow("no address of its own");
+      vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "https://test.example.org");
+      expect(retentionPurgeUrl()).toBe("https://test.example.org/api/privacy/retention-purge");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["a b", "a/b", "a?x=1", "a#b", "../x", ".", "..", "a".repeat(121)])("rejects a schedule name that does not fit into an address (%s)", (bad) => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(loadRetentionSection({ purge_schedule_id: bad }).purge_schedule_id).toBe("retention-purge-buyer-data");
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("purge_schedule_id"));
+  });
+
   it("warns and falls back when the retention section is not a plain object", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = loadRetentionSection("bad" as unknown as Record<string, unknown>);

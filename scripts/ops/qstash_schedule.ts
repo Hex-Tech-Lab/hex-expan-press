@@ -7,8 +7,10 @@
  */
 import { parseArgs } from "node:util";
 import { Client } from "@upstash/qstash";
+import { LIVE_SITE_HOST } from "../../src/config/site.ts";
 
 export interface JobSchedule {
+  /** The name on the live site. Every other site gets it with "-test" at the end. */
   scheduleId: string;
   destination: string;
   cron: string;
@@ -34,13 +36,19 @@ export async function registerSchedule(schedule: () => JobSchedule, name: string
   }
 }
 
-async function register(name: string, { scheduleId, destination, cron, qstashUrl }: JobSchedule, token: string | undefined, applyTo: string | undefined): Promise<0 | 1 | 2> {
+async function register(name: string, schedule: JobSchedule, token: string | undefined, applyTo: string | undefined): Promise<0 | 1 | 2> {
+  const { destination, cron, qstashUrl } = schedule;
   if (!token) {
     console.error(`${name}: QSTASH_TOKEN is not set. Nothing was registered.`);
     return 1;
   }
   const apply = applyTo !== undefined;
-  const { origin, protocol } = new URL(destination);
+  const { origin, protocol, host } = new URL(destination);
+  // LIVE and TEST share one QStash account, where a name exists once. The name follows the address that is called, so TEST can never
+  // take LIVE's name, whatever else is missing in its environment.
+  const isLive = host.replace(/\.$/, "").replace(/^www\./, "") === LIVE_SITE_HOST;
+  const scheduleId = isLive ? schedule.scheduleId : `${schedule.scheduleId}-test`;
+  console.log(`${name}: this is ${isLive ? "the LIVE site" : "not the live site"} (${origin}).`);
   if (protocol !== "https:") {
     console.error(`${name}: the configured site ${origin} is not https. Nothing was registered.`);
     return 1;

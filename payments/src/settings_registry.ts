@@ -1029,7 +1029,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   portal: { jwt_clock_skew_retry_delay_ms: 350, release_link_seconds: 3600, release_file_timeout_ms: 30_000, max_products_per_creator: 50 },
   admin: { admin_user_ids: [], audit_log_page_size: 50 },
   consent: {
-    text_version: "v1.1",
+    text_version: "v1.4",
     // Object-path rules for consent evidence (`<userId>/<envelopeId>.pdf`). Enforced before any upload.
     // Mirrors the DB CHECK on consents.evidence_path (lowercase UUID directory, bounded envelope name).
     evidence_path: {
@@ -2079,9 +2079,14 @@ export function jwtSkewRetryDelayMs(): number {
 /** Where the purge route file sits (web/app/api/privacy/retention-purge/route.ts). Not a setting: no other path has a handler. */
 const RETENTION_PURGE_PATH = "/api/privacy/retention-purge";
 
-/** The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. */
+/**
+ * The full address of the purge route. QStash signs it, so the schedule and the signature check must use the same string. A sandbox site
+ * without an address of its own gets none: it would register, or call, the purge of the live site.
+ */
 export function retentionPurgeUrl(): string {
-  return `${GLOBAL.delivery.download_origin}${RETENTION_PURGE_PATH}`;
+  const origin = buyerLinkOrigin();
+  if (origin === null) throw new Error("this sandbox deployment has no address of its own (set DELIVERY_DOWNLOAD_ORIGIN); the purge of the live site is not used");
+  return `${origin}${RETENTION_PURGE_PATH}`;
 }
 
 const MARK_COPY_PATH = "/api/billing/mark-copy";
@@ -2171,7 +2176,7 @@ export function loadRetentionSection(raw: Record<string, unknown> | undefined): 
     buyer_contact_days: contactDays,
     deletion_hold_days: holdDays,
     purge_cron: matchingText("purge_cron", CRON_SHAPE),
-    purge_schedule_id: matchingText("purge_schedule_id", /\S/),
+    purge_schedule_id: matchingText("purge_schedule_id", /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/),
     qstash_url: matchingText("qstash_url", QSTASH_HOSTED),
   };
   if (fallbacks.length > 0) faultFallback("global.json", `invalid retention values for ${fallbacks.join(", ")}`);

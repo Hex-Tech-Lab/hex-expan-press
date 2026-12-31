@@ -51,7 +51,7 @@ describe("EsignDonePage", () => {
   });
 
   it.each([
-    ["one book: that book is read", [{ id: "p1", title: "A", slug: "a" }], 2, "Revenue-split agreement signed"],
+    ["one book: that book is read", [{ id: "p1", title: "A", slug: "a" }], 2, "Publishing agreement signed"],
     ["several books: the creator chooses", [{ id: "p1", title: "A", slug: "a" }, { id: "p2", title: "B", slug: "b" }], 1, 'href="/creator/consents/esign_done?product=p2"'],
   ])("an id that did not come back intact, %s", async (_name, choices, reads, text) => {
     resolveProductMock.mockResolvedValueOnce({ product: null, error: null, choices });
@@ -70,7 +70,7 @@ describe("EsignDonePage", () => {
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(readAgreementMock).toHaveBeenCalledExactlyOnceWith(true, "cr1", "p1");
     expect(html).toContain("not in force yet");
-    expect(html).not.toContain("Revenue-split agreement signed");
+    expect(html).not.toContain("Publishing agreement signed");
     expect(html).not.toContain("✓");
     expect(html).not.toContain("will arrive in your inbox");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
@@ -127,7 +127,7 @@ describe("EsignDonePage", () => {
       error: null,
     });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Revenue-split agreement signed");
+    expect(html).toContain("Publishing agreement signed");
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 

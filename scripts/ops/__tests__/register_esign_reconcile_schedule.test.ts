@@ -32,8 +32,27 @@ describe("register-esign-reconcile-schedule", () => {
 
   it("creates the daily check with the settings' id and time, then sends one test delivery", async () => {
     expect(await runCli(["--apply", "--origin", ORIGIN])).toBe(0);
-    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: DESTINATION, cron: ESIGN_CONFIG.reconcile_cron, scheduleId: ESIGN_CONFIG.reconcile_schedule_id });
+    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: DESTINATION, cron: ESIGN_CONFIG.reconcile_cron, scheduleId: `${ESIGN_CONFIG.reconcile_schedule_id}-test` });
     expect(q.publishJSON).toHaveBeenCalledExactlyOnceWith({ url: DESTINATION, body: {} });
+  });
+
+  it.each([
+    ["https://expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://www.expanpress.com", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://expanpress.com.", ESIGN_CONFIG.reconcile_schedule_id],
+    ["https://expanpress.com:8443", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
+    ["https://test.expanpress.com", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
+    ["https://hex-pay-sandbox.vercel.app", `${ESIGN_CONFIG.reconcile_schedule_id}-test`],
+  ])("the name follows the site: %s", async (site, scheduleId) => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_ORIGIN", site);
+    expect(await runCli(["--apply", "--origin", site])).toBe(0);
+    expect(q.create).toHaveBeenCalledExactlyOnceWith({ destination: `${site}/api/esign/reconcile`, cron: ESIGN_CONFIG.reconcile_cron, scheduleId });
+  });
+
+  it("TEST registers its own schedule while LIVE's stands in the same account", async () => {
+    q.list.mockResolvedValue([{ scheduleId: ESIGN_CONFIG.reconcile_schedule_id, destination: "https://expanpress.com/api/esign/reconcile", cron: ESIGN_CONFIG.reconcile_cron, method: "POST", isPaused: false }]);
+    expect(await runCli(["--apply", "--origin", ORIGIN])).toBe(0);
+    expect(q.create).toHaveBeenCalledTimes(1);
   });
 
   it.each([

@@ -12,6 +12,7 @@ import { readAgreement } from "../../../src/lib/agreement-in-force";
 import { reportAuthFault, reportUnlessVisitorRejection } from "../../../src/lib/auth-faults";
 import { siteOrigin } from "../../../../src/config/site";
 import { toError } from "../../../src/lib/error-reporting";
+import { AgreementNotReadyError } from "../../../../src/domain/esign/agreement_not_ready";
 import { SignerEmailUnavailableError } from "../../../../src/domain/esign/signer_email_unavailable";
 import { SignerNameUnavailableError } from "../../../../src/domain/esign/signer_name_unavailable";
 import { SupabaseAdapter } from "../../../../src/adapters/database/supabase.adapter";
@@ -119,6 +120,7 @@ export async function startPublisherAgreementAction(formData?: FormData): Promis
     unstable_rethrow(err); // re-throw Next navigation signals (redirect/notFound) untouched
     // Sentry already has it: the use case reports faults before the provider call, the e-sign router reports the rest.
     console.error("[dashboard] envelope creation failed:", err);
+    if (err instanceof AgreementNotReadyError) redirect(back("agreement_missing"));
     if (err instanceof SignerEmailUnavailableError) redirect(back("email_missing"));
     if (err instanceof SignerNameUnavailableError) redirect(back(err.reason === "missing" ? "name_missing" : "preparing"));
     const causeStr = err instanceof Error && err.cause

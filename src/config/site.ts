@@ -1,3 +1,6 @@
+/** The live site. Only for telling it apart from every other one; links use siteOrigin(). */
+export const LIVE_SITE_HOST = "expanpress.com";
+
 /**
  * This site's own address (NEXT_PUBLIC_SITE_ORIGIN), for links that must come back to the site they started on. There is no default: a
  * sandbox without the setting would otherwise send its visitors to the live site. A production deployment must use https.

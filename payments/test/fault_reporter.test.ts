@@ -152,6 +152,8 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
         ...walk(join(root, "src/adapters/esign")),
         ...walk(join(root, "web/app/api/esign")),
         ...walk(join(root, "web/app/creator/consents")),
+        // The consent pages reach the settings through this helper.
+        join(root, "web/src/lib/creator-contact.ts"),
         ...walk(join(root, "src/use_cases")).filter((f) => isEsign(f)),
         ...walk(join(root, "web/app")).filter((f) => isEsign(f)),
         ...walk(join(root, "web/src")).filter((f) => isEsign(f)),
@@ -183,7 +185,7 @@ describe("fault reporter location (shared module, B2B boundary)", () => {
       // KYC wave W1-33: the creator consent pages and actions read GLOBAL from the B2C settings registry. Pinned here; the wave removes them.
       "web/app/creator/consents/actions.ts -> ../../../../payments/src/settings_registry.ts",
       "web/app/creator/consents/page.tsx -> ../../../../payments/src/settings_registry",
-      "web/app/creator/consents/esign_done/page.tsx -> ../../../../../payments/src/settings_registry",
+      "web/src/lib/creator-contact.ts -> ../../../payments/src/settings_registry.ts",
     ];
     expect([...offenders].sort()).toEqual([...KNOWN_PRE_EXISTING_OFFENDERS].sort());
   });

@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import { GLOBAL } from "../../../../../payments/src/settings_registry";
+import { creatorContact } from "../../../../src/lib/creator-contact";
 import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../../src/components/brand/brand";
 import { getPortalSession } from "../../../../src/lib/supabase-server";
 import { resolveCreatorProduct, type BookChoice } from "../../../../src/lib/creator-product";
@@ -100,7 +100,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
           </p>
           <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
             {recorded
-              ? "Revenue-split agreement signed"
+              ? "Publishing agreement signed"
               : failed
                 ? "We couldn't verify your signature status"
                 : notInForce
@@ -115,14 +115,14 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
             <>
               <p className="mt-3 text-base text-gray-700">
                 {recorded
-                  ? "Thank you — your signature and the completion certificate have been recorded."
+                  ? "Thank you — the signed agreement has been recorded."
                   : notInForce
-                    ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${GLOBAL.email.support} if you did not expect this.`
+                    ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${creatorContact()} if you did not expect this.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
               {recorded && (
                 <p className="mt-2 text-base text-gray-700">
-                  A copy of the signed agreement and its audit-trail certificate will arrive in your inbox within a few minutes. Keep both for your records.
+                  The signing service emails you a copy of the signed agreement. Please keep it. If it has not arrived within a day, write to {creatorContact()} and we will send it to you.
                 </p>
               )}
             </>
@@ -138,7 +138,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
       <BrandFooter>
         <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
         <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-        <span>{GLOBAL.email.support}</span>
+        <span>{creatorContact()}</span>
       </BrandFooter>
     </BrandFrame>
   );

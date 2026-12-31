@@ -11,7 +11,8 @@ import { clientIp } from "../../../src/lib/client-ip";
 import { normalizeSha256 } from "../../../src/lib/consent-chain";
 import { toError } from "../../../src/lib/error-reporting";
 import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
-import { consentTextVersion, GLOBAL } from "../../../../payments/src/settings_registry.ts";
+import { consentTextVersion } from "../../../../payments/src/settings_registry.ts";
+import { creatorContact } from "../../../src/lib/creator-contact.ts";
 
 export interface ConsentFormState {
   ok?: boolean;
@@ -61,7 +62,17 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     // The consents page shows no form without a product, so it was unlinked after the page was opened.
     console.warn("[consents] consent refused: no product is linked to the account");
     Sentry.captureException(new Error("consent refused: no product is linked to the account"), { level: "warning", tags: { surface: "consents", reason: "no_product" } });
-    return { error: `No product is linked to your account yet — contact ${GLOBAL.email.support}.` };
+    return { error: `No product is linked to your account yet — contact ${creatorContact()}.` };
+  }
+
+  // The version on record must be that of the words on the page. It differs when the page was opened before a new wording went live, or
+  // when the setting names a version these cards do not show; the second stays until someone corrects it, so it is reported.
+  const shown = formData.get("textVersion");
+  if (shown !== consentTextVersion()) {
+    console.warn("[consents] consent refused: the page showed another wording");
+    Sentry.captureException(new Error("consent refused: the wording on the page is not the released version"), { level: "warning", tags: { surface: "consents", reason: "text_version" } });
+    revalidatePath("/creator/consents");
+    return { error: `The text of this consent changed after you opened this page, so nothing was signed. Please reload the page, read the text and sign again. If you see this message again, contact ${creatorContact()}.` };
   }
 
   // C2 approves a specific release PDF — it must bind to that file's real hash
@@ -86,8 +97,8 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
       Sentry.captureException(fault, { tags: { surface: "consents", query: "release_file_check" }, extra: { productId: product.id } });
       // A wrong file stays wrong until someone replaces it; only a failed read can pass by itself.
       return stored.error
-        ? { error: `Could not check your release file, so nothing was signed. Please try again later or contact ${GLOBAL.email.support}.` }
-        : { error: `Your release file is not the one on record, so nothing was signed. Please contact ${GLOBAL.email.support}.` };
+        ? { error: `Could not check your release file, so nothing was signed. Please try again later or contact ${creatorContact()}.` }
+        : { error: `Your release file is not the one on record, so nothing was signed. Please contact ${creatorContact()}.` };
     }
     documentSha256 = sha;
   }
@@ -113,7 +124,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     Sentry.captureException(toError(error), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
     // A rule of the database refused what was sent (check_violation), so the same consent is refused each time.
     if (error.code === "23514") {
-      return { error: `Your consent could not be recorded, and nothing was signed. Please contact ${GLOBAL.email.support}.` };
+      return { error: `Your consent could not be recorded, and nothing was signed. Please contact ${creatorContact()}.` };
     }
     return { error: "Could not record your consent — please try again." };
   }

@@ -154,7 +154,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
             distribution: [{ provider: "firma", weight: 100 }],
             fallbacks: [],
           },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
         },
         payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
       }),
@@ -180,7 +179,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
           strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
         },
         payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
       }),
@@ -197,7 +195,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const submitConsent = vi.fn().mockResolvedValue(undefined);
     const settings = {
       getPortalSettings: vi.fn().mockResolvedValue({
-        esign: { strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "legal-docs/agreement.pdf" },
+        esign: { strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] } },
       }),
     };
     const { body, headers } = signedBody(completedPayload("env_foreign"));
@@ -216,7 +214,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
           strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
         },
         payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
       }),
@@ -273,7 +270,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
           strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
         },
         payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
       }),
@@ -302,7 +298,6 @@ describe("esign webhook (Firma HMAC contract)", () => {
       getPortalSettings: vi.fn().mockResolvedValue({
         esign: {
           strategy: { mode: "2d", distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] },
-          revenueSplitDocumentPath: "legal-docs/agreement.pdf",
         },
         payments: { checkoutStrategy: { mode: "2d", distribution: [{ provider: "polar", weight: 100 }], fallbacks: [] } },
       }),
@@ -646,7 +641,7 @@ describe("esign webhook route — unrecorded reject and fault reporting (PR1 gat
         EnvSettingsAdapter: class {
           async getPortalSettings() {
             if (throws) throw new Error("settings store unreadable");
-            return { esign: { strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, revenueSplitDocumentPath: "x.pdf", terminalRejectAuditTimeoutMs: timeoutMs } };
+            return { esign: { strategy: { distribution: [{ provider: "firma", weight: 100 }], fallbacks: [] }, terminalRejectAuditTimeoutMs: timeoutMs } };
           }
         },
       }));

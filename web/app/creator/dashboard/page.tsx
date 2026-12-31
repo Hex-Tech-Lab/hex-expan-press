@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
-import { GLOBAL } from "../../../../payments/src/settings_registry";
+import { creatorContact } from "../../../src/lib/creator-contact";
 import { getPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { portalConsentState } from "../../../src/lib/consent-chain";
@@ -42,7 +42,7 @@ function computeJourneyStep(state: { hasC1: boolean; hasC2: boolean; hasC3: bool
   return state.hasC3 ? 2 : state.hasC1 && state.hasC2 ? 1 : 0;
 }
 
-const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "preparing", "name_missing", "email_missing"] as const;
+const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "preparing", "name_missing", "email_missing", "agreement_missing"] as const;
 type ActionError = (typeof ACTION_ERRORS)[number];
 
 export default async function DashboardPage({
@@ -146,7 +146,7 @@ export default async function DashboardPage({
         <BrandFooter>
           <a href="/privacy.html" className="hover:text-gray-700 transition-colors">Privacy Policy</a>
           <a href="/terms.html" className="hover:text-gray-700 transition-colors">Terms of Service</a>
-          <span>{GLOBAL.email.support}</span>
+          <span>{creatorContact()}</span>
         </BrandFooter>
       </BrandFrame>
     );
@@ -171,7 +171,7 @@ export default async function DashboardPage({
     <DashboardClient
       name={name}
       email={email}
-      supportEmail={GLOBAL.email.support}
+      supportEmail={creatorContact()}
       answersCount={answered}
       answersTarget={total}
       hasC1={hasC1}

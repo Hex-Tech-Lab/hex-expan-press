@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import { Icon } from "@iconify/react";
 import { BrandButton, BrandField, BrandFooter, BrandFrame, BrandWordmark } from "../../../src/components/brand/brand";
-import { loadLucideIcons } from "../../../src/lib/iconify-lucide";
 import { AppleIcon, GoogleIcon } from "./icons";
-import { signInWithGoogleAction, signInWithOtpAction, setMarketingOptInAction } from "./actions";
+import { signInWithGoogleAction, signInWithOtpAction } from "./actions";
 
 export type SignInMode = "form" | "sent" | "error";
 
@@ -44,16 +42,9 @@ export default function SignInClient({
   optinDefault: boolean;
   supportEmail?: string;
 }) {
-  const [iconsReady, setIconsReady] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    void loadLucideIcons().then(() => {
-      if (mounted) setIconsReady(true);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  // One tick for both ways to sign in: each form sends it along, so it never needs a button of its own.
+  const [optin, setOptin] = useState(optinDefault);
+  const optinField = <input type="hidden" name="optin" value={optin ? "on" : "off"} />;
 
   return (
     <BrandFrame outerClassName="justify-between">
@@ -81,6 +72,7 @@ export default function SignInClient({
         ) : (
           <div className="glass-card card-shadow rounded-[32px] border-[1.5px] border-[#fff2e4] p-6 sm:p-8">
             <form action={signInWithGoogleAction}>
+              {optinField}
               <GoogleSubmitButton />
             </form>
 
@@ -107,6 +99,7 @@ export default function SignInClient({
             </div>
 
             <form action={signInWithOtpAction} className="contents">
+              {optinField}
               <label htmlFor="email" className="mb-2 block text-sm font-semibold text-gray-900">
                 Email me a sign-in link
               </label>
@@ -131,24 +124,18 @@ export default function SignInClient({
               </p>
             ) : null}
 
-            <form action={setMarketingOptInAction}>
-              <div className="mb-2 mt-5 flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  id="optin"
-                  name="optin"
-                  defaultChecked={optinDefault}
-                  className="mt-0.5 h-6 w-6 flex-[0_0_auto] accent-[#E8622C]"
-                />
-                <label htmlFor="optin" className="text-sm font-normal text-gray-700">
-                  Remember my preference for updates (stored in a cookie on this device; no marketing emails are sent yet)
-                </label>
-              </div>
-              <BrandButton variant="secondary" type="submit" className="px-4 py-2 text-xs">
-                {iconsReady && <Icon icon="lucide:check" width={16} height={16} aria-hidden />}
-                Save preference
-              </BrandButton>
-            </form>
+            <div className="mt-5 flex items-start gap-3">
+              <input
+                type="checkbox"
+                id="optin"
+                checked={optin}
+                onChange={(event) => setOptin(event.target.checked)}
+                className="mt-0.5 h-6 w-6 flex-[0_0_auto] accent-[#E8622C]"
+              />
+              <label htmlFor="optin" className="text-sm font-normal text-gray-700">
+                Send me updates (saved in a cookie on this device when you sign in; no marketing emails are sent yet)
+              </label>
+            </div>
           </div>
         )}
       </main>

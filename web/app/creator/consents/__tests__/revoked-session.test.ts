@@ -55,6 +55,7 @@ function fd(): FormData {
   const f = new FormData();
   f.set("kind", "C1_data_accuracy");
   f.set("typedName", "Jane Example");
+  f.set("textVersion", "v1.4");
   return f;
 }
 

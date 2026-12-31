@@ -831,7 +831,7 @@ describe("FirmaAdapter.uploadConsentEvidence (F1 upload + read-back verify)", ()
 // router). A failure in the agreement PDF fetch from storage is not the provider and carries no status.
 describe("FirmaAdapter.createEnvelope: which failures are provider outages", () => {
   const command = {
-    agreementPath: "agreements/ann.pdf",
+    agreementPath: "agreements/ann.pdf", agreementSha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
     signers: [{ name: "Ann Lee", email: "ann@example.com" }],
     title: "Agreement for Ann Lee",
     redirectUrl: "https://example.com/done",
@@ -954,7 +954,7 @@ describe("FirmaAdapter.createEnvelope: which failures are provider outages", () 
 // The status a provider HTTP failure carries decides the outage, and the configuration and storage paths must never carry one.
 describe("FirmaAdapter.createEnvelope: status decides the outage, configuration and storage never do", () => {
   const command = {
-    agreementPath: "agreements/ann.pdf",
+    agreementPath: "agreements/ann.pdf", agreementSha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
     signers: [{ name: "Ann Lee", email: "ann@example.com" }],
     title: "Agreement for Ann Lee",
     redirectUrl: "https://example.com/done",
@@ -1098,6 +1098,27 @@ describe("FirmaAdapter.createEnvelope: status decides the outage, configuration 
     expect(err.status).toBeUndefined();
   });
 
+  it("sends the recorded PDF, and nothing when the storage holds another one", async () => {
+    process.env.FIRMA_API_KEY = "firma_test_key";
+    process.env.SUPABASE_URL = "https://db.example.test";
+    process.env.SUPABASE_SECRET_KEY = "unit";
+    const calls: string[] = [];
+    let served = pdfBytes;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.includes("/storage/v1/object/")) return new Response(served);
+      calls.push(url);
+      expect(init?.body ? JSON.parse(init.body).document : "AQID").toBe("AQID"); // the three bytes, base64
+      return new Response(JSON.stringify({ id: "env_1", recipients: [{ id: "rec_1" }] }));
+    }));
+    const adapter = new FirmaAdapter(async () => [{ address: "93.184.216.34" }], passthroughDownload);
+    await expect(adapter.createEnvelope(command)).resolves.toMatchObject({ envelopeId: "env_1" });
+    expect(calls.length).toBeGreaterThan(0);
+    calls.length = 0;
+    served = new Uint8Array([1, 2, 4]);
+    await expect(adapter.createEnvelope(command)).rejects.toThrow(/Agreement PDF agreements\/ann\.pdf is not the recorded one/);
+    expect(calls).toEqual([]);
+  });
+
   it("gives a storage HTTP failure while fetching the agreement PDF no status (storage is not the provider)", async () => {
     process.env.FIRMA_API_KEY = "firma_test_key";
     process.env.SUPABASE_URL = "https://project.supabase.co";
@@ -1136,7 +1157,7 @@ describe("FirmaAdapter.createEnvelope: draft, record, send", () => {
   const recordBeforeSend = vi.fn(async (_draft: DraftEnvelope) => {
     steps.push("record");
   });
-  const command = { agreementPath: "agreements/ann.pdf", signers: [{ name: "Ann Lee", email: "ann@example.com" }], title: "Agreement for Ann Lee", redirectUrl: "", recordBeforeSend };
+  const command = { agreementPath: "agreements/ann.pdf", agreementSha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", signers: [{ name: "Ann Lee", email: "ann@example.com" }], title: "Agreement for Ann Lee", redirectUrl: "", recordBeforeSend };
   const DRAFT = { id: "env_1", recipients: [{ id: "rec_1" }] };
   type Answer = () => Promise<Response> | Response;
   const answer = (status: number, body: unknown = {}): Answer => () => jsonResponse(status, body);
