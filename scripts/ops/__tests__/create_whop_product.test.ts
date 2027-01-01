@@ -29,8 +29,8 @@ const whop = {
   products: {
     list: async () => pages(products),
     retrieve: find([]),
-    // Whop never gives back the welcome message setting. The tax category travels as an extra value of the body.
-    create: vi.fn(async ({ send_welcome_message: _unseen, ...rest }: Record<string, unknown>, options: { additionalBodyParameters: object }) => {
+    // Whop never gives back the welcome message setting and the page after paying. The tax category travels as an extra value of the body.
+    create: vi.fn(async ({ send_welcome_message: _unseen, redirect_purchase_url: _page, ...rest }: Record<string, unknown>, options: { additionalBodyParameters: object }) => {
       products.push(save({ ...rest, ...options.additionalBodyParameters, id: `prod_${products.length + 1}` }));
       return products.at(-1);
     }),
@@ -85,6 +85,18 @@ describe("creating a book at Whop", () => {
     expect(text).toContain("Check in the dashboard that no welcome message is sent");
     // A repeat by the SDK would make a second one.
     for (const create of [whop.products.create, whop.variants.create]) expect(create).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ maxRetries: 0, idempotencyKey: expect.stringMatching(/^[0-9a-f]{64}$/) }));
+  });
+
+  it("sends our thank-you page with the product, and says whether Whop shows it on the price", async () => {
+    const thanks = BOOK.product.thanks_url;
+    const without = await run(APPLY);
+    expect(whop.products.create).toHaveBeenCalledWith(expect.objectContaining({ redirect_purchase_url: thanks }), expect.anything());
+    expect(without.error).toBeNull();
+    expect(without.text).toContain(`CHECK: Whop shows no address as the page after paying, not ${thanks}`);
+    prices[0].redirect_url = "https://example.com/other";
+    expect((await run(DRY)).text).toContain("CHECK: Whop shows https://example.com/other as the page after paying");
+    prices[0].redirect_url = thanks;
+    for (const args of [DRY, APPLY]) expect((await run(args)).text).toContain(`After paying, Whop sends the buyer to ${thanks}.`);
   });
 
   it("a second run creates nothing", async () => {

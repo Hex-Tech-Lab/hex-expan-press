@@ -27,6 +27,11 @@ const Book = z.strictObject({
     description: z.string().min(1).max(1500),
     /** Decides the sales tax: https://docs.whop.com/api-reference/products/tax-categories. A product tax code counts only when the account remits its own tax. */
     tax_category: z.string().regex(/^[a-z][a-z_]+$/),
+    /**
+     * Our thank-you page, where Whop sends the buyer after paying. Whop takes it only when a product is created; later it is changed in the
+     * dashboard. A try in the sandbox needs a copy of the file with the address of the test site.
+     */
+    thanks_url: z.url({ protocol: /^https$/ }),
   }),
   price: z.strictObject({
     title: z.string().min(1).max(30),
@@ -77,6 +82,7 @@ const productValues = ({ product }: Book) => ({
   member_affiliate_status: "disabled" as const,
   // The buyer's email with the link comes from ExpanPress.
   send_welcome_message: false,
+  redirect_purchase_url: product.thanks_url,
 });
 
 /** Whop takes these and gives them back, but the types of @whop/sdk 2.8.1 do not know them yet. The terms of sale say that a purchase is not transferable. */
@@ -94,14 +100,14 @@ const priceValues = ({ price }: Book) => ({
   visibility: "hidden",
 });
 
-/** Whop takes this and does not give it back. Every other value must come back, or nothing is proven. */
-const NOT_GIVEN_BACK = "send_welcome_message";
+/** Whop takes these and does not give them back with the product. Every other value must come back, or nothing is proven. */
+const NOT_GIVEN_BACK = ["send_welcome_message", "redirect_purchase_url"];
 
 /** Names every value that Whop holds differently from the reviewed file, or does not show. */
 function differences(wanted: Record<string, unknown>, found: object): string[] {
   const held = found as Record<string, unknown>;
   return Object.entries(wanted).flatMap(([name, value]) => {
-    if (name === NOT_GIVEN_BACK) return [];
+    if (NOT_GIVEN_BACK.includes(name)) return [];
     if (!(name in held)) return [`${name} is not shown`];
     return held[name] === value ? [] : [`${name} is ${JSON.stringify(held[name])}, not ${JSON.stringify(value)}`];
   });
@@ -145,6 +151,17 @@ async function checkedPrice(whop: Whops, id: string, book: Book, earlier: boolea
   return price;
 }
 
+/**
+ * Says where Whop sends the buyer after paying. Whop's API description has the address on the price (redirect_url); the types of @whop/sdk
+ * 2.8.1 do not know it. Another address is no reason to stop, because the book still comes by email, but a person has to know.
+ */
+function afterPaying(price: object, wanted: string): string {
+  const held = (price as { redirect_url?: unknown }).redirect_url;
+  return held === wanted
+    ? `After paying, Whop sends the buyer to ${wanted}.`
+    : `CHECK: Whop shows ${typeof held === "string" ? held : "no address"} as the page after paying, not ${wanted}. Set it in the Whop dashboard.`;
+}
+
 /** Shows the plan, and creates what is missing when asked. Throws when it is refused. */
 export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs, show: (line: string) => void): Promise<void> {
   const account = await whop.accounts.me();
@@ -164,7 +181,7 @@ export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs,
     show(`Product: ${listed ? `already there, ${listed.id}` : "would be created"}\n${JSON.stringify({ ...wantedProduct, ...untyped }, null, 2)}`);
     show(`Price: ${knownPrice ? `already there, ${knownPrice.id}` : "would be created"}\n${JSON.stringify(wantedPrice, null, 2)}`);
     if (listed) await checkedProduct(whop, listed.id, book);
-    if (knownPrice) await checkedPrice(whop, knownPrice.id, book, true);
+    if (knownPrice) show(afterPaying(await checkedPrice(whop, knownPrice.id, book, true), book.product.thanks_url));
     return show("Dry run: nothing was created.");
   }
 
@@ -179,6 +196,7 @@ export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs,
   const price = await checkedPrice(whop, priceId, book, knownPrice !== null);
   await onlyPrice(whop, account.id, productId, book.price.title);
   show(`purchase_url=${price.purchase_url}`);
+  show(afterPaying(price, book.product.thanks_url));
   show("Whop does not give back the setting send_welcome_message. Check in the dashboard that no welcome message is sent.");
   show(`Everything is there and was read back. The page is hidden, but anyone with that address can buy${book.price.stock === null ? "" : `, ${book.price.stock} in all`}.`);
 }

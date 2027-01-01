@@ -3,7 +3,8 @@
     "title": "The Quiet Workshop (Sample)",
     "headline": "Sample: Chapter 1 of a 12-project book in progress",
     "description": "This is a sample, not the full book: a 9-page digital PDF with the complete Chapter 1, \"Setting Up the Bench\", and the contents list of all twelve chapters. Elias Hartwell shows how to choose a corner with steady light, set a comfortable bench height, place the lighting, and build a starter set of hand tools. The full book is not finished yet and is not included. Elias Hartwell is a pen name. Published by ExpanPress.",
-    "tax_category": "downloads"
+    "tax_category": "downloads",
+    "thanks_url": "https://expanpress.com/books/expanpress_house/thanks"
   },
   "price": { "title": "Sample PDF, one payment", "currency": "usd", "amount": 9, "stock": 1 }
 }
