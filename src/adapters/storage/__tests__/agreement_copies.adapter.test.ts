@@ -20,6 +20,16 @@ describe("the second store for signed agreements", () => {
     expect((init as RequestInit).headers).toMatchObject({ "if-none-match": "*" });
   });
 
+  it("gives each request the time limit of the settings", async () => {
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    fetchMock.mockImplementation(async () => new Response(new Uint8Array([1])));
+    const store = getAgreementCopiesAdapter(ENV);
+    await store.read("user/env.pdf");
+    await store.put("user/env.pdf", new Uint8Array([1]));
+    expect(limit.mock.calls).toEqual([[ESIGN_CONFIG.storage_fetch_timeout_ms], [ESIGN_CONFIG.storage_fetch_timeout_ms]]);
+    limit.mockRestore();
+  });
+
   it("names itself in a fault, never the signed address", async () => {
     fetchMock.mockResolvedValue(new Response("no", { status: 403, statusText: "Forbidden" }));
     await expect(getAgreementCopiesAdapter(ENV).read("user/env.pdf")).rejects.toThrow(/^agreement copies: GET answered 403 Forbidden$/);

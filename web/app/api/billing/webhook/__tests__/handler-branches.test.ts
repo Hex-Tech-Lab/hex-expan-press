@@ -290,6 +290,15 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(withheldMessageFault("plain secret text", 400).message).not.toContain("secret");
   });
 
+  it("names the status and the code of the error and of its cause, and keeps the class name as the name", async () => {
+    const { withheldMessageFault } = await import("../withheld_message_fault");
+    const cause = Object.assign(new Error("row of jane@example.com"), { code: "23505" });
+    const fault = withheldMessageFault(Object.assign(new TypeError("jane@example.com", { cause }), { statusCode: 429, retryable: true }), 503);
+    expect(fault.name).toBe("TypeError");
+    expect(fault.message).toContain("(TypeError (status 429, retryable))");
+    expect((fault.cause as Error).message).toContain("caused by Error (code 23505);");
+  });
+
   it.each([
     ["as thrown", undefined, true],
     ["with its message replaced later", "changed", false],

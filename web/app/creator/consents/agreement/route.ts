@@ -11,6 +11,8 @@ import { toError } from "../../../../src/lib/error-reporting";
 import { getVerifiedPortalSession } from "../../../../src/lib/supabase-server";
 
 export const runtime = "nodejs";
+/** Two stores are read one after the other, each with its own time limit (storage_fetch_timeout_ms). */
+export const maxDuration = 60;
 
 const PRIVATE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 const say = (status: number, text: string) => new NextResponse(text, { status, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } });

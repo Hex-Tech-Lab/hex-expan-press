@@ -292,6 +292,9 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
                     Sign the Creator Publishing Agreement for this book electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
                   </p>
+                  <p className="mt-2 text-sm sm:text-base leading-relaxed text-gray-700">
+                    You can stop at any time: close the Firma page and open the agreement again from here.
+                  </p>
                   <form action={startPublisherAgreementAction} className="mt-4">
                     <input type="hidden" name="productId" value={productId} />
                     <SubmitButton idle="Open the agreement →" busy="Opening agreement…" />

@@ -288,7 +288,6 @@ export function safeEmailFontStack(value: string): string {
   return DEFAULT_GLOBAL.branding.email_font_stack;
 }
 
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The buyer email as rendered once. Stored encrypted on the claim, so a retry sends these exact bytes. */
 interface BuyerMessage {
@@ -688,13 +687,13 @@ export async function deliverSale(
       try {
         nothingStored = (await deps.db.readClaimMessage(key)) === null;
       } catch (readErr) {
-        console.error(`[delivery] sale ${input.saleId}: could not read back the claim message after a failed store: ${errorText(readErr)}`);
+        console.error(`[delivery] sale ${input.saleId}: could not read back the claim message after a failed store: ${errorNames(readErr)}`);
       }
       if (nothingStored) {
         try {
           await releaseVerifiedNonSend({ ...key, fence: input.fence, releaseClaim: true, linkInserted, tokenHash: hash }, deps);
         } catch (releaseErr) {
-          console.error(`[delivery] sale ${input.saleId}: could not release the claim after a failed store: ${errorText(releaseErr)}`);
+          console.error(`[delivery] sale ${input.saleId}: could not release the claim after a failed store: ${errorNames(releaseErr)}`);
         }
       }
       throw new DeliveryPendingError(input.saleId, err);
@@ -712,7 +711,7 @@ export async function deliverSale(
     } catch (releaseErr) {
       // The claim could not be released, so it keeps its state, and its link stays with it. The retry is safe: it resends the
       // stored message against a live link, or flags the claim if it was created before the change.
-      console.error(`[delivery] sale ${input.saleId}: could not release send claim: ${errorText(releaseErr)}`);
+      console.error(`[delivery] sale ${input.saleId}: could not release send claim: ${errorNames(releaseErr)}`);
     }
     if (err instanceof SaleRefundedError) return "refunded";
     // A pre-send step cut by the request budget is a retryable 503, not a raw 500 with no Retry-After.

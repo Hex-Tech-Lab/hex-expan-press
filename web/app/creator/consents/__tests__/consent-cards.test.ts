@@ -68,6 +68,7 @@ describe("an agreement that is not in force", () => {
     const html = render({ hasC2: true, agreementNotInForce: true });
     expect(html.split("not in force yet")).toHaveLength(2);
     expect(html).toContain(OPEN);
+    expect(html).toContain("close the Firma page and open the agreement again from here");
   });
 
   it.each([true, false])("is not mentioned otherwise (signed: %s)", (hasC3) => {

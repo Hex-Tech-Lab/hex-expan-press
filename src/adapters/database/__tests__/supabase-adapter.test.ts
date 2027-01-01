@@ -219,7 +219,7 @@ describe("SupabaseAdapter signed agreements (ADR 0121)", () => {
   const download = vi.fn();
   const query: Record<string, unknown> = {};
   for (const name of ["select", "eq", "not", "order", "range"]) query[name] = (...args: unknown[]) => (calls.push([name, ...args]), query);
-  query.abortSignal = async () => pages.shift();
+  query.abortSignal = async (signal: AbortSignal) => (calls.push(["abortSignal", signal]), pages.shift());
 
   beforeEach(() => {
     calls.length = 0;
@@ -235,7 +235,9 @@ describe("SupabaseAdapter signed agreements (ADR 0121)", () => {
     const row = (i: number) => ({ evidence_path: `u/${i}.pdf`, document_sha256: `s${i}` });
     const size = ESIGN_CONFIG.reconcile_page_size;
     pages.push({ data: Array.from({ length: size }, (_, i) => row(i)), error: null }, { data: [row(size)], error: null });
-    const found = await new SupabaseAdapter().listSignedAgreements(AbortSignal.timeout(1000));
+    const signal = AbortSignal.timeout(1000);
+    const found = await new SupabaseAdapter().listSignedAgreements(signal);
+    expect(calls.filter(([name]) => name === "abortSignal").map(([, given]) => given)).toEqual([signal, signal]);
     expect(found).toHaveLength(size + 1);
     expect(found[size]).toEqual({ path: `u/${size}.pdf`, sha256: `s${size}` });
     expect(calls).toContainEqual(["eq", "decision", "given"]);
@@ -252,6 +254,10 @@ describe("SupabaseAdapter signed agreements (ADR 0121)", () => {
 
   it("reads the bytes of a file", async () => {
     download.mockResolvedValue({ data: new Blob([new Uint8Array([5, 6])]), error: null });
+    const limit = vi.spyOn(AbortSignal, "timeout");
     await expect(new SupabaseAdapter().readAgreementFile("u/1.pdf")).resolves.toEqual(new Uint8Array([5, 6]));
+    expect(limit).toHaveBeenCalledExactlyOnceWith(ESIGN_CONFIG.storage_fetch_timeout_ms);
+    expect(download).toHaveBeenCalledExactlyOnceWith("u/1.pdf", undefined, { signal: limit.mock.results[0]!.value });
+    limit.mockRestore();
   });
 });

@@ -13,6 +13,11 @@ describe.each([
 ])("%s", (file, otpType) => {
   const html = readFileSync(path.join(dir, file), "utf8");
 
+  it(`every link has type=${otpType}`, () => {
+    const types = [...html.matchAll(/&(?:amp;)?type=(\w+)/g)].map((found) => found[1]);
+    expect(types).toEqual([otpType, otpType, otpType]);
+  });
+
   it(`links via RedirectTo + token_hash with type=${otpType}`, () => {
     expect(html).toContain(`{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=${otpType}`);
     expect(html).not.toMatch(/\{\{ \.(SiteURL|ConfirmationURL) \}\}/);

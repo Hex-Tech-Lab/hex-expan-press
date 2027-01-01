@@ -1,16 +1,16 @@
-/** A failure of the webhook or of the marking job as Sentry and the log see it: the error's class and the HTTP status, never its message, which can carry
+import { errorFacts } from "../../../../../payments/src/error_names";
+
+/** A failure of the webhook or of the marking job as Sentry and the log see it: the error's class, its harmless facts (errorFacts) and the HTTP status, never its message, which can carry
  *  buyer data from the provider payload or a downstream response (cubic P2, PR 170). The stack frames are kept for triage; the
  *  stack's first line, which repeats the message, is replaced. */
 export function withheldMessageFault(err: unknown, status: number, work = "webhook delivery"): Error {
-  const name = err instanceof Error ? err.name : "non-Error";
-  const fault = withheldError(err, `${work} failed with ${status} (${name}); message withheld because it may carry buyer data`);
+  const fault = withheldError(err, `${work} failed with ${status} (${errorFacts(err)}); message withheld because it may carry buyer data`);
   // The cause chain (for example a ledger dual-write error wrapping the database error) keeps each cause's class and frames,
   // with its message withheld too, so Sentry still shows the root cause (cubic P2, PR 175). The depth is bounded.
   let source: unknown = err instanceof Error ? err.cause : undefined;
   let tail: Error = fault;
   for (let depth = 0; depth < WITHHELD_CAUSE_DEPTH && source !== undefined && source !== null; depth += 1) {
-    const sourceName = source instanceof Error ? source.name : "non-Error";
-    const link = withheldError(source, `caused by ${sourceName}; message withheld`);
+    const link = withheldError(source, `caused by ${errorFacts(source)}; message withheld`);
     tail.cause = link;
     tail = link;
     source = source instanceof Error ? source.cause : undefined;
