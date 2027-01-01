@@ -76,6 +76,8 @@ export interface WhopConsentCheckoutInput {
   source?: string;
   /** Our product id, copied into the metadata so a payment can be traced to the checkout that made it. */
   productId: string;
+  /** Our thank-you page. Used when Whop shows no address of its own on the rail's plan or configuration. */
+  returnUrl?: string | undefined;
 }
 
 const PLAN_ID_RE = /^plan_[A-Za-z0-9]+$/;
@@ -162,12 +164,15 @@ export function sdkWhopCheckoutApi(
 }
 
 /**
- * Where the rail's own plan or configuration sends the buyer after paying, for the new configuration. Only an https URL is copied. On the
- * sandbox database it is copied only when it is this deployment's own origin: the live site has no record of a sandbox sale.
+ * Where the new configuration sends the buyer after paying: where the rail's own plan or configuration does, else our thank-you page.
+ * Whop shows no address on a plan whose product was made with one (tried in the sandbox on 1 January 2027), so ours is needed.
+ * Of the rail's own only an https URL is copied, and on the sandbox database only one of this deployment's own origin: the live site has
+ * no record of a sandbox sale. Ours already follows that rule (buyerLinkOrigin).
  */
-function returnAddress(redirect: string | null | undefined): { redirect_url?: string } {
-  if (typeof redirect !== "string" || !URL.canParse(redirect) || new URL(redirect).protocol !== "https:") return {};
-  return onSandboxDatabase() && !sameOrigin(redirect, buyerLinkOrigin()) ? {} : { redirect_url: redirect };
+function returnAddress(redirect: string | null | undefined, ours: string | undefined): { redirect_url?: string } {
+  const own = typeof redirect === "string" && URL.canParse(redirect) && new URL(redirect).protocol === "https:" && (!onSandboxDatabase() || sameOrigin(redirect, buyerLinkOrigin()));
+  const address = own ? redirect : ours;
+  return address === undefined ? {} : { redirect_url: address };
 }
 
 /**
@@ -206,7 +211,7 @@ export async function createWhopConsentCheckout(
       const accountId = existing?.account_id;
       if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's checkout configuration has no account id");
       request = { variant_id: planId, account_id: accountId, metadata };
-      Object.assign(request, returnAddress(existing?.redirect_url));
+      Object.assign(request, returnAddress(existing?.redirect_url, input.returnUrl));
       // Keep the rail's own checkout settings, so a consenting buyer gets the same checkout as one who does not consent.
       if (typeof existing?.affiliate_code === "string" && existing.affiliate_code !== "") request.affiliate_code = existing.affiliate_code;
       if (existing?.payment_method_configuration && typeof existing.payment_method_configuration === "object") {
@@ -219,7 +224,7 @@ export async function createWhopConsentCheckout(
       const plan = await whop.plan(ref.id, left());
       const accountId = plan?.account?.id;
       if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's plan has no account id");
-      request = { variant_id: ref.id, account_id: accountId, metadata, ...returnAddress(plan?.redirect_url) };
+      request = { variant_id: ref.id, account_id: accountId, metadata, ...returnAddress(plan?.redirect_url, input.returnUrl) };
     }
     if (deadline - now() <= 0) return refused("the Whop read used the whole time budget");
     const created = await whop.create(request, left());

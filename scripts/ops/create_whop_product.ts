@@ -154,13 +154,14 @@ async function checkedPrice(whop: Whops, id: string, book: Book, earlier: boolea
 
 /**
  * Says where Whop sends the buyer after paying. Whop's API description has the address on the price (redirect_url); the types of @whop/sdk
- * 2.8.1 do not know it. Another address is no reason to stop, because the book still comes by email, but a person has to know.
+ * 2.8.1 do not know it, and in the sandbox Whop took the product's address and showed none (1 January 2027). Another address is no reason
+ * to stop, because the book still comes by email, but a person has to know.
  */
 function afterPaying(price: object, wanted: string): string {
   const held = (price as { redirect_url?: unknown }).redirect_url;
-  return held === wanted
-    ? `After paying, Whop sends the buyer to ${wanted}.`
-    : `CHECK: Whop shows ${typeof held === "string" ? held : "no address"} as the page after paying, not ${wanted}. Set it in the Whop dashboard.`;
+  if (held === wanted) return `After paying, Whop sends the buyer to ${wanted}.`;
+  if (typeof held === "string") return `CHECK: Whop shows ${held} as the page after paying, not ${wanted}. Set it in the Whop dashboard.`;
+  return `Whop does not show the page after paying. Look at the first payment whether the buyer comes to ${wanted}.`;
 }
 
 /** Shows the plan, and creates what is missing when asked. Throws when it is refused. */

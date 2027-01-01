@@ -117,6 +117,7 @@ describe("createWhopConsentCheckout", () => {
     try {
       const whop = api({ retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url })) });
       await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/ch_rail1", consent: true, productId: PID }, whop);
+      expect(whop.create).toHaveBeenCalledOnce();
       expect((whop.create.mock.calls[0]?.[0] as { redirect_url?: string }).redirect_url).toBe(want);
     } finally {
       vi.unstubAllEnvs();
@@ -133,6 +134,7 @@ describe("createWhopConsentCheckout", () => {
     try {
       const whop = api({ plan: vi.fn(async () => ({ account: { id: "biz_1" }, redirect_url })) });
       await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_rail1", consent: true, productId: PID }, whop);
+      expect(whop.create).toHaveBeenCalledOnce();
       expect((whop.create.mock.calls[0]?.[0] as { redirect_url?: string }).redirect_url).toBe(want);
     } finally {
       vi.unstubAllEnvs();
@@ -148,7 +150,23 @@ describe("createWhopConsentCheckout", () => {
   ])("keeps where a plan sends the buyer after paying: %s", async (redirect_url, want) => {
     const whop = api({ plan: vi.fn(async () => ({ account: { id: "biz_1" }, redirect_url })) });
     await createWhopConsentCheckout({ railUrl: "https://whop.com/checkout/plan_abc", productId: PID, consent: true }, whop, FROZEN);
+    expect(whop.create).toHaveBeenCalledOnce();
     expect((whop.create.mock.calls[0]?.[0] as { redirect_url?: string }).redirect_url).toBe(want);
+  });
+
+  it.each([
+    ["a plan without an address", "plan_abc", null, "https://expanpress.com/books/house/thanks"],
+    ["a configuration without an address", "ch_abc", null, "https://expanpress.com/books/house/thanks"],
+    ["a plan with an address that is not copied", "plan_abc", "http://example.com", "https://expanpress.com/books/house/thanks"],
+    ["a plan with its own address", "plan_abc", "https://expanpress.com/books/duane/thanks", "https://expanpress.com/books/duane/thanks"],
+  ])("sends our thank-you page for %s", async (_name, link, redirect_url, want) => {
+    const whop = api({
+      plan: vi.fn(async () => ({ account: { id: "biz_1" }, redirect_url })),
+      retrieve: vi.fn(async () => ({ variant: { id: "plan_abc" }, account_id: "biz_1", redirect_url })),
+    });
+    const made = await createWhopConsentCheckout({ railUrl: `https://whop.com/checkout/${link}`, productId: PID, consent: true, returnUrl: "https://expanpress.com/books/house/thanks" }, whop, FROZEN);
+    expect(made.ok).toBe(true);
+    expect(whop.create).toHaveBeenCalledWith(expect.objectContaining({ redirect_url: want }), expect.anything());
   });
 
   it("does not copy a non-https redirect from the rail's configuration", async () => {
@@ -236,6 +254,22 @@ describe("sdkWhopCheckoutApi", () => {
       expect(sdkWhopCheckoutApi(base as never)).toMatchObject({ ok: true });
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it("reads a plan at Whop's present address, not at the outdated one", async () => {
+    const asked = vi.fn(async (_url: unknown) => Response.json({ id: "plan_abc", account: { id: "biz_1", title: "House" } }));
+    vi.stubGlobal("fetch", asked);
+    vi.stubEnv("WHOP_SANDBOX_UNIT_KEY", "unit-key");
+    try {
+      const built = sdkWhopCheckoutApi({ provider_mode: "sandbox", api_key_env: "WHOP_SANDBOX_UNIT_KEY", base_urls: { sandbox: "https://sandbox-api.whop.com/api/v1" } } as never);
+      if (!built.ok) throw new Error(built.reason);
+      await expect(built.api.plan("plan_abc", 1000)).resolves.toMatchObject({ account: { id: "biz_1" } });
+      expect(asked).toHaveBeenCalledOnce();
+      expect(String(asked.mock.calls[0]?.[0])).toBe("https://sandbox-api.whop.com/api/v1/variants/plan_abc");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     }
   });
 });

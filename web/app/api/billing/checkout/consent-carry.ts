@@ -12,6 +12,8 @@ export type ConsentCarry = { ok: true; redirectUrl: string } | { ok: false; resp
 export interface ConsentCarryInput {
   rail: CheckoutRail;
   productId: string;
+  /** Our thank-you page for this buyer (thanksUrlOf). */
+  returnUrl?: string | undefined;
   /** The redirect the route built from the rail (with any link parameters). */
   redirectUrl: string;
   /** True when the Paddle overlay answers this request: the overlay carries consent as custom_data. */
@@ -72,7 +74,7 @@ function sourceForWhop(input: ConsentCarryInput): string | undefined {
 /** The checkout that carries only the source. Null when Whop cannot make one: knowing the link is never worth a lost sale. */
 async function sourceCheckout(input: ConsentCarryInput, source: string): Promise<string | null> {
   try {
-    const created = await sharedWhopConsentCheckout({ railUrl: input.rail.checkout_url, productId: input.productId, source });
+    const created = await sharedWhopConsentCheckout({ railUrl: input.rail.checkout_url, productId: input.productId, returnUrl: input.returnUrl, source });
     return created.ok ? withBuyerEmailOf(input.redirectUrl, created.url, input.rail.provider) : null;
   } catch (err) {
     reportPaymentFault(err, { area: CHECKOUT_AREA, level: "warning", tags: { path: "source_checkout_failed" } });
@@ -98,7 +100,7 @@ export async function carryConsent(input: ConsentCarryInput): Promise<ConsentCar
   if (refusal) return { ok: false, response: refusal };
   // A HEAD probe answers as the GET would, but creates no checkout configuration at Whop.
   if (input.probe) return { ok: true, redirectUrl };
-  const created = await sharedWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId, ...(source !== undefined ? { source } : {}) });
+  const created = await sharedWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId, returnUrl: input.returnUrl, ...(source !== undefined ? { source } : {}) });
   // A failure with the source must not cost the buyer a checkout that is ready without it; Whop is not asked a second time.
   const url = created.ok ? created.url : source === undefined ? null : await readyWhopConsentCheckout({ railUrl: rail.checkout_url, consent: true, productId: input.productId });
   if (url !== null) return { ok: true, redirectUrl: withBuyerEmailOf(redirectUrl, url, rail.provider) };

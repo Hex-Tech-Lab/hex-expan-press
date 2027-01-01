@@ -98,7 +98,7 @@ describe("creating a book at Whop", () => {
     const without = await run(APPLY);
     expect(whop.products.create).toHaveBeenCalledWith(expect.objectContaining({ redirect_purchase_url: thanks }), expect.anything());
     expect(without.error).toBeNull();
-    expect(without.text).toContain(`CHECK: Whop shows no address as the page after paying, not ${thanks}`);
+    expect(without.text).toContain(`Whop does not show the page after paying. Look at the first payment whether the buyer comes to ${thanks}.`);
     prices[0].redirect_url = "https://example.com/other";
     expect((await run(DRY)).text).toContain("CHECK: Whop shows https://example.com/other as the page after paying");
     prices[0].redirect_url = thanks;

@@ -119,6 +119,16 @@ export function buyerCountryError(request: NextRequest): NextResponse | null {
   );
 }
 
+/**
+ * Our thank-you page for a creator's buyers, or undefined. No origin (a sandbox deployment that names none of its own): no address, so
+ * the provider shows its own receipt page and the buyer never lands on the live site.
+ */
+export function thanksUrlOf(creatorHandle: string | undefined): string | undefined {
+  const origin = buyerLinkOrigin();
+  if (origin === null || !creatorHandle) return undefined;
+  return `${origin.replace(/\/$/, "")}${GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle))}`;
+}
+
 export function creatorHandleOf(product: ProductRow, productRef: string): string | undefined {
   const rel = product.creators;
   const handle = Array.isArray(rel) ? rel[0]?.handle : rel?.handle;
@@ -305,14 +315,8 @@ export function buildCheckoutRedirectUrl(
   const url = new URL(target);
   for (const [key, value] of params) url.searchParams.set(key, value);
   if (presetToDrop) url.searchParams.delete(presetToDrop);
-  // No origin (a sandbox deployment that names none of its own): send no return URL, so the provider shows its own receipt page and
-  // the buyer never lands on the live site.
-  const linkOrigin = buyerLinkOrigin();
-  if (linkOrigin !== null && caps?.success_url_param && creatorHandle && !url.searchParams.has(caps.success_url_param)) {
-    const origin = linkOrigin.replace(/\/$/, "");
-    const thanks = GLOBAL.storefront.thanks_path_template.replace("{handle}", encodeURIComponent(creatorHandle));
-    url.searchParams.set(caps.success_url_param, `${origin}${thanks}`);
-  }
+  const thanks = thanksUrlOf(creatorHandle);
+  if (thanks !== undefined && caps?.success_url_param && !url.searchParams.has(caps.success_url_param)) url.searchParams.set(caps.success_url_param, thanks);
   applyCheckoutUrlTheme(url, caps?.theme_param, GLOBAL.branding);
   return url.toString();
 }
