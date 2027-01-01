@@ -1974,7 +1974,8 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     error: null,
   });
 
-  it("sends a consented Whop buyer to a checkout configuration that carries the consent", async () => {
+  it("sends a consented Whop buyer to a checkout configuration that carries the consent and our thank-you page", async () => {
+    vi.stubEnv("DELIVERY_DOWNLOAD_ORIGIN", "https://hex-pay-sandbox.vercel.app");
     testRouting.provider = "whop";
     vi.mocked(MatrixRouter.getNextProvider).mockResolvedValueOnce("whop");
     adminModule.mockAdminClient = whopRail();
@@ -1984,7 +1985,7 @@ describe("billing/checkout buyer email and consent (product page email step)", (
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://whop.com/checkout/ch_consent_1?email=ann%40example.com&email.disabled=1");
     expect(whopCheckout.create).toHaveBeenCalledTimes(1);
-    expect(whopCheckout.create).toHaveBeenCalledWith({ railUrl: "https://whop.com/checkout/plan_live", consent: true, productId: PID });
+    expect(whopCheckout.create).toHaveBeenCalledWith({ railUrl: "https://whop.com/checkout/plan_live", consent: true, productId: PID, returnUrl: "https://hex-pay-sandbox.vercel.app/books/duane/thanks" });
     expect(consentFaults()).toHaveLength(0);
   });
 

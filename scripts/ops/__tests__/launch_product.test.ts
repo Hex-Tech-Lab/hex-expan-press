@@ -162,6 +162,7 @@ describe("launchProduct", () => {
     ["no store id", () => (row!.store_product_id = " "), "no store_product_id"],
     ["a name of our own in place of Whop's product id", () => (row!.store_product_id = "quiet_v1"), 'store_product_id is "quiet_v1", but Whop names its products prod_'],
     ["a space around the product id", () => (row!.store_product_id = " prod_Quiet1"), "Whop names its products prod_"],
+    ["a product id longer than the webhook reads", () => (row!.store_product_id = `prod_${"A".repeat(116)}`), "the webhook reads at most 120 characters"],
     ["no price", () => (row!.price_usd = null), "no price_usd above 0"],
     ["a price of 0", () => (row!.price_usd = 0), "no price_usd above 0"],
     ["a price that is no number", () => (row!.price_usd = "nine"), "no price_usd above 0"],

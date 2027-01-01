@@ -106,8 +106,9 @@ async function assertSellable(sb: Admin, id: string, { store_product_id, price_u
   const { usable } = rails;
   if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on and whose payment notices we can receive: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
   // Whop's payment notice names the book by Whop's own product id and by nothing else. With another id here, the buyer pays and the sale is refused.
-  if (usable.some((rail) => rail.provider === "whop") && !/^prod_[A-Za-z0-9]+$/.test(store_product_id)) {
-    throw new Error(`store_product_id is "${store_product_id}", but Whop names its products prod_...: buyers would pay and get no book`);
+  // The webhook reads an id of at most 120 characters, "prod_" included.
+  if (usable.some((rail) => rail.provider === "whop") && !/^prod_[A-Za-z0-9]{1,115}$/.test(store_product_id)) {
+    throw new Error(`store_product_id is "${store_product_id}", but Whop names its products prod_ with letters and digits, and the webhook reads at most 120 characters: buyers would pay and get no book`);
   }
   return `Compare with the provider: product ${store_product_id}, ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }

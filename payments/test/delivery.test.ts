@@ -485,6 +485,7 @@ describe("deliverSale and a refund that lands while it runs", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(deliverSale(sale, f.deps)).rejects.toBeInstanceOf(StaleFenceError);
     expect(logged.mock.calls.flat().join(" ")).toContain("could not release link row");
+    expect(logged.mock.calls.flat().join(" ")).not.toContain("down");
     logged.mockRestore();
     expect(f.sendEmail).not.toHaveBeenCalled();
   });

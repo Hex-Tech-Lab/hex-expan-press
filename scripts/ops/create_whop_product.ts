@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import { WhopClient, WhopEnvironment, WhopError, type Whop } from "@whop/sdk";
 import { z } from "zod";
+import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry.ts";
 import { askAtTerminal, type Ask } from "./ask.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
@@ -27,6 +28,11 @@ const Book = z.strictObject({
     description: z.string().min(1).max(1500),
     /** Decides the sales tax: https://docs.whop.com/api-reference/products/tax-categories. A product tax code counts only when the account remits its own tax. */
     tax_category: z.string().regex(/^[a-z][a-z_]+$/),
+    /**
+     * Our thank-you page, where Whop sends the buyer after paying. Whop takes it only when a product is created; later it is changed in the
+     * dashboard. A try in the sandbox needs a copy of the file with the address of the test site.
+     */
+    thanks_url: z.url({ protocol: /^https$/ }),
   }),
   price: z.strictObject({
     title: z.string().min(1).max(30),
@@ -77,6 +83,7 @@ const productValues = ({ product }: Book) => ({
   member_affiliate_status: "disabled" as const,
   // The buyer's email with the link comes from ExpanPress.
   send_welcome_message: false,
+  redirect_purchase_url: product.thanks_url,
 });
 
 /** Whop takes these and gives them back, but the types of @whop/sdk 2.8.1 do not know them yet. The terms of sale say that a purchase is not transferable. */
@@ -94,14 +101,14 @@ const priceValues = ({ price }: Book) => ({
   visibility: "hidden",
 });
 
-/** Whop takes this and does not give it back. Every other value must come back, or nothing is proven. */
-const NOT_GIVEN_BACK = "send_welcome_message";
+/** Whop takes these and does not give them back with the product. Every other value must come back, or nothing is proven. */
+const NOT_GIVEN_BACK = ["send_welcome_message", "redirect_purchase_url"];
 
 /** Names every value that Whop holds differently from the reviewed file, or does not show. */
 function differences(wanted: Record<string, unknown>, found: object): string[] {
   const held = found as Record<string, unknown>;
   return Object.entries(wanted).flatMap(([name, value]) => {
-    if (name === NOT_GIVEN_BACK) return [];
+    if (NOT_GIVEN_BACK.includes(name)) return [];
     if (!(name in held)) return [`${name} is not shown`];
     return held[name] === value ? [] : [`${name} is ${JSON.stringify(held[name])}, not ${JSON.stringify(value)}`];
   });
@@ -145,6 +152,18 @@ async function checkedPrice(whop: Whops, id: string, book: Book, earlier: boolea
   return price;
 }
 
+/**
+ * Says where Whop sends the buyer after paying. Whop's API description has the address on the price (redirect_url); the types of @whop/sdk
+ * 2.8.1 do not know it, and in the sandbox Whop took the product's address and showed none (1 January 2027). Another address is no reason
+ * to stop, because the book still comes by email, but a person has to know.
+ */
+function afterPaying(price: object, wanted: string): string {
+  const held = (price as { redirect_url?: unknown }).redirect_url;
+  if (held === wanted) return `After paying, Whop sends the buyer to ${wanted}.`;
+  if (typeof held === "string") return `CHECK: Whop shows ${held} as the page after paying, not ${wanted}. Set it in the Whop dashboard.`;
+  return `Whop does not show the page after paying. Look at the first payment whether the buyer comes to ${wanted}.`;
+}
+
 /** Shows the plan, and creates what is missing when asked. Throws when it is refused. */
 export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs, show: (line: string) => void): Promise<void> {
   const account = await whop.accounts.me();
@@ -164,7 +183,7 @@ export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs,
     show(`Product: ${listed ? `already there, ${listed.id}` : "would be created"}\n${JSON.stringify({ ...wantedProduct, ...untyped }, null, 2)}`);
     show(`Price: ${knownPrice ? `already there, ${knownPrice.id}` : "would be created"}\n${JSON.stringify(wantedPrice, null, 2)}`);
     if (listed) await checkedProduct(whop, listed.id, book);
-    if (knownPrice) await checkedPrice(whop, knownPrice.id, book, true);
+    if (knownPrice) show(afterPaying(await checkedPrice(whop, knownPrice.id, book, true), book.product.thanks_url));
     return show("Dry run: nothing was created.");
   }
 
@@ -179,6 +198,7 @@ export async function createWhopProduct(whop: Whops, book: Book, args: WhopArgs,
   const price = await checkedPrice(whop, priceId, book, knownPrice !== null);
   await onlyPrice(whop, account.id, productId, book.price.title);
   show(`purchase_url=${price.purchase_url}`);
+  show(afterPaying(price, book.product.thanks_url));
   show("Whop does not give back the setting send_welcome_message. Check in the dashboard that no welcome message is sent.");
   show(`Everything is there and was read back. The page is hidden, but anyone with that address can buy${book.price.stock === null ? "" : `, ${book.price.stock} in all`}.`);
 }
@@ -200,6 +220,13 @@ export async function runCli(argv: readonly string[], ask: Ask = askAtTerminal, 
   }
   try {
     const book = Book.parse(JSON.parse(readFileSync(args.file, "utf8")));
+    const home = new URL(DEFAULT_GLOBAL.delivery.download_origin);
+    const thanks = new URL(book.product.thanks_url);
+    // The live product: exactly our address. The sandbox: no address of the live site, with www., pay. or a dot at the end either.
+    const ofLiveSite = `.${thanks.hostname.replace(/\.$/, "")}`.endsWith(`.${home.hostname}`);
+    if (args.live ? thanks.origin !== home.origin : ofLiveSite) {
+      throw new Error(`thanks_url is ${book.product.thanks_url}, but ${args.live ? `the live product needs a page of ${home.origin}` : "a try in the sandbox needs the address of the test site, in a copy of the file"}`);
+    }
     const token = (args.live ? await ask("Paste the LIVE Whop API key (not shown): ", true) : (process.env.WHOP_SANDBOX_API_KEY ?? "")).trim();
     if (!token) throw new Error(args.live ? "no key was typed" : "WHOP_SANDBOX_API_KEY is not set");
     await createWhopProduct(open(args.live, token), book, args, (line) => console.log(line));

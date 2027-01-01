@@ -33,6 +33,7 @@ import {
   buyerCountryError,
   checkoutUrlProblem,
   creatorHandleOf,
+  thanksUrlOf,
   isHouseProduct,
   jsonError,
   noActiveRailResponse,
@@ -502,6 +503,7 @@ async function handleCheckout(
   const consentInput: ConsentCarryInput = {
     rail: selectedRail,
     productId: resolvedProduct.id,
+    returnUrl: thanksUrlOf(creatorHandle),
     redirectUrl,
     overlayCarries: overlayPayload !== null,
     consent: buyer.value.consent,

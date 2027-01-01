@@ -9,6 +9,13 @@ const FOLDER = new URL("../whop_products/", import.meta.url);
 const FILE = new URL("the_quiet_workshop.json", FOLDER).pathname;
 const BOOK = JSON.parse(readFileSync(FILE, "utf8")) as Book;
 const ACCOUNT = "biz_1";
+function bookFile(book: object): string {
+  const file = `${mkdtempSync(`${tmpdir()}/whop-`)}/book.json`;
+  writeFileSync(file, JSON.stringify(book));
+  return file;
+}
+const fileWith = (site: string) => bookFile({ ...BOOK, product: { ...BOOK.product, thanks_url: `https://${site}/books/house/thanks` } });
+const sandboxFile = () => fileWith("test.example");
 const DRY: WhopArgs = { file: FILE, live: true, apply: false };
 const APPLY: WhopArgs = { file: FILE, live: true, apply: true, account: ACCOUNT };
 
@@ -29,8 +36,8 @@ const whop = {
   products: {
     list: async () => pages(products),
     retrieve: find([]),
-    // Whop never gives back the welcome message setting. The tax category travels as an extra value of the body.
-    create: vi.fn(async ({ send_welcome_message: _unseen, ...rest }: Record<string, unknown>, options: { additionalBodyParameters: object }) => {
+    // Whop never gives back the welcome message setting and the page after paying. The tax category travels as an extra value of the body.
+    create: vi.fn(async ({ send_welcome_message: _unseen, redirect_purchase_url: _page, ...rest }: Record<string, unknown>, options: { additionalBodyParameters: object }) => {
       products.push(save({ ...rest, ...options.additionalBodyParameters, id: `prod_${products.length + 1}` }));
       return products.at(-1);
     }),
@@ -87,6 +94,18 @@ describe("creating a book at Whop", () => {
     for (const create of [whop.products.create, whop.variants.create]) expect(create).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ maxRetries: 0, idempotencyKey: expect.stringMatching(/^[0-9a-f]{64}$/) }));
   });
 
+  it("sends our thank-you page with the product, and says whether Whop shows it on the price", async () => {
+    const thanks = BOOK.product.thanks_url;
+    const without = await run(APPLY);
+    expect(whop.products.create).toHaveBeenCalledWith(expect.objectContaining({ redirect_purchase_url: thanks }), expect.anything());
+    expect(without.error).toBeNull();
+    expect(without.text).toContain(`Whop does not show the page after paying. Look at the first payment whether the buyer comes to ${thanks}.`);
+    prices[0].redirect_url = "https://example.com/other";
+    expect((await run(DRY)).text).toContain("CHECK: Whop shows https://example.com/other as the page after paying");
+    prices[0].redirect_url = thanks;
+    for (const args of [DRY, APPLY]) expect((await run(args)).text).toContain(`After paying, Whop sends the buyer to ${thanks}.`);
+  });
+
   it("a second run creates nothing", async () => {
     await run(APPLY);
     expect((await run(APPLY)).error).toBeNull();
@@ -121,10 +140,22 @@ describe("creating a book at Whop", () => {
     expect((await run(args)).error).toBeNull();
   });
 
+  it("the live product gets a page of the live site, and a try in the sandbox a page of another site", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const open = vi.fn(() => client);
+    expect(await runCli([FILE, "--sandbox"], undefined, open)).toBe(1);
+    expect(err).toHaveBeenLastCalledWith(expect.stringContaining("a try in the sandbox needs the address of the test site"));
+    expect(await runCli([sandboxFile(), "--live"], async () => "key", open)).toBe(1);
+    expect(err).toHaveBeenLastCalledWith(expect.stringContaining("the live product needs a page of https://expanpress.com"));
+    for (const site of ["www.expanpress.com", "expanpress.com.", "pay.expanpress.com"]) {
+      for (const where of ["--sandbox", "--live"]) expect(await runCli([fileWith(site), where], async () => "key", open), `${site} ${where}`).toBe(1);
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it.each([{ amount: 9.999 }, { currency: "eur" }])("a file with %j is refused before any call", async (wrong) => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const file = `${mkdtempSync(`${tmpdir()}/whop-`)}/book.json`;
-    writeFileSync(file, JSON.stringify({ ...BOOK, price: { ...BOOK.price, ...wrong } }));
+    const file = bookFile({ ...BOOK, price: { ...BOOK.price, ...wrong } });
     const open = vi.fn(() => client);
     expect(await runCli([file, "--live"], async () => "key", open)).toBe(1);
     expect(open).not.toHaveBeenCalled();
@@ -177,7 +208,7 @@ describe("the command", () => {
     const open = vi.fn(() => client);
     await runCli([FILE, "--live"], ask, open);
     expect(ask).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("LIVE"), true);
-    await runCli([FILE, "--sandbox"], ask, open);
+    await runCli([sandboxFile(), "--sandbox"], ask, open);
     expect(ask).toHaveBeenCalledOnce();
     expect(open.mock.calls).toEqual([[true, "typed"], [false, "box"]]);
   });
@@ -190,7 +221,7 @@ describe("the command", () => {
     expect(err).toHaveBeenLastCalledWith(expect.stringMatching(/401 Unauthorized: .*bad key/s));
     expect(await runCli([FILE, "--live"], async () => " ")).toBe(1);
     expect(err).toHaveBeenLastCalledWith(expect.stringContaining("no key was typed"));
-    expect(await runCli([FILE, "--sandbox"])).toBe(1);
+    expect(await runCli([sandboxFile(), "--sandbox"])).toBe(1);
     expect(err).toHaveBeenLastCalledWith(expect.stringContaining("WHOP_SANDBOX_API_KEY is not set"));
     expect(await runCli([FILE])).toBe(2);
   });
