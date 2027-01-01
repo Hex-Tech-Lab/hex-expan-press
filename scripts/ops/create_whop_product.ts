@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import { WhopClient, WhopEnvironment, WhopError, type Whop } from "@whop/sdk";
 import { z } from "zod";
+import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry.ts";
 import { askAtTerminal, type Ask } from "./ask.ts";
 import { isDirectRun } from "./stuck_report.ts";
 
@@ -218,6 +219,10 @@ export async function runCli(argv: readonly string[], ask: Ask = askAtTerminal, 
   }
   try {
     const book = Book.parse(JSON.parse(readFileSync(args.file, "utf8")));
+    const home = new URL(DEFAULT_GLOBAL.delivery.download_origin).origin;
+    if ((new URL(book.product.thanks_url).origin === home) !== args.live) {
+      throw new Error(`thanks_url is ${book.product.thanks_url}, but ${args.live ? `the live product needs a page of ${home}` : "a try in the sandbox needs the address of the test site, in a copy of the file"}`);
+    }
     const token = (args.live ? await ask("Paste the LIVE Whop API key (not shown): ", true) : (process.env.WHOP_SANDBOX_API_KEY ?? "")).trim();
     if (!token) throw new Error(args.live ? "no key was typed" : "WHOP_SANDBOX_API_KEY is not set");
     await createWhopProduct(open(args.live, token), book, args, (line) => console.log(line));

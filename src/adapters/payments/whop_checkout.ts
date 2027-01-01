@@ -156,7 +156,7 @@ export function sdkWhopCheckoutApi(
         abortSignal: AbortSignal.timeout(timeoutMs),
       }),
     retrieve: (id, timeoutMs) => client(timeoutMs).checkoutConfigurations.retrieve({ id }, { abortSignal: AbortSignal.timeout(timeoutMs) }),
-    plan: (id, timeoutMs) => client(timeoutMs).plans.retrieve({ id }, { abortSignal: AbortSignal.timeout(timeoutMs) }),
+    plan: (id, timeoutMs) => client(timeoutMs).variants.retrieve({ id }, { abortSignal: AbortSignal.timeout(timeoutMs) }),
   };
   return { ok: true, api };
 }
@@ -166,7 +166,7 @@ export function sdkWhopCheckoutApi(
  * sandbox database it is copied only when it is this deployment's own origin: the live site has no record of a sandbox sale.
  */
 function returnAddress(redirect: string | null | undefined): { redirect_url?: string } {
-  if (typeof redirect !== "string" || !redirect.startsWith("https://")) return {};
+  if (typeof redirect !== "string" || !URL.canParse(redirect) || new URL(redirect).protocol !== "https:") return {};
   return onSandboxDatabase() && !sameOrigin(redirect, buyerLinkOrigin()) ? {} : { redirect_url: redirect };
 }
 

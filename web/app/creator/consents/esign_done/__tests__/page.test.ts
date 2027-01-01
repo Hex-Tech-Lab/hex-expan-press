@@ -33,6 +33,8 @@ vi.mock("../../../../../src/lib/agreement-in-force", () => ({ readAgreement: rea
 import EsignDonePage from "../page";
 
 const RELEASE_SHA = "a".repeat(64);
+/** The sign of a state in which the creator has something to do. */
+const ACTION_MARK = 'aria-hidden="true">!</p>';
 
 describe("EsignDonePage", () => {
   beforeEach(() => {
@@ -98,6 +100,7 @@ describe("EsignDonePage", () => {
     resolveProductMock.mockResolvedValueOnce({ product: null, error: null });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("There is no book in this account");
+    expect(html).toContain(ACTION_MARK);
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
@@ -108,6 +111,7 @@ describe("EsignDonePage", () => {
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({ product: "p1" }) }));
     expect(html).toContain("Please sign in to see your agreement");
     expect(html).toContain('href="/creator/signin"');
+    expect(html).toContain(ACTION_MARK);
     expect(html).not.toContain("Finalising your signature");
     expect(html).not.toContain("Publishing agreement signed");
     expect(html).not.toContain("/creator/consents/agreement");
@@ -117,6 +121,7 @@ describe("EsignDonePage", () => {
   it("renders the pending state when C3 consent has not landed yet", async () => {
     loadCreatorConsentRowsMock.mockResolvedValueOnce({ rows: [], error: null });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
+    expect(html).not.toContain(ACTION_MARK);
     expect(html).toContain("Finalising your signature");
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(html).not.toContain('role="alert"');

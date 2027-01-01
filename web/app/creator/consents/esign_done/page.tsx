@@ -88,6 +88,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
   const signedOut = status === "signed_out";
   const noBook = status === "no_book";
   const notInForce = signed?.inForce === false;
+  const needsAction = failed || notInForce || signedOut || noBook;
   return (
     <BrandFrame outerClassName="justify-between">
       <header className="flex items-center justify-between">
@@ -96,10 +97,10 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
       <main className="mx-auto w-full max-w-[640px]">
         <div className="neu-card rounded-[32px] p-6 sm:p-8 text-center">
           <p
-            className={`text-[40px] leading-none ${failed || notInForce ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
+            className={`text-[40px] leading-none ${needsAction ? "text-[#8A4B2D]" : "text-[#2E7D5B]"}`}
             aria-hidden
           >
-            {recorded ? "✓" : failed || notInForce ? "!" : "…"}
+            {recorded ? "✓" : needsAction ? "!" : "…"}
           </p>
           <h1 className="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
             {recorded

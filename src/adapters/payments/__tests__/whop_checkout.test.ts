@@ -142,6 +142,7 @@ describe("createWhopConsentCheckout", () => {
   it.each([
     ["https://expanpress.com/books/house/thanks", "https://expanpress.com/books/house/thanks"],
     ["http://example.com", undefined],
+    ["https://", undefined],
     [null, undefined],
     [undefined, undefined],
   ])("keeps where a plan sends the buyer after paying: %s", async (redirect_url, want) => {
