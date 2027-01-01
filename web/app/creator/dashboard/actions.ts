@@ -132,7 +132,7 @@ export async function startPublisherAgreementAction(formData?: FormData): Promis
     console.error("[dashboard] envelope creation failed:", err);
     if (err instanceof AgreementNotReadyError) redirect(back("agreement_missing"));
     if (err instanceof SignerEmailUnavailableError) redirect(back("email_missing"));
-    if (err instanceof SignerNameUnavailableError) redirect(back(err.reason === "missing" ? "name_missing" : "preparing"));
+    if (err instanceof SignerNameUnavailableError) redirect(back(({ missing: "name_missing", other_person: "other_signer", unreadable: "preparing" } as const)[err.reason]));
     const causeStr = err instanceof Error && err.cause
       ? (typeof AggregateError !== "undefined" && err.cause instanceof AggregateError
           ? err.cause.errors.map((e) => (e instanceof Error ? e.message : String(e))).join(" ")

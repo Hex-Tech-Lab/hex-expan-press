@@ -12,6 +12,7 @@ describe("errorFacts", () => {
     ["an email with an open outcome", new EmailSendError(BUYER, true), "EmailSendError (retryable, may have been accepted)"],
     ["a database code", withFacts({ code: "23505" }), "Error (code 23505)"],
     ["a code raised by our own SQL", withFacts({ code: "P0001" }), "Error (code P0001)"],
+    ["an internal fault of the database", withFacts({ code: "XX000" }), "Error (code XX000)"],
     ["a network code", withFacts({ code: "ECONNRESET" }), "Error (code ECONNRESET)"],
     ["a code of the HTTP client", withFacts({ code: "UND_ERR_HEADERS_TIMEOUT" }), "Error (code UND_ERR_HEADERS_TIMEOUT)"],
     ["a code of the database's web interface", withFacts({ code: "PGRST116" }), "Error (code PGRST116)"],
@@ -21,7 +22,7 @@ describe("errorFacts", () => {
     ["nothing", null, "non-Error"],
   ])("%s", (_name, err, says) => expect(errorFacts(err)).toBe(says));
 
-  it.each([{ name: BUYER }, { name: "Jane\nSmith" }, { name: "" }, { code: BUYER }, { code: "Jane" }, { code: "JANE SMITH" }, { code: "23505 jane" }, { code: 42 }, { status: BUYER }, { statusCode: 99.5 }, { status: 20270101 }, { retryable: BUYER }, { definite: "yes" }, { reason: BUYER }])(
+  it.each([{ name: BUYER }, { name: "Jane\nSmith" }, { name: "" }, { code: BUYER }, { code: "Jane" }, { code: "JANES" }, { code: "JANE SMITH" }, { code: "23505 jane" }, { code: 42 }, { status: BUYER }, { statusCode: 99.5 }, { status: 20270101 }, { retryable: BUYER }, { definite: "yes" }, { reason: BUYER }])(
     "a value of another shape is left out: %o",
     (facts) => expect(errorFacts(withFacts(facts))).toBe("Error"),
   );

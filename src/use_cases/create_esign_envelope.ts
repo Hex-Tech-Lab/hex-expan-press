@@ -49,6 +49,7 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
         .limit(1);
       if (error) throw new Error(error.message, { cause: error });
       if (!data) throw new Error("the consents read returned neither rows nor an error");
+      if (data.length === 0) throw new SignerNameUnavailableError("other_person", "this user never signed C1 for the book", { cause: failure });
       const name = data[0]?.decision === "given" ? String(data[0].typed_name ?? "").trim() : "";
       if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "the latest C1 consent of this user is not given with a full legal name", { cause: failure });
       if (failure !== undefined) {

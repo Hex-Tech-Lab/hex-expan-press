@@ -1,7 +1,7 @@
 const CAUSE_DEPTH = 5;
 
-/** Codes with a fixed shape: of Node (ECONNRESET, ERR_..., UND_ERR_...), of Postgres (23505, P0001) and of its web interface (PGRST116). */
-const CODE = /^(?:E[A-Z]{2,20}|(?:UND_)?ERR_[A-Z0-9_]{1,40}|PGRST\d{1,3}|[0-9P][0-9A-Z]{4})$/;
+/** Codes with a fixed shape: of Node (ECONNRESET, ERR_..., UND_ERR_...), of Postgres (23505, and the classes P0, XX, F0 and HV) and of its web interface (PGRST116). */
+const CODE = /^(?:E[A-Z]{2,20}|(?:UND_)?ERR_[A-Z0-9_]{1,40}|PGRST\d{1,3}|(?:\d[0-9A-Z]|P0|XX|F0|HV)[0-9A-Z]{3})$/;
 
 /** The class name of an error. A name is set by whoever made the error, so one that does not look like a name is left out. */
 export function errorClass(err: unknown): string {

@@ -143,7 +143,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
 
   it.each([
     ["every read fails", [down, down, down], 3, "unreadable"],
-    ["no C1 is found", [{ data: [], error: null }], 1, "missing"],
+    ["this person never signed a C1", [{ data: [], error: null }], 1, "other_person"],
     ["C1 holds no name", [signed(null)], 1, "missing"],
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
     ["C1 holds two words that are no name", [signed("Jane 123")], 1, "missing"],
