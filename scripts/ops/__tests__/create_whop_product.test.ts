@@ -14,7 +14,8 @@ function bookFile(book: object): string {
   writeFileSync(file, JSON.stringify(book));
   return file;
 }
-const sandboxFile = () => bookFile({ ...BOOK, product: { ...BOOK.product, thanks_url: "https://test.example/books/house/thanks" } });
+const fileWith = (site: string) => bookFile({ ...BOOK, product: { ...BOOK.product, thanks_url: `https://${site}/books/house/thanks` } });
+const sandboxFile = () => fileWith("test.example");
 const DRY: WhopArgs = { file: FILE, live: true, apply: false };
 const APPLY: WhopArgs = { file: FILE, live: true, apply: true, account: ACCOUNT };
 
@@ -146,6 +147,9 @@ describe("creating a book at Whop", () => {
     expect(err).toHaveBeenLastCalledWith(expect.stringContaining("a try in the sandbox needs the address of the test site"));
     expect(await runCli([sandboxFile(), "--live"], async () => "key", open)).toBe(1);
     expect(err).toHaveBeenLastCalledWith(expect.stringContaining("the live product needs a page of https://expanpress.com"));
+    for (const site of ["www.expanpress.com", "expanpress.com.", "pay.expanpress.com"]) {
+      for (const where of ["--sandbox", "--live"]) expect(await runCli([fileWith(site), where], async () => "key", open), `${site} ${where}`).toBe(1);
+    }
     expect(open).not.toHaveBeenCalled();
   });
 

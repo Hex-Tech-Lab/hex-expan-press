@@ -220,9 +220,12 @@ export async function runCli(argv: readonly string[], ask: Ask = askAtTerminal, 
   }
   try {
     const book = Book.parse(JSON.parse(readFileSync(args.file, "utf8")));
-    const home = new URL(DEFAULT_GLOBAL.delivery.download_origin).origin;
-    if ((new URL(book.product.thanks_url).origin === home) !== args.live) {
-      throw new Error(`thanks_url is ${book.product.thanks_url}, but ${args.live ? `the live product needs a page of ${home}` : "a try in the sandbox needs the address of the test site, in a copy of the file"}`);
+    const home = new URL(DEFAULT_GLOBAL.delivery.download_origin);
+    const thanks = new URL(book.product.thanks_url);
+    // The live product: exactly our address. The sandbox: no address of the live site, with www., pay. or a dot at the end either.
+    const ofLiveSite = `.${thanks.hostname.replace(/\.$/, "")}`.endsWith(`.${home.hostname}`);
+    if (args.live ? thanks.origin !== home.origin : ofLiveSite) {
+      throw new Error(`thanks_url is ${book.product.thanks_url}, but ${args.live ? `the live product needs a page of ${home.origin}` : "a try in the sandbox needs the address of the test site, in a copy of the file"}`);
     }
     const token = (args.live ? await ask("Paste the LIVE Whop API key (not shown): ", true) : (process.env.WHOP_SANDBOX_API_KEY ?? "")).trim();
     if (!token) throw new Error(args.live ? "no key was typed" : "WHOP_SANDBOX_API_KEY is not set");

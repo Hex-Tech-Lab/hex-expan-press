@@ -23,7 +23,7 @@
  * The Whop calls are injectable, so tests run without the network. The read and the create share one time budget.
  */
 import { WhopClient } from "@whop/sdk";
-import { GLOBAL, buyerLinkOrigin, onSandboxDatabase, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
+import { GLOBAL, buyerLinkOrigin, paymentProviderSetting, type PaymentProviderSetting } from "../../../payments/src/settings_registry.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
 import { credentialMode } from "../../../payments/src/credential_mode.ts";
 
@@ -166,12 +166,11 @@ export function sdkWhopCheckoutApi(
 /**
  * Where the new configuration sends the buyer after paying: where the rail's own plan or configuration does, else our thank-you page.
  * Whop shows no address on a plan whose product was made with one (tried in the sandbox on 1 January 2027), so ours is needed.
- * Of the rail's own only an https URL is copied, and on the sandbox database only one of this deployment's own origin: the live site has
- * no record of a sandbox sale. Ours already follows that rule (buyerLinkOrigin).
+ * An address at Whop counts only when it is on this deployment's own site: the live site has no record of a sandbox sale, and a buyer
+ * of the live site must not land anywhere else. Ours follows that rule already (buyerLinkOrigin).
  */
 function returnAddress(redirect: string | null | undefined, ours: string | undefined): { redirect_url?: string } {
-  const own = typeof redirect === "string" && URL.canParse(redirect) && new URL(redirect).protocol === "https:" && (!onSandboxDatabase() || sameOrigin(redirect, buyerLinkOrigin()));
-  const address = own ? redirect : ours;
+  const address = typeof redirect === "string" && sameOrigin(redirect, buyerLinkOrigin()) ? redirect : ours;
   return address === undefined ? {} : { redirect_url: address };
 }
 

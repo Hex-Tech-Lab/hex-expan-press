@@ -158,6 +158,8 @@ describe("createWhopConsentCheckout", () => {
     ["a plan without an address", "plan_abc", null, "https://expanpress.com/books/house/thanks"],
     ["a configuration without an address", "ch_abc", null, "https://expanpress.com/books/house/thanks"],
     ["a plan with an address that is not copied", "plan_abc", "http://example.com", "https://expanpress.com/books/house/thanks"],
+    ["a plan with an address of the test site", "plan_abc", "https://hex-pay-sandbox.vercel.app/books/house/thanks", "https://expanpress.com/books/house/thanks"],
+    ["a configuration with an address of another site", "ch_abc", "https://example.com/thanks", "https://expanpress.com/books/house/thanks"],
     ["a plan with its own address", "plan_abc", "https://expanpress.com/books/duane/thanks", "https://expanpress.com/books/duane/thanks"],
   ])("sends our thank-you page for %s", async (_name, link, redirect_url, want) => {
     const whop = api({
