@@ -1,4 +1,4 @@
-import { errorFacts } from "../../../../../payments/src/error_names";
+import { errorClass, errorFacts } from "../../../../../payments/src/error_names";
 
 /** A failure of the webhook or of the marking job as Sentry and the log see it: the error's class, its harmless facts (errorFacts) and the HTTP status, never its message, which can carry
  *  buyer data from the provider payload or a downstream response (cubic P2, PR 170). The stack frames are kept for triage; the
@@ -22,7 +22,7 @@ const WITHHELD_CAUSE_DEPTH = 5;
 
 /** A copy of `err` carrying `message`, its class name and its stack frames, without its own message. */
 function withheldError(err: unknown, message: string): Error {
-  const name = err instanceof Error ? err.name : "non-Error";
+  const name = errorClass(err);
   const copy = new Error(message);
   copy.name = name;
   copy.stack = [`${name}: [message withheld]`, ...(err instanceof Error ? stackFrames(err) : [])].join("\n");

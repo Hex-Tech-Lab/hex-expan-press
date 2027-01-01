@@ -297,6 +297,8 @@ describe("withheldMessageFault: the generic webhook report carries no error mess
     expect(fault.name).toBe("TypeError");
     expect(fault.message).toContain("(TypeError (status 429, retryable))");
     expect((fault.cause as Error).message).toContain("caused by Error (code 23505);");
+    const named = withheldMessageFault(Object.assign(new Error("x"), { name: "jane@example.com" }), 500);
+    expect(`${named.name}\n${named.message}\n${named.stack}`).not.toContain("jane");
   });
 
   it.each([

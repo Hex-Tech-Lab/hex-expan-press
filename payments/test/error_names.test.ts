@@ -21,7 +21,7 @@ describe("errorFacts", () => {
     ["nothing", null, "non-Error"],
   ])("%s", (_name, err, says) => expect(errorFacts(err)).toBe(says));
 
-  it.each([{ code: BUYER }, { code: "Jane" }, { code: "JANE SMITH" }, { code: "23505 jane" }, { code: 42 }, { status: BUYER }, { statusCode: 99.5 }, { status: 20270101 }, { retryable: BUYER }, { definite: "yes" }, { reason: BUYER }])(
+  it.each([{ name: BUYER }, { name: "Jane\nSmith" }, { name: "" }, { code: BUYER }, { code: "Jane" }, { code: "JANE SMITH" }, { code: "23505 jane" }, { code: 42 }, { status: BUYER }, { statusCode: 99.5 }, { status: 20270101 }, { retryable: BUYER }, { definite: "yes" }, { reason: BUYER }])(
     "a value of another shape is left out: %o",
     (facts) => expect(errorFacts(withFacts(facts))).toBe("Error"),
   );

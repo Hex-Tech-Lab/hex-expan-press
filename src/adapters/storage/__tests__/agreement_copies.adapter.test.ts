@@ -27,6 +27,7 @@ describe("the second store for signed agreements", () => {
     await store.read("user/env.pdf");
     await store.put("user/env.pdf", new Uint8Array([1]));
     expect(limit.mock.calls).toEqual([[ESIGN_CONFIG.storage_fetch_timeout_ms], [ESIGN_CONFIG.storage_fetch_timeout_ms]]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.signal)).toEqual(limit.mock.results.map((made) => made.value));
     limit.mockRestore();
   });
 

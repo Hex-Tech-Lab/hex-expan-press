@@ -360,10 +360,11 @@ describe("an ambiguous send error keeps the link; only a definite rejection rele
     const f = fakes();
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     f.sendEmail.mockRejectedValueOnce(definiteRejection());
-    (f.deps.db.releaseDeliverySend as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("claim release failed"));
+    (f.deps.db.releaseDeliverySend as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("claim of jane@example.com not released"));
     try {
       await expect(deliverSale(sale, f.deps)).rejects.toThrow("Resend error (422)");
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("could not release send claim"));
+      expect(errSpy.mock.calls.flat().join(" ")).not.toContain("jane@example.com");
     } finally {
       errSpy.mockRestore();
     }
@@ -452,6 +453,7 @@ describe("deliverSale and a refund that lands while it runs", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(deliverSale(sale, f.deps)).rejects.toMatchObject({ httpStatus: 503 });
     expect(logged.mock.calls.flat().join(" ")).toContain(line);
+    expect(logged.mock.calls.flat().join(" ")).not.toContain("down");
     logged.mockRestore();
     expect(f.sendEmail).not.toHaveBeenCalled();
     expect(f.sendClaims.size).toBe(1);

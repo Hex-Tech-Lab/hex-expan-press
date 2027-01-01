@@ -260,7 +260,7 @@ async function releaseVerifiedNonSend(
     try {
       await deps.db.releaseLinkIssued({ saleId: input.saleId, tokenHash: input.tokenHash });
     } catch (releaseErr) {
-      console.error(`[delivery] sale ${input.saleId}: could not release link row (orphan; no claim points at it): ${String(releaseErr)}`);
+      console.error(`[delivery] sale ${input.saleId}: could not release link row (orphan; no claim points at it): ${errorNames(releaseErr)}`);
     }
   }
 }

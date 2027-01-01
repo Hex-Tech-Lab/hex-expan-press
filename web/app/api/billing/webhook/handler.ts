@@ -1,3 +1,4 @@
+import { dbFault } from "../../../../../payments/src/db_fault";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { processBillingWebhookUseCase } from "../../../../../src/use_cases/billing/process_billing_webhook";
@@ -41,7 +42,7 @@ async function record503Audit(details: AuditContext & { reason: string }, signal
     const supabase = createClient(url, key);
     const { error } = await supabase.from("audit_log").insert({ event: "WEBHOOK_503_RETRYING", details }).abortSignal(signal);
     if (error) {
-      reportPaymentFault(new Error(`503 audit insert failed: ${error.message}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_insert_failed" } });
+      reportPaymentFault(new Error(`503 audit insert failed: ${dbFault(error)}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_insert_failed" } });
     }
   } catch (err) {
     reportPaymentFault(err, { area: WEBHOOK_AUDIT_AREA, tags: { path: "503_audit_exception" } });
@@ -424,7 +425,7 @@ async function writeTerminalAudit(
       ? await supabase.from("audit_log").upsert({ ...row, idempotency_key: idempotencyKey }, { onConflict: "idempotency_key", ignoreDuplicates: true }).abortSignal(signal)
       : await supabase.from("audit_log").insert(row).abortSignal(signal);
     if (error) {
-      reportPaymentFault(new Error(`${event} audit insert failed: ${error.message}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "terminal_audit_insert_failed", event } });
+      reportPaymentFault(new Error(`${event} audit insert failed: ${dbFault(error)}`), { area: WEBHOOK_AUDIT_AREA, tags: { path: "terminal_audit_insert_failed", event } });
       return false;
     }
     return true;
