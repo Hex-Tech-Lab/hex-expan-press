@@ -233,6 +233,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
                       <span className="sr-only"> (opens in a new tab)</span>
                     </a>
                   )}
+                  {release.url && <span className="block text-gray-700">The link works for a limited time. If the file does not open, reload this page first.</span>}
                 </span>
               )}
             </>
@@ -291,6 +292,9 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed text-gray-700">
                     Sign the Creator Publishing Agreement for this book electronically with our e-signature provider, Firma.{" "}
                     <LegalIncorporationClause />
+                  </p>
+                  <p className="mt-2 text-sm sm:text-base leading-relaxed text-gray-700">
+                    You can stop at any time: close the Firma page and open the agreement again from here.
                   </p>
                   <form action={startPublisherAgreementAction} className="mt-4">
                     <input type="hidden" name="productId" value={productId} />

@@ -9,7 +9,8 @@ vi.mock("../../../../../src/lib/creator-consents", () => ({ loadCreatorConsentRo
 vi.mock("../../../../../src/lib/creator-product", () => ({ resolveCreatorProduct: h.product }));
 vi.mock("../../../../../../src/use_cases/keep_signed_agreements", () => ({ readSignedAgreement: h.read }));
 vi.mock("../../../../../../src/adapters/database/supabase.adapter", () => ({ SupabaseAdapter: class {} }));
-import { GET } from "../route";
+import { ESIGN_CONFIG } from "../../../../../../src/config/esign";
+import { GET, maxDuration } from "../route";
 
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
 const ROW = { evidence_path: "user/env.pdf", document_sha256: "a".repeat(64) };
@@ -29,6 +30,8 @@ beforeEach(() => {
 });
 
 describe("GET /creator/consents/agreement", () => {
+  it("has time for both stores", () => expect(maxDuration * 1000).toBeGreaterThan(2 * ESIGN_CONFIG.storage_fetch_timeout_ms + 10_000));
+
   it("gives the signed agreement of this book as a file that nobody keeps on the way", async () => {
     const res = await get();
     expect(res.status).toBe(200);

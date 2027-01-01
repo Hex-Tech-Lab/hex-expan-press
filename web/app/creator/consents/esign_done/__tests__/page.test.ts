@@ -85,10 +85,10 @@ describe("EsignDonePage", () => {
     expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(error, { tags: { surface: "esign_done", query: "agreement" } });
   });
 
-  it("renders the pending state when no session exists without reporting an error", async () => {
+  it("a missing session is not reported as an error", async () => {
     getPortalSessionMock.mockResolvedValueOnce(null);
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Finalising your signature");
+    expect(html).toContain("Please sign in to see your agreement");
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
@@ -101,6 +101,17 @@ describe("EsignDonePage", () => {
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();
+  });
+
+  it("a creator who comes back signed out is asked to sign in, and nothing is said about the signature", async () => {
+    getPortalSessionMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({ product: "p1" }) }));
+    expect(html).toContain("Please sign in to see your agreement");
+    expect(html).toContain('href="/creator/signin"');
+    expect(html).not.toContain("Finalising your signature");
+    expect(html).not.toContain("Publishing agreement signed");
+    expect(html).not.toContain("/creator/consents/agreement");
+    expect(resolveProductMock).not.toHaveBeenCalled();
   });
 
   it("renders the pending state when C3 consent has not landed yet", async () => {

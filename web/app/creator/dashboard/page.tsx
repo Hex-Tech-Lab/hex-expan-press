@@ -33,7 +33,7 @@ export const metadata: Metadata = {
  * via auth.getUser().
  */
 
-const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "preparing", "name_missing", "email_missing", "agreement_missing"] as const;
+const ACTION_ERRORS = ["credits", "esign", "no_product", "c2_required", "load_failed", "preparing", "name_missing", "other_signer", "email_missing", "agreement_missing"] as const;
 type ActionError = (typeof ACTION_ERRORS)[number];
 
 export default async function DashboardPage({

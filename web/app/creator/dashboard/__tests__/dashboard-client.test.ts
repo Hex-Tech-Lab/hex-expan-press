@@ -118,7 +118,7 @@ describe("DashboardClient agreement status", () => {
     const step3 = (el: HTMLElement) => [...el.querySelectorAll("main a, main form")].find((node) => node.textContent?.includes("Sign your agreement"));
     const waiting = step3(await renderDashboard({ hasC3: false, agreementNotInForce: true }));
     expect(waiting?.tagName).toBe("A");
-    expect(waiting?.getAttribute("href")).toBe("/creator/consents/");
+    expect(waiting?.getAttribute("href")).toBe("/creator/consents");
     expect(waiting?.textContent).toContain("before you sign again");
   });
 
@@ -237,6 +237,7 @@ describe("DashboardClient actionError banner", () => {
 
   it.each([
     ["name_missing", /signed by you with your full legal name was found, so your agreement was not sent — contact \S+@\S+\.$/],
+    ["other_signer", /another person of your account\. Please ask them to sign in and open it here\. If they cannot, contact \S+@\S+\.$/],
     ["agreement_missing", /preparing the agreement for this book, so nothing was sent to you yet — contact \S+@\S+\.$/],
     ["email_missing", /no email address your agreement can be sent to, so it was not sent — contact \S+@\S+\.$/],
   ] as const)("does not ask for another try when that cannot help: %s", async (actionError, copy) => {

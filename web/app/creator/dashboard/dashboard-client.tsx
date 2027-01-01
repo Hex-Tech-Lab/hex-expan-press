@@ -59,7 +59,7 @@ export interface DashboardClientProps {
   /** Keeps a creator with several books on this one. */
   scope: string;
   /** Dashboard ?error= param from a failed Step 3 Server Action redirect. */
-  actionError?: "credits" | "esign" | "no_product" | "load_failed" | "preparing" | "name_missing" | "email_missing" | "agreement_missing";
+  actionError?: "credits" | "esign" | "no_product" | "load_failed" | "preparing" | "name_missing" | "other_signer" | "email_missing" | "agreement_missing";
   c2RequiredBanner?: boolean;
 }
 
@@ -80,6 +80,8 @@ function actionErrorCopy(
       return `We are still preparing the agreement for this book, so nothing was sent to you yet — contact ${supportEmail}.`;
     case "name_missing":
       return `No Data Accuracy consent signed by you with your full legal name was found, so your agreement was not sent — contact ${supportEmail}.`;
+    case "other_signer":
+      return `The agreement is signed by the person who confirmed the answers about this book, and that was another person of your account. Please ask them to sign in and open it here. If they cannot, contact ${supportEmail}.`;
     case "email_missing":
       return `Your account has no email address your agreement can be sent to, so it was not sent — contact ${supportEmail}.`;
     case "load_failed":
@@ -156,7 +158,7 @@ export default function DashboardClient({
       num: "Step 1",
       title: STEP_TITLES[0],
       desc: "We ask a few questions about the quotes, facts and figures in your book. You can stop at any time and go on later.",
-      href: `/creator/review/${scope}`,
+      href: `/creator/review${scope}`,
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
@@ -166,7 +168,7 @@ export default function DashboardClient({
       num: "Step 2",
       title: STEP_TITLES[1],
       desc: "Confirm that your answers are right. Then read the finished book and approve it for release.",
-      href: `/creator/consents/${scope}`,
+      href: `/creator/consents${scope}`,
       status: step2Done ? "Done" : hasC1 || hasC2 ? "1 of 2 signed" : isLocked(1) ? "Opens after step 1" : "2 short texts to sign",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
@@ -178,7 +180,7 @@ export default function DashboardClient({
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
         : "Read and sign the Creator Publishing Agreement. It opens at Firma, our signing service, and you get a copy by email.",
-      href: `/creator/consents/${scope}`,
+      href: `/creator/consents${scope}`,
       status: step3Done ? "Done" : agreementNotInForce ? "Signed, not in force yet" : !step2Done ? "Opens after step 2" : questionsOpen ? "Opens after step 1" : "Ready to sign",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",

@@ -442,6 +442,7 @@ describe("startPublisherAgreementAction — complete consent prerequisite chain 
   it.each([
     ["legal name is unreadable", new SignerNameUnavailableError("unreadable", "no legal name"), "preparing"],
     ["legal name is missing", new SignerNameUnavailableError("missing", "no legal name"), "name_missing"],
+    ["answers were confirmed by another person", new SignerNameUnavailableError("other_person", "never signed"), "other_signer"],
     ["email address is unusable", new SignerEmailUnavailableError("no email"), "email_missing"],
     ["agreement of the book is not recorded", new AgreementNotReadyError("none"), "agreement_missing"],
   ])("when the %s, says so and does not report it a second time", async (_case, fault, code) => {
