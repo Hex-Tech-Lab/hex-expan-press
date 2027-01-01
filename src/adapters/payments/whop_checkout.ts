@@ -8,7 +8,7 @@
  *
  * PLAN:
  * 1. Read the rail checkout_url's last path segment. A plan link (plan_<id>) names the plan; the plan is read back from Whop
- *    for its account, because Whop's create requires account_id (cubic P1, PR 171). A checkout-configuration link (ch_<id>,
+ *    for its account, because Whop's create requires account_id (cubic P1, PR 171), and for its redirect_url, which is kept. A checkout-configuration link (ch_<id>,
  *    the shape Whop's dashboard hands out) is read back to get its plan, its account, its redirect_url and its checkout
  *    settings (affiliate code, payment-method overrides, 3-D Secure level), which the new configuration keeps. A link of any
  *    other shape, or a plan or configuration with no account, is refused (the route then refuses the checkout; consent is
@@ -49,9 +49,10 @@ export interface WhopExistingConfiguration {
   three_ds_level?: string | null;
 }
 
-/** What this module reads from a plan: its owning account. */
+/** What this module reads from a plan: its owning account, and where Whop sends the buyer after paying. */
 export interface WhopPlanAccount {
   account?: { id?: string | null } | null;
+  redirect_url?: string | null;
 }
 
 /** The Whop calls this module makes. Each gets the milliseconds left in the shared budget. */
@@ -161,6 +162,15 @@ export function sdkWhopCheckoutApi(
 }
 
 /**
+ * Where the rail's own plan or configuration sends the buyer after paying, for the new configuration. Only an https URL is copied. On the
+ * sandbox database it is copied only when it is this deployment's own origin: the live site has no record of a sandbox sale.
+ */
+function returnAddress(redirect: string | null | undefined): { redirect_url?: string } {
+  if (typeof redirect !== "string" || !redirect.startsWith("https://")) return {};
+  return onSandboxDatabase() && !sameOrigin(redirect, buyerLinkOrigin()) ? {} : { redirect_url: redirect };
+}
+
+/**
  * Creates a Whop checkout configuration that carries the buyer's consent, and answers its purchase_url.
  * Never throws: every refusal is reported and returned as { ok: false, reason }.
  */
@@ -196,12 +206,7 @@ export async function createWhopConsentCheckout(
       const accountId = existing?.account_id;
       if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's checkout configuration has no account id");
       request = { variant_id: planId, account_id: accountId, metadata };
-      // Keep where the rail's own configuration sends the buyer after paying; only an https URL is copied. On the sandbox database
-      // it is copied only when it is this deployment's own origin: the live site has no record of a sandbox sale.
-      const redirect = existing?.redirect_url;
-      if (typeof redirect === "string" && redirect.startsWith("https://") && (!onSandboxDatabase() || sameOrigin(redirect, buyerLinkOrigin()))) {
-        request.redirect_url = redirect;
-      }
+      Object.assign(request, returnAddress(existing?.redirect_url));
       // Keep the rail's own checkout settings, so a consenting buyer gets the same checkout as one who does not consent.
       if (typeof existing?.affiliate_code === "string" && existing.affiliate_code !== "") request.affiliate_code = existing.affiliate_code;
       if (existing?.payment_method_configuration && typeof existing.payment_method_configuration === "object") {
@@ -214,7 +219,7 @@ export async function createWhopConsentCheckout(
       const plan = await whop.plan(ref.id, left());
       const accountId = plan?.account?.id;
       if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refused("the rail's plan has no account id");
-      request = { variant_id: ref.id, account_id: accountId, metadata };
+      request = { variant_id: ref.id, account_id: accountId, metadata, ...returnAddress(plan?.redirect_url) };
     }
     if (deadline - now() <= 0) return refused("the Whop read used the whole time budget");
     const created = await whop.create(request, left());

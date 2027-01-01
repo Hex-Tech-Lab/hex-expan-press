@@ -31,7 +31,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type C3Status = { signedBook: string; inForce: boolean } | "signed_out" | "pending" | "failed";
+type C3Status = { signedBook: string; inForce: boolean } | "signed_out" | "no_book" | "pending" | "failed";
 
 /** The books to choose from when the return address names none of several. */
 async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
@@ -51,7 +51,7 @@ async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
       return "failed";
     }
     if (choices) return choices;
-    if (!product) return "pending";
+    if (!product) return "no_book";
     // Same strict chain rule as checkout: a C3 superseded by a later refusal (even one on
     // another product) is not a recorded agreement. Only the C3 chain is read; the rule is per kind.
     const { rows, error: consentsError } = await loadCreatorConsentRows(session.supabase, product.creator_id, {
@@ -86,6 +86,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
   const recorded = signed?.inForce === true;
   const failed = status === "failed";
   const signedOut = status === "signed_out";
+  const noBook = status === "no_book";
   const notInForce = signed?.inForce === false;
   return (
     <BrandFrame outerClassName="justify-between">
@@ -109,6 +110,8 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
                   ? "Your signature is recorded, but the agreement is not in force yet"
                   : signedOut
                     ? "Please sign in to see your agreement"
+                    : noBook
+                      ? "There is no book in this account"
                 : "Finalising your signature"}
           </h1>
           {failed ? (
@@ -124,6 +127,8 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${creatorContact()} if you did not expect this.`
                     : signedOut
                       ? "You are not signed in here, so this page cannot show your agreement. Sign in, and your dashboard shows whether it is signed. A signature you gave at the signing service is not lost."
+                      : noBook
+                        ? `You may have signed in with another email address than the one your book is linked to. If not, write to ${creatorContact()}.`
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
               {signed && (

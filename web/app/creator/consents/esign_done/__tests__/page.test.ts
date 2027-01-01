@@ -94,10 +94,10 @@ describe("EsignDonePage", () => {
     expect(sentryCaptureMock).not.toHaveBeenCalled();
   });
 
-  it("renders the pending state when no primary product exists without reporting an error", async () => {
+  it("an account without a book is told so, and nothing is said about a signature", async () => {
     resolveProductMock.mockResolvedValueOnce({ product: null, error: null });
     const html = renderToStaticMarkup(await EsignDonePage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Finalising your signature");
+    expect(html).toContain("There is no book in this account");
     expect(html).not.toContain("emails you a copy of the signed agreement");
     expect(html).not.toContain('role="alert"');
     expect(sentryCaptureMock).not.toHaveBeenCalled();

@@ -54,9 +54,14 @@ describe("billing webhook — 503 audit trail", () => {
     expect(JSON.stringify(h.inserts)).not.toContain("a@b.c");
   });
 
-  it("an insert error leaves the 503 unchanged", async () => {
-    h.insert = async () => ({ error: { message: "db down" } });
+  it("an insert error leaves the 503 unchanged, and its report does not quote the database", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.insert = async () => ({ error: { message: 'duplicate key (email)=(jane@example.com) violates constraint "audit_log_key"', code: "23505" } });
     const res = await post();
+    const line = logged.mock.calls.flat().join(" ");
+    logged.mockRestore();
+    expect(line).toContain('503 audit insert failed: code 23505, constraint "audit_log_key"');
+    expect(line).not.toContain("jane@example.com");
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("30");
   });
