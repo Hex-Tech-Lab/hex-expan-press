@@ -105,7 +105,11 @@ async function assertSellable(sb: Admin, id: string, { store_product_id, price_u
   if (rails.kind === "malformed") throw new Error(`product has an active payment rail that the checkout refuses (${rails.reason}): nobody could buy it`);
   const { usable } = rails;
   if (usable.length === 0) throw new Error("product has no active payment rail of a provider that is switched on and whose payment notices we can receive: nobody could buy it. Is EXPAN_SETTINGS_PROVIDERS set here?");
-  return `Compare with the provider: ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
+  // Whop's payment notice names the book by Whop's own product id and by nothing else. With another id here, the buyer pays and the sale is refused.
+  if (usable.some((rail) => rail.provider === "whop") && !/^prod_[A-Za-z0-9]+$/.test(store_product_id)) {
+    throw new Error(`store_product_id is "${store_product_id}", but Whop names its products prod_...: buyers would pay and get no book`);
+  }
+  return `Compare with the provider: product ${store_product_id}, ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
 }
 
 /** The R2 copy and the Supabase file behind it must both be the approved release: the download does not compare bytes. Returns why no trial copy was made, or null. */

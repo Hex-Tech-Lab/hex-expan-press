@@ -156,7 +156,7 @@ export default function DashboardClient({
       num: "Step 1",
       title: STEP_TITLES[0],
       desc: "We ask a few questions about the quotes, facts and figures in your book. You can stop at any time and go on later.",
-      href: `/creator/review/${scope}`,
+      href: `/creator/review${scope}`,
       status: step1Status,
       done: step1Done,
       icon: "lucide:book-open",
@@ -166,7 +166,7 @@ export default function DashboardClient({
       num: "Step 2",
       title: STEP_TITLES[1],
       desc: "Confirm that your answers are right. Then read the finished book and approve it for release.",
-      href: `/creator/consents/${scope}`,
+      href: `/creator/consents${scope}`,
       status: step2Done ? "Done" : hasC1 || hasC2 ? "1 of 2 signed" : isLocked(1) ? "Opens after step 1" : "2 short texts to sign",
       done: step2Done,
       icon: hasC2 ? "lucide:check-circle" : "lucide:lock",
@@ -178,7 +178,7 @@ export default function DashboardClient({
       desc: agreementNotInForce
         ? "Your signature is recorded, but this agreement is not in force yet. Please read what to do before you sign again."
         : "Read and sign the Creator Publishing Agreement. It opens at Firma, our signing service, and you get a copy by email.",
-      href: `/creator/consents/${scope}`,
+      href: `/creator/consents${scope}`,
       status: step3Done ? "Done" : agreementNotInForce ? "Signed, not in force yet" : !step2Done ? "Opens after step 2" : questionsOpen ? "Opens after step 1" : "Ready to sign",
       done: step3Done,
       icon: hasC3 ? "lucide:check-circle" : "lucide:file-signature",

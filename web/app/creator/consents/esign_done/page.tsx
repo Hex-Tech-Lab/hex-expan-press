@@ -31,13 +31,13 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type C3Status = { signedBook: string; inForce: boolean } | "pending" | "failed";
+type C3Status = { signedBook: string; inForce: boolean } | "signed_out" | "pending" | "failed";
 
 /** The books to choose from when the return address names none of several. */
 async function readC3Status(wanted: unknown): Promise<C3Status | BookChoice[]> {
   try {
     const session = await getPortalSession();
-    if (!session) return "pending";
+    if (!session) return "signed_out";
     const read = (id?: unknown) =>
       resolveCreatorProduct<{ id: string; creator_id: string | null; release_sha256: string | null }>(session.supabase, "creator_id, release_sha256", id);
     const named = await read(wanted);
@@ -85,6 +85,7 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
   const signed = typeof status === "object" ? status : null;
   const recorded = signed?.inForce === true;
   const failed = status === "failed";
+  const signedOut = status === "signed_out";
   const notInForce = signed?.inForce === false;
   return (
     <BrandFrame outerClassName="justify-between">
@@ -106,6 +107,8 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
                 ? "We couldn't verify your signature status"
                 : notInForce
                   ? "Your signature is recorded, but the agreement is not in force yet"
+                  : signedOut
+                    ? "Please sign in to see your agreement"
                 : "Finalising your signature"}
           </h1>
           {failed ? (
@@ -119,6 +122,8 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
                   ? "Thank you — the signed agreement has been recorded."
                   : notInForce
                     ? `Your book is not cleared for release by this signature. Nothing is lost; contact ${creatorContact()} if you did not expect this.`
+                    : signedOut
+                      ? "You are not signed in here, so this page cannot show your agreement. Sign in, and your dashboard shows whether it is signed. A signature you gave at the signing service is not lost."
                   : "Thank you — we're confirming your signature with the signing service. This usually takes under a minute; your dashboard shows it as signed once it's recorded."}
               </p>
               {signed && (
@@ -131,8 +136,8 @@ export default async function EsignDonePage({ searchParams }: { searchParams: Pr
               )}
             </>
           )}
-          <BrandButton href="/creator/dashboard" className="mt-6 mx-auto">
-            Back to your dashboard
+          <BrandButton href={signedOut ? "/creator/signin" : `/creator/dashboard${signed ? `?product=${encodeURIComponent(signed.signedBook)}` : ""}`} className="mt-6 mx-auto">
+            {signedOut ? "Sign in" : "Back to your dashboard"}
           </BrandButton>
           <p className="mt-6 border-t border-[#dcc7b4] pt-4 text-left text-sm text-gray-600">
             <b className="text-gray-900">Confidentiality.</b> This agreement contains confidential commercial and financial terms. Please keep it private.

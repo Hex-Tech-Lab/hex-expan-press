@@ -233,6 +233,7 @@ export default function ConsentCards({ productId, scope, bookTitle, release, has
                       <span className="sr-only"> (opens in a new tab)</span>
                     </a>
                   )}
+                  {release.url && <span className="block text-gray-700">The link works for a limited time. If the file does not open, reload this page first.</span>}
                 </span>
               )}
             </>

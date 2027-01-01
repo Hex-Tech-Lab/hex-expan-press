@@ -55,7 +55,7 @@ function client() {
 }
 
 beforeEach(() => {
-  row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated", store_product_id: "quiet_v1", price_usd: 9, currency: "USD" };
+  row = { id: ID, creator_id: "creator-1", release_path: PATH, release_sha256: SHA, checkout_mode: "gated", store_product_id: "prod_Quiet1", price_usd: 9, currency: "USD" };
   rails = { data: [{ provider: "whop", checkout_url: "https://whop.com/checkout/plan_1", weight: 100, active: true }], error: null };
   updates = [];
   duringChecks = () => {};
@@ -111,7 +111,7 @@ describe("launchProduct", () => {
     await expect(launchProduct(APPLY)).resolves.toContain("is live");
     expect(m.gate).toHaveBeenCalledWith(ID);
     expect(updates).toEqual([
-      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, store_product_id: "quiet_v1", price_usd: 9, currency: "USD", checkout_mode: "gated" } },
+      { set: { checkout_mode: "live" }, where: { id: ID, creator_id: "creator-1", release_sha256: SHA, release_path: PATH, store_product_id: "prod_Quiet1", price_usd: 9, currency: "USD", checkout_mode: "gated" } },
     ]);
     expect(row?.checkout_mode).toBe("live");
   });
@@ -160,6 +160,8 @@ describe("launchProduct", () => {
 
   it.each<[string, () => void, string]>([
     ["no store id", () => (row!.store_product_id = " "), "no store_product_id"],
+    ["a name of our own in place of Whop's product id", () => (row!.store_product_id = "quiet_v1"), 'store_product_id is "quiet_v1", but Whop names its products prod_'],
+    ["a space around the product id", () => (row!.store_product_id = " prod_Quiet1"), "Whop names its products prod_"],
     ["no price", () => (row!.price_usd = null), "no price_usd above 0"],
     ["a price of 0", () => (row!.price_usd = 0), "no price_usd above 0"],
     ["a price that is no number", () => (row!.price_usd = "nine"), "no price_usd above 0"],
@@ -189,7 +191,7 @@ describe("launchProduct", () => {
   it("shows price, currency and payment address, so that a person can compare them with the provider", async () => {
     row!.price_usd = "9.00";
     row!.currency = "usd";
-    const offer = "Compare with the provider: 9.00 USD at whop https://whop.com/checkout/plan_1";
+    const offer = "Compare with the provider: product prod_Quiet1, 9.00 USD at whop https://whop.com/checkout/plan_1";
     await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain(offer);
     await expect(launchProduct(APPLY)).resolves.toContain(offer);
     await expect(launchProduct(APPLY)).resolves.toContain(offer); // already live

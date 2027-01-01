@@ -118,7 +118,7 @@ describe("DashboardClient agreement status", () => {
     const step3 = (el: HTMLElement) => [...el.querySelectorAll("main a, main form")].find((node) => node.textContent?.includes("Sign your agreement"));
     const waiting = step3(await renderDashboard({ hasC3: false, agreementNotInForce: true }));
     expect(waiting?.tagName).toBe("A");
-    expect(waiting?.getAttribute("href")).toBe("/creator/consents/");
+    expect(waiting?.getAttribute("href")).toBe("/creator/consents");
     expect(waiting?.textContent).toContain("before you sign again");
   });
 

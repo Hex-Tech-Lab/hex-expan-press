@@ -18,6 +18,7 @@ describe("release approval card", () => {
     expect(html).toContain(`>${SHA}</span>`);
     expect(html).toContain(`<input type="hidden" name="releaseSha256" value="${SHA}"/>`);
     expect(html).toContain('href="https://files.example.test/x"');
+    expect(html).toContain("reload this page first");
     expect(html).toContain("typedName-C2_release_approval");
   });
 

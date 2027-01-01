@@ -457,7 +457,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
         <BrandWordmark href="/creator/dashboard" label="Creator dashboard" />
         <BrandButton
           variant="secondary"
-          href="/creator/dashboard"
+          href={`/creator/dashboard${scope}`}
           data-testid="review-back-to-dashboard"
           className="min-h-11 px-4 py-2"
         >
