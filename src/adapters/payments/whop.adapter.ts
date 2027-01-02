@@ -166,7 +166,7 @@ function refundMoney(value: number | null | undefined, currency: string | null |
 type RefundData = z.infer<typeof WhopRefundNoticeSchema>["data"];
 
 /** What went back. Whop sends no settled amount for some older payments: the amount the processor moved then stands on its own. */
-function refundedMoney({ amount, currency, original_amount }: RefundData): SettledRefund["refunded"] {
+function refundedMoney({ amount, currency, original_amount }: Omit<RefundData, "status">): SettledRefund["refunded"] {
   const settled = typeof amount === "object" ? refundMoney(parseStrictDecimalNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
   const original = refundMoney(parseStrictDecimalNumber(original_amount?.amount), original_amount?.currency);
   const money = settled ?? original;
@@ -192,15 +192,17 @@ const WhopRefundIdsSchema = z.object({ data: WhopRefundNoticeSchema.shape.data.e
  *  not name, or the notice does not say what happened. */
 function refundReport(type: string, verified: unknown): { summary: string; level: "warning" | "error"; path: string } {
   const data = WhopRefundIdsSchema.safeParse(verified).data?.data;
-  const sale = data?.payment_id ?? data?.payment?.id;
-  const money = data?.status && refundedMoney({ ...data, status: data.status });
+  if (!data) return { summary: `${type}, the notice cannot be read, nothing was changed`, level: "error", path: "refund_unreadable" };
+  const sale = data.payment_id ?? data.payment?.id;
+  const money = refundedMoney(data);
+  const readable = Boolean(data.status?.trim());
   const facts = [
-    `${type} ${data?.id ?? "without id"}`,
+    `${type} ${data.id ?? "without id"}`,
     `sale ${sale ?? "not named"}`,
-    data?.status && `status ${data.status}`,
+    readable && `status ${data.status}`,
     money && `${money.amount} ${money.currency.toUpperCase()}`,
   ].filter(Boolean).join(", ");
-  if (!data?.status) return { summary: `${facts}, the status cannot be read, nothing was changed`, level: "error", path: "refund_unreadable" };
+  if (!readable) return { summary: `${facts}, the status cannot be read, nothing was changed`, level: "error", path: "refund_unreadable" };
   if (data.status !== "succeeded") return { summary: `${facts}, nothing was changed`, level: "warning", path: "refund_manual_review" };
   if (!sale) return { summary: `${facts}, the sale has to be found by hand`, level: "error", path: "refund_without_sale" };
   return { summary: facts, level: "warning", path: "refund_manual_review" };
