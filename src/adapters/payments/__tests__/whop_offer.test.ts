@@ -43,6 +43,11 @@ describe("what Whop sells behind a link, compared with the book", () => {
     expect(api.plan).not.toHaveBeenCalled();
   });
 
+  it.each(["https://evil.example/checkout/plan_1", "https://whop.com.evil.example/checkout/plan_1", "https://user:pw@whop.com/checkout/plan_1", "http://whop.com/checkout/plan_1"])("is different for %s, which is not Whop's page, without a question to Whop", async (link) => {
+    await expect(compare(link)).resolves.toEqual({ kind: "different", reason: "the link is not a page of whop.com" });
+    expect(api.plan).not.toHaveBeenCalled();
+  });
+
   it("names a difference also when Whop leaves another value out", async () => {
     api.plan.mockResolvedValue({ initial_price: 8 });
     await expect(compare()).resolves.toEqual({ kind: "different", reason: "price is 8, not 9" });
@@ -50,6 +55,7 @@ describe("what Whop sells behind a link, compared with the book", () => {
 
   it.each<[string, () => void, string]>([
     ["a value is not shown", () => api.plan.mockResolvedValue({ ...PLAN, product: undefined, currency: null }), "Whop does not show: product, currency"],
+    ["the state is not shown", () => api.plan.mockResolvedValue({ ...PLAN, visibility: undefined }), "Whop does not show: state"],
     ["the answer is empty", () => api.plan.mockResolvedValue(null), "Whop gave an empty answer"],
     ["Whop refuses the question", () => api.plan.mockRejectedValue(new WhopError({ message: "key apik_secret", statusCode: 403 })), " 403"],
     ["there is no answer", () => api.plan.mockRejectedValue(new TypeError("fetch failed for apik_secret")), "Whop could not be asked: TypeError"],
@@ -60,9 +66,10 @@ describe("what Whop sells behind a link, compared with the book", () => {
     expect(JSON.stringify(found)).not.toContain("apik_secret");
   });
 
-  it("is unknown when a configuration names no price", async () => {
-    api.retrieve.mockResolvedValue({ variant: null });
+  it.each([null, { id: null }, { id: "../accounts/me" }, { id: 123 }])("is unknown when a configuration names no price: %j", async (variant) => {
+    api.retrieve.mockResolvedValue({ variant } as never);
     await expect(compare("https://whop.com/checkout/ch_abc")).resolves.toEqual({ kind: "unknown", reason: "Whop does not say which price the link sells" });
+    expect(api.plan).not.toHaveBeenCalled();
   });
 });
 

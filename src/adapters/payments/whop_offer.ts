@@ -5,7 +5,7 @@
  */
 import { WhopError } from "@whop/sdk";
 import { paymentProviderSetting } from "../../../payments/src/settings_registry.ts";
-import { sdkWhopCheckoutApi, whopRailRefFromUrl, type WhopCheckoutApi } from "./whop_checkout.ts";
+import { isWhopPurchaseUrl, PLAN_ID_RE, sdkWhopCheckoutApi, whopRailRefFromUrl, type WhopCheckoutApi } from "./whop_checkout.ts";
 
 /** What the book's row promises. */
 export interface BookOffer {
@@ -24,6 +24,8 @@ const unknown = (reason: string): OfferComparison => ({ kind: "unknown", reason 
 
 /** Compares one live payment link of Whop with the book. Never throws. Each of the two questions to Whop gets `timeoutMs`. */
 export async function compareWhopOffer(link: string, book: BookOffer, timeoutMs: number, api?: WhopCheckoutApi): Promise<OfferComparison> {
+  // A price number proves nothing on a page that is not Whop's: the buyer would pay there.
+  if (!isWhopPurchaseUrl(link)) return { kind: "different", reason: "the link is not a page of whop.com" };
   const named = whopRailRefFromUrl(link);
   if (!named) return { kind: "different", reason: "the link names no price of Whop (…/plan_<id> or …/ch_<id>)" };
   let whop = api;
@@ -37,7 +39,7 @@ export async function compareWhopOffer(link: string, book: BookOffer, timeoutMs:
   }
   try {
     const planId = named.kind === "plan" ? named.id : (await whop.retrieve(named.id, timeoutMs))?.variant?.id;
-    if (!planId) return unknown("Whop does not say which price the link sells");
+    if (typeof planId !== "string" || !PLAN_ID_RE.test(planId)) return unknown("Whop does not say which price the link sells");
     const plan = await whop.plan(planId, timeoutMs);
     if (!plan) return unknown("Whop gave an empty answer");
     const wanted: Array<[string, unknown, unknown]> = [
@@ -49,7 +51,7 @@ export async function compareWhopOffer(link: string, book: BookOffer, timeoutMs:
     const wrong = wanted.filter(([, held, ours]) => held !== undefined && held !== null && held !== ours);
     if (plan.visibility === "archived") wrong.push(["state", "archived", "on sale"]);
     if (wrong.length > 0) return { kind: "different", reason: wrong.map(([name, held, ours]) => `${name} is ${String(held)}, not ${String(ours)}`).join("; ") };
-    const silent = wanted.filter(([, held]) => held === undefined || held === null).map(([name]) => name);
+    const silent = [...wanted, ["state", plan.visibility]].filter(([, held]) => held === undefined || held === null).map(([name]) => name);
     return silent.length > 0 ? unknown(`Whop does not show: ${silent.join(", ")}`) : { kind: "same" };
   } catch (err) {
     // The name and the status only: the text of an SDK error can repeat the request.

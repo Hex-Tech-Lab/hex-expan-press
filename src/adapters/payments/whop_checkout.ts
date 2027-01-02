@@ -86,7 +86,7 @@ export interface WhopConsentCheckoutInput {
   returnUrl?: string | undefined;
 }
 
-const PLAN_ID_RE = /^plan_[A-Za-z0-9]+$/;
+export const PLAN_ID_RE = /^plan_[A-Za-z0-9]+$/;
 const ACCOUNT_ID_RE = /^biz_[A-Za-z0-9]+$/;
 const THREE_DS_LEVELS: ReadonlySet<string> = new Set(["mandate_challenge", "mandate_if_required", "frictionless_if_required"]);
 const CONFIGURATION_ID_RE = /^ch_[A-Za-z0-9]+$/;
