@@ -5,7 +5,8 @@ import { dbFault } from "./db_fault.ts";
 import { GLOBAL } from "./settings_registry.ts";
 
 /** Days that the row of a buyer's copy, with its hidden code, is kept. At least as long as its file, and as the contact: the code is what leads from a leaked copy to the buyer. */
-export const copyRowDays = (): number => Math.max(GLOBAL.watermark.row_retention_days, GLOBAL.watermark.file_retention_days, GLOBAL.retention.buyer_contact_days);
+export const copyRowDays = (settings: Pick<typeof GLOBAL, "watermark" | "retention"> = GLOBAL): number =>
+  Math.max(settings.watermark.row_retention_days, settings.watermark.file_retention_days, settings.retention.buyer_contact_days);
 
 const TABLE = "sale_artifacts";
 const COLUMNS = "provider, sale_id, product_id, release_path, release_sha256, status, object_key, copy_sha256";

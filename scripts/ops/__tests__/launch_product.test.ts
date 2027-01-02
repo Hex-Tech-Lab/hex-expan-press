@@ -404,6 +404,22 @@ describe("a trial copy before the launch", () => {
   });
 });
 
+it.each([[60_000, false], [60_001, true]])("a book that takes %i ms of 120000 to mark, refused: %s", async (took, refused) => {
+  const before = { ...GLOBAL.watermark };
+  onTestFinished(() => void Object.assign(GLOBAL.watermark, before));
+  Object.assign(GLOBAL.watermark, { enabled: true, job_budget_ms: 120_000 });
+  const clock = vi.spyOn(performance, "now").mockReturnValueOnce(1_000).mockReturnValueOnce(1_000 + took);
+  onTestFinished(() => clock.mockRestore());
+  const bytes = await taggedBook(4);
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.pdf`, checkout_mode: "gated" });
+  m.fetch.mockImplementation(async () => new Response(bytes.slice()));
+  const message = await launchProduct(MARKED).then(() => null, (err: Error) => err.message);
+  if (refused) expect(message).toContain("it took 60001 ms, more than half of the 120000 ms");
+  else expect(message).toBeNull();
+  expect(updates).toHaveLength(refused ? 0 : 1);
+});
+
 it("a release that is not a PDF is launched without a trial copy, and says so", async () => {
   const before = { ...GLOBAL.watermark };
   onTestFinished(() => void Object.assign(GLOBAL.watermark, before));

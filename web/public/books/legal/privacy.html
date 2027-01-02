@@ -31,6 +31,7 @@
       <ul>
         <li><b>Order data:</b> name, email, country, and order details shared with us by the payment provider, plus the referral tag described above if one was passed along. If you type your email address on our own checkout page, we use it to open the payment page; some payment providers then show it filled in, with others you type it again. We send your e-book to the address on the payment.</li>
         <li><b>Download records:</b> which product was delivered, when the download link was issued, and download events.</li>
+        <li><b>Your copy of the book:</b> if your book is a PDF, the file you download is made for your order and carries a hidden code. Your name and email address are not in the code. We can link it to your order, so we treat it as personal data. We do not use it for marketing.</li>
         <li><b>Support data:</b> messages you send us. They stay in our mailbox, not in the order database.</li>
         <li><b>Marketing choice:</b> whether you opted in to updates and offers from us (see section 4).</li>
         <li><b>Technical data:</b> IP address, device and browser details, and cookies (see section 8).</li>
@@ -41,9 +42,10 @@
         <li>To deliver the product you bought and email your download link.</li>
         <li>To answer support requests and handle refund requests.</li>
         <li>To prevent fraud and keep the storefront secure.</li>
+        <li>To find the order a copy came from if the book is shared without permission. We may use the code and the order record as evidence in a complaint, a takedown notice, or a legal claim.</li>
         <li>To meet tax, accounting, and audit obligations.</li>
         <li>To contact you, if needed, about a serious fault in a book you bought.</li>
-        <li>To send you updates related to your purchase, and offers and news of similar books and material from <span data-setting="storefront.seller_name">ExpanPress</span>, only when you opt in. You may withdraw consent at any time by writing to us (see section 9).</li>
+        <li>To send you updates related to your purchase, and offers and news of similar books and material from <span data-setting="storefront.seller_name">ExpanPress</span>, only when you opt in. You may withdraw consent at any time with the unsubscribe link in each of these emails, or by writing to us (see section 9).</li>
       </ul>
 
       <h2>5. Who we share it with</h2>
@@ -56,7 +58,8 @@
       <ul>
         <li><b>Your email address:</b> up to <span data-setting="retention.buyer_contact_days">3 years</span> after your last purchase. If one of your orders was refunded or disputed, we keep it until <span data-setting="retention.buyer_contact_days">3 years</span> after that refund or dispute, if that is later. We keep it for tax records, to settle disputes, and to trace a copy that was shared without permission. We never use it for marketing unless you sign up. After this time we delete it. At the same time we remove the coded form of it (a one-way hash, which does not show the address) from the order record.</li>
         <li><b>Order, tax, accounting, and download records:</b> until three years after we file the tax return for the year they belong to. Download records also confirm delivery and help answer disputes.</li>
-        <li><b>Your marketing choice:</b> as long as needed to respect it, including after you opt out.</li>
+        <li><b>Your copy and its code:</b> we delete the stored file <span data-setting="watermark.file_retention_days">365</span> days after your purchase, or after a full refund. We keep it longer only while your order is not delivered yet or a download link to it still works. We keep the record that links the code to your order for <span data-setting="watermark.row_retention_days">3 years</span> after the purchase, or as long as we keep your email address, if that is longer. If you ask us to delete your data earlier, we delete the file and your email address, and keep this record only as far as the law allows, to prove where a copy came from. Section 9 names the cases in which we cannot delete at once.</li>
+        <li><b>Your marketing choice:</b> as long as needed to respect it. When you unsubscribe, we keep only a coded form of your address (a one-way hash) and the time, also after your address is deleted, so that we do not write to you again unless you sign up again.</li>
         <li><b>Other records:</b> only as long as needed for the purposes in section 4.</li>
       </ul>
 
@@ -64,7 +67,7 @@
       <p>We use essential cookies for checkout and security. Whether you opted in to updates and offers from us is stored with your order, not in a cookie. When you follow a link to a product, we keep <b>src</b> and <b>dub_id</b> in your browser&rsquo;s session storage so the purchase can be credited; that storage clears when your browser tab session ends. You can control cookies in your browser settings.</p>
 
       <h2>9. Your rights</h2>
-      <p>Depending on where you live, including under US state privacy laws, you may ask us to access, correct, delete, or provide a portable copy of your personal data, and you may withdraw your consent to updates and offers from us at any time. We may keep what we need for tax records, for a recent refund or dispute, or for an order not yet delivered, and we tell you if we do. Email <span data-email-role="privacy">privacy@expanpress.com</span>. We respond within 45 days as required by applicable state privacy statutes.</p>
+      <p>Depending on where you live, including under US state privacy laws, you may ask us to access, correct, delete, or provide a portable copy of your personal data, and you may withdraw your consent to updates and offers from us at any time. We may keep what we need for tax records, for a recent refund or dispute, for an order not yet delivered, or while we cannot tell for certain which order is yours, and we tell you if we do. Email <span data-email-role="privacy">privacy@expanpress.com</span>. We respond within 45 days as required by applicable state privacy statutes.</p>
 
       <h2>10. Security</h2>
       <p>We use reasonable technical and organisational measures to protect personal data.</p>

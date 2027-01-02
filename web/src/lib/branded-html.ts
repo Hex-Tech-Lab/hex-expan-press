@@ -8,6 +8,8 @@ export interface BrandedB2cHtmlOptions {
   body: string;
   ctaLabel?: string;
   ctaHref?: string;
+  /** A button that posts to the page's own address. It takes the place of the link button. */
+  submitLabel?: string;
   referenceId?: string;
   includeSupportLink?: boolean;
 }
@@ -63,6 +65,13 @@ export function renderBrandedB2cHtml(options: BrandedB2cHtmlOptions): string {
     ? `<p class="support-note">Need help? Write to ${supportEmail} and include your order details.</p>`
     : "";
 
+  const action = options.submitLabel
+    ? `<form method="post"><button class="cta" type="submit">${escapeHtml(options.submitLabel)}</button></form>`
+    : `<a class="cta" href="${ctaHref}">
+          <span>${ctaLabel}</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+        </a>`;
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -93,6 +102,7 @@ export function renderBrandedB2cHtml(options: BrandedB2cHtmlOptions): string {
     .support-note,.ref{font-size:0.875rem;color:#4b5563}
     .cta{align-self:flex-start;display:inline-flex;align-items:center;justify-content:center;gap:12px;border-radius:9999px;background:#2A2A2A;color:#fff;text-decoration:none;font-weight:600;font-size:14px;line-height:20px;padding:14px 24px;transition:background-color 150ms ease}
     .cta:hover{background:#383838}
+    button.cta{border:0;font-family:inherit;cursor:pointer}
     .cta svg{width:14px;height:14px;flex-shrink:0}
     footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12px;line-height:16px;color:#4b5563;padding:0 8px 16px}
     .footer-links{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
@@ -114,10 +124,7 @@ export function renderBrandedB2cHtml(options: BrandedB2cHtmlOptions): string {
         <p class="desc">${body}</p>
         ${supportBlock}
         ${refBlock}
-        <a class="cta" href="${ctaHref}">
-          <span>${ctaLabel}</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
-        </a>
+        ${action}
       </main>
       <footer>
         <div><span>&copy; 2026 ${brand}</span></div>

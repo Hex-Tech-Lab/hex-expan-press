@@ -193,6 +193,12 @@ describe("download route faults (audit H4)", () => {
     expect(kept.request_path.value).toBe(kept.request_path); // a value that holds itself ends the walk, not the report
   });
 
+  it("masks the token when only some of the slashes are percent-encoded", () => {
+    expect(redactDownloadTokens(`/books%2Fd/${TOKEN}`)).toBe("/books%2Fd/[token]");
+    expect(redactDownloadTokens(`%2Fbooks/d%2F${TOKEN}`)).toBe("%2Fbooks/d%2F[token]");
+    expect(redactDownloadTokens(`/d%2F${TOKEN}`)).toBe("/d%2F[token]");
+  });
+
   it("masks the legacy /d/{token} path, and only for a token-shaped segment", () => {
     expect(redactDownloadTokens(`https://expanpress.com/d/${TOKEN}?x=1`)).toBe("https://expanpress.com/d/[token]?x=1");
     expect(redactDownloadTokens(`GET /d/${TOKEN}/`)).toBe("GET /d/[token]/");
