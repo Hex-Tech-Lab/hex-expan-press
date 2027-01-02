@@ -73,7 +73,7 @@ function database(r: Row) {
       const row = { provider: "firma", envelope_id: "env_1", wording: r.Wording, pdf: r.Pdf, provider_mode: r.Key === "same_mode" ? "test" : "live" };
       return { data: r.Records === "one" ? [row] : [], error: null };
     }
-    if (columns.includes("typed_name")) return { data: [{ typed_name: "Ada Mary Creator", decision: "given", signed_by: "u1" }], error: null };
+    if (columns.includes("typed_name")) return { data: [{ id: "c1", kind: "C1_data_accuracy", product_id: "p1", supersedes: null, supersedes_ids: null, typed_name: "Ada Mary Creator", decision: "given", signed_by: "u1" }], error: null };
     return r.Consent === "read_fails" ? { data: null, error: { message: "read down" } } : { data: r.Consent === "present" ? [{ external_ref: "env_1" }] : [], error: null };
   };
   return {
@@ -193,7 +193,7 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
         chain.limit = async (most: number) => {
           if (table === "product_agreements") return { data: [AGREEMENT], error: null };
           if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: envelope_id.startsWith("live") ? "live" : "test" })), error: null };
-          return { data: [{ typed_name: "Ada Mary Creator", decision: "given", signed_by: "u1" }], error: null };
+          return { data: [{ id: "c1", kind: "C1_data_accuracy", product_id: "p1", supersedes: null, supersedes_ids: null, typed_name: "Ada Mary Creator", decision: "given", signed_by: "u1" }], error: null };
         };
         return chain;
       },

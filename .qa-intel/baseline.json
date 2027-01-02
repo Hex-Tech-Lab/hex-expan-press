@@ -1170,14 +1170,5 @@
     "fix": "Refuse such a name where the setting is read, test that, and record the place in the baseline.",
     "match": "322e19bc8f1e17d1",
     "reason": "Reviewed 2026-12-31: loadDeliverySection in payments/src/settings_registry.ts refuses reference_id and product_id as the consent's name. Test: payments/test/delivery_registry_keys.test.ts."
-  },
-  {
-    "file": "src/use_cases/create_esign_envelope.ts",
-    "severity": "high",
-    "title": "The newest row of consents is read without naming the person (signed_by)",
-    "why": "On purpose: the question is who gave the C1 that stands for the book. The row names signed_by, and when it is not the person who asks, nothing is sent (other_person, create_esign_envelope.test.ts). Filtering by the person was the fault: it took their own C1 although another person's newer one had replaced it.",
-    "fix": "None needed while the comparison with the person who asks stays directly after the read.",
-    "reason": "Reviewed 2027-01-02: the question is about the book (whose C1 stands), and the person is compared directly after the read.",
-    "match": "bd56d5a6bb814c3e"
   }
 ]
