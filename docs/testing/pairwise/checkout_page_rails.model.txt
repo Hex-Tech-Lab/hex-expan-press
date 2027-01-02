@@ -7,8 +7,10 @@
 #   provider : provider of the highest-weight active rail (paddle or creem)
 #   overlay  : Paddle overlay config. usable = live token and production environment; unusable = empty token (overlay not ok)
 #   book     : the answer of the sale rule (launch_block_reason, ADR 0123). sellable; blocked = it names a reason; no_answer = it could not be asked
+#   site     : ready; not_ready = a setting is missing without which a paid sale could not be booked or the book not sent (delivery_gaps.ts)
 #
 # Expected outcome (oracle in checkout_page_rails.pairwise.test.ts, written from the specification):
+#   site not_ready                     -> no form, nothing named, one error that names the setting; the sale rule is not asked
 #   book blocked                       -> no form, nothing named, one warning with the reason; none of the lines below
 #   book no_answer                     -> as sellable, and one warning that it could not be checked
 #   two rails                          -> no merchant of record named, no overlay (paddleClient null), one warn
@@ -20,6 +22,7 @@ rails: one, two
 provider: paddle, creem
 overlay: usable, unusable
 book: sellable, blocked, no_answer
+site: ready, not_ready
 
-# Seeded row (appended to the generated rows when PICT does not give it): "one	paddle	unusable	sellable". It is the case the page test
+# Seeded row (appended to the generated rows when PICT does not give it): "one	paddle	unusable	sellable	ready". It is the case the page test
 # asserts explicitly (single Paddle rail, overlay unusable, form shown), so it is committed.

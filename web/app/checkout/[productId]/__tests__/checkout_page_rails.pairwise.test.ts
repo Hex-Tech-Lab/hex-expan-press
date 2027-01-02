@@ -28,6 +28,9 @@ vi.mock("server-only", () => ({}));
 const block = vi.hoisted(() => ({ saleBlock: vi.fn() }));
 vi.mock("../../../../../payments/src/sale_block", () => block);
 
+const site = vi.hoisted(() => ({ deliveryGaps: vi.fn() }));
+vi.mock("../../../../../payments/src/delivery_gaps", () => site);
+
 vi.mock("../../../../src/components/storefront/storefront", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../src/components/storefront/storefront")>();
   return {
@@ -54,9 +57,9 @@ vi.mock("next/headers", () => ({
 }));
 
 const ROWS_PATH = fileURLToPath(new URL("../../../../../docs/testing/pairwise/checkout_page_rails.rows.tsv", import.meta.url));
-const EXPECTED_ROW_COUNT = 7;
+const EXPECTED_ROW_COUNT = 8;
 // The seeded row: a single Paddle rail whose overlay is unusable.
-const SEEDED_ROW: Row = { rails: "one", provider: "paddle", overlay: "unusable", book: "sellable" };
+const SEEDED_ROW: Row = { rails: "one", provider: "paddle", overlay: "unusable", book: "sellable", site: "ready" };
 const OVERLAY_LOG = "[checkout] paddle overlay unavailable";
 const MULTI_RAIL_WARN = "[checkout] more than one active rail";
 const TOKEN = "live_tok_123";
@@ -66,7 +69,8 @@ type Rails = "one" | "two";
 type Provider = "paddle" | "creem";
 type Overlay = "usable" | "unusable";
 type Book = "sellable" | "blocked" | "no_answer";
-type Row = { rails: Rails; provider: Provider; overlay: Overlay; book: Book };
+type Site = "ready" | "not_ready";
+type Row = { rails: Rails; provider: Provider; overlay: Overlay; book: Book; site: Site };
 const ANSWER = {
   sellable: { checked: true, reason: null },
   blocked: { checked: true, reason: "release hash mismatch" },
@@ -124,18 +128,19 @@ function loadRows(): Row[] {
   return lines.map((line) => {
     const cells = line.split("\t");
     const r = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
-    return { rails: r.rails as Rails, provider: r.provider as Provider, overlay: r.overlay as Overlay, book: r.book as Book };
+    return { rails: r.rails as Rails, provider: r.provider as Provider, overlay: r.overlay as Overlay, book: r.book as Book, site: r.site as Site };
   });
 }
 
 // Oracle written from the specification (not from page.tsx):
+//  - a site that is not ready: as a blocked book, but one error that names the setting, and the sale rule is not asked;
 //  - a blocked book: no form, no merchant of record, and none of the rail or overlay lines;
 //  - two active rails: no merchant of record, no overlay client, one fail-closed warn, no overlay error log;
 //  - one rail, creem: merchant of record "Creem", no overlay client, no overlay log;
 //  - one rail, paddle, overlay usable: merchant of record "Paddle.com", overlay client passed, no logs;
 //  - one rail, paddle, overlay unusable: merchant of record "Paddle.com", no overlay client, one overlay-unavailable log.
 function expectedOutcome(row: Row) {
-  if (row.book === "blocked") return { morName: null, paddleClient: undefined, multiRailWarns: 0, overlayLogs: 0 };
+  if (row.site === "not_ready" || row.book === "blocked") return { morName: null, paddleClient: undefined, multiRailWarns: 0, overlayLogs: 0 };
   if (row.rails === "two") {
     return { morName: null, paddleClient: null, multiRailWarns: 1, overlayLogs: 0 };
   }
@@ -174,12 +179,15 @@ describe("checkout page: active rail count, provider and overlay (PICT pairwise)
     expect(ROWS).toContainEqual(SEEDED_ROW);
   });
 
-  it.each(ROWS.map((r) => [`${r.rails} rail(s), ${r.provider}, overlay ${r.overlay}, book ${r.book}`, r] as const))("%s", async (_label, row) => {
+  it.each(ROWS.map((r) => [`${r.rails} rail(s), ${r.provider}, overlay ${r.overlay}, book ${r.book}, site ${r.site}`, r] as const))("%s", async (_label, row) => {
     const o = GLOBAL.payments.paddle.overlay;
     vi.stubEnv(o.client_token_env, row.overlay === "usable" ? TOKEN : "");
     vi.stubEnv(o.environment_env, ENVIRONMENT);
     vi.mocked(fetchCheckoutProduct).mockResolvedValue(product(row.provider, row.rails) as never);
-    block.saleBlock.mockResolvedValue(ANSWER[row.book]);
+    block.saleBlock.mockReset().mockResolvedValue(ANSWER[row.book]);
+    const ready = row.site === "ready";
+    site.deliveryGaps.mockReturnValue(ready ? [] : ["DUB_API_KEY is not set"]);
+    const sold = ready && row.book !== "blocked";
 
     const tree = await render("p1");
     const html = renderToStaticMarkup(tree);
@@ -194,11 +202,15 @@ describe("checkout page: active rail count, provider and overlay (PICT pairwise)
     } else {
       expect(html).toContain(`Your order is processed by ${want.morName}, which acts as Merchant of Record.`);
     }
-    expect(steps).toHaveLength(row.book === "blocked" ? 0 : 1);
-    expect(html.includes("Coming soon")).toBe(row.book === "blocked");
+    expect(steps).toHaveLength(sold ? 1 : 0);
+    expect(html.includes("Coming soon")).toBe(!sold);
+    expect(html).not.toContain("DUB_API_KEY");
+    expect(block.saleBlock).toHaveBeenCalledTimes(ready ? 1 : 0);
+    const gapErrors = errorSpy.mock.calls.map(String).filter((line: string) => line.includes("cannot book a sale or send a book: DUB_API_KEY is not set"));
+    expect(gapErrors).toHaveLength(ready ? 0 : 1);
     expect(steps[0]?.paddleClient).toEqual(want.paddleClient);
     const ruleWarnings = warnSpy.mock.calls.map(String).filter((line: string) => line.includes("checkout page: "));
-    expect(ruleWarnings).toEqual(RULE_WARNING[row.book].map((text) => expect.stringContaining(text)));
+    expect(ruleWarnings).toEqual((ready ? RULE_WARNING[row.book] : []).map((text) => expect.stringContaining(text)));
     const multiWarns = warnSpy.mock.calls.filter((args: unknown[]) => String(args[0]).startsWith(MULTI_RAIL_WARN));
     expect(multiWarns).toHaveLength(want.multiRailWarns);
     const overlayErrors = errorSpy.mock.calls.filter((args: unknown[]) => String(args[0]).startsWith(OVERLAY_LOG));

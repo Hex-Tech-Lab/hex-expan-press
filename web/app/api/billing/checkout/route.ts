@@ -16,6 +16,7 @@ import {
   supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
+import { deliveryGaps } from "../../../../../payments/src/delivery_gaps";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
@@ -382,6 +383,16 @@ async function handleCheckout(
         Sentry.captureException(new Error("checkout: no usable rail for the product while a provider is enabled"), { tags: { surface: "checkout_route", reason: "no_rail_for_product" } });
       }
       return noActiveRailResponse();
+    }
+    // The book could be sold. Without these settings the paid sale could not be booked or the book not sent, so no provider is called.
+    const gaps = deliveryGaps();
+    if (gaps.length > 0) {
+      reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
+        area: CHECKOUT_AREA,
+        level: "error",
+        tags: { path: "delivery_not_ready" },
+      });
+      return transientLookupUnavailable();
     }
   } catch (err) {
     // A thrown value need not be an Error (a thrown null would make (err as Error).message throw here and skip the report).

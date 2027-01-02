@@ -22,6 +22,28 @@ export function isRedisRestConfigured(): boolean {
   return Boolean(url && token);
 }
 
+/** Throws for an address no command may be sent to. */
+function assertRedisAddress(url: string): void {
+  const parsedUrl = new URL(url);
+  const isLoopback = parsedUrl.hostname === "localhost" || parsedUrl.hostname === "127.0.0.1";
+  if (parsedUrl.protocol !== "https:" && !(parsedUrl.protocol === "http:" && isLoopback)) {
+    throw new Error(`ExpanRedisClient: Disallowed protocol ${parsedUrl.protocol} (https required)`);
+  }
+}
+
+/** True when a command could be sent: address and token are there, and the address is one that command() takes. Sends nothing. */
+export function isRedisRestUsable(): boolean {
+  const { url, token } = redisRestEnv();
+  if (!token.trim()) return false;
+  try {
+    assertRedisAddress(url);
+    return true;
+  } catch (err) {
+    console.error("[redis] the address cannot be used:", err instanceof Error ? err.name : "unknown");
+    return false;
+  }
+}
+
 export class ExpanRedisClient {
   private url?: string;
   private token?: string;
@@ -59,11 +81,7 @@ export class ExpanRedisClient {
       throw new Error("ExpanRedisClient: Missing UPSTASH_REDIS_REST_URL/TOKEN (or Vercel KV_REST_API_URL/TOKEN)");
     }
 
-    const parsedUrl = new URL(url);
-    const isLoopback = parsedUrl.hostname === "localhost" || parsedUrl.hostname === "127.0.0.1";
-    if (parsedUrl.protocol !== "https:" && !(parsedUrl.protocol === "http:" && isLoopback)) {
-      throw new Error(`ExpanRedisClient: Disallowed protocol ${parsedUrl.protocol} (https required)`);
-    }
+    assertRedisAddress(url);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), ExpanRedisClient.TIMEOUT_MS);

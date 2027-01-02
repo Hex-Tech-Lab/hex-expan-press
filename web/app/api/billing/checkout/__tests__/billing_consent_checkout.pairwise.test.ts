@@ -41,6 +41,9 @@ const registryOverride = vi.hoisted(() => ({
 }));
 
 // The Whop consent checkout (F-1) would call Whop; here it answers a fixed purchase URL (the oracle's WHOP_CONSENT_CHECKOUT_URL).
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("../../../../../../src/adapters/payments/whop_checkout", async () => {
   const { WHOP_CONSENT_CHECKOUT_URL: url } = await import("./billing_consent_checkout.oracle");
   return { createWhopConsentCheckout: vi.fn(async () => ({ ok: true, url, planId: "plan_pairwise" })) };

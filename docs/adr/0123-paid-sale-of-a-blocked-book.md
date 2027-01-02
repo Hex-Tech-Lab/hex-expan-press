@@ -43,3 +43,17 @@ refuses every new checkout. Two places did not know it:
 
 - Reading of the buyer's whole path at 0455cfa8, 1 January 2027 (the two gaps)
 - `docs/adr/0100-*.md` is private; the owner rule for terms is in `payments/src/terms.ts`
+
+## Amendment 1 (2027-01-02): a site that cannot deliver takes no money
+
+A missing or malformed setting for the lock, the stored message, the mail, the short link or the address of our own links stopped a sale only
+after the buyer had paid. Nothing was lost, because the provider sends its notice again, but the buyer waited and the report named no cause.
+
+1. `deliveryGaps()` (`payments/src/delivery_gaps.ts`) names every such setting that is missing. The checkout route refuses with 503 before
+   it calls a provider, and the checkout page shows no form. A book that is not for sale for its own reason keeps that answer. One error names the settings, never a value.
+2. It calls no service. A key that looks right and is wrong is still found only by the first mail.
+3. What a buyer's own marked copy needs (`markingSetupGaps`) is not part of it. It has to be added before `watermark.enabled` goes on.
+4. It is silent outside a real site (`isMoneyPath`), so a developer needs none of these settings.
+5. `launch_product.ts` refuses a book while the booking of real sales is off in the settings it is run with.
+
+Found by AGY's reading of the buyer's path at 4a5b9c38 and by the rehearsal of the first LIVE evening.

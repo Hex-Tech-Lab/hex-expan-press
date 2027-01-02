@@ -7,6 +7,9 @@ import CheckoutPage from "../page";
 // sandbox host. The page must count only the rails that gate passes, or it offers a buy form that always answers 403 (cubic P2, PR 174).
 
 // A live sale also needs the provider's verification to have passed; the real config says not yet.
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
   const { everyProviderRouted } = await import("../../../api/billing/checkout/__tests__/support/provider_in_mode");
   return everyProviderRouted(await importOriginal<typeof import("../../../../../payments/config/routing")>());

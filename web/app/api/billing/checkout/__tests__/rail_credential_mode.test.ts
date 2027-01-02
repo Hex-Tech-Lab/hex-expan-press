@@ -10,6 +10,9 @@ import { GLOBAL } from "../../../../../../payments/src/settings_registry";
 type Mode = "live" | "sandbox";
 type Provider = "whop" | "paddle";
 const state = vi.hoisted(() => ({ client: null as unknown, provider: "whop", mode: "live", secret: undefined as string | undefined, patch: {} as Record<string, unknown> }));
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: vi.fn(async () => state.client) }));
 vi.mock("../../../../../../src/infrastructure/matrix_router/matrix_router", () => ({
   MatrixRouter: { getNextProvider: vi.fn(async () => state.provider) },
