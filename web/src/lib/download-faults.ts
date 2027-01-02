@@ -30,6 +30,9 @@ const DOWNLOAD_PATH_RE = /(\/|%2F)books\1d\1[A-Za-z0-9_-]+/gi;
 // The older /d/{token} links, which next.config.ts redirects. The prefix is generic, so only an exact token (TOKEN_RE) matches.
 const LEGACY_PATH_RE = /(\/|%2F)d\1[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/gi;
 
+// /books/unsubscribe/{hash}: the hash stands for one buyer's address (ADR 0124).
+const UNSUBSCRIBE_PATH_RE = /(\/|%2F)books\1unsubscribe\1[A-Za-z0-9_-]+/gi;
+
 // Next.js writes the page address with its query into these two fields itself, so the SDK's urlQueryParams: false does not reach
 // them. A query can carry an email address. A value is a string, or { value } once the SDK has typed it.
 const ADDRESS_KEYS = new Set(["http.target", "request_path"]);
@@ -51,7 +54,7 @@ const withoutQuery = (value: unknown): unknown => {
 export function redactDownloadTokens<T>(payload: T): T {
   const seen = new WeakMap<object, unknown>();
   const walk = (value: unknown): unknown => {
-    if (typeof value === "string") return value.replace(DOWNLOAD_PATH_RE, "$1books$1d$1[token]").replace(LEGACY_PATH_RE, "$1d$1[token]");
+    if (typeof value === "string") return value.replace(DOWNLOAD_PATH_RE, "$1books$1d$1[token]").replace(LEGACY_PATH_RE, "$1d$1[token]").replace(UNSUBSCRIBE_PATH_RE, "$1books$1unsubscribe$1[address]");
     if (typeof value !== "object" || value === null) return value;
     const done = seen.get(value);
     if (done !== undefined) return done;
