@@ -10,7 +10,6 @@ const USER_UUID = "57596c19-c550-4bde-b17a-e87b86d005c5";
 
 const firma = vi.hoisted(() => ({
   parseResult: null as unknown,
-  canReopen: () => true,
   fetchCompletedDocument: vi.fn(async (_envelopeId: string) => new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])),
   uploadConsentEvidence: vi.fn(async (_path: string, bytes: Uint8Array) => bytes),
 }));
@@ -25,6 +24,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
     forProvider() { return this; },
     parseAndValidateWebhook: () => firma.parseResult,
+    canReopen: () => true,
     fetchCompletedDocument: (id: string) => firma.fetchCompletedDocument(id),
     uploadConsentEvidence: (path: string, bytes: Uint8Array) => firma.uploadConsentEvidence(path, bytes),
   }),

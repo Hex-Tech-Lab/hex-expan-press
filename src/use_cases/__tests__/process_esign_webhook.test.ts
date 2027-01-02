@@ -21,7 +21,6 @@ const VALID_HASH = createHash("sha256").update(AGREEMENT_PDF_BYTES).digest("hex"
 
 const firmaMock = vi.hoisted(() => ({
   parseResult: null as unknown,
-  canReopen: () => true,
   fetchCompletedDocument: vi.fn(),
   uploadConsentEvidence: vi.fn(),
 }));
@@ -30,6 +29,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
     forProvider() { return this; },
     parseAndValidateWebhook: () => firmaMock.parseResult,
+    canReopen: () => true,
     fetchCompletedDocument: (envelopeId: string) => firmaMock.fetchCompletedDocument(envelopeId),
     uploadConsentEvidence: (objectPath: string, bytes: Uint8Array) => firmaMock.uploadConsentEvidence(objectPath, bytes),
   }),

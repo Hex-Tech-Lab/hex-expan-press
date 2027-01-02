@@ -142,7 +142,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
       .select("external_ref")
       .eq("kind", of.kind)
       .in("external_ref", records.map((record) => record.envelopeId));
-    if (consentError || !consents) throw new Error(`Failed to check existing consents: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
+    if (consentError || !Array.isArray(consents)) throw new Error(`Failed to check existing consents: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
     const signed = new Set(consents.map((consent) => consent.external_ref));
     return records.filter((record) => !signed.has(record.envelopeId)).slice(0, ESIGN_CONFIG.reopen_check_limit);
   }

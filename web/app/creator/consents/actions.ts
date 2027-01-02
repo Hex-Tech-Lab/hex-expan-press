@@ -7,12 +7,12 @@ import { revalidatePath } from "next/cache";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileSha256 } from "../../../src/lib/release-file";
+import { recordConsent } from "../../../src/lib/record-consent";
 import { clientIp } from "../../../src/lib/client-ip";
 import { normalizeSha256 } from "../../../src/lib/consent-chain";
 import { toError } from "../../../src/lib/error-reporting";
 import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
 import { consentTextVersion } from "../../../../payments/src/settings_registry.ts";
-import { getSupabaseAdmin } from "../../../../payments/src/supabase_admin.ts";
 import { creatorContact } from "../../../src/lib/creator-contact.ts";
 
 export interface ConsentFormState {
@@ -110,13 +110,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   const userAgent = h.get("user-agent") ?? "";
   const authProvider = session.user.app_metadata?.provider ?? "email";
 
-  const admin = await getSupabaseAdmin();
-  if (!admin) {
-    console.error("[consents] the database key of the server is not set");
-    Sentry.captureException(new Error("consent not recorded: SUPABASE_URL or SUPABASE_SECRET_KEY is not set"), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
-    return { error: "Could not record your consent — please try again." };
-  }
-  const { error } = await admin.rpc("submit_consent", {
+  const { error } = await recordConsent({
     p_product_id: product.id,
     p_kind: rawKind,
     p_decision: "given",
