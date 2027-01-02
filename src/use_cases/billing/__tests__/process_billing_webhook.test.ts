@@ -31,6 +31,8 @@ const delivery = vi.hoisted(() => ({
   saleDeliveryConfirmed: vi.fn(async (_provider: unknown, _saleId: unknown) => false),
 }));
 vi.mock("../../../../payments/src/delivery.ts", () => delivery);
+const saleBlock = vi.hoisted(() => ({ reportSaleOfBlockedBook: vi.fn(async (_sale: unknown, _signal?: unknown) => undefined) }));
+vi.mock("../../../../payments/src/sale_block.ts", () => saleBlock);
 
 // Ending the download link has its own tests (payments/test/link_revocation.test.ts). Here only when it is asked for.
 const revokeDownloadLinks = vi.hoisted(() => vi.fn(async (_notice: unknown, _signal?: unknown) => "revoked"));
@@ -679,6 +681,19 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     await expect(processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: "sale_owner_crash", productId: "p_live_house" })])).rejects.toThrow("orders write failed");
     const paths = sentry.captureException.mock.calls.map((call: unknown[]) => (call[1] as { tags: Record<string, string> }).tags.path);
     expect(paths).toContain("split_owner_mismatch");
+  });
+
+  it("a live sale is checked against the rule for selling before it is written, and only once", async () => {
+    setnx.mockResolvedValue(1);
+    saleBlock.reportSaleOfBlockedBook.mockClear();
+    persistFault.fail = true;
+    const deliver = () => processBillingWebhookUseCase({ headers: {}, body: "" }, [adapter({ ...SALE, saleId: "sale_block_1" })]);
+    await expect(deliver()).rejects.toThrow("orders write failed");
+    expect(saleBlock.reportSaleOfBlockedBook).toHaveBeenCalledExactlyOnceWith({ saleId: "sale_block_1", provider: SALE.providerName, storeProductId: "p1" }, undefined);
+    persistFault.fail = false;
+    await deliver();
+    await deliver(); // recorded: not asked again
+    expect(saleBlock.reportSaleOfBlockedBook).toHaveBeenCalledTimes(2);
   });
 
   it("a delivery failure on retry propagates as a non-validation error, so the webhook answers 500 and the provider retries", async () => {
@@ -2111,9 +2126,11 @@ describe("sale mode gate (F-09) and contended-lock confirmation (F-14)", () => {
   });
 
   it("a sandbox sale is not checked against the owner type: test products may carry any terms row", async () => {
+    saleBlock.reportSaleOfBlockedBook.mockClear();
     sentry.captureException.mockClear();
     await run({ ...SALE, saleId: "sale_sbx_house", productId: "p_sandbox_house", providerMode: "sandbox", buyerEmailHash: hashEmail("buyer@example.com") });
     expect(booked()).toEqual(["sale_sbx_house"]);
+    expect(saleBlock.reportSaleOfBlockedBook).not.toHaveBeenCalled();
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
 

@@ -22,6 +22,8 @@ import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddl
 import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, emailAgainLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { routedRails } from "../../../../payments/src/checkout_routes";
+import { saleBlock } from "../../../../payments/src/sale_block";
+import { errorNames } from "../../../../payments/src/error_names";
 import { railProblem, type RailProblem } from "../../api/billing/checkout/bookable-rail";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
@@ -142,6 +144,18 @@ export default async function CheckoutPage({
         tags: { path: "rail_credential_mode_mismatch", surface: "checkout_page" },
       });
     }
+  }
+  // The route also refuses a book whose consents, agreement or release file do not stand any more. Asked only for a live book that would get a form.
+  // When the question fails, the form stays: the route asks again and decides.
+  if (live && checkoutRailView(p, railsForView, sandboxBookable).purchasable) {
+    const block = await saleBlock({ id: p.id });
+    if (!block.checked || block.reason !== null) {
+      reportPaymentFault(
+        new Error(block.checked ? `checkout page: no form for product '${productId}', it may not be sold: ${block.reason}` : `checkout page: could not check whether product '${productId}' may be sold: ${errorNames(block.fault)}`),
+        { area: "billing.checkout", level: "warning", tags: { path: block.checked ? "sale_blocked" : "sale_block_unchecked", surface: "checkout_page" } },
+      );
+    }
+    if (block.checked && block.reason !== null) railsForView = [];
   }
   const { purchasable, merchantOfRecordProvider: activeProvider } = checkoutRailView(p, railsForView, sandboxBookable);
   const brand = GLOBAL.storefront.brand_name;

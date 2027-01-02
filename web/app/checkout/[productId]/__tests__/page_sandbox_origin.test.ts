@@ -13,6 +13,8 @@ vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
 });
 
 vi.mock("server-only", () => ({}));
+// These cases are about something else: every book here may be sold (payments/test/sale_block.test.ts has the rule).
+vi.mock("../../../../../payments/src/sale_block", () => ({ saleBlock: async () => ({ checked: true, reason: null }) }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../../../../payments/src/fault_reporter", () => ({ reportPaymentFault: vi.fn() }));
 vi.mock("../../../../src/components/storefront/buyer-email-step", () => ({ BuyerEmailStep: "BuyerEmailStep" }));
