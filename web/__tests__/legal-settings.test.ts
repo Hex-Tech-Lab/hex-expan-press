@@ -38,6 +38,16 @@ describe("legal pages follow the settings", () => {
     expect(legalSettingValues(settings)["retention.buyer_contact_days"]).toBe(text);
   });
 
+  it("the record of a copy is never said to go before its file or the address", () => {
+    const settings = (row: number, file: number, contact: number) => ({
+      ...DEFAULT_GLOBAL,
+      watermark: { ...DEFAULT_GLOBAL.watermark, row_retention_days: row, file_retention_days: file },
+      retention: { ...DEFAULT_GLOBAL.retention, buyer_contact_days: contact },
+    });
+    const said = (...days: [number, number, number]) => legalSettingValues(settings(...days))["watermark.row_retention_days"];
+    expect([said(730, 365, 365), said(365, 730, 365), said(365, 365, 730)]).toEqual(["2 years", "2 years", "2 years"]);
+  });
+
   it("states the same record period on both privacy pages, and no longer seven years", () => {
     for (const rel of ["web/public/books/legal/privacy.html", "web/public/privacy.html"]) {
       const html = readFileSync(path.join(ROOT, rel), "utf8");

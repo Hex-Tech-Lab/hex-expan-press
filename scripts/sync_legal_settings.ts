@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyRowDays } from "../payments/src/sale_artifacts.ts";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
 
 /**
@@ -33,7 +34,7 @@ export function legalSettingValues(settings: Pick<typeof GLOBAL, "storefront" | 
     "delivery.link_ttl_days": String(settings.delivery.link_ttl_days),
     "retention.buyer_contact_days": periodText(settings.retention.buyer_contact_days),
     "watermark.file_retention_days": String(settings.watermark.file_retention_days),
-    "watermark.row_retention_days": periodText(settings.watermark.row_retention_days),
+    "watermark.row_retention_days": periodText(copyRowDays(settings)),
   };
 }
 
