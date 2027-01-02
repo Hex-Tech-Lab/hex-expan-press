@@ -32,6 +32,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0121](0121-signed-agreements-in-two-own-stores.md) | Signed agreements are kept in two stores of our own, and the creator downloads them from us |
 | [0122](0122-evidence-only-from-its-source.md) | Evidence is written only by the one who can know it |
 | [0123](0123-paid-sale-of-a-blocked-book.md) | A paid sale of a book that may not be sold is delivered and told to a person |
+| [0124](0124-unsubscribe-by-hash.md) | Unsubscribe by the hash of the address; one source of addresses for news and offers |
 
 ## Held in the private register
 

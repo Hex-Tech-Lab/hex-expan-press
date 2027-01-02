@@ -1170,5 +1170,13 @@
     "fix": "Refuse such a name where the setting is read, test that, and record the place in the baseline.",
     "match": "322e19bc8f1e17d1",
     "reason": "Reviewed 2026-12-31: loadDeliverySection in payments/src/settings_registry.ts refuses reference_id and product_id as the consent's name. Test: payments/test/delivery_registry_keys.test.ts."
+  },
+  {
+    "file": "supabase/migrations/20270103090000_marketing_optouts.sql",
+    "severity": "high",
+    "title": "New table marketing_optouts gives service_role no explicit right",
+    "why": "The server then depends on project defaults and can fail with 42501 (PR #204).",
+    "fix": "grant select, insert … on table public.marketing_optouts to service_role; only the rights the code uses.",
+    "reason": "Reviewed 2027-01-02: the server never touches the table itself. It calls record_marketing_optout, a security definer function it has the right to run. Test: web/src/lib/__tests__/marketing-optouts.sql.test.ts."
   }
 ]
