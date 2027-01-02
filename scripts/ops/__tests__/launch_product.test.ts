@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), signFallback: vi.fn(), admin: vi.fn(), fetch: vi.fn() }));
+const m = vi.hoisted(() => ({ gate: vi.fn(), r2Configured: vi.fn(), sign: vi.fn(), signFallback: vi.fn(), admin: vi.fn(), fetch: vi.fn(), compare: vi.fn() }));
+vi.mock("../../../src/adapters/payments/whop_offer.ts", () => ({ compareWhopOffer: m.compare }));
 vi.mock("../../../payments/src/launch_gate.ts", () => ({ assertLaunchConsents: m.gate }));
 vi.mock("../../../payments/src/supabase_admin.ts", () => ({ getSupabaseAdmin: m.admin }));
 vi.mock("../../../src/adapters/storage/r2.adapter.ts", () => ({
@@ -60,6 +61,7 @@ beforeEach(() => {
   updates = [];
   duringChecks = () => {};
   updateError = null;
+  m.compare.mockReset().mockResolvedValue({ kind: "same" });
   m.gate.mockReset().mockImplementation(async () => duringChecks());
   m.r2Configured.mockReset().mockReturnValue(true);
   m.sign.mockReset().mockResolvedValue(SIGNED);
@@ -197,6 +199,28 @@ describe("launchProduct", () => {
     await expect(launchProduct({ productId: ID, apply: false })).resolves.toContain(offer);
     await expect(launchProduct(APPLY)).resolves.toContain(offer);
     await expect(launchProduct(APPLY)).resolves.toContain(offer); // already live
+  });
+
+  it("asks Whop about the book's own link, and says that Whop confirms it", async () => {
+    row!.price_usd = "9.00";
+    await expect(launchProduct(APPLY)).resolves.toContain("plan_1. Whop confirms product, price and currency of https://whop.com/checkout/plan_1.");
+    expect(m.compare).toHaveBeenCalledExactlyOnceWith("https://whop.com/checkout/plan_1", { storeProductId: "prod_Quiet1", priceUsd: 9, currency: "USD" }, expect.any(Number));
+  });
+
+  it("refuses a link that sells something else, in a dry run and for a live book too", async () => {
+    m.compare.mockResolvedValue({ kind: "different", reason: "product is prod_Other, not prod_Quiet1" });
+    const refusal = "Whop sells something else at https://whop.com/checkout/plan_1 than this book: product is prod_Other, not prod_Quiet1";
+    await expect(launchProduct(APPLY)).rejects.toThrow(refusal);
+    await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(refusal);
+    row!.checkout_mode = "live";
+    await expect(launchProduct(APPLY)).rejects.toThrow(refusal);
+    expect(updates).toEqual([]);
+  });
+
+  it("launches when Whop cannot be asked, and says that a person has to compare", async () => {
+    m.compare.mockResolvedValue({ kind: "unknown", reason: "missing WHOP_LIVE_API_KEY" });
+    await expect(launchProduct(APPLY)).resolves.toContain("NOT CHECKED WITH WHOP, https://whop.com/checkout/plan_1: missing WHOP_LIVE_API_KEY. Compare product");
+    expect(row?.checkout_mode).toBe("live");
   });
 
   it("asks both stores for the product's own release file", async () => {

@@ -49,10 +49,16 @@ export interface WhopExistingConfiguration {
   three_ds_level?: string | null;
 }
 
-/** What this module reads from a plan: its owning account, and where Whop sends the buyer after paying. */
+/** What we read from a plan: its owning account, where Whop sends the buyer after paying, and what it sells (whop_offer.ts). */
 export interface WhopPlanAccount {
   account?: { id?: string | null } | null;
   redirect_url?: string | null;
+  /** Null for a price that belongs to no product. */
+  product?: { id?: unknown } | null;
+  initial_price?: number | null;
+  currency?: string | null;
+  billing_type?: string | null;
+  visibility?: string | null;
 }
 
 /** The Whop calls this module makes. Each gets the milliseconds left in the shared budget. */
