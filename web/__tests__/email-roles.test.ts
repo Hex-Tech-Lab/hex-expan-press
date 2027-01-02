@@ -12,7 +12,7 @@ describe("Email roles registry and listed locations (EMAIL_ADDRESS_MAP)", () => 
     expect(GLOBAL.email.billing).toBe("billing@expanpress.com");
     expect(GLOBAL.email.privacy).toBe("privacy@expanpress.com");
     expect(GLOBAL.email.legal).toBe("legal@expanpress.com");
-    expect(GLOBAL.email.sender).toBe("ExpanPress <delivery@expanpress.com>");
+    expect(GLOBAL.email.sender).toBe("ExpanPress <delivery@mail.expanpress.com>");
   });
 
   it("every static legal page and Supabase auth template matches its GLOBAL.email role key", () => {
