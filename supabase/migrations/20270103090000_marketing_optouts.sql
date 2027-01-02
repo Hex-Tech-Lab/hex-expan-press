@@ -30,8 +30,8 @@ begin
   if exists (select 1 from public.sale_contacts c where c.email_hash = p_email_hash)
      or exists (select 1 from public.orders o where o.email_hash = p_email_hash)
      or exists (select 1 from public.marketing_optouts u where u.email_hash = p_email_hash) then
-    insert into public.marketing_optouts (email_hash, at) values (p_email_hash, clock_timestamp())
-    on conflict (email_hash) do update set at = excluded.at;
+    insert into public.marketing_optouts as u (email_hash, at) values (p_email_hash, clock_timestamp())
+    on conflict (email_hash) do update set at = greatest(u.at, excluded.at);
   end if;
 end;
 $$;

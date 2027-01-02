@@ -37,6 +37,7 @@ describe("what is stored", () => {
     await db.exec("delete from public.sale_contacts; update public.orders set email_hash = null; update public.marketing_optouts set at = '2027-01-02'");
     await unsubscribe(HASH);
     expect(await stored()).toEqual([HASH]);
+    expect((await db.query("select * from public.marketing_optouts")).fields.map((field) => field.name)).toEqual(["email_hash", "at"]);
     expect((await db.query("select 1 from public.marketing_optouts where at > '2027-01-02'")).rows).toHaveLength(1); // the latest time
   });
 
