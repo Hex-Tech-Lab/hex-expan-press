@@ -2,7 +2,7 @@
 // (qa-intel rule: auth-bearing changes need sibling tests).
 // Contract: ssr session is the only credential (fail-closed redirect);
 // only C1/C2 are user-signable; the legal-name rule is enforced server-side;
-// the write goes through the submit_consent RPC under the RLS identity.
+// the server writes it through submit_consent for the session's person.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const sentryCaptureMock = vi.hoisted(() => vi.fn());
@@ -28,9 +28,12 @@ const productSelect = {
 vi.mock("../../../../src/lib/supabase-server", () => ({
   getVerifiedPortalSession: vi.fn(async () => ({
     user: { id: "u1", email: "a@b.c", app_metadata: { provider: "google" } },
-    supabase: { from: () => productSelect, rpc: rpcMock },
+    supabase: { from: () => productSelect },
   })),
 }));
+
+const admin = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("../../../../../payments/src/supabase_admin", () => ({ getSupabaseAdmin: admin.get }));
 
 const headerMap = vi.hoisted(() => ({ current: new Map<string, string>() }));
 const DEFAULT_HEADERS: Array<[string, string]> = [
@@ -68,6 +71,7 @@ describe("signConsentAction (Wave 6.1)", () => {
   beforeEach(() => {
     headerMap.current = new Map(DEFAULT_HEADERS);
     rpcMock.mockReset();
+    admin.get.mockReset().mockResolvedValue({ rpc: rpcMock });
     sentryCaptureMock.mockReset();
     rpcMock.mockResolvedValue({ error: null });
     releaseSha = "a".repeat(64);
@@ -134,6 +138,7 @@ describe("signConsentAction (Wave 6.1)", () => {
         p_ip: "203.0.113.9",
         p_user_agent: "vitest-agent/1.0",
         p_auth_provider: "google",
+        p_user_id: "u1",
       }),
     );
   });
@@ -216,6 +221,17 @@ describe("signConsentAction (Wave 6.1)", () => {
       expect(res.error).toMatch(/isn't ready to approve/);
     }
     expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("signs nothing when the server has no database key, and reports it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    admin.get.mockResolvedValue(null);
+    const res = await signConsentAction({}, fd("C1_data_accuracy", "Jane Example"));
+    expect(res.ok).toBeUndefined();
+    expect(res.error).toMatch(/could not record/i);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(sentryCaptureMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("SUPABASE_SECRET_KEY is not set") }), expect.anything());
+    log.mockRestore();
   });
 
   it("maps an RPC failure to a friendly error and reports it once", async () => {

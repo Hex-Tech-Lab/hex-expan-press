@@ -12,6 +12,7 @@ import { normalizeSha256 } from "../../../src/lib/consent-chain";
 import { toError } from "../../../src/lib/error-reporting";
 import { isFullLegalName } from "../../../../src/domain/esign/legal_name.ts";
 import { consentTextVersion } from "../../../../payments/src/settings_registry.ts";
+import { getSupabaseAdmin } from "../../../../payments/src/supabase_admin.ts";
 import { creatorContact } from "../../../src/lib/creator-contact.ts";
 
 export interface ConsentFormState {
@@ -26,10 +27,11 @@ const ZEROS_HASH = "0".repeat(64);
 /**
  * Record a creator consent (C1/C2) — Wave 6.1 port of the legacy static
  * signing page whose localStorage-token auth broke in Wave 5. The ssr
- * HttpOnly session is the only credential; the write goes through the
- * submit_consent RPC under the caller's RLS identity. IP + user agent come
- * from the request headers server-side (the legacy used api.ipify + client
- * JS, which is both spoofable and now unnecessary).
+ * HttpOnly session is the only credential. The server records the consent for
+ * that session's person (submit_consent with the secret key), with the IP and
+ * user agent of this request. The database keeps both only from the server:
+ * a creator who calls submit_consent directly could write anything there
+ * (migration 20270102090000).
  */
 export async function signConsentAction(_prev: ConsentFormState, formData: FormData): Promise<ConsentFormState> {
   // Writes are gated on a server-verified session (revocation-safe), not the local JWT hydrate.
@@ -108,7 +110,13 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
   const userAgent = h.get("user-agent") ?? "";
   const authProvider = session.user.app_metadata?.provider ?? "email";
 
-  const { error } = await session.supabase.rpc("submit_consent", {
+  const admin = await getSupabaseAdmin();
+  if (!admin) {
+    console.error("[consents] the database key of the server is not set");
+    Sentry.captureException(new Error("consent not recorded: SUPABASE_URL or SUPABASE_SECRET_KEY is not set"), { tags: { surface: "consents", query: "submit_consent", kind: rawKind } });
+    return { error: "Could not record your consent — please try again." };
+  }
+  const { error } = await admin.rpc("submit_consent", {
     p_product_id: product.id,
     p_kind: rawKind,
     p_decision: "given",
@@ -118,6 +126,7 @@ export async function signConsentAction(_prev: ConsentFormState, formData: FormD
     p_ip: ip,
     p_user_agent: userAgent,
     p_auth_provider: authProvider,
+    p_user_id: session.user.id,
   });
   if (error) {
     console.error("[consents] submit_consent failed:", error.message);

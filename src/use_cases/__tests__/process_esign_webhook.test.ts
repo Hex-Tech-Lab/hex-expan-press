@@ -21,6 +21,7 @@ const VALID_HASH = createHash("sha256").update(AGREEMENT_PDF_BYTES).digest("hex"
 
 const firmaMock = vi.hoisted(() => ({
   parseResult: null as unknown,
+  canReopen: () => true,
   fetchCompletedDocument: vi.fn(),
   uploadConsentEvidence: vi.fn(),
 }));
@@ -61,7 +62,7 @@ function makeDatabase(signerId?: string) {
 }
 
 const settings = { getPortalSettings: () => Promise.resolve({ esign: {} }) };
-const request = { body: "{}", headers: {}, ip: "203.0.113.7", userAgent: "firma-webhook/1.0" };
+const request = { body: "{}", headers: {} };
 
 describe("processEsignWebhookUseCase — path gate (F-07): refused before any path is built or uploaded", () => {
   beforeEach(() => {

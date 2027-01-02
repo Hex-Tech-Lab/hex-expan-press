@@ -75,6 +75,12 @@ export async function completeEsignEnvelopeUseCase(
     return;
   }
 
+  // Final: the present key cannot read an envelope made with the other kind (test or live). Once the key is right again, the daily check
+  // queues a new job.
+  if (!esignAdapter.canReopen(record)) {
+    throw new WebhookValidationError(`Webhook validation failed: completed envelope ${envelopeId.slice(0, 64)} was made with a ${record.providerMode} key, and the present key is of the other kind`);
+  }
+
   // The PDF path is abstracted here, but typically bounded to user and envelope
   const pdfPath = `${userId}/${envelopeId}.pdf`;
 
@@ -99,8 +105,9 @@ export async function completeEsignEnvelopeUseCase(
       textVersion,
       documentSha256,
       typedName: `Signed via ${provider}`,
-      ip: job.ip,
-      userAgent: job.userAgent,
+      // The signer's address and browser stand in the provider's audit trail. The message only shows those of the provider's server.
+      ip: null,
+      userAgent: null,
       authProvider: provider,
       externalRef: envelopeId,
       evidencePath: pdfPath

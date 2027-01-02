@@ -26,7 +26,7 @@ export interface ProductAgreement {
 /** What was sent for signature. Kept with the envelope, because the book's agreement can be replaced later. */
 export type SentAgreement = Pick<ProductAgreement, "documentSha256" | "creatorSplitPct">;
 
-export type EnvelopeRef = Pick<EsignEnvelopeRecord, "provider" | "envelopeId">;
+export type EnvelopeRef = Pick<EsignEnvelopeRecord, "provider" | "envelopeId" | "providerMode">;
 
 export interface EsignEnvelopeStore {
   /** The agreement recorded for this book, or null when there is none. Throws when the read fails or the row is not usable. */

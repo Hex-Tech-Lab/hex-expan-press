@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ config: vi.fn(), publishJSON: vi.fn() }));
 vi.mock("@upstash/qstash", () => ({ Client: class { publishJSON = h.publishJSON; constructor(config: unknown) { h.config(config); } } }));
 import { QstashEvidenceQueue } from "../qstash_evidence_queue.ts";
 
-const JOB = { provider: "firma", envelopeId: "env_1", ip: null, userAgent: null };
+const JOB = { provider: "firma", envelopeId: "env_1" };
 
 describe("QstashEvidenceQueue", () => {
   beforeEach(() => {

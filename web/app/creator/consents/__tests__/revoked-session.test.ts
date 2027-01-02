@@ -75,6 +75,8 @@ describe("signConsentAction with a revoked session (Argon F-08)", () => {
     h.rpc.mockResolvedValue({ error: null });
     vi.stubEnv("SUPABASE_JWT_SECRET", MOCK_HMAC_KEY);
     vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
   });
 
   it("redirects to signin and writes nothing when the auth server rejects the session", async () => {
@@ -90,6 +92,6 @@ describe("signConsentAction with a revoked session (Argon F-08)", () => {
     h.getUser.mockResolvedValue({ data: { user: { id: SESSION_USER, email: "a@b.c", app_metadata: {} } }, error: null });
     const res = await signConsentAction({}, fd());
     expect(res).toEqual({ ok: true });
-    expect(h.rpc).toHaveBeenCalledWith("submit_consent", expect.objectContaining({ p_kind: "C1_data_accuracy" }));
+    expect(h.rpc).toHaveBeenCalledWith("submit_consent", expect.objectContaining({ p_kind: "C1_data_accuracy", p_user_id: SESSION_USER }));
   });
 });

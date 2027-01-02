@@ -7,6 +7,7 @@ import { answerIsConfirmed } from "../../../src/lib/confirmed-answer";
 import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
+import { ANSWER_MAX_CHARS } from "../../../src/lib/review-answer-limit";
 
 export interface SubmitAnswerResult {
   ok: boolean;
@@ -31,6 +32,7 @@ export async function submitReviewAnswerAction(
   const trimmedChoice = choice?.trim() || null;
   const trimmedText = freeText?.trim() || null;
   if (!trimmedChoice && !trimmedText) return { ok: false, error: "Choose an option or write the correct fact first." };
+  if ((trimmedText?.length ?? 0) > ANSWER_MAX_CHARS) return { ok: false, error: `Your answer is too long. Please keep it under ${ANSWER_MAX_CHARS.toLocaleString("en-US")} characters, or write to ${creatorContact()}.` };
 
   // The review page serves only anchored questions, but submit_review_answer checks only that the item exists
   // and belongs to the caller. Refuse an unanchored item here, so it cannot be answered by id.
