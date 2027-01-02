@@ -7,7 +7,7 @@ import { hashEmail } from "../../../../payments/src/provider";
 const MIGRATION = readFileSync(new URL("../../../../supabase/migrations/20270103090000_marketing_optouts.sql", import.meta.url), "utf8");
 const SCHEMA = `
   create role anon; create role authenticated; create role service_role;
-  create table public.orders (provider text, sale_id text, email_hash text);
+  create table public.orders (provider text, sale_id text, email_hash text, buyer_email_consent boolean);
   create table public.sale_contacts (provider text, sale_id text, buyer_email text, email_hash text, primary key (provider, sale_id));
 `;
 const ANN = "ann@example.com";
@@ -15,7 +15,7 @@ const HASH = hashEmail(ANN);
 
 let db: PGlite;
 const order = async (sale: string) => {
-  await db.query("insert into public.orders values ('whop', $1, $2)", [sale, HASH]);
+  await db.query("insert into public.orders (provider, sale_id, email_hash) values ('whop', $1, $2)", [sale, HASH]);
   await db.query("insert into public.sale_contacts values ('whop', $1, $2, $3)", [sale, ANN, HASH]);
 };
 const unsubscribe = (hash: string | null) => db.query("select public.record_marketing_optout($1)", [hash]);

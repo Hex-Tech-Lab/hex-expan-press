@@ -41,4 +41,7 @@ grant execute on function public.record_marketing_optout(text) to service_role;
 -- contacts are looked up by hash here and by delete_buyer_data.
 create index if not exists sale_contacts_email_hash_idx on public.sale_contacts (email_hash);
 
+comment on column public.orders.buyer_email_consent is
+  'Buyer-supplied checkbox from the checkout email step. Orders up to and including the day PR 184 (audit H3, written 2026-12-19) was deployed: one box, ticked by default, covering e-book delivery by email and updates, so true is not an updates opt-in. Later orders: opt-in to updates only, unticked by default; delivery by email is part of the purchase and needs no consent. From the day PR 317 (written 2027-01-02) was deployed the box also names similar books and material; an earlier true covers updates about the purchase only. NULL = no value reached the order (including an unticked box on a rail that cannot carry it); never an opt-in. Recorded, never a trust decision. Before any mailing: ADR 0124.';
+
 notify pgrst, 'reload schema';
