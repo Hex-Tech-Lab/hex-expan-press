@@ -130,7 +130,7 @@ async function assertWhopSellsIt(links: readonly string[], price: number, { stor
   for (const link of links) {
     const found = await compareWhopOffer(link, { storeProductId: store_product_id as string, priceUsd: price, currency: currency as string }, GLOBAL.payments.sync_http_timeout_ms);
     if (found.kind === "different") throw new Error(`Whop sells something else at ${link} than this book: ${found.reason}. Buyers would pay and get no book, or another one`);
-    said.push(found.kind === "same" ? `Whop confirms product, price and currency of ${link}.` : `NOT CHECKED WITH WHOP, ${link}: ${found.reason}. Look in Whop's dashboard: the same product, price and currency, paid once, and not archived.`);
+    said.push(found.kind === "same" ? `Whop confirms product, price and currency of ${link}.` : `NOT CHECKED WITH WHOP, ${link}: ${found.reason}. Look in Whop's dashboard: the same product, price and currency, paid once, and on sale.`);
   }
   return said.join(" ");
 }
@@ -224,7 +224,8 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
   const sellable = await assertSellable(sb, args.productId, product);
-  const offer = [sellable.offer, await assertWhopSellsIt(sellable.whopLinks, sellable.price, product)].filter(Boolean).join(". ");
+  const offerNow = async (): Promise<string> => [sellable.offer, await assertWhopSellsIt(sellable.whopLinks, sellable.price, product)].filter(Boolean).join(". ");
+  const offer = await offerNow();
   const unmarked = await assertServedFiles(sb, product);
   if (unmarked) console.warn(unmarked);
   if (args.apply && unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
@@ -235,8 +236,8 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   // The rails are rows of their own, so the update below cannot ask for them. They are read once more, right before it.
   if ((await assertSellable(sb, args.productId, product)).offer !== sellable.offer) throw new Error("a payment rail changed during the checks; nothing was launched, run it again");
 
-  // Reading the files can take minutes. Without an answer now, the first one stands.
-  await assertWhopSellsIt(sellable.whopLinks, sellable.price, product);
+  // Reading the files can take minutes. What is printed is Whop's answer of now, or that there was none.
+  const launchedOffer = await offerNow();
 
   const update = sb
     .from("products")
@@ -253,7 +254,7 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   const { data, error } = await (mode === null ? update.is("checkout_mode", null) : update.eq("checkout_mode", mode)).select("id");
   if (error) throw new Error(`the database refused the launch: ${error.message}`);
   if (data?.length !== 1) throw new Error("the product changed during the checks; nothing was launched, run it again");
-  return `${args.productId} is live on ${ref}. ${offer}`;
+  return `${args.productId} is live on ${ref}. ${launchedOffer}`;
 }
 
 /** Prints one line and returns the exit code. */

@@ -16,7 +16,7 @@ import {
   supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
-import { deliveryGaps } from "../../../../../payments/src/delivery_gaps";
+import { saleSetupGaps } from "../../../../../src/use_cases/billing/sale_setup";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
@@ -440,7 +440,7 @@ async function handleCheckout(
   // With none left, the buyer always gets the answer of the first provider in the routing, whichever one the breaker would have picked.
   if (bookable.length === 0) return refusals.at(0) ?? noActiveRailResponse();
   // The book could be sold. Without these settings the paid sale could not be booked or the book not sent, so no provider is called.
-  const gaps = deliveryGaps();
+  const gaps = await saleSetupGaps();
   if (gaps.length > 0) {
     reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
       area: CHECKOUT_AREA,

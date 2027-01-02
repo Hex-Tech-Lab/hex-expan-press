@@ -20,7 +20,7 @@ import { checkoutRailView } from "../../../src/lib/checkout-rails";
 import { productPriceUsd } from "../../../src/lib/product-purchasable";
 import { paddleOverlayConfig, paddleOverlayUsable } from "../../../src/lib/paddle-overlay-server";
 import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, emailAgainLine, productFormatLabel, resolveBookingSwitches } from "../../../../payments/src/settings_registry";
-import { deliveryGaps } from "../../../../payments/src/delivery_gaps";
+import { saleSetupGaps } from "../../../../src/use_cases/billing/sale_setup";
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { routedRails } from "../../../../payments/src/checkout_routes";
 import { saleBlock } from "../../../../payments/src/sale_block";
@@ -147,7 +147,7 @@ export default async function CheckoutPage({
   }
   // The route refuses every sale while this site could not book it or send the book, so there is no form either.
   if (checkoutRailView(p, railsForView, sandboxBookable).purchasable) {
-    const gaps = deliveryGaps();
+    const gaps = await saleSetupGaps();
     if (gaps.length > 0) {
       railsForView = [];
       reportPaymentFault(new Error(`checkout page: no form for product '${productId}', this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
