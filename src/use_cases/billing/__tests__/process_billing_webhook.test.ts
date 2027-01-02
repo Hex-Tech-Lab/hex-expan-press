@@ -696,6 +696,13 @@ describe("process_billing_webhook_use_case idempotency (Wave 6.2 P1)", () => {
     expect(saleBlock.reportSaleOfBlockedBook).toHaveBeenCalledTimes(2);
   });
 
+  it("the check of a live sale ends with the request", async () => {
+    setnx.mockResolvedValue(1);
+    saleBlock.reportSaleOfBlockedBook.mockClear();
+    await processBillingWebhookUseCase({ headers: {}, body: "", deadlineAt: Date.now() + 3_000 }, [adapter({ ...SALE, saleId: "sale_block_2" })]);
+    expect(saleBlock.reportSaleOfBlockedBook.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+  });
+
   it("a delivery failure on retry propagates as a non-validation error, so the webhook answers 500 and the provider retries", async () => {
     setnx.mockResolvedValue(1);
     await appendSale(BASE_SALE, salesFilePath);

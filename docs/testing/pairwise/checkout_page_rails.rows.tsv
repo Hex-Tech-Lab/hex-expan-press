@@ -1,7 +1,8 @@
-rails	provider	overlay
-one	creem	usable
-two	paddle	unusable
-one	paddle	usable
-two	creem	usable
-one	creem	unusable
-one	paddle	unusable
+rails	provider	overlay	book
+one	paddle	unusable	blocked
+two	creem	usable	blocked
+one	paddle	usable	no_answer
+two	creem	unusable	no_answer
+two	paddle	usable	sellable
+one	creem	unusable	sellable
+one	paddle	unusable	sellable

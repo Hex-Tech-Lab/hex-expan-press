@@ -17,8 +17,9 @@ refuses every new checkout. Two places did not know it:
 1. Both places ask the rule that already guards the launch, `launch_block_reason` in the database. There is no second copy of it.
 2. The checkout page shows no form for a live book the rule blocks. When the rule gives no answer, the form stays: the route asks again and
    decides.
-3. A paid live sale is always booked and delivered, because the buyer has paid in good faith. When the rule blocks the book, an error names
-   the sale, the book and the reason, before the sale is written. When the rule gives no answer, a warning says so.
+3. A paid live sale of a blocked book is booked and delivered as before, because the buyer has paid in good faith. An error names the sale,
+   the book and the reason, before the sale is written. When the rule gives no answer, a warning says so. One reason stays different: a
+   book without any terms row has no share to book, so that sale fails with its own error and the provider sends it again, as before.
 4. Only live sales are asked about. A test product may carry terms that the launch rule refuses.
 
 ## Consequences / Tradeoffs
