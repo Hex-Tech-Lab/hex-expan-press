@@ -51,7 +51,7 @@ export async function reportSaleOfBlockedBook(sale: { saleId: string; provider: 
   reportPaymentFault(
     new Error(
       block.checked
-        ? `sale ${sale.saleId} of '${sale.storeProductId}' was paid although the book may not be sold: ${block.reason}. It is booked and delivered; decide about the creator's share and close the book`
+        ? `sale ${sale.saleId} of '${sale.storeProductId}' was paid although the book may not be sold: ${block.reason}. It is booked and delivered; a person has to look at it and at the book`
         : `sale ${sale.saleId} of '${sale.storeProductId}': could not check whether the book may be sold: ${block.fault}`,
     ),
     {

@@ -1,4 +1,4 @@
-# 0123 — A paid sale of a book that may not be sold is delivered and told to a person
+# 0123 — A paid sale of a blocked book
 
 **Status:** Accepted
 **Date:** 2027-01-02
@@ -25,7 +25,10 @@ refuses every new checkout. Two places did not know it:
 ## Consequences / Tradeoffs
 
 - Each live checkout page and each first booking of a sale reads the database twice more, for at most `payments.buyer_db_read_timeout_ms`.
-- A person decides about the creator's share and a refund. Nothing of that is automatic.
+- What follows for such a sale is for a person to decide. Nothing of it is automatic.
+- The rule is asked when the sale is booked, not for the moment of the payment. A book that was blocked and is free again by then gives no
+  report, and a change in the second between the question and the booking is not seen. Both only cost a report, never a sale.
+- Checkout page warnings are limited by `web/src/lib/public-report-limit.ts`, so visitors cannot flood the reports.
 
 ## Alternatives considered
 

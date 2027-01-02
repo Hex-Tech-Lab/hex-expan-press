@@ -66,22 +66,25 @@ describe("saleBlock asks the database's own rule", () => {
     expect(await saleBlock({ id: "p-uuid" })).toEqual({ checked: false, fault });
   });
 
-  it("ends by itself after the time a buyer waits for one read", async () => {
-    const timeout = vi.spyOn(AbortSignal, "timeout");
+  it("ends by itself after the time a buyer waits for one read, also with a caller's signal", async () => {
+    const own = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(own.signal);
     admin.client = database(found);
-    await saleBlock({ id: "p-uuid" });
+    await saleBlock({ id: "p-uuid" }, new AbortController().signal);
     expect(timeout).toHaveBeenCalledExactlyOnceWith(GLOBAL.payments.buyer_db_read_timeout_ms);
     timeout.mockRestore();
+    own.abort();
+    expect((asked.signals as AbortSignal[]).map((signal) => signal.aborted)).toEqual([true, true]);
   });
 
   it("ends with the caller's signal", async () => {
     admin.client = database(found);
     const caller = new AbortController();
     await saleBlock({ id: "p-uuid" }, caller.signal);
-    const [first] = asked.signals as AbortSignal[];
-    expect(first!.aborted).toBe(false);
+    const signals = asked.signals as AbortSignal[];
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
     caller.abort();
-    expect(first!.aborted).toBe(true);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
   });
 });
 
