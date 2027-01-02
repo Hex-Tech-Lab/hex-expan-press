@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2027-01-02
+**Superseded-by:** —
 
 ## Context
 
@@ -42,3 +43,8 @@ A review of the whole signing path (ultra review 1, pull request 311) found evid
 ## Verification
 
 `web/src/lib/__tests__/evidence-inputs.sql.test.ts` runs the real functions with migration `20270102090000_evidence_and_answer_inputs.sql`.
+
+## Sources
+
+- Ultra review 1 of pull request 311 (points 2, 4 and 6 to 9: who can write evidence, what an answer may hold, the daily check)
+- `docs/adr/0121-signed-agreements-in-two-own-stores.md` (the provider's signing record and our own copies of the signed PDF)
