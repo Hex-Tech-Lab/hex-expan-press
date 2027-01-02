@@ -59,3 +59,15 @@ after the buyer had paid. Nothing was lost, because the provider sends its notic
 The price of it: one missing setting stops every sale on that site until it is there. That is meant, and the error says which one.
 
 Found by AGY's reading of the buyer's path at 4a5b9c38 and by the rehearsal of the first LIVE evening.
+
+## Amendment 2 (2027-01-02): the launch asks Whop what the payment link sells
+
+A payment link names a price at Whop, and only Whop knows which product that price belongs to. A link of another book passed every check of
+ours: the buyer would have paid and got no book, or another one. Until now a person compared the two.
+
+1. `launch_product.ts` reads the price at Whop (`src/adapters/payments/whop_offer.ts`) and compares product, price, currency and that it is
+   paid once. A difference, or an archived price, refuses the launch, the dry run and the check of a live book.
+2. When Whop cannot be asked (no live key or live settings on this computer, no answer, a value not shown), the launch is not refused. The
+   printed line says "NOT CHECKED WITH WHOP" and why, and a person compares, as before.
+3. It only reads. It is asked before the files are read and again right before the book goes on sale. A change at Whop after that is not
+   seen; the same command, run for the live book, asks again.

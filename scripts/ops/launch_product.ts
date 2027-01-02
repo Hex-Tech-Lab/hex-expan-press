@@ -1,7 +1,8 @@
 // launch_product.ts: the only supported way to put a book on live sale.
 //   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
 //      Then what is sold: real sales are booked (as set here; the running site has its own value), a store id, a price, a currency we
-//      book in, and an active payment rail. It prints price and rail, and a person compares them with the provider.
+//      book in, and an active payment rail. Whop is asked whether its payment link sells this product at this price, and a difference
+//      refuses the launch. Price and rail are printed, and a person compares them with the provider where Whop could not be asked.
 //   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
 //   3. Downloads both files a buyer can get, the R2 copy and the Supabase file served when R2 cannot, and checks that each has the
 //      approved SHA-256.
@@ -13,7 +14,8 @@
 //      the consents, the release and the terms again in the database.
 //
 // Dry run by default. --apply also needs --database <project ref>, so a launch cannot reach another database than the one meant.
-// Uses SUPABASE_URL, SUPABASE_SECRET_KEY, the R2_* names, PAYMENTS_LIVE_BOOKING_ENABLED and EXPAN_SETTINGS_GLOBAL from the environment. Values are never printed.
+// Uses SUPABASE_URL, SUPABASE_SECRET_KEY, the R2_* names, PAYMENTS_LIVE_BOOKING_ENABLED and EXPAN_SETTINGS_GLOBAL from the environment, and
+// for the question to Whop EXPAN_SETTINGS_PROVIDERS and the key it names. Values are never printed.
 // The settings registry reads the environment when it is imported, so Node loads the file (--env-file), never this script.
 // A value already set in the shell wins over the file.
 //
@@ -21,6 +23,7 @@
 // Usage: node --env-file=.env --import tsx scripts/ops/launch_product.ts <product id> [--apply --database <project ref> [--without-mark]]
 
 import { createHash, randomBytes } from "node:crypto";
+import { compareWhopOffer } from "../../src/adapters/payments/whop_offer.ts";
 import { getR2StorageAdapter, SupabaseStorageAdapter, type SupabaseStorageAdmin } from "../../src/adapters/storage/r2.adapter.ts";
 import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mark.ts";
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
@@ -85,9 +88,9 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
 
 /**
  * What the buyer pays, and where. A sale in another currency than the product's is refused after the buyer has paid, so the currency is
- * checked here. Nothing compares the price with the provider's own: that is why the returned text is shown to the person who launches.
+ * checked here. The returned text is shown to the person who launches.
  */
-async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<string> {
+async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<{ offer: string; whopLinks: string[]; price: number }> {
   // The rule of the checkout page and of the webhook.
   if (!bookingAllowed("live")) {
     throw new Error("the booking of real sales is off in the settings used here (PAYMENTS_LIVE_BOOKING_ENABLED must be exactly true, or unset or empty with payments.live_booking_enabled true in the settings): the book page would offer the book, the checkout would refuse, and a payment made at the provider's own address would not be booked. Look at the value of the running site too: this program cannot see it");
@@ -114,7 +117,22 @@ async function assertSellable(sb: Admin, id: string, { store_product_id, price_u
   if (usable.some((rail) => rail.provider === "whop") && !/^prod_[A-Za-z0-9]{1,115}$/.test(store_product_id)) {
     throw new Error(`store_product_id is "${store_product_id}", but Whop names its products prod_ with letters and digits, and the webhook reads at most 120 characters: buyers would pay and get no book`);
   }
-  return `Compare with the provider: product ${store_product_id}, ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`;
+  return {
+    offer: `Compare with the provider: product ${store_product_id}, ${price.toFixed(2)} ${currency.toUpperCase()} at ${usable.map((rail) => `${rail.provider} ${rail.checkout_url}`).join(", ")}`,
+    whopLinks: usable.filter((rail) => rail.provider === "whop").map((rail) => rail.checkout_url),
+    price,
+  };
+}
+
+/** Asks Whop what its links sell. A difference refuses the launch; no answer is said in the returned text, because then only a person compares. */
+async function assertWhopSellsIt(links: readonly string[], price: number, { store_product_id, currency }: Product): Promise<string> {
+  const said: string[] = [];
+  for (const link of links) {
+    const found = await compareWhopOffer(link, { storeProductId: store_product_id as string, priceUsd: price, currency: currency as string }, GLOBAL.payments.sync_http_timeout_ms);
+    if (found.kind === "different") throw new Error(`Whop sells something else at ${link} than this book: ${found.reason}. Buyers would pay and get no book, or another one`);
+    said.push(found.kind === "same" ? `Whop confirms product, price and currency of ${link}.` : `NOT CHECKED WITH WHOP, ${link}: ${found.reason}. Look in Whop's dashboard: the same product, price and currency, paid once, and not archived.`);
+  }
+  return said.join(" ");
 }
 
 /** The R2 copy and the Supabase file behind it must both be the approved release: the download does not compare bytes. Returns why no trial copy was made, or null. */
@@ -200,7 +218,8 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   // the creator's), so a change in between is not launched unchecked.
   const product = await readProduct(sb, args.productId);
   await assertLaunchConsents(args.productId);
-  const offer = await assertSellable(sb, args.productId, product);
+  const sellable = await assertSellable(sb, args.productId, product);
+  const offer = [sellable.offer, await assertWhopSellsIt(sellable.whopLinks, sellable.price, product)].filter(Boolean).join(". ");
   const unmarked = await assertServedFiles(sb, product);
   if (unmarked) console.warn(unmarked);
   if (args.apply && unmarked && !args.withoutMark) throw new Error(`${unmarked}. Correct the settings, or add --without-mark if buyers are meant to get copies without a mark`);
@@ -209,7 +228,10 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
   if (!args.apply) return `${args.productId} can go live on ${ref}${unmarked ? `, but only with --without-mark: ${unmarked}` : ""}. Dry run: nothing was changed. ${offer}`;
 
   // The rails are rows of their own, so the update below cannot ask for them. They are read once more, right before it.
-  if ((await assertSellable(sb, args.productId, product)) !== offer) throw new Error("a payment rail changed during the checks; nothing was launched, run it again");
+  if ((await assertSellable(sb, args.productId, product)).offer !== sellable.offer) throw new Error("a payment rail changed during the checks; nothing was launched, run it again");
+
+  // Reading the files can take minutes. Without an answer now, the first one stands.
+  await assertWhopSellsIt(sellable.whopLinks, sellable.price, product);
 
   const update = sb
     .from("products")
