@@ -20,9 +20,10 @@ A review of the whole signing path (ultra review 1, pull request 311) found evid
 2. For C3 both fields stay empty. The signer's origin stands in the provider's audit trail.
 3. The database takes an answer of at most 10000 characters, and a choice only when the question offers it. The page has the same limit, and
    a test compares the two.
-4. The daily check leaves out agreements made with the other kind of key (test or live). One that the provider does not have any more is
-   reported as a warning and does not fail the run. A completion job for an agreement of the other kind of key is refused for good, unless it
-   is recorded already.
+4. The daily check leaves out agreements made with the other kind of key (test or live). Live agreements behind a test key are reported as
+   an error. A 404 Not Found from the provider is reported, for a live agreement as an error, and does not fail the run: a new try at once
+   does not help, neither when the agreement was deleted nor when our address or key is wrong. A completion job for an agreement of the
+   other kind of key is refused for good, unless it is recorded already.
 
 ## Consequences / Tradeoffs
 
@@ -30,6 +31,8 @@ A review of the whole signing path (ultra review 1, pull request 311) found evid
 - Older code still signs on the new database, with both fields empty. So the migration may come before the code, and the way back stays open.
 - When the key is set to the wrong kind by mistake, signatures of that time are not recorded at once. After the correction the daily check
   finds them, for the days of its window.
+- A completion job no longer names the sender of the message. When the code is put back while such a job waits, the older code refuses it,
+  and the next daily check queues it again.
 
 ## Alternatives considered
 

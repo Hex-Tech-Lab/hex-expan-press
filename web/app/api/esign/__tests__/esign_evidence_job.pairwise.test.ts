@@ -123,6 +123,14 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     expect(h.db.submitConsent).not.toHaveBeenCalled();
   });
 
+  it("an envelope of the other kind of key is tried again while it cannot be read whether it is recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record, providerMode: "live" }));
+    h.db.hasConsentFor.mockRejectedValue(new Error("database down"));
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(500);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
   it("the webhook's job and the daily check's job for the same envelope, at the same time: one consent, both answered 200", async () => {
     h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record }));
     h.db.hasConsentFor.mockResolvedValue(false);
@@ -212,7 +220,7 @@ describe("POST /api/esign/reconcile", () => {
     h.state.mockResolvedValue("finished");
     const res = await run();
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, gone: 0, failed: 0, complete: true, copies: NOTHING });
+    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, gone: 0, skipped: 0, failed: 0, complete: true, copies: NOTHING });
   });
 
   it("answers 500 when the run ends at its time budget, so that QStash repeats it", async () => {
@@ -223,7 +231,7 @@ describe("POST /api/esign/reconcile", () => {
     });
     const res = await run().finally(() => vi.useRealTimers());
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, gone: 0, failed: 0, complete: false, copies: NOTHING });
+    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, gone: 0, skipped: 0, failed: 0, complete: false, copies: NOTHING });
   });
 
   it.each([["one envelope cannot be checked", () => { h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1", providerMode: "test" }]); h.state.mockRejectedValue(new Error("down")); }],

@@ -32,7 +32,7 @@ export async function submitReviewAnswerAction(
   const trimmedChoice = choice?.trim() || null;
   const trimmedText = freeText?.trim() || null;
   if (!trimmedChoice && !trimmedText) return { ok: false, error: "Choose an option or write the correct fact first." };
-  if ((trimmedText?.length ?? 0) > ANSWER_MAX_CHARS) return { ok: false, error: `Your answer is too long. Please keep it under ${ANSWER_MAX_CHARS.toLocaleString("en-US")} characters, or write to ${creatorContact()}.` };
+  if ((trimmedText?.length ?? 0) > ANSWER_MAX_CHARS) return { ok: false, error: `Your answer is too long. Please keep it to ${ANSWER_MAX_CHARS.toLocaleString("en-US")} characters or fewer, or write to ${creatorContact()}.` };
 
   // The review page serves only anchored questions, but submit_review_answer checks only that the item exists
   // and belongs to the caller. Refuse an unanchored item here, so it cannot be answered by id.
@@ -75,6 +75,11 @@ export async function submitReviewAnswerAction(
     if (error.code === "23514" && error.message.includes("already signed for")) return { ok: false, error: alreadyConfirmed() };
     console.error("[review] submit_review_answer failed:", error.message);
     Sentry.captureException(toError(error), { tags: { surface: "review", query: "submit_review_answer" } });
+    // A rule of the database refused the answer, so the same answer is refused each time: the question changed after the page was opened.
+    if (error.code === "23514") {
+      revalidatePath("/creator/review");
+      return { ok: false, error: `This question changed after you opened the page, so your answer was not saved. Please copy your text, reload the page and answer again. If you see this again, write to ${creatorContact()}.` };
+    }
     return { ok: false, error: "Could not save your answer — please try again." };
   }
   // The dashboard Step 1 status derives from review_answers — refresh it.
