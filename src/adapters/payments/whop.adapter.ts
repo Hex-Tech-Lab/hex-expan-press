@@ -178,6 +178,22 @@ function settledRefund(verified: unknown): SettledRefund | undefined {
   return { saleId, ...(id ? { refundId: id } : {}), ...(money ? { refunded: { ...money, ...(original ? { original } : {}) } } : {}) };
 }
 
+/** One line for a person about a verified refund notice. `unmatched`: the money went back, but the notice does not say for which sale. */
+function refundSummary(type: string, verified: unknown, settled: SettledRefund | undefined): { summary: string; unmatched: boolean } {
+  const data = WhopRefundNoticeSchema.safeParse(verified).data?.data;
+  if (!data) return { summary: `${type}: the notice cannot be read, nothing was changed`, unmatched: true };
+  const money = settled?.refunded;
+  const unmatched = data.status === "succeeded" && !settled;
+  const facts = [
+    `${type} ${data.id ?? "without id"}`,
+    `sale ${data.payment_id ?? data.payment?.id ?? "not named"}`,
+    `status ${data.status}`,
+    money && `${money.amount} ${money.currency.toUpperCase()}`,
+    !settled && (unmatched ? "the sale has to be found by hand" : "not settled yet, nothing was changed"),
+  ];
+  return { summary: facts.filter(Boolean).join(", "), unmatched };
+}
+
 // Disputes, dispute alerts and complaint cases share this part. As above, only the status is strict where one is needed.
 const WhopDisputeNoticeSchema = z.object({
   data: z.object({
@@ -622,17 +638,19 @@ export class WhopAdapter implements PaymentProviderPort {
       if (minimal.success && this.refundEvents().has(minimal.data.type)) {
         // A verified refund is refused with 422 (terminal, provider stops retrying). The handler quarantines it, so the
         // delivery is recorded for manual review and nothing is applied to the sale. A settled refund also ends the download link.
-        reportPaymentFault(new Error(`refused: verified ${minimal.data.type} held for manual review`), {
+        const refund = settledRefund(verified);
+        const { summary, unmatched } = refundSummary(minimal.data.type, verified, refund);
+        reportPaymentFault(new Error(`Whop refund, held for manual review: ${summary}`), {
           area: "whop.adapter",
-          level: "warning",
-          tags: { path: "refund_manual_review" },
+          level: unmatched ? "error" : "warning",
+          tags: { path: unmatched ? "refund_without_sale" : "refund_manual_review" },
         });
         return {
           isValid: false,
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,
           httpStatus: 422,
           reported: true,
-          refund: settledRefund(verified),
+          refund,
         };
       }
       if (minimal.success && this.disputeEvents().has(minimal.data.type)) {

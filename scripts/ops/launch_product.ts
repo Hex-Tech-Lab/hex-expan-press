@@ -90,7 +90,7 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
 async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<string> {
   // The rule of the checkout page and of the webhook.
   if (!bookingAllowed("live")) {
-    throw new Error("the booking of real sales is off in the settings used here (PAYMENTS_LIVE_BOOKING_ENABLED must be exactly true, or unset with payments.live_booking_enabled true in the settings): the book page would offer the book, the checkout would refuse, and a payment made at the provider's own address would not be booked. Look at the value of the running site too: this program cannot see it");
+    throw new Error("the booking of real sales is off in the settings used here (PAYMENTS_LIVE_BOOKING_ENABLED must be exactly true, or unset or empty with payments.live_booking_enabled true in the settings): the book page would offer the book, the checkout would refuse, and a payment made at the provider's own address would not be booked. Look at the value of the running site too: this program cannot see it");
   }
   if (!store_product_id?.trim()) throw new Error("product has no store_product_id: a sale of it could not be booked");
   // The rule of the checkout itself.

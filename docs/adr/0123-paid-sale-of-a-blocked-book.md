@@ -56,4 +56,6 @@ after the buyer had paid. Nothing was lost, because the provider sends its notic
 4. It is silent outside a real site (`isMoneyPath`), so a developer needs none of these settings.
 5. `launch_product.ts` refuses a book while the booking of real sales is off in the settings it is run with.
 
+The price of it: one missing setting stops every sale on that site until it is there. That is meant, and the error says which one.
+
 Found by AGY's reading of the buyer's path at 4a5b9c38 and by the rehearsal of the first LIVE evening.

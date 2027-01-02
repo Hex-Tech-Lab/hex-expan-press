@@ -242,6 +242,14 @@ async function endDownloadLinks(provider: string, refund: Omit<RefundNotice, "pr
   try {
     const result = await revokeDownloadLinks({ providerName: provider, ...refund }, requestSignal(deadlineAt));
     console.log(`[webhook.refund] download link of sale ${refund.saleId}: ${result}`);
+    // Nothing is wrong, but a part that was meant to be the whole shows only here. The other open results report themselves.
+    if (result === "partial_refund") {
+      reportPaymentFault(new Error(`the refunds of sale ${refund.saleId} cover only part of it: the download link stays, and no refund is booked`), {
+        area: "webhook.refund",
+        level: "warning",
+        tags: { path: "partial_refund", provider },
+      });
+    }
     return true;
   } catch (err) {
     reportPaymentFault(err, { area: "webhook.refund", level: "error", tags: { path: "link_revocation_failed", provider } });

@@ -941,16 +941,21 @@ describe("WhopAdapter", () => {
     expect(reported).not.toBeInstanceOf(SyntaxError);
   });
 
-  it("reports a verified refund held for manual review as a warning on the refund_manual_review path and still returns 422", async () => {
+  const MONEY = { amount: "9.72", currency: "usd" };
+  it.each<[string, Record<string, unknown>, string, string, string]>([
+    ["a settled refund", { id: "rf_1", status: "succeeded", payment_id: "pay_1", amount: MONEY }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded, 9.72 USD"],
+    ["the older shape", { id: "rf_1", status: "succeeded", payment: { id: "pay_1" }, amount: 9.72, currency: "usd" }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded, 9.72 USD"],
+    ["a settled refund without an amount", { id: "rf_1", status: "succeeded", payment_id: "pay_1" }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded"],
+    ["a refund that is not settled", { id: "rf_1", status: "pending", payment_id: "pay_1", amount: MONEY }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status pending, not settled yet, nothing was changed"],
+    ["money back for a sale that is not named", { id: "rf_1", status: "succeeded", amount: MONEY }, "error", "refund_without_sale", "refund.updated rf_1, sale not named, status succeeded, the sale has to be found by hand"],
+    ["a notice without a status", { id: "rf_1", payment_id: "pay_1" }, "error", "refund_without_sale", "refund.updated: the notice cannot be read, nothing was changed"],
+  ])("names the sale, the amount and the state of a verified refund, and answers 422: %s", async (_name, data, level, path, text) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { raw, headers } = signed({ type: "refund.created", data: { id: "pay_refund_001", payment_id: "pay_native_001" } });
+    const { raw, headers } = signed({ type: "refund.updated", data });
     const res = await new WhopAdapter().parseAndValidateWebhook(headers, raw);
     expect(res).toMatchObject({ isValid: false, httpStatus: 422 });
-    expect(reportFaultMock).toHaveBeenCalledWith(expect.any(Error), {
-      area: "whop.adapter",
-      level: "warning",
-      tags: { path: "refund_manual_review" },
-    });
+    expect(reportFaultMock).toHaveBeenCalledExactlyOnceWith(expect.any(Error), { area: "whop.adapter", level, tags: { path } });
+    expect((reportFaultMock.mock.calls[0] as [Error])[0].message).toBe(`Whop refund, held for manual review: ${text}`);
   });
 
   it("reports a schema failure as a warning on the schema path and still returns 400", async () => {

@@ -384,16 +384,6 @@ async function handleCheckout(
       }
       return noActiveRailResponse();
     }
-    // The book could be sold. Without these settings the paid sale could not be booked or the book not sent, so no provider is called.
-    const gaps = deliveryGaps();
-    if (gaps.length > 0) {
-      reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
-        area: CHECKOUT_AREA,
-        level: "error",
-        tags: { path: "delivery_not_ready" },
-      });
-      return transientLookupUnavailable();
-    }
   } catch (err) {
     // A thrown value need not be an Error (a thrown null would make (err as Error).message throw here and skip the report).
     console.error(`[billing/checkout] consent verification exception for '${product}': ${err instanceof Error ? err.message : String(err)}`);
@@ -449,6 +439,16 @@ async function handleCheckout(
   const bookable = judged.filter(({ problem }) => problem === null).map(({ rail }) => rail);
   // With none left, the buyer always gets the answer of the first provider in the routing, whichever one the breaker would have picked.
   if (bookable.length === 0) return refusals.at(0) ?? noActiveRailResponse();
+  // The book could be sold. Without these settings the paid sale could not be booked or the book not sent, so no provider is called.
+  const gaps = deliveryGaps();
+  if (gaps.length > 0) {
+    reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
+      area: CHECKOUT_AREA,
+      level: "error",
+      tags: { path: "delivery_not_ready" },
+    });
+    return transientLookupUnavailable();
+  }
   const bookableRoutes = routes.filter((route) => bookable.some((rail) => rail.provider === route.provider));
 
   let selectedRail: CheckoutRail | undefined;
