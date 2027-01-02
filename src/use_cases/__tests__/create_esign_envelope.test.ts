@@ -71,8 +71,13 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
-  type Read = { data: { typed_name: string | null; decision: string }[] | null; error: { message: string } | null } | Error;
-  const signed = (typed_name: string | null, decision = "given"): Read => ({ data: [{ typed_name, decision }], error: null });
+  type Row = { id: string; kind: string; decision: string; product_id: string; supersedes: string | null; supersedes_ids: string[] | null; typed_name: string | null; signed_by: string };
+  type Read = { data: Row[] | null; error: { message: string } | null } | Error;
+  const c1 = (id: string, typed_name: string | null, decision = "given", signed_by = "user_1", replaces: string[] = []): Row => ({
+    id, kind: "C1_data_accuracy", decision, product_id: "prod_1", supersedes: replaces[0] ?? null, supersedes_ids: replaces, typed_name, signed_by,
+  });
+  const rows = (...data: Row[]): Read => ({ data, error: null });
+  const signed = (typed_name: string | null, decision = "given", signed_by = "user_1"): Read => rows(c1("c1", typed_name, decision, signed_by));
   const down: Read = { data: null, error: { message: "read down" } };
   const create = (reads: Read[], attempts?: number) => {
     const limit = vi.fn(async () => {
@@ -143,7 +148,14 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
 
   it.each([
     ["every read fails", [down, down, down], 3, "unreadable"],
-    ["this person never signed a C1", [{ data: [], error: null }], 1, "other_person"],
+    ["nobody signed a C1", [{ data: [], error: null }], 1, "missing"],
+    ["another person confirmed", [signed("Joe Partner", "given", "user_2")], 1, "other_person"],
+    // The rows come in any order, and no time is asked: only what replaces what counts.
+    ["another person confirmed again after this one", [rows(c1("a", "Jane Example"), c1("b", "Joe Partner", "given", "user_2", ["a"]))], 1, "other_person"],
+    ["the same, the other way round in the list", [rows(c1("b", "Joe Partner", "given", "user_2", ["a"]), c1("a", "Jane Example"))], 1, "other_person"],
+    ["another person refused after this one had confirmed", [rows(c1("a", "Jane Example"), c1("b", "Joe Partner", "refused", "user_2", ["a"]))], 1, "missing"],
+    ["two confirmations stand side by side", [rows(c1("a", "Jane Example"), c1("b", "Joe Partner", "given", "user_2"))], 1, "missing"],
+    ["the list may be cut", [rows(...Array.from({ length: 500 }, (_, i) => c1(`x${i}`, "Jane Example"))), down, down], 3, "unreadable"],
     ["C1 holds no name", [signed(null)], 1, "missing"],
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
     ["C1 holds two words that are no name", [signed("Jane 123")], 1, "missing"],
@@ -196,17 +208,19 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }
   });
 
-  it("reads only the latest C1 this user signed for this product, never another linked user's", async () => {
+  it("the person who confirmed again after somebody else signs, under the name typed then", async () => {
+    await create([rows(c1("a", "Joe Partner", "given", "user_2"), c1("b", "Jane New-Name", "given", "user_1", ["a"]))]).run;
+    expect(mockCreateEnvelope).toHaveBeenCalledWith(expect.objectContaining({ signers: [{ email: "creator@example.com", name: "Jane New-Name" }] }));
+  });
+
+  it("reads every C1 of this book, whoever signed it", async () => {
     const { run, steps } = create([signed("Jane Example")]);
     await run;
     expect(steps).toEqual([
       ["from", "consents"],
-      ["select", "typed_name, decision"],
+      ["select", "id, kind, decision, product_id, supersedes, supersedes_ids, typed_name, signed_by"],
       ["eq", "product_id", "prod_1"],
-      ["eq", "signed_by", "user_1"],
       ["eq", "kind", "C1_data_accuracy"],
-      ["order", "signed_at", { ascending: false }],
-      ["order", "id", { ascending: false }],
     ]);
   });
 

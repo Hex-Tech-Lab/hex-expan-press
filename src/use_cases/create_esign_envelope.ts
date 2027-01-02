@@ -11,6 +11,7 @@ import { SignerEmailUnavailableError } from "../domain/esign/signer_email_unavai
 import { SignerNameUnavailableError } from "../domain/esign/signer_name_unavailable.ts";
 import { reportPaymentFault } from "../infrastructure/fault_reporter.ts";
 import { consentTextVersion } from "../../payments/src/settings_registry.ts";
+import { strictChainHead, type ConsentChainRow } from "../../web/src/lib/consent-chain.ts";
 
 interface CreateEsignEnvelopeRequest {
   productId: string;
@@ -23,11 +24,15 @@ interface CreateEsignEnvelopeResponse {
   signUrl: string;
 }
 
+type C1Row = ConsentChainRow & { typed_name: string | null; signed_by: string };
+/** More confirmations of one book than this are a fault, and a cut list could show a replaced one as standing. */
+const C1_ROWS_MAX = 500;
+
 /**
- * The name this user typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
- * sign-in profile name is never put on the agreement (ADR 0108 D3), and neither is the name of another user linked to the same
- * creator. Only the user's latest C1 counts, so a name from a consent they later refused is not used. A failed read is repeated up to
- * `attempts` times.
+ * The name typed when signing the C1 (Data Accuracy) that stands for this book, read with the service role. It is the only source: an
+ * email address or a sign-in profile name is never put on the agreement (ADR 0108 D3). Which one stands is decided as in the checkout
+ * and the launch check: by what replaces what (strictChainHead), never by the time. When another person gave it, that person signs the
+ * agreement, also when this user confirmed the answers before. A failed read is repeated up to `attempts` times.
  */
 async function readSignerName(productId: string, userId: string, attempts: number): Promise<string> {
   // A wrong setting is a setup fault, not a missing name: the creator must not be asked to try again.
@@ -40,18 +45,19 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
     try {
       const { data, error } = await supabase
         .from("consents")
-        .select("typed_name, decision")
+        .select("id, kind, decision, product_id, supersedes, supersedes_ids, typed_name, signed_by")
         .eq("product_id", productId)
-        .eq("signed_by", userId)
         .eq("kind", "C1_data_accuracy")
-        .order("signed_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1);
+        .limit(C1_ROWS_MAX);
       if (error) throw new Error(error.message, { cause: error });
       if (!data) throw new Error("the consents read returned neither rows nor an error");
-      if (data.length === 0) throw new SignerNameUnavailableError("other_person", "this user never signed C1 for the book", { cause: failure });
-      const name = data[0]?.decision === "given" ? String(data[0].typed_name ?? "").trim() : "";
-      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "the latest C1 consent of this user is not given with a full legal name", { cause: failure });
+      if (data.length >= C1_ROWS_MAX) throw new Error("the list of C1 consents may be cut");
+      const standing = strictChainHead(data as C1Row[], productId, "C1_data_accuracy");
+      const name = standing?.decision === "given" ? String(standing.typed_name ?? "").trim() : "";
+      if (standing?.decision === "given" && standing.signed_by !== userId) {
+        throw new SignerNameUnavailableError("other_person", "another person gave the C1 that stands for the book", { cause: failure });
+      }
+      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "no single C1 stands for the book, given with a full legal name", { cause: failure });
       if (failure !== undefined) {
         reportPaymentFault(new Error(`the signer's name was read only at attempt ${attempt} of ${attempts}`, { cause: failure }), { area: "esign.prepare", level: "warning" });
       }
