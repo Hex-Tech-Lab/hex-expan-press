@@ -68,6 +68,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", m.fetch);
   m.admin.mockReset().mockImplementation(async () => client());
   vi.stubEnv("SUPABASE_URL", `https://${REF}.supabase.co`);
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -299,6 +300,15 @@ async function bookWithSharedContents(): Promise<Uint8Array> {
   for (const page of [29, 30]) doc.getPage(page).node.set(PDFName.of("Contents"), shared);
   return doc.save();
 }
+
+it.each(["false", "", "TRUE", "1"])("no book goes on sale while the booking of real sales is %j, and a dry run says so", async (value) => {
+  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", value);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  for (const args of [APPLY, { productId: ID, apply: false } as const]) {
+    await expect(launchProduct(args)).rejects.toThrow("the booking of real sales is off in the settings used here");
+  }
+  expect(updates).toEqual([]);
+});
 
 describe("a trial copy before the launch", () => {
   const files: Array<[string, () => Promise<Uint8Array>, string | null]> = [
