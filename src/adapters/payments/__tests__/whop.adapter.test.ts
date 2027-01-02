@@ -946,9 +946,11 @@ describe("WhopAdapter", () => {
     ["a settled refund", { id: "rf_1", status: "succeeded", payment_id: "pay_1", amount: MONEY }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded, 9.72 USD"],
     ["the older shape", { id: "rf_1", status: "succeeded", payment: { id: "pay_1" }, amount: 9.72, currency: "usd" }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded, 9.72 USD"],
     ["a settled refund without an amount", { id: "rf_1", status: "succeeded", payment_id: "pay_1" }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status succeeded"],
-    ["a refund that is not settled", { id: "rf_1", status: "pending", payment_id: "pay_1", amount: MONEY }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status pending, not settled yet, nothing was changed"],
-    ["money back for a sale that is not named", { id: "rf_1", status: "succeeded", amount: MONEY }, "error", "refund_without_sale", "refund.updated rf_1, sale not named, status succeeded, the sale has to be found by hand"],
-    ["a notice without a status", { id: "rf_1", payment_id: "pay_1" }, "error", "refund_without_sale", "refund.updated: the notice cannot be read, nothing was changed"],
+    ["a refund that is not settled", { id: "rf_1", status: "pending", payment_id: "pay_1", amount: MONEY }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status pending, 9.72 USD, nothing was changed"],
+    ["a refund that failed", { id: "rf_1", status: "failed", payment_id: "pay_1", amount: 9.72, currency: "usd" }, "warning", "refund_manual_review", "refund.updated rf_1, sale pay_1, status failed, 9.72 USD, nothing was changed"],
+    ["money back for a sale that is not named", { id: "rf_1", status: "succeeded", amount: MONEY }, "error", "refund_without_sale", "refund.updated rf_1, sale not named, status succeeded, 9.72 USD, the sale has to be found by hand"],
+    ["a notice without a status", { id: "rf_1", payment_id: "pay_1" }, "error", "refund_unreadable", "refund.updated rf_1, sale pay_1, the status cannot be read, nothing was changed"],
+    ["an empty status", { id: "rf_1", status: "", payment_id: "pay_1" }, "error", "refund_unreadable", "refund.updated rf_1, sale pay_1, the status cannot be read, nothing was changed"],
   ])("names the sale, the amount and the state of a verified refund, and answers 422: %s", async (_name, data, level, path, text) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { raw, headers } = signed({ type: "refund.updated", data });

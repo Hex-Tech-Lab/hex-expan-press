@@ -64,6 +64,12 @@ describe("billing webhook: a verified refund ends the download link", () => {
     );
   });
 
+  it("names the dispute when a lost dispute covers only part of the sale", async () => {
+    revokeDownloadLinks.mockResolvedValue("partial_refund");
+    await post([rail(refusal({ refund: { saleId: "pay_1", disputeId: "dp_1" } }))]);
+    expect(String(vi.mocked(reportPaymentFault).mock.calls[0][0])).toContain("dispute dp_1 about sale pay_1 covers only part of it");
+  });
+
   it.each([["the live rail", () => post([rail(refusal())])], ["a switched-off rail", () => post([], [rail(refusal())])]])("on %s, answers 503 and records nothing when the link cannot be ended", async (_name, send) => {
     revokeDownloadLinks.mockRejectedValue(new Error("down"));
     const res = await send();
