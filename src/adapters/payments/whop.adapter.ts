@@ -163,19 +163,49 @@ function refundMoney(value: number | null | undefined, currency: string | null |
   return amount !== undefined && currency ? { amount, currency } : undefined;
 }
 
+type RefundData = z.infer<typeof WhopRefundNoticeSchema>["data"];
+
+/** What went back. Whop sends no settled amount for some older payments: the amount the processor moved then stands on its own. */
+function refundedMoney({ amount, currency, original_amount }: Omit<RefundData, "status">): SettledRefund["refunded"] {
+  const settled = typeof amount === "object" ? refundMoney(parseStrictDecimalNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
+  const original = refundMoney(parseStrictDecimalNumber(original_amount?.amount), original_amount?.currency);
+  const money = settled ?? original;
+  return money && { ...money, ...(original ? { original } : {}) };
+}
+
 /** The refunded sale and amount of a verified refund notice, or undefined while the refund is not settled or names no payment. */
 function settledRefund(verified: unknown): SettledRefund | undefined {
   const parsed = WhopRefundNoticeSchema.safeParse(verified);
   if (!parsed.success || parsed.data.data.status !== "succeeded") return undefined;
-  const { id, payment_id, payment, amount, currency, original_amount } = parsed.data.data;
+  const { id, payment_id, payment } = parsed.data.data;
   const saleId = payment_id ?? payment?.id;
   if (!saleId) return undefined;
-  const settled = typeof amount === "object" ? refundMoney(parseStrictDecimalNumber(amount?.amount), amount?.currency) : refundMoney(amount, currency);
-  // Whop sends no settled amount for some older payments. The amount the processor moved then stands on its own.
-  const original = refundMoney(parseStrictDecimalNumber(original_amount?.amount), original_amount?.currency);
-  const money = settled ?? original;
+  const refunded = refundedMoney(parsed.data.data);
   // With no usable amount the refund still names its sale: the link is then kept and a person is told.
-  return { saleId, ...(id ? { refundId: id } : {}), ...(money ? { refunded: { ...money, ...(original ? { original } : {}) } } : {}) };
+  return { saleId, ...(id ? { refundId: id } : {}), ...(refunded ? { refunded } : {}) };
+}
+
+// For the report only: a notice whose status cannot be read may still name the refund and the sale.
+const WhopRefundIdsSchema = z.object({ data: WhopRefundNoticeSchema.shape.data.extend({ status: z.string().optional().catch(undefined) }) });
+
+/** What a person is told about a verified refund notice. An error when somebody has to look: money went back for a sale the notice does
+ *  not name, or the notice does not say what happened. */
+function refundReport(type: string, verified: unknown): { summary: string; level: "warning" | "error"; path: string } {
+  const data = WhopRefundIdsSchema.safeParse(verified).data?.data;
+  if (!data) return { summary: `${type}, the notice cannot be read, nothing was changed`, level: "error", path: "refund_unreadable" };
+  const sale = data.payment_id ?? data.payment?.id;
+  const money = refundedMoney(data);
+  const readable = Boolean(data.status?.trim());
+  const facts = [
+    `${type} ${data.id ?? "without id"}`,
+    `sale ${sale ?? "not named"}`,
+    readable && `status ${data.status}`,
+    money && `${money.amount} ${money.currency.toUpperCase()}`,
+  ].filter(Boolean).join(", ");
+  if (!readable) return { summary: `${facts}, the status cannot be read, nothing was changed`, level: "error", path: "refund_unreadable" };
+  if (data.status !== "succeeded") return { summary: `${facts}, nothing was changed`, level: "warning", path: "refund_manual_review" };
+  if (!sale) return { summary: `${facts}, the sale has to be found by hand`, level: "error", path: "refund_without_sale" };
+  return { summary: facts, level: "warning", path: "refund_manual_review" };
 }
 
 // Disputes, dispute alerts and complaint cases share this part. As above, only the status is strict where one is needed.
@@ -622,11 +652,8 @@ export class WhopAdapter implements PaymentProviderPort {
       if (minimal.success && this.refundEvents().has(minimal.data.type)) {
         // A verified refund is refused with 422 (terminal, provider stops retrying). The handler quarantines it, so the
         // delivery is recorded for manual review and nothing is applied to the sale. A settled refund also ends the download link.
-        reportPaymentFault(new Error(`refused: verified ${minimal.data.type} held for manual review`), {
-          area: "whop.adapter",
-          level: "warning",
-          tags: { path: "refund_manual_review" },
-        });
+        const { summary, level, path } = refundReport(minimal.data.type, verified);
+        reportPaymentFault(new Error(`Whop refund, held for manual review: ${summary}`), { area: "whop.adapter", level, tags: { path } });
         return {
           isValid: false,
           error: `Whop ${minimal.data.type} recorded for manual review; refunds are not applied automatically`,

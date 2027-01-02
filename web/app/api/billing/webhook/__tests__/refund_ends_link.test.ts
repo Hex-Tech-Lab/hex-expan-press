@@ -19,6 +19,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
+import { reportPaymentFault } from "../../../../../../payments/src/fault_reporter";
 import { DEFAULT_PAYMENT_PROVIDERS } from "../../../../../../payments/src/settings_registry";
 import { createWebhookHandler } from "../handler";
 
@@ -35,6 +36,7 @@ describe("billing webhook: a verified refund ends the download link", () => {
     audit.down = false;
     audit.last = undefined;
     revokeDownloadLinks.mockReset().mockResolvedValue("revoked");
+    vi.mocked(reportPaymentFault).mockReset();
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.stubEnv("SUPABASE_URL", "https://supabase.test");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-key");
@@ -49,6 +51,23 @@ describe("billing webhook: a verified refund ends the download link", () => {
     expect(res.status).toBe(200);
     expect(revokeDownloadLinks).toHaveBeenCalledWith({ providerName: "whop", saleId: "pay_1", refunded: { amount: 9, currency: "usd" } }, expect.any(AbortSignal));
     expect(audit.rows).toBe(1);
+  });
+
+  it.each(["partial_refund", "revoked", "no_active_link", "amount_unverified", "ambiguous_sale"])("tells a person about a refund of a part, and leaves the other results to where they are decided: %s", async (result) => {
+    revokeDownloadLinks.mockResolvedValue(result);
+    expect((await post([rail(refusal())])).status).toBe(200);
+    const told = vi.mocked(reportPaymentFault).mock.calls.map(([error, context]) => [String(error), context]);
+    expect(told).toEqual(
+      result === "partial_refund"
+        ? [["Error: the refunds of sale pay_1 cover only part of it: the download link stays, and no refund is booked", { area: "webhook.refund", level: "warning", tags: { path: "partial_refund", provider: "whop" } }]]
+        : [],
+    );
+  });
+
+  it("names the dispute when a lost dispute covers only part of the sale", async () => {
+    revokeDownloadLinks.mockResolvedValue("partial_refund");
+    await post([rail(refusal({ refund: { saleId: "pay_1", disputeId: "dp_1" } }))]);
+    expect(String(vi.mocked(reportPaymentFault).mock.calls[0][0])).toContain("dispute dp_1 about sale pay_1 covers only part of it");
   });
 
   it.each([["the live rail", () => post([rail(refusal())])], ["a switched-off rail", () => post([], [rail(refusal())])]])("on %s, answers 503 and records nothing when the link cannot be ended", async (_name, send) => {

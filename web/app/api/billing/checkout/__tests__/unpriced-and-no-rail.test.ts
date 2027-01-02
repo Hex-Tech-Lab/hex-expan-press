@@ -174,6 +174,7 @@ describe("billing/checkout: a book that is not for sale keeps its own answer on 
   it.each([
     ["no price", { price_usd: null }, livePaddleRail, 409, "product_unpriced"],
     ["no way to pay", { price_usd: "39.00" }, [], 503, "no_active_rail"],
+    ["a way to pay that the routing does not use", { price_usd: "39.00" }, [{ ...livePaddleRail[0], provider: "creem" }], 503, "no_active_rail"],
   ] as const)("%s", async (_name, change, rails, status, code) => {
     site.deliveryGaps.mockClear();
     adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", creators: { handle: "duane" }, ...change }, [...rails]);
