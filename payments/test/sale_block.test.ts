@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const reportPaymentFault = vi.hoisted(() => vi.fn());
 vi.mock("../src/fault_reporter.ts", () => ({ reportPaymentFault }));
@@ -10,6 +10,7 @@ vi.mock("../src/supabase_admin.ts", () => ({
   },
 }));
 
+import { GLOBAL } from "../src/settings_registry.ts";
 import { reportSaleOfBlockedBook, saleBlock } from "../src/sale_block.ts";
 
 type Answer = { data: unknown; error: { message: string; code?: string } | null };
@@ -34,7 +35,6 @@ beforeEach(() => {
   reportPaymentFault.mockReset();
   for (const key of Object.keys(asked)) delete asked[key];
 });
-afterEach(() => vi.useRealTimers());
 
 describe("saleBlock asks the database's own rule", () => {
   it.each([
@@ -53,17 +53,25 @@ describe("saleBlock asks the database's own rule", () => {
     expect(await saleBlock({ id: "p-uuid" })).toEqual({ checked: true, reason: "creator terms missing" });
   });
 
-  it.each<[string, () => unknown]>([
-    ["no client", () => null],
-    ["the client cannot be made", () => new Error("import failed")],
-    ["the product read fails", () => database({ data: null, error: { message: "down" } })],
-    ["no such product", () => database({ data: null, error: null })],
-    ["the rule cannot be asked", () => database(found, { data: null, error: { message: "permission denied", code: "42501" } })],
-    ["the rule answers nonsense", () => database(found, { data: false, error: null })],
-    ["the rule answers an empty text", () => database(found, { data: "", error: null })],
-  ])("never reads a fault as 'may be sold': %s", async (_case, client) => {
+  it.each<[string, () => unknown, string]>([
+    ["no client", () => null, "no database client"],
+    ["the client cannot be made", () => new TypeError("import failed"), "TypeError"],
+    ["the product read fails", () => database({ data: null, error: { message: "fetch failed" } }), "product read: fetch failed"],
+    ["no such product", () => database({ data: null, error: null }), "product not found"],
+    ["the rule cannot be asked", () => database(found, { data: null, error: { message: "permission denied", code: "42501" } }), "rule: code 42501"],
+    ["the rule answers nonsense", () => database(found, { data: false, error: null }), "unexpected answer of the rule"],
+    ["the rule answers an empty text", () => database(found, { data: "", error: null }), "unexpected answer of the rule"],
+  ])("never reads a fault as 'may be sold': %s", async (_case, client, fault) => {
     admin.client = client();
-    expect(await saleBlock({ id: "p-uuid" })).toEqual({ checked: false, fault: expect.anything() });
+    expect(await saleBlock({ id: "p-uuid" })).toEqual({ checked: false, fault });
+  });
+
+  it("ends by itself after the time a buyer waits for one read", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    admin.client = database(found);
+    await saleBlock({ id: "p-uuid" });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(GLOBAL.payments.buyer_db_read_timeout_ms);
+    timeout.mockRestore();
   });
 
   it("ends with the caller's signal", async () => {
@@ -100,6 +108,6 @@ describe("a paid sale of a book that may not be sold is told to a person", () =>
     await reportSaleOfBlockedBook(sale);
     const [fault, context] = reportPaymentFault.mock.calls[0]!;
     expect(context).toMatchObject({ level: "warning", tags: { path: "sale_block_unchecked" } });
-    expect((fault as Error).message).not.toContain("ann@example.com");
+    expect((fault as Error).message).toMatch(/could not check whether the book may be sold: product read: code 57014$/);
   });
 });

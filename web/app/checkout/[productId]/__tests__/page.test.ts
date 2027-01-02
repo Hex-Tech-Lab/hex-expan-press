@@ -168,7 +168,7 @@ describe("checkout page: a book that may not be sold any more", () => {
   it.each([
     ["it may be sold", { checked: true, reason: null }, 1, null],
     ["an agreement or a consent does not stand any more", { checked: true, reason: "required consents (C1/C2/C3) are not all active" }, 0, "it may not be sold: required consents"],
-    ["the database gave no answer: the route decides", { checked: false, fault: new Error("down") }, 1, "could not check whether"],
+    ["the database gave no answer: the route decides", { checked: false, fault: "down" }, 1, "could not check whether"],
   ])("%s", async (_case, answer, forms, warning) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     block.saleBlock.mockResolvedValue(answer);

@@ -23,7 +23,6 @@ import { GLOBAL, bookingAllowed, checkoutRefundLine, checkoutSellerLine, emailAg
 import { reportPaymentFault } from "../../../../payments/src/fault_reporter";
 import { routedRails } from "../../../../payments/src/checkout_routes";
 import { saleBlock } from "../../../../payments/src/sale_block";
-import { errorNames } from "../../../../payments/src/error_names";
 import { railProblem, type RailProblem } from "../../api/billing/checkout/bookable-rail";
 import { pageRequestHost, sandboxOriginProblem } from "../../api/billing/checkout/sandbox-origin";
 
@@ -151,7 +150,7 @@ export default async function CheckoutPage({
     const block = await saleBlock({ id: p.id });
     if (!block.checked || block.reason !== null) {
       reportPaymentFault(
-        new Error(block.checked ? `checkout page: no form for product '${productId}', it may not be sold: ${block.reason}` : `checkout page: could not check whether product '${productId}' may be sold: ${errorNames(block.fault)}`),
+        new Error(block.checked ? `checkout page: no form for product '${productId}', it may not be sold: ${block.reason}` : `checkout page: could not check whether product '${productId}' may be sold: ${block.fault}`),
         { area: "billing.checkout", level: "warning", tags: { path: block.checked ? "sale_blocked" : "sale_block_unchecked", surface: "checkout_page" } },
       );
     }
