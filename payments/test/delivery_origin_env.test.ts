@@ -34,6 +34,9 @@ describe("delivery.download_origin per deployment", () => {
     vi.stubEnv("SUPABASE_URL", "https://wmagphohfsbjolssqctf.supabase.co");
     const { buyerLinkOrigin } = await import("../src/settings_registry");
     expect(buyerLinkOrigin()).toBeNull();
+    const { unsubscribeHeaders, unsubscribeUrl } = await import("../src/unsubscribe");
+    expect(() => unsubscribeUrl("ann@example.com")).toThrow(/no origin/);
+    expect(() => unsubscribeHeaders("ann@example.com")).toThrow(/no origin/);
   });
 
   it("reports a sandbox deployment that still sends the live origin", async () => {

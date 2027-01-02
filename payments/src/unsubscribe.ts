@@ -6,11 +6,16 @@
 import { getSupabaseAdmin } from "./supabase_admin.ts";
 import { dbFault } from "./db_fault.ts";
 import { hashEmail } from "./provider.ts";
-import { GLOBAL } from "./settings_registry.ts";
+import { buyerLinkOrigin, GLOBAL } from "./settings_registry.ts";
 
 export const EMAIL_HASH_RE = /^[0-9a-f]{64}$/;
 
-export const unsubscribeUrl = (buyerEmail: string): string => `${GLOBAL.delivery.download_origin}/books/unsubscribe/${hashEmail(buyerEmail)}`;
+/** Throws on a sandbox without an address of its own, as the download link does: such an email must not go out. */
+export function unsubscribeUrl(buyerEmail: string): string {
+  const origin = buyerLinkOrigin();
+  if (!origin) throw new Error("unsubscribe: this deployment has no origin for links to buyers");
+  return `${origin}/books/unsubscribe/${hashEmail(buyerEmail)}`;
+}
 
 /** The headers that let a mail program show its own unsubscribe button (RFC 2369 and RFC 8058). */
 export const unsubscribeHeaders = (buyerEmail: string): Record<string, string> => ({

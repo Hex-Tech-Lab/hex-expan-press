@@ -79,5 +79,6 @@ describe("the unsubscribe link", () => {
     const sent = redactDownloadTokens({ url: unsubscribeUrl("ann@example.com"), from: `/login?next=${encodeURIComponent(`/books/unsubscribe/${HASH}`)}` });
     expect(JSON.stringify(sent)).not.toContain(HASH);
     expect(sent.url).toContain("/books/unsubscribe/[address]");
+    expect(redactDownloadTokens(`/books/unsubscribe%2F${HASH}`)).toBe("/books/unsubscribe%2F[address]");
   });
 });
