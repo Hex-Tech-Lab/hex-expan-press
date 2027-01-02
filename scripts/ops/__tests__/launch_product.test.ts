@@ -336,6 +336,18 @@ describe("a trial copy before the launch", () => {
   });
 });
 
+it("a book that takes too long to mark is not launched", async () => {
+  const before = { ...GLOBAL.watermark };
+  onTestFinished(() => void Object.assign(GLOBAL.watermark, before));
+  Object.assign(GLOBAL.watermark, { enabled: true, job_budget_ms: 0.001 });
+  const bytes = await taggedBook(4);
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  Object.assign(row!, { release_sha256: sha, release_path: `release/${sha}/x.pdf`, checkout_mode: "gated" });
+  m.fetch.mockImplementation(async () => new Response(bytes.slice()));
+  await expect(launchProduct(MARKED)).rejects.toThrow(/no marked copy can be made of this book: it took \d+ ms, more than half/);
+  expect(updates).toEqual([]);
+});
+
 it("a release that is not a PDF is launched without a trial copy, and says so", async () => {
   const before = { ...GLOBAL.watermark };
   onTestFinished(() => void Object.assign(GLOBAL.watermark, before));

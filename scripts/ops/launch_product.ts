@@ -143,7 +143,7 @@ async function assertServedFiles(sb: Admin, { release_path: path, release_sha256
 
 /** Marks every page, because a buyer's key can choose any of them. The key is random: the site's own key stays on the site. */
 async function assertCanBeMarked(url: string, approvedSha256: string): Promise<void> {
-  const { max_source_mb, placement_count } = GLOBAL.watermark;
+  const { max_source_mb, placement_count, job_budget_ms } = GLOBAL.watermark;
   const pdf = await readAtMost(url, max_source_mb * 1024 * 1024, GLOBAL.payments.sync_http_timeout_ms).catch((err: unknown) => {
     throw new Error(`the book could not be read for a trial copy: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
   });
@@ -151,7 +151,12 @@ async function assertCanBeMarked(url: string, approvedSha256: string): Promise<v
   try {
     const sale = { provider: "trial", saleId: "trial", productId: "trial" };
     const placementCount = Math.max(placement_count, (await readMarks(pdf)).pageCount);
+    const began = performance.now();
     await markForBuyer({ pdf, approvedSha256, sale, key: randomBytes(32), keyVersion: 1, placementCount });
+    const took = Math.round(performance.now() - began);
+    // The other half is for the server, which can be slower than this computer and also reads, stores and sends. A job that runs out
+    // of time leaves a buyer who has paid without the book.
+    if (took > job_budget_ms / 2) throw new Error(`it took ${took} ms, more than half of the ${job_budget_ms} ms a copy may take (watermark.job_budget_ms)`);
   } catch (err) {
     if (err instanceof RangeError) throw new Error(`the trial copy could not be made: this computer has not enough memory, or the book is damaged (${err.message})`, { cause: err });
     throw new Error(`no marked copy can be made of this book: ${err instanceof Error ? err.message : "unknown error"}`, { cause: err });
