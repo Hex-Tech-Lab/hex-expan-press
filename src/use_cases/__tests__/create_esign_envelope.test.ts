@@ -72,7 +72,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
   });
 
   type Read = { data: { typed_name: string | null; decision: string }[] | null; error: { message: string } | null } | Error;
-  const signed = (typed_name: string | null, decision = "given"): Read => ({ data: [{ typed_name, decision }], error: null });
+  const signed = (typed_name: string | null, decision = "given", signed_by = "user_1"): Read => ({ data: [{ typed_name, decision, signed_by }], error: null });
   const down: Read = { data: null, error: { message: "read down" } };
   const create = (reads: Read[], attempts?: number) => {
     const limit = vi.fn(async () => {
@@ -143,7 +143,9 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
 
   it.each([
     ["every read fails", [down, down, down], 3, "unreadable"],
-    ["this person never signed a C1", [{ data: [], error: null }], 1, "other_person"],
+    ["nobody signed a C1", [{ data: [], error: null }], 1, "missing"],
+    ["another person signed the C1 that stands", [signed("Joe Partner", "given", "user_2")], 1, "other_person"],
+    ["another person refused after this one had confirmed", [signed("Joe Partner", "refused", "user_2")], 1, "other_person"],
     ["C1 holds no name", [signed(null)], 1, "missing"],
     ["C1 holds one word", [signed("Jane")], 1, "missing"],
     ["C1 holds two words that are no name", [signed("Jane 123")], 1, "missing"],
@@ -196,14 +198,13 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     }
   });
 
-  it("reads only the latest C1 this user signed for this product, never another linked user's", async () => {
+  it("reads the newest C1 of this book, whoever signed it: that person signs the agreement", async () => {
     const { run, steps } = create([signed("Jane Example")]);
     await run;
     expect(steps).toEqual([
       ["from", "consents"],
-      ["select", "typed_name, decision"],
+      ["select", "typed_name, decision, signed_by"],
       ["eq", "product_id", "prod_1"],
-      ["eq", "signed_by", "user_1"],
       ["eq", "kind", "C1_data_accuracy"],
       ["order", "signed_at", { ascending: false }],
       ["order", "id", { ascending: false }],

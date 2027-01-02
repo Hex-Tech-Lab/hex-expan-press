@@ -24,10 +24,10 @@ interface CreateEsignEnvelopeResponse {
 }
 
 /**
- * The name this user typed when signing C1 (Data Accuracy), read with the service role. It is the only source: an email address or a
- * sign-in profile name is never put on the agreement (ADR 0108 D3), and neither is the name of another user linked to the same
- * creator. Only the user's latest C1 counts, so a name from a consent they later refused is not used. A failed read is repeated up to
- * `attempts` times.
+ * The name typed when signing the C1 (Data Accuracy) that stands for this book, read with the service role. It is the only source: an
+ * email address or a sign-in profile name is never put on the agreement (ADR 0108 D3). The newest C1 of the book stands, because each one
+ * replaces all earlier ones (submit_consent). When another person gave it, that person signs the agreement, also when this user
+ * confirmed the answers before. A failed read is repeated up to `attempts` times.
  */
 async function readSignerName(productId: string, userId: string, attempts: number): Promise<string> {
   // A wrong setting is a setup fault, not a missing name: the creator must not be asked to try again.
@@ -40,18 +40,19 @@ async function readSignerName(productId: string, userId: string, attempts: numbe
     try {
       const { data, error } = await supabase
         .from("consents")
-        .select("typed_name, decision")
+        .select("typed_name, decision, signed_by")
         .eq("product_id", productId)
-        .eq("signed_by", userId)
         .eq("kind", "C1_data_accuracy")
         .order("signed_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(1);
       if (error) throw new Error(error.message, { cause: error });
       if (!data) throw new Error("the consents read returned neither rows nor an error");
-      if (data.length === 0) throw new SignerNameUnavailableError("other_person", "this user never signed C1 for the book", { cause: failure });
+      if (data.length > 0 && data[0]?.signed_by !== userId) {
+        throw new SignerNameUnavailableError("other_person", "another person signed the C1 that stands for the book", { cause: failure });
+      }
       const name = data[0]?.decision === "given" ? String(data[0].typed_name ?? "").trim() : "";
-      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "the latest C1 consent of this user is not given with a full legal name", { cause: failure });
+      if (!isFullLegalName(name)) throw new SignerNameUnavailableError("missing", "the C1 consent that stands is not given with a full legal name", { cause: failure });
       if (failure !== undefined) {
         reportPaymentFault(new Error(`the signer's name was read only at attempt ${attempt} of ${attempts}`, { cause: failure }), { area: "esign.prepare", level: "warning" });
       }
