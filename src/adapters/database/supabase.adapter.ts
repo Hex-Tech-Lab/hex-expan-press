@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "../../../payments/src/supabase_admin.ts";
 import { ConsentDatabasePort, SubmitConsentCommand } from "../../domain/governance/consent.port.ts";
 import { ESIGN_CONFIG } from "../../config/esign.ts";
 import type { AgreementFiles, SignedAgreement } from "../../domain/esign/agreement_files.ts";
@@ -24,15 +25,14 @@ const agreementRow = z.object({
 export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore, AgreementFiles {
   private client: SupabaseClient | null = null;
 
-  private ensureClient(): SupabaseClient {
-    if (!this.client) {
-      this.client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
-    }
+  private async ensureClient(): Promise<SupabaseClient> {
+    this.client ??= await getSupabaseAdmin();
+    if (!this.client) throw new Error("SUPABASE_URL or SUPABASE_SECRET_KEY is not set: consents and agreements cannot be read or stored");
     return this.client;
   }
 
   async submitConsent(command: SubmitConsentCommand): Promise<void> {
-    const { error } = await this.ensureClient().rpc("submit_consent", {
+    const { error } = await (await this.ensureClient()).rpc("submit_consent", {
       p_product_id: command.productId,
       p_kind: command.kind,
       p_decision: command.decision,
@@ -63,7 +63,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
   }
 
   async readAgreement(productId: string): Promise<ProductAgreement | null> {
-    const { data, error } = await this.ensureClient()
+    const { data, error } = await (await this.ensureClient())
       .from("product_agreements")
       .select("document_path, document_sha256, document_title, creator_split_pct")
       .eq("product_id", productId)
@@ -77,7 +77,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
   }
 
   async saveEnvelope(record: EsignEnvelopeRecord & SentAgreement): Promise<void> {
-    const { error } = await this.ensureClient().from("esign_envelopes").insert({
+    const { error } = await (await this.ensureClient()).from("esign_envelopes").insert({
       provider: record.provider,
       envelope_id: record.envelopeId,
       kind: record.kind,
@@ -92,7 +92,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
   }
 
   async findEnvelope(provider: string, envelopeId: string): Promise<EsignEnvelopeRecord | null> {
-    const { data, error } = await this.ensureClient()
+    const { data, error } = await (await this.ensureClient())
       .from("esign_envelopes")
       .select("kind, product_id, signer_id, text_version, provider_mode")
       .eq("provider", provider)
@@ -119,7 +119,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
     since: Date,
     counts: (record: EsignEnvelopeRecord) => boolean,
   ): Promise<EsignEnvelopeRecord[]> {
-    const { data, error } = await this.ensureClient()
+    const { data, error } = await (await this.ensureClient())
       .from("esign_envelopes")
       .select("provider, envelope_id, provider_mode")
       .eq("product_id", of.productId)
@@ -133,23 +133,27 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
       .order("envelope_id", { ascending: true })
       .limit(ESIGN_CONFIG.reopen_read_limit);
     if (error || !data) throw new Error(`Failed to read earlier e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
-    const unsigned: EsignEnvelopeRecord[] = [];
-    for (const row of data) {
-      if (unsigned.length === ESIGN_CONFIG.reopen_check_limit) break;
-      const record: EsignEnvelopeRecord = { kind: of.kind, productId: of.productId, signerId: of.signerId, textVersion: of.textVersion, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode };
-      if (!counts(record) || (await this.hasConsentFor(of.kind, record.envelopeId))) continue;
-      unsigned.push(record);
-    }
-    return unsigned;
+    const records = data
+      .map((row): EsignEnvelopeRecord => ({ kind: of.kind, productId: of.productId, signerId: of.signerId, textVersion: of.textVersion, provider: row.provider, envelopeId: row.envelope_id, providerMode: row.provider_mode }))
+      .filter(counts);
+    if (records.length === 0) return [];
+    const { data: consents, error: consentError } = await (await this.ensureClient())
+      .from("consents")
+      .select("external_ref")
+      .eq("kind", of.kind)
+      .in("external_ref", records.map((record) => record.envelopeId));
+    if (consentError || !Array.isArray(consents)) throw new Error(`Failed to check existing consents: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
+    const signed = new Set(consents.map((consent) => consent.external_ref));
+    return records.filter((record) => !signed.has(record.envelopeId)).slice(0, ESIGN_CONFIG.reopen_check_limit);
   }
 
   async listEnvelopesWithoutConsent(since: Date, signal: AbortSignal): Promise<EnvelopeRef[]> {
     const found: EnvelopeRef[] = [];
     const size = ESIGN_CONFIG.reconcile_page_size;
     for (let from = 0; ; from += size) {
-      const { data: envelopes, error } = await this.ensureClient()
+      const { data: envelopes, error } = await (await this.ensureClient())
         .from("esign_envelopes")
-        .select("provider, envelope_id, kind")
+        .select("provider, envelope_id, kind, provider_mode")
         .gte("created_at", since.toISOString())
         .order("created_at", { ascending: true })
         .order("envelope_id", { ascending: true })
@@ -157,7 +161,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
         .abortSignal(signal);
       if (error || !envelopes) throw new Error(`Failed to list e-sign envelopes: ${error?.message ?? "neither rows nor an error"}`, { cause: error });
       if (envelopes.length === 0) return found;
-      const { data: consents, error: consentError } = await this.ensureClient()
+      const { data: consents, error: consentError } = await (await this.ensureClient())
         .from("consents")
         .select("kind, external_ref")
         .in("external_ref", envelopes.map((e) => e.envelope_id))
@@ -165,7 +169,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
       if (consentError || !consents) throw new Error(`Failed to list consents of e-sign envelopes: ${consentError?.message ?? "neither rows nor an error"}`, { cause: consentError });
       const signed = new Set(consents.map((c) => `${c.kind} ${c.external_ref}`));
       for (const e of envelopes) {
-        if (!signed.has(`${e.kind} ${e.envelope_id}`)) found.push({ provider: e.provider, envelopeId: e.envelope_id });
+        if (!signed.has(`${e.kind} ${e.envelope_id}`)) found.push({ provider: e.provider, envelopeId: e.envelope_id, providerMode: e.provider_mode });
       }
       if (envelopes.length < size) return found;
     }
@@ -175,7 +179,7 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
     const found: SignedAgreement[] = [];
     const size = ESIGN_CONFIG.reconcile_page_size;
     for (let from = 0; ; from += size) {
-      const { data, error } = await this.ensureClient()
+      const { data, error } = await (await this.ensureClient())
         .from("consents")
         .select("evidence_path, document_sha256")
         .eq("kind", "C3_revenue_split")
@@ -192,13 +196,13 @@ export class SupabaseAdapter implements ConsentDatabasePort, EsignEnvelopeStore,
   }
 
   async readAgreementFile(path: string): Promise<Uint8Array> {
-    const { data, error } = await this.ensureClient().storage.from("consents").download(path, undefined, { signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms) });
+    const { data, error } = await (await this.ensureClient()).storage.from("consents").download(path, undefined, { signal: AbortSignal.timeout(ESIGN_CONFIG.storage_fetch_timeout_ms) });
     if (error || !data) throw new Error(`Failed to read the signed agreement ${path}: ${error?.message ?? "neither a file nor an error"}`, { cause: error });
     return new Uint8Array(await data.arrayBuffer());
   }
 
   async hasConsentFor(kind: string, externalRef: string): Promise<boolean> {
-    const { data, error } = await this.ensureClient()
+    const { data, error } = await (await this.ensureClient())
       .from("consents")
       .select("id")
       .eq("kind", kind)

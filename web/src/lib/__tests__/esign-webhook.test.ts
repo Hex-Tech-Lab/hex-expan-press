@@ -160,7 +160,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
 
     const { body, headers } = signedBody(completedPayload(), "attacker-secret");
-    const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
+    const request = { body, headers };
 
     await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toSatisfy((e: unknown) => {
       expect(e).toBeInstanceOf(WebhookValidationError);
@@ -185,7 +185,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
 
     const body = JSON.stringify(completedPayload());
-    const request = { body, headers: { "content-type": "application/json" }, ip: "10.0.0.1", userAgent: "" };
+    const request = { body, headers: { "content-type": "application/json" } };
 
     await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).rejects.toThrow("validation failed");
     expect(submitConsent).not.toHaveBeenCalled();
@@ -200,7 +200,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
     const { body, headers } = signedBody(completedPayload("env_foreign"));
     const database = { ...storeWithoutConsent(), submitConsent, findEnvelope: vi.fn(async () => null) };
-    const rejection = webhookThenJob({ body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" }, settings, database);
+    const rejection = webhookThenJob({ body, headers }, settings, database);
     await expect(rejection).rejects.toBeInstanceOf(WebhookValidationError);
     await expect(rejection).rejects.toMatchObject({ httpStatus: 400, message: expect.stringContaining("env_foreign was never recorded here") });
     expect(submitConsent).not.toHaveBeenCalled();
@@ -220,7 +220,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
 
     const { body, headers } = signedBody(completedPayload());
-    const request = { body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" };
+    const request = { body, headers };
 
     await webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent });
 
@@ -233,8 +233,8 @@ describe("esign webhook (Firma HMAC contract)", () => {
       textVersion: "v1.0",
       documentSha256: DOCUMENT_HASH,
       typedName: "Signed via firma",
-      ip: "203.0.113.9",
-      userAgent: "firma-webhook/1.0",
+      ip: null,
+      userAgent: null,
       authProvider: "firma",
       externalRef: "env_123",
       evidencePath: `${USER_UUID}/env_123.pdf`,
@@ -279,7 +279,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     const ENVELOPE = "3cf4ac71-92a7-47a4-b254-151eebde31d0";
 
     const { body, headers } = signedBody(completedPayload(ENVELOPE));
-    await webhookThenJob({ body, headers, ip: "203.0.113.9", userAgent: "firma-webhook/1.0" }, settings, { ...storeWithoutConsent(), submitConsent, findEnvelope: findEnvelope(USER) });
+    await webhookThenJob({ body, headers }, settings, { ...storeWithoutConsent(), submitConsent, findEnvelope: findEnvelope(USER) });
 
     expect(submitConsent).toHaveBeenCalledTimes(1);
     const cmd = submitConsent.mock.calls[0][0];
@@ -304,7 +304,7 @@ describe("esign webhook (Firma HMAC contract)", () => {
     };
 
     const { body, headers } = signedBody({ type: "signing_request.viewed", data: { signing_request: { id: "env_9" } } });
-    const request = { body, headers, ip: "10.0.0.1", userAgent: "firma-webhook" };
+    const request = { body, headers };
 
     await expect(webhookThenJob(request, settings, { ...storeWithoutConsent(), submitConsent })).resolves.toBeUndefined();
     expect(submitConsent).not.toHaveBeenCalled();
@@ -442,36 +442,6 @@ describe("esign webhook route — terminal-reject quarantine (compiled sweep)", 
     } finally {
       errorSpy.mockRestore();
     }
-  });
-
-  it("takes the audit IP from x-real-ip ahead of a spoofed x-forwarded-for", async () => {
-    vi.resetModules();
-    const processSpy = vi.fn(async () => undefined);
-    vi.doMock("../../../../src/use_cases/process_esign_webhook", () => ({ processEsignWebhookUseCase: processSpy }));
-    vi.doMock("@supabase/supabase-js", () => ({
-      createClient: () => ({
-        from: () => ({
-          upsert: () => {
-            const insertResult = Promise.resolve({ error: null });
-            return Object.assign(insertResult, { abortSignal: () => insertResult });
-          },
-        }),
-      }),
-    }));
-    vi.stubEnv("SUPABASE_URL", "https://unit.test.supabase.co");
-    vi.stubEnv("SUPABASE_SECRET_KEY", "unit-test-key");
-    vi.stubEnv("FIRMA_WEBHOOK_SECRET", "route-secret");
-    const { POST } = await import("../../../app/api/esign/webhook/route");
-    const payload = JSON.stringify({ type: "signing_request.completed", data: { signing_request: { id: "env_ip" } } });
-    const signature = firmaSignature(payload, "route-secret");
-    const req = new Request("https://expanpress.com/api/esign/webhook", {
-      method: "POST",
-      body: payload,
-      headers: { "x-firma-signature": signature, "x-real-ip": "198.51.100.7", "x-forwarded-for": "6.6.6.6" },
-    });
-    const res = await POST(req as never);
-    expect(res.status).toBe(200);
-    expect(processSpy).toHaveBeenCalledWith(expect.objectContaining({ ip: "198.51.100.7" }), expect.anything(), expect.anything());
   });
 });
 

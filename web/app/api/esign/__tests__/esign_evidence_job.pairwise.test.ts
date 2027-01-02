@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ report: vi.fn(), fetchPdf: vi.fn(), upload: vi.fn(
 vi.mock("../../../../../src/infrastructure/fault_reporter", () => ({ reportPaymentFault: h.report }));
 vi.mock("../../../../../src/adapters/database/supabase.adapter", () => ({ SupabaseAdapter: class { constructor() { return h.db; } } }));
 vi.mock("../../../../../src/adapters/esign/qstash_evidence_queue", () => ({ QstashEvidenceQueue: class { enqueue = h.enqueue; } }));
-vi.mock("../../../../../src/adapters/esign/firma.adapter", () => ({ FirmaAdapter: class { fetchCompletedDocument = h.fetchPdf; uploadConsentEvidence = h.upload; envelopeState = h.state; } }));
+vi.mock("../../../../../src/adapters/esign/firma.adapter", () => ({ FirmaAdapter: class { fetchCompletedDocument = h.fetchPdf; uploadConsentEvidence = h.upload; envelopeState = h.state; canReopen = ({ providerMode }: { providerMode: string }) => providerMode === "test"; } }));
 vi.mock("../../../../../src/adapters/storage/agreement_copies.adapter", () => ({ getAgreementCopiesAdapter: h.openCopies }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: () => ({ upsert: (row: unknown, options: unknown) => ({ abortSignal: () => h.audit(row, options) }) }) }) }));
 
@@ -21,10 +21,11 @@ const URL_COMPLETE = `${ORIGIN}/api/esign/complete`;
 const URL_RECONCILE = `${ORIGIN}/api/esign/reconcile`;
 const KEY = "current-key";
 const SIGNER = "57596c19-c550-4bde-b17a-e87b86d005c5";
-const WEBHOOK_JOB = { provider: "firma", envelopeId: "env_1", ip: "203.0.113.7", userAgent: "firma-webhook/1.0" };
+const WEBHOOK_JOB = { provider: "firma", envelopeId: "env_1" };
 const BODIES: Record<string, string> = {
-  from_webhook: JSON.stringify(WEBHOOK_JOB),
-  from_daily_check: JSON.stringify({ ...WEBHOOK_JOB, ip: null, userAgent: null }),
+  // A job queued by the code before this one still names the sender of the message.
+  from_webhook: JSON.stringify({ ...WEBHOOK_JOB, ip: "203.0.113.7", userAgent: "firma-webhook/1.0" }),
+  from_daily_check: JSON.stringify(WEBHOOK_JOB),
   not_json: "not json",
   no_envelope_id: JSON.stringify({ ...WEBHOOK_JOB, envelopeId: undefined }),
 };
@@ -101,8 +102,7 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
     }
     if (status === 401) expect(h.db.findEnvelope).not.toHaveBeenCalled();
     if (status === 200 && r.Consent === "absent") {
-      const sender = r.Body === "from_webhook" ? { ip: WEBHOOK_JOB.ip, userAgent: WEBHOOK_JOB.userAgent } : { ip: null, userAgent: null };
-      expect(h.db.submitConsent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ externalRef: "env_1", userId: SIGNER, documentSha256: createHash("sha256").update(kept).digest("hex"), ...sender }));
+      expect(h.db.submitConsent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ externalRef: "env_1", userId: SIGNER, documentSha256: createHash("sha256").update(kept).digest("hex"), ip: null, userAgent: null }));
       expect(h.upload.mock.invocationCallOrder[0]).toBeLessThan(h.db.submitConsent.mock.invocationCallOrder[0]);
     } else if (status !== 500) expect(h.db.submitConsent).not.toHaveBeenCalled();
     // Every fault of a signed job is reported. An unsigned or forged call is not: anybody can make one.
@@ -112,6 +112,24 @@ describe("POST /api/esign/complete (pairwise, docs/testing/pairwise/esign_eviden
 
   const record = { kind: "C3_revenue_split", productId: "p1", signerId: SIGNER, textVersion: "v1.0", providerMode: "test" };
   const signedCall = (body: string) => call(complete, URL_COMPLETE, body, qstashSignature(body, URL_COMPLETE, KEY));
+
+  it.each([["not recorded yet: refused for good, and nothing is fetched", false, 489], ["recorded already: answered as done", true, 200]])("an envelope made with the other kind of key, %s", async (_name, recorded, status) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record, providerMode: "live" }));
+    h.db.hasConsentFor.mockResolvedValue(recorded);
+    h.audit.mockResolvedValue({ error: null });
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(status);
+    expect(h.fetchPdf).not.toHaveBeenCalled();
+    expect(h.db.submitConsent).not.toHaveBeenCalled();
+  });
+
+  it("an envelope of the other kind of key is tried again while it cannot be read whether it is recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record, providerMode: "live" }));
+    h.db.hasConsentFor.mockRejectedValue(new Error("database down"));
+    expect((await signedCall(BODIES.from_webhook)).status).toBe(500);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
 
   it("the webhook's job and the daily check's job for the same envelope, at the same time: one consent, both answered 200", async () => {
     h.db.findEnvelope.mockImplementation(async (provider: string, envelopeId: string) => ({ provider, envelopeId, ...record }));
@@ -198,25 +216,25 @@ describe("POST /api/esign/reconcile", () => {
   });
 
   it("answers 200 with the counts", async () => {
-    h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1" }]);
+    h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1", providerMode: "test" }]);
     h.state.mockResolvedValue("finished");
     const res = await run();
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, failed: 0, complete: true, copies: NOTHING });
+    await expect(res.json()).resolves.toEqual({ ok: true, checked: 1, queued: 1, gone: 0, skipped: 0, failed: 0, complete: true, copies: NOTHING });
   });
 
   it("answers 500 when the run ends at its time budget, so that QStash repeats it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     h.db.listEnvelopesWithoutConsent.mockImplementation(async () => {
       vi.setSystemTime(Date.now() + ESIGN_CONFIG.reconcile_budget_ms + 1);
-      return [{ provider: "firma", envelopeId: "env_1" }];
+      return [{ provider: "firma", envelopeId: "env_1", providerMode: "test" }];
     });
     const res = await run().finally(() => vi.useRealTimers());
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, failed: 0, complete: false, copies: NOTHING });
+    await expect(res.json()).resolves.toEqual({ ok: false, checked: 0, queued: 0, gone: 0, skipped: 0, failed: 0, complete: false, copies: NOTHING });
   });
 
-  it.each([["one envelope cannot be checked", () => { h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1" }]); h.state.mockRejectedValue(new Error("down")); }],
+  it.each([["one envelope cannot be checked", () => { h.db.listEnvelopesWithoutConsent.mockResolvedValue([{ provider: "firma", envelopeId: "env_1", providerMode: "test" }]); h.state.mockRejectedValue(new Error("down")); }],
     ["the list cannot be read", () => { h.db.listEnvelopesWithoutConsent.mockRejectedValue(new Error("down")); }]])("answers 500 and reports it when %s", async (_name, arrange) => {
     arrange();
     expect((await run()).status).toBe(500);

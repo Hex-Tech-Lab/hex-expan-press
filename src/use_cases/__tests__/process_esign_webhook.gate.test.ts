@@ -24,6 +24,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
     forProvider() { return this; },
     parseAndValidateWebhook: () => firma.parseResult,
+    canReopen: () => true,
     fetchCompletedDocument: (id: string) => firma.fetchCompletedDocument(id),
     uploadConsentEvidence: (path: string, bytes: Uint8Array) => firma.uploadConsentEvidence(path, bytes),
   }),
@@ -51,7 +52,7 @@ function database() {
 }
 
 const settings = { getPortalSettings: async () => ({ esign: {} }) } as never;
-const request = { body: "{}", headers: {}, ip: "203.0.113.7", userAgent: "firma-webhook/1.0" };
+const request = { body: "{}", headers: {} };
 
 describe("e-sign completed-envelope path gate", () => {
   beforeEach(() => {

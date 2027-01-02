@@ -29,6 +29,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
   createEsignAdapter: () => ({
     forProvider() { return this; },
     parseAndValidateWebhook: () => firmaMock.parseResult,
+    canReopen: () => true,
     fetchCompletedDocument: (envelopeId: string) => firmaMock.fetchCompletedDocument(envelopeId),
     uploadConsentEvidence: (objectPath: string, bytes: Uint8Array) => firmaMock.uploadConsentEvidence(objectPath, bytes),
   }),
@@ -61,7 +62,7 @@ function makeDatabase(signerId?: string) {
 }
 
 const settings = { getPortalSettings: () => Promise.resolve({ esign: {} }) };
-const request = { body: "{}", headers: {}, ip: "203.0.113.7", userAgent: "firma-webhook/1.0" };
+const request = { body: "{}", headers: {} };
 
 describe("processEsignWebhookUseCase — path gate (F-07): refused before any path is built or uploaded", () => {
   beforeEach(() => {

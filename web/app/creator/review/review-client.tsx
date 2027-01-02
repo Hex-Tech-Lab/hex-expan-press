@@ -19,6 +19,7 @@ import { BrandButton, BrandFooter, BrandFrame, BrandWordmark } from "../../../sr
 import { submitReviewAnswerAction } from "./actions";
 import type { ReviewItemView } from "./page";
 import { viewerPageFor } from "../../../src/lib/review-anchor";
+import { ANSWER_MAX_CHARS } from "../../../src/lib/review-answer-limit";
 import { useHydrated } from "../../../src/lib/use-hydrated";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -559,6 +560,7 @@ export default function ReviewClient({ items, saved, pdfUrl, pdfFailed, confirme
                 id="freetext"
                 value={freeText}
                 onChange={(e) => setFreeText(e.target.value)}
+                maxLength={ANSWER_MAX_CHARS}
                 rows={3}
                 aria-describedby="review-question-text"
                 className="mt-2 w-full rounded-2xl border border-[#dcc7b4] bg-white px-4 py-3 text-base text-gray-900 placeholder:text-gray-500 hover:border-[#bfa48b] transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#E8622C]"

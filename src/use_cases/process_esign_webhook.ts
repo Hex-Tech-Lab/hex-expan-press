@@ -6,8 +6,6 @@ import type { EsignEvidenceQueue } from "../domain/esign/evidence_queue.ts";
 export interface ProcessEsignWebhookRequest {
   body: string;
   headers: Record<string, string | string[] | undefined>;
-  ip: string;
-  userAgent: string;
 }
 
 /**
@@ -25,5 +23,5 @@ export async function processEsignWebhookUseCase(req: ProcessEsignWebhookRequest
   }
   if (validation.event.eventType !== "envelope.completed") return;
   if (!validation.providerName) throw new Error("the e-sign adapter validated a delivery without naming its provider");
-  await queue.enqueue({ provider: validation.providerName, envelopeId: validation.event.envelopeId, ip: req.ip, userAgent: req.userAgent }, "webhook");
+  await queue.enqueue({ provider: validation.providerName, envelopeId: validation.event.envelopeId }, "webhook");
 }

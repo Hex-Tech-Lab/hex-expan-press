@@ -96,6 +96,12 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
+  it("rejects an answer that is longer than the database takes, without writing", async () => {
+    const res = await submitReviewAnswerAction("item1", null, "x".repeat(10_001));
+    expect(res).toMatchObject({ ok: false, error: expect.stringContaining("10,000 characters") });
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
   it("persists through the RPC with the exact arguments", async () => {
     const res = await submitReviewAnswerAction("item-1", "A", "about $9,000 a year");
     expect(res).toEqual({ ok: true });
@@ -124,9 +130,10 @@ describe("submitReviewAnswerAction (Wave 6.1)", () => {
   });
 
   it("another rule of the database that refuses the answer is a fault, and is reported", async () => {
-    rpcMock.mockResolvedValueOnce({ error: { code: "23514", message: "some other rule" } });
+    rpcMock.mockResolvedValueOnce({ error: { code: "23514", message: "the choice is not one of this question" } });
     const res = await submitReviewAnswerAction("item-1", "A", null);
-    expect(res.error).toMatch(/could not save/i);
+    expect(res.error).toMatch(/question changed after you opened the page.*not saved/);
+    expect(res.error).not.toMatch(/try again/i);
     expect(sentryCaptureMock).toHaveBeenCalledOnce();
   });
 

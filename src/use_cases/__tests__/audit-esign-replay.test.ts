@@ -10,6 +10,7 @@ vi.mock("../../adapters/esign/esign.factory.ts", () => ({
     parseAndValidateWebhook: () => ({ isValid: true, providerName: "firma", event: { eventType: "envelope.completed", envelopeId: "env_1" } }),
     // Evidence-before-insert (F1): the mock returns real bytes so the upload
     // path succeeds and the replay contract below stays the focus.
+    canReopen: () => true,
     fetchCompletedDocument: () => Promise.resolve(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
     uploadConsentEvidence: (_path: string, bytes: Uint8Array) => Promise.resolve(bytes),
   }),
@@ -40,7 +41,7 @@ function uniqueConsentDb() {
 }
 
 const settings = { getPortalSettings: async () => ({ esign: {} }) };
-const req = { body: "{}", headers: {}, ip: "1.1.1.1", userAgent: "ua" };
+const req = { body: "{}", headers: {} };
 
 describe("F5 esign replay", () => {
   it("records one C3 consent per envelope and acknowledges the replay", async () => {

@@ -5,9 +5,6 @@ export const ADAPTER_MISSING_ENVELOPE_ID = "(no id)";
 export interface EsignEvidenceJob {
   provider: string;
   envelopeId: string;
-  /** Address and user agent of the provider's completion message. Null when no message arrived (the daily check found the envelope). */
-  ip: string | null;
-  userAgent: string | null;
 }
 
 export interface EsignEvidenceQueue {

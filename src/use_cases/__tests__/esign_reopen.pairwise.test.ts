@@ -74,13 +74,14 @@ function database(r: Row) {
       return { data: r.Records === "one" ? [row] : [], error: null };
     }
     if (columns.includes("typed_name")) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
-    return r.Consent === "read_fails" ? { data: null, error: { message: "read down" } } : { data: r.Consent === "present" ? [{ id: "c3" }] : [], error: null };
+    return r.Consent === "read_fails" ? { data: null, error: { message: "read down" } } : { data: r.Consent === "present" ? [{ external_ref: "env_1" }] : [], error: null };
   };
   return {
     from: (table: string) => {
       let columns = "";
       const chain: Record<string, unknown> = {
         select: (wanted: string) => ((columns = wanted), chain),
+        in: async () => answer(table, columns),
         limit: async (most: number) => {
           if (table !== "esign_envelopes") return answer(table, columns);
           filters.push(["limit", most]);
@@ -186,14 +187,13 @@ describe("a request while an earlier agreement exists (pairwise, docs/testing/pa
     const one = database(rows[0]);
     h.client.mockReturnValue({
       from: (table: string) => {
-        let ref: unknown;
         const chain: Record<string, unknown> = { ...one.from(table), select: () => chain, gte: () => chain, order: () => chain };
-        chain.eq = (column: string, value: unknown) => ((ref = column === "external_ref" ? value : ref), chain);
+        chain.eq = () => chain;
+        chain.in = async (_column: string, refs: string[]) => ({ data: Array.isArray(signed) ? refs.filter((ref) => signed.includes(ref)).map((external_ref) => ({ external_ref })) : signed, error: null });
         chain.limit = async (most: number) => {
           if (table === "product_agreements") return { data: [AGREEMENT], error: null };
           if (table === "esign_envelopes") return { data: envelopes.slice(0, most).map((envelope_id) => ({ provider: "firma", envelope_id, provider_mode: envelope_id.startsWith("live") ? "live" : "test" })), error: null };
-          if (ref === undefined) return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
-          return { data: Array.isArray(signed) ? (signed.includes(String(ref)) ? [{ id: "c3" }] : []) : signed, error: null };
+          return { data: [{ typed_name: "Ada Mary Creator", decision: "given" }], error: null };
         };
         return chain;
       },

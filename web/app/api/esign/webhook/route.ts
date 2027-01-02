@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { EnvSettingsAdapter } from "../../../../../src/adapters/settings/env_settings.adapter";
 import { QstashEvidenceQueue } from "../../../../../src/adapters/esign/qstash_evidence_queue";
 import { processEsignWebhookUseCase } from "../../../../../src/use_cases/process_esign_webhook";
-import { clientIp } from "../../../../src/lib/client-ip";
 import { reportPaymentFault } from "../../../../../src/infrastructure/fault_reporter";
 import { classifyEsignFault, settleEsignFault } from "../../../../src/lib/esign-fault";
 
@@ -49,14 +48,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
   const body = bodyBuffer.toString("utf8");
 
-  const ip = clientIp(request.headers);
-  const userAgent = request.headers.get("user-agent") ?? "";
   // The settings adapter only reads deploy config, so building it cannot fail. It sits outside the failure boundary so the
   // catch below can read the terminal-reject budget.
   const settingsRegistry = new EnvSettingsAdapter();
 
   try {
-    await processEsignWebhookUseCase({ body, headers: Object.fromEntries(request.headers), ip, userAgent }, settingsRegistry, new QstashEvidenceQueue());
+    await processEsignWebhookUseCase({ body, headers: Object.fromEntries(request.headers) }, settingsRegistry, new QstashEvidenceQueue());
     return NextResponse.json({ ok: true });
   } catch (err) {
     const fault = classifyEsignFault(err);

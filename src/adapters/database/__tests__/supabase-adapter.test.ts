@@ -33,9 +33,6 @@ describe("SupabaseAdapter lazy client (webhook pre-auth contract)", () => {
   it("surfaces the configuration error only when the adapter is actually used", async () => {
     vi.stubEnv("SUPABASE_URL", "");
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
-    createClientMock.mockImplementation(() => {
-      throw new Error("supabaseKey is required.");
-    });
     const adapter = new SupabaseAdapter();
     await expect(
       adapter.submitConsent({
@@ -52,7 +49,8 @@ describe("SupabaseAdapter lazy client (webhook pre-auth contract)", () => {
         externalRef: "e1",
         evidencePath: "p",
       }),
-    ).rejects.toThrow("supabaseKey is required.");
+    ).rejects.toThrow("SUPABASE_URL or SUPABASE_SECRET_KEY is not set");
+    expect(createClientMock).not.toHaveBeenCalled();
   });
 
   it("extracts constraint name from error.message with error.constraint fallback", async () => {
@@ -156,7 +154,7 @@ describe("SupabaseAdapter e-sign envelope record", () => {
 
 describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
   type Answer = { data: unknown; error: { message: string } | null };
-  const env = (id: string) => ({ provider: "firma", envelope_id: id, kind: "C3_revenue_split" });
+  const env = (id: string) => ({ provider: "firma", envelope_id: id, kind: "C3_revenue_split", provider_mode: "live" });
   const signed = (id: string, kind = "C3_revenue_split") => ({ kind, external_ref: id });
   const ranges: number[][] = [];
   const signals: AbortSignal[] = [];
@@ -190,6 +188,7 @@ describe("SupabaseAdapter listEnvelopesWithoutConsent", () => {
     const size = ESIGN_CONFIG.reconcile_page_size;
     const found = await list([rows(page("a").map(env)), rows(page("a").map((id) => signed(id))), rows(page("b").map(env)), rows([]), rows([env("c")]), rows([])]);
     expect(found.map((e) => e.envelopeId)).toEqual([...page("b"), "c"]);
+    expect(found.at(-1)).toEqual({ provider: "firma", envelopeId: "c", providerMode: "live" });
     expect(ranges).toEqual([[0, size - 1], [size, 2 * size - 1], [2 * size, 3 * size - 1]]);
     expect(signals).toEqual(Array(6).fill(signal));
   });

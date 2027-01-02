@@ -65,7 +65,7 @@ export function buyerDeliveryNotice(typicalMinutes: number, supportAfterHours: n
 }
 
 /** The optional updates consent (the last two sentences of buyerConsentText, verbatim): its own box, unticked by default. */
-export const BUYER_UPDATES_CONSENT_LABEL = "We may also email you about this purchase and related updates. You can unsubscribe at any time.";
+export const BUYER_UPDATES_CONSENT_LABEL = "We may also email you about this purchase, related updates, and similar books or material you may like. You can unsubscribe at any time.";
 
 /**
  * Thank-you page delivery body, using the same registry timing and support address as buyerConsentText.

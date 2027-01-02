@@ -61,9 +61,11 @@ export async function completeEsignEnvelopeUseCase(
   // pay the wasted fetch+upload round-trips. The 23505 catch below remains
   // as the backstop for the concurrent-first-delivery race.
   let alreadyRecorded = false;
+  let lookupFault: unknown;
   try {
     alreadyRecorded = await database.hasConsentFor(record.kind, envelopeId);
   } catch (lookupErr) {
+    lookupFault = lookupErr;
     // Lookup failure (transient DB issue): fall through to the evidence +
     // insert flow; the insert is still unique-constrained, so correctness
     // is preserved either way. Logged: a PERSISTENT consent-DB fault must
@@ -73,6 +75,14 @@ export async function completeEsignEnvelopeUseCase(
   if (alreadyRecorded) {
     console.info(`[esign.webhook] acknowledged replayed envelope envelope_id=${envelopeId} kind=C3_revenue_split`);
     return;
+  }
+
+  // Final: the present key cannot read an envelope made with the other kind (test or live). Once the key is right again, the daily check
+  // queues a new job.
+  if (!esignAdapter.canReopen(record)) {
+    // It may be recorded already, so this is worth another try.
+    if (lookupFault) throw lookupFault;
+    throw new WebhookValidationError(`Webhook validation failed: completed envelope ${envelopeId.slice(0, 64)} was made with a ${record.providerMode} key, and the present key is of the other kind`);
   }
 
   // The PDF path is abstracted here, but typically bounded to user and envelope
@@ -99,8 +109,9 @@ export async function completeEsignEnvelopeUseCase(
       textVersion,
       documentSha256,
       typedName: `Signed via ${provider}`,
-      ip: job.ip,
-      userAgent: job.userAgent,
+      // The signer's address and browser stand in the provider's audit trail. The message only shows those of the provider's server.
+      ip: null,
+      userAgent: null,
       authProvider: provider,
       externalRef: envelopeId,
       evidencePath: pdfPath

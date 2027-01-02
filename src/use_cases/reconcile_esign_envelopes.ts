@@ -13,6 +13,10 @@ export interface ReconcileResult {
   checked: number;
   /** Finished at the provider, so their evidence job was queued again. */
   queued: number;
+  /** Envelopes the provider answered 404 Not Found for. Each is reported, and the run does not fail: asking again at once changes nothing. */
+  gone: number;
+  /** Envelopes made with the other kind of key (test or live). Live ones are reported. */
+  skipped: number;
   /** Envelopes that could not be checked or queued. Each is reported. */
   failed: number;
   /** False when the run ended at its time budget, so more envelopes are waiting. */
@@ -21,7 +25,8 @@ export interface ReconcileResult {
 
 /**
  * Finds agreements that were signed although no completion message was processed, and queues their evidence job. It writes no consent
- * itself. An envelope that is still open, declined, cancelled or expired is left alone.
+ * itself. An envelope that is still open, declined, cancelled or expired is left alone. So is one made with the other kind of key (test
+ * or live), which the present key cannot read. Live agreements behind a test key are an error: the site runs with the wrong key.
  */
 export async function reconcileEsignEnvelopesUseCase(
   settingsRegistry: SettingsRegistryPort,
@@ -38,23 +43,41 @@ export async function reconcileEsignEnvelopesUseCase(
   const waiting = [...listed.slice(first), ...listed.slice(0, first)];
   // The day is part of the job id: QStash may remember an id for months, and a job it has already given up on must run again.
   const trigger = `daily-${new Date(started).toISOString().slice(0, 10)}`;
-  const result: ReconcileResult = { checked: 0, queued: 0, failed: 0, complete: true };
+  const result: ReconcileResult = { checked: 0, queued: 0, gone: 0, skipped: 0, failed: 0, complete: true };
+  let liveSkipped = 0;
 
-  for (const { provider, envelopeId } of waiting) {
+  for (const { provider, envelopeId, providerMode } of waiting) {
     if (now() - started > ESIGN_CONFIG.reconcile_budget_ms) {
       result.complete = false;
       break;
     }
     try {
+      const esign = providers.forProvider(provider);
+      if (!esign.canReopen({ providerMode })) {
+        result.skipped++;
+        if (providerMode === "live") liveSkipped++;
+        continue;
+      }
       result.checked++;
-      if ((await providers.forProvider(provider).envelopeState(envelopeId)) !== "finished") continue;
-      await queue.enqueue({ provider, envelopeId, ip: null, userAgent: null }, trigger);
+      const state = await esign.envelopeState(envelopeId).catch((err: unknown) => {
+        if ((err as { status?: unknown } | null)?.status === 404) return "gone" as const;
+        throw err;
+      });
+      if (state === "gone") {
+        result.gone++;
+        reportPaymentFault(new Error(`404 Not Found for envelope ${envelopeId}, which has no consent here: deleted at the provider, or our address or key for it is wrong`), { area: AREA, level: providerMode === "live" ? "error" : "warning", tags: { path: "envelope_gone", provider } });
+      }
+      if (state !== "finished") continue;
+      await queue.enqueue({ provider, envelopeId }, trigger);
       result.queued++;
       reportPaymentFault(new Error(`signed envelope ${envelopeId} had no consent; its evidence job was queued by the daily check`), { area: AREA, level: "warning", tags: { path: "missed_completion", provider } });
     } catch (err) {
       result.failed++;
       reportPaymentFault(err, { area: AREA, level: "error", tags: { path: "envelope_check_failed", provider } });
     }
+  }
+  if (liveSkipped > 0) {
+    reportPaymentFault(new Error(`${liveSkipped} live agreement(s) without a consent were not checked: the e-sign key here is a test key`), { area: AREA, level: "error", tags: { path: "live_behind_test_key" } });
   }
   if (!result.complete) {
     reportPaymentFault(new Error(`the daily e-sign check ended after ${result.checked} of ${waiting.length} listed envelopes; the others are waiting`), { area: AREA, level: "error", tags: { path: "run_incomplete" } });

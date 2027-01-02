@@ -42,6 +42,11 @@ async function loadGroup(supabase: SupabaseClient, itemIds: string[]): Promise<{
   return { rows: [], error: { message: "answer history exceeds the safety cap" } };
 }
 
+/** The key of a saved choice. An older page stored the option's words instead of its key, and the database now takes only a key. A choice the
+ *  question no longer offers is left out, so the creator chooses again. */
+export const savedChoiceKey = (options: { key: string; label: string }[], choice: string | null): string | null =>
+  (options.find((option) => option.key === choice) ?? options.find((option) => option.label === choice))?.key ?? null;
+
 export interface ReviewState {
   /** The questions the review page shows: those that point to a page. */
   shown: string[];
