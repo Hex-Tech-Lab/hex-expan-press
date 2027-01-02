@@ -27,8 +27,8 @@ with news or offers has been sent, and no program sends one.
 - The tick is not proof that the buyer agreed (ADR 0113). The buyer confirms by email before the first mailing.
 - Nobody in `marketing_optouts` gets an email, unless they signed up again later. "Later" compares two times of our own database:
   `orders.occurred_at` is the payment provider's clock and can run ahead.
-- A buyer who asked for deletion gets none either, also while a sale is kept because of a refund or a dispute. `delete_buyer_data` does
-  not look at the tick of a kept sale today.
+- A buyer who asked for deletion gets none either, also while `delete_buyer_data` still keeps one of their sales (states `held`, `owed` and
+  `shared`). Nothing marks such a sale as asked for today: that has to be built with the sender.
 - The list is read in pages. The database interface cuts a longer answer without an error.
 - Every email carries `unsubscribeUrl()` in its text and `unsubscribeHeaders()`.
 

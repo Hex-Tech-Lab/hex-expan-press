@@ -28,7 +28,7 @@ export async function GET(_request: NextRequest, { params }: Params): Promise<Ne
   if (!EMAIL_HASH_RE.test((await params).address)) return notALink();
   return page(200, {
     heading: "Unsubscribe from our emails?",
-    body: "We will send you no more updates, news or offers. Emails that belong to a purchase, such as your download link, still reach you.",
+    body: "Press the button, and we will send you no more updates, news or offers. Emails that belong to a purchase, such as your download link, still reach you.",
     submitLabel: "Unsubscribe",
   });
 }
