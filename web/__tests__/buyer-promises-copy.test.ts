@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GLOBAL } from "../../payments/src/settings_registry";
+import { BUYER_UPDATES_CONSENT_LABEL } from "../src/lib/buyer-email";
 
 const page = (name: string) =>
   readFileSync(path.resolve(import.meta.dirname, "../public/books/legal", name), "utf8").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -19,6 +20,13 @@ describe("the buyers' pages promise only what the software does", () => {
     // Delivery goes to the address the provider reports with the payment.
     expect(privacy).toContain("We send your e-book to the address on the payment.");
     expect(page("terms.html")).toContain("emailed after successful payment, to the address on your payment");
+  });
+
+  it("privacy: every mention of the updates box covers what the box says", () => {
+    expect(BUYER_UPDATES_CONSENT_LABEL).toContain("similar books or material");
+    expect(page("privacy.html")).toMatch(/offers and news of other books and similar material from\s+ExpanPress\s*, only when you opt in/);
+    expect(page("../../privacy.html")).toContain("offers and news of books and similar material, only when opted in");
+    for (const name of ["privacy.html", "../../privacy.html"]) expect(page(name)).not.toMatch(/product(?:\/| and )(?:new-)?release updates/);
   });
 
   it("providers: every service names what it really keeps", () => {
