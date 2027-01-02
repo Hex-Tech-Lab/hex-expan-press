@@ -1003,7 +1003,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
     billing: "billing@expanpress.com",
     privacy: "privacy@expanpress.com",
     legal: "legal@expanpress.com",
-    // Emails leave from a subdomain only, so a complaint about them cannot harm the main domain. EMAIL_FROM wins over it.
+    // Our rule is a subdomain, so a complaint about our emails does not harm the main domain. EMAIL_FROM wins over it and is not held to the rule here.
     sender: "ExpanPress <delivery@mail.expanpress.com>",
     from: "ExpanPress <delivery@mail.expanpress.com>",
     reply_to: "support@expanpress.com", // has MX (registrar forwarding); the esign/ops subdomains do not
