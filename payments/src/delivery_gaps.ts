@@ -16,7 +16,8 @@ export function deliveryGaps(): string[] {
   if (!isRedisRestConfigured()) gaps.push("the Redis address or token is not set");
   try {
     loadDeliveryLinkKey();
-  } catch {
+  } catch (err) {
+    console.error("[delivery-gaps]", err instanceof Error ? err.name : "unknown");
     gaps.push(`${GLOBAL.delivery.link_key_env} is missing or is no 32-byte key`);
   }
   for (const name of ["RESEND_API_KEY", "DUB_API_KEY"]) {

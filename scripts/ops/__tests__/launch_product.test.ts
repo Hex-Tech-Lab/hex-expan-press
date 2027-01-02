@@ -301,13 +301,40 @@ async function bookWithSharedContents(): Promise<Uint8Array> {
   return doc.save();
 }
 
-it.each(["false", "", "TRUE", "1"])("no book goes on sale while the booking of real sales is %j, and a dry run says so", async (value) => {
-  vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", value);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
-  for (const args of [APPLY, { productId: ID, apply: false } as const]) {
-    await expect(launchProduct(args)).rejects.toThrow("the booking of real sales is off in the settings used here");
-  }
-  expect(updates).toEqual([]);
+describe("the switch that books real sales", () => {
+  const before = GLOBAL.payments.live_booking_enabled;
+  const REFUSAL = "the booking of real sales is off in the settings used here";
+  beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => undefined));
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore();
+    GLOBAL.payments.live_booking_enabled = before;
+  });
+
+  it.each<[string, boolean | undefined]>([["false", true], ["", false], ["", undefined], ["TRUE", true], ["1", true]])("environment %j, settings %s: no launch, no dry run, and a live book says so too", async (value, setting) => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", value);
+    GLOBAL.payments.live_booking_enabled = setting;
+    await expect(launchProduct(APPLY)).rejects.toThrow(REFUSAL);
+    await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(REFUSAL);
+    Object.assign(row!, { checkout_mode: "live" });
+    await expect(launchProduct({ productId: ID, apply: false })).rejects.toThrow(REFUSAL);
+    expect(updates).toEqual([]);
+  });
+
+  it("counts from the settings when the environment says nothing", async () => {
+    vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "");
+    GLOBAL.payments.live_booking_enabled = true;
+    await launchProduct(APPLY);
+    expect(updates).toHaveLength(1);
+  });
+
+  it("is asked again right before the book goes on sale", async () => {
+    m.signFallback.mockImplementation(async () => {
+      vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "false");
+      return FALLBACK;
+    });
+    await expect(launchProduct(APPLY)).rejects.toThrow(REFUSAL);
+    expect(updates).toEqual([]);
+  });
 });
 
 describe("a trial copy before the launch", () => {
