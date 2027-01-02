@@ -137,7 +137,7 @@ export default function SignInClient({
                 className="mt-0.5 h-6 w-6 flex-[0_0_auto] accent-[#E8622C]"
               />
               <label htmlFor="optin" className="text-sm font-normal text-gray-700">
-                Send me updates (saved in a cookie on this device when you sign in; no marketing emails are sent yet)
+                Send me news from ExpanPress by email.
               </label>
             </div>
           </div>

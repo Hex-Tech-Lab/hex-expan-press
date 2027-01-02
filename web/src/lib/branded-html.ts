@@ -1,3 +1,4 @@
+import { COPYRIGHT_YEAR } from "../../../src/config/copyright";
 import { GLOBAL } from "../../../payments/src/settings_registry";
 import { palette } from "../design/tokens";
 
@@ -120,7 +121,7 @@ export function renderBrandedB2cHtml(options: BrandedB2cHtmlOptions): string {
         </a>
       </main>
       <footer>
-        <div><span>&copy; 2026 ${brand}</span></div>
+        <div><span>&copy; ${COPYRIGHT_YEAR} ${brand}</span></div>
         <div class="footer-links">
         ${legalLinks}
         <span>${supportEmail}</span>

@@ -1,4 +1,5 @@
 import { request as apiRequest, test, expect } from "@playwright/test";
+import { COPYRIGHT_YEAR } from "../../src/config/copyright";
 import { APP_URL, E2E, MOCK_HTTP_URL } from "./constants";
 
 // The buyer-country gate is a settings switch, default off (Founder 2026-12-17). The German refusal checks hold only where the
@@ -54,7 +55,7 @@ for (const viewport of [
         const res = await page.goto(path);
         expect(res?.status(), `${path} status`).toBe(200);
         await expect(page.locator("header .wordmark")).toHaveText("{expanpress}");
-        await expect(page.locator("footer")).toContainText("© 2026 ExpanPress");
+        await expect(page.locator("footer")).toContainText(`© ${COPYRIGHT_YEAR} ExpanPress`);
         await expect(page.locator('footer a[href="/"]:has-text("Product page")')).toHaveCount(0);
         await expect(page.locator('footer a[href="/"]:has-text("Books")')).toHaveCount(0);
 
@@ -67,7 +68,7 @@ for (const viewport of [
       const b2cRes = await page.goto("/books/legal/terms.html");
       expect(b2cRes?.status()).toBe(200);
       await expect(page.locator("header .wordmark")).toHaveText("{expanpress}");
-      await expect(page.locator("footer")).toContainText("© 2026 ExpanPress");
+      await expect(page.locator("footer")).toContainText(`© ${COPYRIGHT_YEAR} ExpanPress`);
       // Founder sign-off finalized: no unapproved draft highlights remain in shipped buyer legal copy.
       expect(await page.locator("mark.review").count()).toBe(0);
     });
@@ -96,7 +97,7 @@ for (const viewport of [
         const res = await next(route);
         expect(res?.status(), `${route} status`).toBe(200);
         await expect(page.getByRole("link", { name: /ExpanPress home|Creator dashboard/ })).toBeVisible();
-        await expect(page.locator("footer")).toContainText("© 2026 ExpanPress");
+        await expect(page.locator("footer")).toContainText(`© ${COPYRIGHT_YEAR} ExpanPress`);
 
         const padTop = await page.locator(".neu-card").first().evaluate((el) => parseFloat(getComputedStyle(el).paddingTop));
         expect(padTop, `${route} card paddingTop`).toBeGreaterThanOrEqual(20);

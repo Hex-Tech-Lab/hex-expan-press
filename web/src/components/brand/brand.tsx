@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { COPYRIGHT_YEAR } from "../../../../src/config/copyright";
 
 /**
  * ExpanPress brand chrome, shared by the B2B home (components/landing) and the
@@ -55,7 +56,7 @@ export function BrandFooter({ tagline, children }: { tagline?: string; children:
   return (
     <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-gray-600 px-2 pb-6 lg:pb-4">
       <div className="flex items-center gap-2">
-        <span>&copy; 2026 ExpanPress</span>
+        <span>&copy; {COPYRIGHT_YEAR} ExpanPress</span>
         {tagline && (
           <>
             <span>&middot;</span>
