@@ -208,6 +208,14 @@ describe("launchProduct", () => {
     expect(m.compare.mock.calls).toEqual([question, question]); // before the files are read, and right before the book goes on sale
   });
 
+  it("says so when Whop answers the first question and not the second", async () => {
+    m.compare.mockResolvedValueOnce({ kind: "same" }).mockResolvedValue({ kind: "unknown", reason: "Whop could not be asked: TypeError" });
+    const line = await launchProduct(APPLY);
+    expect(line).toContain("is live");
+    expect(line).toContain("NOT CHECKED WITH WHOP");
+    expect(line).not.toContain("Whop confirms");
+  });
+
   it("launches nothing when Whop's offer changes while the files are read", async () => {
     m.compare.mockResolvedValueOnce({ kind: "same" }).mockResolvedValue({ kind: "different", reason: "price is 8, not 9" });
     await expect(launchProduct(APPLY)).rejects.toThrow("price is 8, not 9");
@@ -226,7 +234,7 @@ describe("launchProduct", () => {
 
   it("launches when Whop cannot be asked, and says that a person has to compare", async () => {
     m.compare.mockResolvedValue({ kind: "unknown", reason: "missing WHOP_LIVE_API_KEY" });
-    await expect(launchProduct(APPLY)).resolves.toContain("NOT CHECKED WITH WHOP, https://whop.com/checkout/plan_1: missing WHOP_LIVE_API_KEY. Look in Whop's dashboard: the same product, price and currency, paid once, and not archived.");
+    await expect(launchProduct(APPLY)).resolves.toContain("NOT CHECKED WITH WHOP, https://whop.com/checkout/plan_1: missing WHOP_LIVE_API_KEY. Look in Whop's dashboard: the same product, price and currency, paid once, and on sale.");
     expect(row?.checkout_mode).toBe("live");
   });
 
