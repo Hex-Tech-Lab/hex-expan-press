@@ -71,7 +71,7 @@ describe("createEsignEnvelopeUseCase — unconfigured Supabase admin client guar
     expect(reportFault).toHaveBeenCalledTimes(1);
   });
 
-  type Read = { data: { typed_name: string | null; decision: string }[] | null; error: { message: string } | null } | Error;
+  type Read = { data: { typed_name: string | null; decision: string; signed_by: string }[] | null; error: { message: string } | null } | Error;
   const signed = (typed_name: string | null, decision = "given", signed_by = "user_1"): Read => ({ data: [{ typed_name, decision, signed_by }], error: null });
   const down: Read = { data: null, error: { message: "read down" } };
   const create = (reads: Read[], attempts?: number) => {
