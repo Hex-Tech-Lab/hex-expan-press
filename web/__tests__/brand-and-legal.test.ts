@@ -3,7 +3,9 @@ import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandCompactMark } from "../src/components/brand/brand";
+import { COPYRIGHT_YEAR } from "../../src/config/copyright";
+import { BrandCompactMark, BrandFooter } from "../src/components/brand/brand";
+import { renderBrandedB2cHtml } from "../src/lib/branded-html";
 import { GLOBAL } from "../../payments/src/settings_registry";
 
 const WEB = path.resolve(import.meta.dirname, "..");
@@ -47,6 +49,14 @@ describe("creator terms on the public pages follow the signed agreement", () => 
   });
 });
 
+describe("the footer year", () => {
+  it("is the one of src/config/copyright.ts in the React footer and in a server-made page", () => {
+    const words = (html: string) => html.replace(/<!-- -->/g, "");
+    expect(words(renderToStaticMarkup(React.createElement(BrandFooter, null, null)))).toContain(`© ${COPYRIGHT_YEAR} ExpanPress`);
+    expect(renderBrandedB2cHtml({ title: "t", kicker: "k", heading: "h", body: "b" })).toContain(`&copy; ${COPYRIGHT_YEAR} `);
+  });
+});
+
 describe("legal pages brand chrome and B2B footer accuracy", () => {
   const ALL_LEGAL = [
     "public/terms.html",
@@ -63,7 +73,7 @@ describe("legal pages brand chrome and B2B footer accuracy", () => {
     const doc = readWeb(rel);
     expect(doc).toContain('href="/assets/legal-brand.css"');
     expect(doc).toContain('<span class="brace">{</span><span class="name">expanpress</span><span class="brace">}</span>');
-    expect(doc.replace(/<\/?span\b[^>]*data-setting[^>]*>/g, "")).toContain("&copy; 2026 ExpanPress");
+    expect(doc.replace(/<span data-setting="[^"]*">([^<]*)<\/span>/g, "$1")).toContain(`&copy; ${COPYRIGHT_YEAR} ExpanPress`);
     expect(doc).not.toContain("#FAF5EE");
   });
 

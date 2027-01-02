@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { COPYRIGHT_YEAR } from "../src/config/copyright.ts";
 import { GLOBAL } from "../payments/src/settings_registry.ts";
 
 /**
@@ -10,14 +11,17 @@ import { GLOBAL } from "../payments/src/settings_registry.ts";
  */
 // `expected` is how often each value appears on the page. A lost tag would leave old text behind, so any other count is an error.
 export const LEGAL_SETTING_TARGETS: ReadonlyArray<{ path: string; expected: Partial<Record<LegalSettingKey, number>> }> = [
-  { path: "web/public/books/legal/terms.html", expected: { "storefront.seller_name": 11, "delivery.refund_window_days": 1, "delivery.link_ttl_days": 1 } },
-  { path: "web/public/books/legal/refund-policy.html", expected: { "storefront.seller_name": 3, "delivery.refund_window_days": 6 } },
-  { path: "web/public/books/legal/privacy.html", expected: { "storefront.seller_name": 5, "retention.buyer_contact_days": 2 } },
-  { path: "web/public/books/legal/providers.html", expected: { "storefront.seller_name": 3 } },
-  { path: "web/public/refund-policy.html", expected: { "storefront.seller_name": 2, "delivery.refund_window_days": 2 } },
+  { path: "web/public/books/legal/terms.html", expected: { "storefront.seller_name": 11, "delivery.refund_window_days": 1, "delivery.link_ttl_days": 1, "storefront.copyright_year": 1 } },
+  { path: "web/public/books/legal/refund-policy.html", expected: { "storefront.seller_name": 3, "delivery.refund_window_days": 6, "storefront.copyright_year": 1 } },
+  { path: "web/public/books/legal/privacy.html", expected: { "storefront.seller_name": 5, "retention.buyer_contact_days": 2, "storefront.copyright_year": 1 } },
+  { path: "web/public/books/legal/providers.html", expected: { "storefront.seller_name": 3, "storefront.copyright_year": 1 } },
+  { path: "web/public/refund-policy.html", expected: { "storefront.seller_name": 2, "delivery.refund_window_days": 2, "storefront.copyright_year": 1 } },
+  { path: "web/public/terms.html", expected: { "storefront.copyright_year": 1 } },
+  { path: "web/public/privacy.html", expected: { "storefront.copyright_year": 1 } },
+  { path: "web/public/legal/providers.html", expected: { "storefront.copyright_year": 1 } },
 ];
 
-export type LegalSettingKey = "storefront.seller_name" | "delivery.refund_window_days" | "delivery.link_ttl_days" | "retention.buyer_contact_days";
+export type LegalSettingKey = "storefront.seller_name" | "delivery.refund_window_days" | "delivery.link_ttl_days" | "retention.buyer_contact_days" | "storefront.copyright_year";
 export type LegalSettingValues = Record<LegalSettingKey, string>;
 
 /** Whole years as years, everything else as days, so that the page says "3 years" and not "1095 days". */
@@ -32,6 +36,7 @@ export function legalSettingValues(settings: Pick<typeof GLOBAL, "storefront" | 
     "delivery.refund_window_days": String(settings.delivery.refund_window_days),
     "delivery.link_ttl_days": String(settings.delivery.link_ttl_days),
     "retention.buyer_contact_days": periodText(settings.retention.buyer_contact_days),
+    "storefront.copyright_year": String(COPYRIGHT_YEAR),
   };
 }
 
