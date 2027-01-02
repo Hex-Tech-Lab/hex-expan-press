@@ -130,7 +130,7 @@ async function assertWhopSellsIt(links: readonly string[], price: number, { stor
   for (const link of links) {
     const found = await compareWhopOffer(link, { storeProductId: store_product_id as string, priceUsd: price, currency: currency as string }, GLOBAL.payments.sync_http_timeout_ms);
     if (found.kind === "different") throw new Error(`Whop sells something else at ${link} than this book: ${found.reason}. Buyers would pay and get no book, or another one`);
-    said.push(found.kind === "same" ? `Whop confirms product, price and currency of ${link}.` : `NOT CHECKED WITH WHOP, ${link}: ${found.reason}. Compare product, price and currency in Whop's dashboard.`);
+    said.push(found.kind === "same" ? `Whop confirms product, price and currency of ${link}.` : `NOT CHECKED WITH WHOP, ${link}: ${found.reason}. Look in Whop's dashboard: the same product, price and currency, paid once, and not archived.`);
   }
   return said.join(" ");
 }
@@ -229,6 +229,9 @@ export async function launchProduct(args: LaunchArgs): Promise<string> {
 
   // The rails are rows of their own, so the update below cannot ask for them. They are read once more, right before it.
   if ((await assertSellable(sb, args.productId, product)).offer !== sellable.offer) throw new Error("a payment rail changed during the checks; nothing was launched, run it again");
+
+  // Reading the files can take minutes. Without an answer now, the first one stands.
+  await assertWhopSellsIt(sellable.whopLinks, sellable.price, product);
 
   const update = sb
     .from("products")

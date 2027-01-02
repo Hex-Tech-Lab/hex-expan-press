@@ -69,4 +69,5 @@ ours: the buyer would have paid and got no book, or another one. Until now a per
    paid once. A difference, or an archived price, refuses the launch, the dry run and the check of a live book.
 2. When Whop cannot be asked (no live key or live settings on this computer, no answer, a value not shown), the launch is not refused. The
    printed line says "NOT CHECKED WITH WHOP" and why, and a person compares, as before.
-3. It only reads. It is asked once, before the files are read; a change at Whop after that is not seen.
+3. It only reads. It is asked before the files are read and again right before the book goes on sale. A change at Whop after that is not
+   seen; the same command, run for the live book, asks again.

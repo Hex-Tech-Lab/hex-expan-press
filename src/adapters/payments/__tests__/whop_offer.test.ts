@@ -38,6 +38,13 @@ describe("what Whop sells behind a link, compared with the book", () => {
     await expect(compare()).resolves.toEqual({ kind: "different", reason });
   });
 
+  it("asks for the price that the configuration names", async () => {
+    api.retrieve.mockResolvedValue({ variant: { id: "plan_Named7" } });
+    await expect(compare("https://whop.com/checkout/ch_abc")).resolves.toEqual({ kind: "same" });
+    expect(api.retrieve).toHaveBeenCalledExactlyOnceWith("ch_abc", 1000);
+    expect(api.plan).toHaveBeenCalledExactlyOnceWith("plan_Named7", 1000);
+  });
+
   it("is different for a link that names no price, without a question to Whop", async () => {
     await expect(compare("https://whop.com/expanpress/the-quiet-workshop")).resolves.toMatchObject({ kind: "different" });
     expect(api.plan).not.toHaveBeenCalled();
@@ -55,7 +62,8 @@ describe("what Whop sells behind a link, compared with the book", () => {
 
   it.each<[string, () => void, string]>([
     ["a value is not shown", () => api.plan.mockResolvedValue({ ...PLAN, product: undefined, currency: null }), "Whop does not show: product, currency"],
-    ["the state is not shown", () => api.plan.mockResolvedValue({ ...PLAN, visibility: undefined }), "Whop does not show: state"],
+    ["the state is not shown", () => api.plan.mockResolvedValue({ ...PLAN, visibility: undefined }), "Whop does not show: whether the price is on sale"],
+    ["the state is new to us", () => api.plan.mockResolvedValue({ ...PLAN, visibility: "paused" }), "Whop does not show: whether the price is on sale"],
     ["the answer is empty", () => api.plan.mockResolvedValue(null), "Whop gave an empty answer"],
     ["Whop refuses the question", () => api.plan.mockRejectedValue(new WhopError({ message: "key apik_secret", statusCode: 403 })), " 403"],
     ["there is no answer", () => api.plan.mockRejectedValue(new TypeError("fetch failed for apik_secret")), "Whop could not be asked: TypeError"],

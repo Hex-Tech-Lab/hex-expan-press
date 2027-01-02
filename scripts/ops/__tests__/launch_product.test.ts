@@ -204,7 +204,14 @@ describe("launchProduct", () => {
   it("asks Whop about the book's own link, and says that Whop confirms it", async () => {
     row!.price_usd = "9.00";
     await expect(launchProduct(APPLY)).resolves.toContain("plan_1. Whop confirms product, price and currency of https://whop.com/checkout/plan_1.");
-    expect(m.compare).toHaveBeenCalledExactlyOnceWith("https://whop.com/checkout/plan_1", { storeProductId: "prod_Quiet1", priceUsd: 9, currency: "USD" }, expect.any(Number));
+    const question = ["https://whop.com/checkout/plan_1", { storeProductId: "prod_Quiet1", priceUsd: 9, currency: "USD" }, expect.any(Number)];
+    expect(m.compare.mock.calls).toEqual([question, question]); // before the files are read, and right before the book goes on sale
+  });
+
+  it("launches nothing when Whop's offer changes while the files are read", async () => {
+    m.compare.mockResolvedValueOnce({ kind: "same" }).mockResolvedValue({ kind: "different", reason: "price is 8, not 9" });
+    await expect(launchProduct(APPLY)).rejects.toThrow("price is 8, not 9");
+    expect(updates).toEqual([]);
   });
 
   it("refuses a link that sells something else, in a dry run and for a live book too", async () => {
@@ -219,7 +226,7 @@ describe("launchProduct", () => {
 
   it("launches when Whop cannot be asked, and says that a person has to compare", async () => {
     m.compare.mockResolvedValue({ kind: "unknown", reason: "missing WHOP_LIVE_API_KEY" });
-    await expect(launchProduct(APPLY)).resolves.toContain("NOT CHECKED WITH WHOP, https://whop.com/checkout/plan_1: missing WHOP_LIVE_API_KEY. Compare product");
+    await expect(launchProduct(APPLY)).resolves.toContain("NOT CHECKED WITH WHOP, https://whop.com/checkout/plan_1: missing WHOP_LIVE_API_KEY. Look in Whop's dashboard: the same product, price and currency, paid once, and not archived.");
     expect(row?.checkout_mode).toBe("live");
   });
 
