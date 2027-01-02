@@ -204,6 +204,7 @@ describe("checkout page: active rail count, provider and overlay (PICT pairwise)
     }
     expect(steps).toHaveLength(sold ? 1 : 0);
     expect(html.includes("Coming soon")).toBe(!sold);
+    expect(html).not.toContain("DUB_API_KEY");
     expect(block.saleBlock).toHaveBeenCalledTimes(ready ? 1 : 0);
     const gapErrors = errorSpy.mock.calls.map(String).filter((line: string) => line.includes("cannot book a sale or send a book: DUB_API_KEY is not set"));
     expect(gapErrors).toHaveLength(ready ? 0 : 1);

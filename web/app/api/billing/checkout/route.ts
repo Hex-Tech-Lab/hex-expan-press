@@ -304,17 +304,6 @@ async function handleCheckout(
       return jsonError(403, "Checkout forbidden: product is not launched");
     }
 
-    // Before any money: without these settings the paid sale could not be booked or the book not sent.
-    const gaps = deliveryGaps();
-    if (gaps.length > 0) {
-      reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
-        area: CHECKOUT_AREA,
-        level: "error",
-        tags: { path: "delivery_not_ready" },
-      });
-      return transientLookupUnavailable();
-    }
-
     // Fail closed on a null price before any consent or rail work: an unpriced product is not for sale (409 Conflict).
     if (productPriceUsd(resolvedProduct.price_usd) === null) {
       reportPaymentFault(new Error(`checkout refused: product '${product}' has no usable price (null, blank or non-numeric)`), {
@@ -394,6 +383,16 @@ async function handleCheckout(
         Sentry.captureException(new Error("checkout: no usable rail for the product while a provider is enabled"), { tags: { surface: "checkout_route", reason: "no_rail_for_product" } });
       }
       return noActiveRailResponse();
+    }
+    // The book could be sold. Without these settings the paid sale could not be booked or the book not sent, so no provider is called.
+    const gaps = deliveryGaps();
+    if (gaps.length > 0) {
+      reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
+        area: CHECKOUT_AREA,
+        level: "error",
+        tags: { path: "delivery_not_ready" },
+      });
+      return transientLookupUnavailable();
     }
   } catch (err) {
     // A thrown value need not be an Error (a thrown null would make (err as Error).message throw here and skip the report).

@@ -3,7 +3,7 @@
  * malformed setting shows only after the money is taken. It looks at the settings only. It calls no service, so a wrong key that looks
  * right is not seen here.
  */
-import { isRedisRestConfigured } from "../../src/infrastructure/redis/redis.client.ts";
+import { isRedisRestUsable } from "../../src/infrastructure/redis/redis.client.ts";
 import { loadDeliveryLinkKey } from "./delivery_link_crypto.ts";
 import { isOnSendingDomain } from "./email.ts";
 import { buyerLinkOrigin, GLOBAL, isMoneyPath } from "./settings_registry.ts";
@@ -13,7 +13,7 @@ export function deliveryGaps(): string[] {
   if (!isMoneyPath()) return [];
   const gaps: string[] = [];
   // withIdempotencyLock refuses every payment notice without it.
-  if (!isRedisRestConfigured()) gaps.push("the Redis address or token is not set");
+  if (!isRedisRestUsable()) gaps.push("the Redis address or token is missing or malformed");
   try {
     loadDeliveryLinkKey();
   } catch (err) {
