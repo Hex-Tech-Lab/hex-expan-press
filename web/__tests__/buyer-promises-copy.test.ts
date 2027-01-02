@@ -23,9 +23,11 @@ describe("the buyers' pages promise only what the software does", () => {
   });
 
   it("privacy: every mention of the updates box covers what the box says", () => {
-    expect(BUYER_UPDATES_CONSENT_LABEL).toContain("similar books or material");
-    expect(page("privacy.html")).toMatch(/offers and news of other books and similar material from\s+ExpanPress\s*, only when you opt in/);
-    expect(page("../../privacy.html")).toContain("offers and news of books and similar material, only when opted in");
+    expect(BUYER_UPDATES_CONSENT_LABEL).toContain("about this purchase, related updates, and similar books or material");
+    expect(page("privacy.html")).toMatch(/updates related to your purchase, and offers and news of similar books and material from\s+ExpanPress\s*, only when you opt in/);
+    expect(page("../../privacy.html")).toContain("updates related to a purchase, and offers and news of similar books and material, only when opted in");
+    // Sections 1, 3, 8 and 9 name the same choice in short.
+    expect(page("privacy.html").match(/updates and offers from us/g)).toHaveLength(4);
     for (const name of ["privacy.html", "../../privacy.html"]) expect(page(name)).not.toMatch(/product(?:\/| and )(?:new-)?release updates/);
   });
 
