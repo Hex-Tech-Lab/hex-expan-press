@@ -11,6 +11,9 @@ import { routeTestProvider } from "./support/test_routing";
 const adminModule = vi.hoisted(() => ({ mockAdminClient: null as unknown }));
 const providerMode = vi.hoisted(() => ({ whop: "sandbox" as "sandbox" | "live" | null, paddle: "sandbox" as "sandbox" | "live" | null }));
 
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));

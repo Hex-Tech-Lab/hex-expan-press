@@ -16,6 +16,7 @@ import {
   supabaseUrlInvalid,
 } from "../../../../../payments/src/settings_registry";
 import { PAYMENT_ROUTING } from "../../../../../payments/config/routing";
+import { deliveryGaps } from "../../../../../payments/src/delivery_gaps";
 import { reportPaymentFault } from "../../../../../payments/src/fault_reporter";
 import { productPriceUsd } from "../../../../src/lib/product-purchasable";
 import { resolveCheckoutRails } from "../../../../src/lib/checkout-rails";
@@ -301,6 +302,17 @@ async function handleCheckout(
         });
       }
       return jsonError(403, "Checkout forbidden: product is not launched");
+    }
+
+    // Before any money: without these settings the paid sale could not be booked or the book not sent.
+    const gaps = deliveryGaps();
+    if (gaps.length > 0) {
+      reportPaymentFault(new Error(`checkout refused: this site cannot book a sale or send a book: ${gaps.join("; ")}`), {
+        area: CHECKOUT_AREA,
+        level: "error",
+        tags: { path: "delivery_not_ready" },
+      });
+      return transientLookupUnavailable();
     }
 
     // Fail closed on a null price before any consent or rail work: an unpriced product is not for sale (409 Conflict).

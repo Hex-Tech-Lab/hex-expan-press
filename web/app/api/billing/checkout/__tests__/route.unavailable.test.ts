@@ -10,6 +10,9 @@ const adminModule = vi.hoisted(() => ({
 }));
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 
 const registryOverride = vi.hoisted(() => ({

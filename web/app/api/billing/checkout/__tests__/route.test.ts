@@ -38,6 +38,9 @@ const registryOverride = vi.hoisted(() => ({
 
 // Test world only: the route reports to Sentry through captureException. This spy lets the tests assert the report tags.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("@sentry/nextjs", () => ({ captureException: sentry.captureException }));
 // The fault reporter (payments/src/fault_reporter, now src/infrastructure/fault_reporter) sends to @sentry/node.
 const nodeSentry = vi.hoisted(() => ({ captureException: vi.fn() }));

@@ -11,6 +11,9 @@ const adminModule = vi.hoisted(() => ({
   house: false,
 }));
 
+// These cases imitate a live site without its mail and lock settings. What happens without them: payments/test/delivery_gaps.test.ts.
+vi.mock("../../../../../../payments/src/delivery_gaps", () => ({ deliveryGaps: () => [] }));
+
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => {
     const { ownerTermsWorld, withTermsRow } = await import("./support/terms_row");

@@ -11,6 +11,9 @@ const adminModule = vi.hoisted(() => ({
   mockAdminClient: null as unknown,
 }));
 
+const site = vi.hoisted(() => ({ deliveryGaps: vi.fn((): string[] => []) }));
+vi.mock("../../../../../../payments/src/delivery_gaps", () => site);
+
 vi.mock("../../../../../../payments/src/supabase_admin", () => ({
   getSupabaseAdmin: vi.fn(async () => (await import("./support/terms_row")).withTermsRow(adminModule.mockAdminClient)),
 }));
@@ -145,6 +148,25 @@ describe("billing/checkout: product with no price fails closed with 409 Conflict
     const res = await GET(request());
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://buy.paddle.com/live-rail");
+  });
+});
+
+describe("billing/checkout: a site that could not book the sale or send the book takes no money", () => {
+  it("503 with Retry-After before any consent, rail or provider, and one error that names the gap", async () => {
+    nodeSentry.captureException.mockClear();
+    site.deliveryGaps.mockReturnValueOnce(["DUB_API_KEY is not set", "RESEND_API_KEY is not set"]);
+    adminModule.mockAdminClient = adminClient({ id: PID, store_product_id: "store_book_1", creator_id: OWNER_ID, release_sha256: RELEASE_SHA, checkout_mode: "live", price_usd: "39.00", creators: { handle: "duane" } }, livePaddleRail);
+    const res = await GET(request());
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).not.toContain("_KEY");
+    expect(res.headers.get("retry-after")).toBe(String(GLOBAL.payments.checkout_db_retry_after_seconds));
+    expect(res.headers.get("location")).toBeNull();
+    expect(MatrixRouter.getNextProvider).not.toHaveBeenCalled();
+    expect(touched).toEqual(["products"]);
+    expect(nodeSentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, options] = nodeSentry.captureException.mock.calls[0] as [Error, { level: string; tags: Record<string, string> }];
+    expect(reported.message).toContain("DUB_API_KEY is not set; RESEND_API_KEY is not set");
+    expect(options).toMatchObject({ level: "error", tags: { area: "billing.checkout", path: "delivery_not_ready" } });
   });
 });
 
