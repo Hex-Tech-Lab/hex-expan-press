@@ -139,6 +139,8 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+// These cases are about something else: every book here may be sold (payments/test/sale_block.test.ts has the rule).
+vi.mock("../src/sale_block.ts", () => ({ reportSaleOfBlockedBook: async () => undefined }));
 vi.mock("../src/delivery.ts", () => ({
   deliverSaleForWebhook: vi.fn(async (input: { provider: string; saleId: string }) => {
     state.calls.push("deliverSaleForWebhook");

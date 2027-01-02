@@ -31,6 +31,7 @@ New ADRs use [`TEMPLATE.md`](TEMPLATE.md) and take the next free number.
 | [0120](0120-consent-c1-stands-on-answers.md) | Consent C1 stands on a full set of answers, and the database keeps it so |
 | [0121](0121-signed-agreements-in-two-own-stores.md) | Signed agreements are kept in two stores of our own, and the creator downloads them from us |
 | [0122](0122-evidence-only-from-its-source.md) | Evidence is written only by the one who can know it |
+| [0123](0123-paid-sale-of-a-blocked-book.md) | A paid sale of a book that may not be sold is delivered and told to a person |
 
 ## Held in the private register
 

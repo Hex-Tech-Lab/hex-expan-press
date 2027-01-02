@@ -11,6 +11,7 @@ import { BookingSwitchOffError, WebhookValidationError } from "../../domain/webh
 import { contactPeriodOver, persistSale, persistSaleContact, saleContactRecorded, appendRefund, appendRefundReversal, findSaleAsync, findRefundAsync, findRefundReversalAsync, findByProviderAdjustmentIdAsync, flagRefundForManualReview, recordWebhookConflict, isAdjustmentIdUniqueViolation, mirrorToLocalLedger, OrderSchemaError, type SaleRecord } from "../../../payments/src/ledger.ts";
 import { buildSaleSnapshotRow, recordSaleSnapshot, saleSnapshotRecorded, unusablePresentment, withoutPresentment, type UnusablePresentment } from "../../../payments/src/sale_snapshot.ts";
 import { reportPaymentFault } from "../../../payments/src/fault_reporter.ts";
+import { reportSaleOfBlockedBook } from "../../../payments/src/sale_block.ts";
 import { computeSplit, usdToCents } from "../../../payments/src/split.ts";
 import { effectiveCreatorSplitPctAsync, liveSplitContradictsOwner } from "../../../payments/src/terms.ts";
 import { resolveProductByAlias, withIdempotencyLock, WebhookInFlightError } from "../../../payments/src/webhook_core.ts";
@@ -936,6 +937,8 @@ async function processBillingEvent(event: BillingEvent, deadlineAt?: number): Pr
             tags: { path: "split_owner_mismatch", provider: saleEvent.providerName },
           });
         }
+        // Live only: a test product may carry any terms row.
+        if (saleEvent.providerMode === "live") await reportSaleOfBlockedBook({ saleId: saleEvent.saleId, provider: saleEvent.providerName, storeProductId: cfg.productId }, readSignal);
         // First booking of this sale: report presentment figures stored as not recorded here, once, not on each retry.
         if (presentmentDropped !== null) reportPresentmentDropped(saleEvent, presentmentDropped);
         // Durable Supabase write first (Supabase-first rule). The local mirror follows delivery, below.

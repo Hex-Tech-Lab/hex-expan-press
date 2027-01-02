@@ -23,6 +23,9 @@ vi.mock("../../../../../payments/config/routing", async (importOriginal) => {
 // "server-only" throws outside the react-server condition; stub it so this file loads under any runner (as the sibling page tests do).
 vi.mock("server-only", () => ({}));
 
+const block = vi.hoisted(() => ({ saleBlock: vi.fn() }));
+vi.mock("../../../../../payments/src/sale_block", () => block);
+
 // The page reads the request host for every product (the pay-test origin gate, PR 174). These cases run on the live origin.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "pay.expanpress.com" }),
@@ -111,6 +114,7 @@ const render = (productId: string, sp: Record<string, string> = {}) =>
 
 beforeEach(() => {
   vi.mocked(fetchCheckoutProduct).mockReset();
+  block.saleBlock.mockReset().mockResolvedValue({ checked: true, reason: null });
   // Live booking (S3) is on in these cases; the switched-off page is pinned in its own describe block below.
   vi.stubEnv("PAYMENTS_LIVE_BOOKING_ENABLED", "true");
 });
@@ -157,6 +161,33 @@ describe("checkout page: single-hop BuyerEmailStep branch", () => {
     });
     expect(steps).toHaveLength(1);
     expect(steps[0].initialAttribution).toEqual({});
+  });
+});
+
+describe("checkout page: a book that may not be sold any more", () => {
+  it.each([
+    ["it may be sold", { checked: true, reason: null }, 1, null],
+    ["an agreement or a consent does not stand any more", { checked: true, reason: "required consents (C1/C2/C3) are not all active" }, 0, "it may not be sold: required consents"],
+    ["the database gave no answer: the route decides", { checked: false, fault: "down" }, 1, "could not check whether"],
+  ])("%s", async (_case, answer, forms, warning) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    block.saleBlock.mockResolvedValue(answer);
+    vi.mocked(fetchCheckoutProduct).mockResolvedValue(product() as never);
+    const html = renderToStaticMarkup(await render("p1"));
+    expect(html.includes("Coming soon")).toBe(forms === 0);
+    expect(html.toLowerCase().includes("<buyeremailstep")).toBe(forms === 1);
+    expect(block.saleBlock).toHaveBeenCalledExactlyOnceWith({ id: "p1" });
+    // reportPaymentFault writes each warning to the console too.
+    expect(warn.mock.calls.map(String)).toEqual(warning === null ? [] : [expect.stringContaining(warning)]);
+    warn.mockRestore();
+  });
+
+  it("a book that gets no form anyway is not asked about", async () => {
+    for (const over of [{ checkout_mode: "gated" }, { price_usd: null }]) {
+      vi.mocked(fetchCheckoutProduct).mockResolvedValue(product(over) as never);
+      await render("p1");
+    }
+    expect(block.saleBlock).not.toHaveBeenCalled();
   });
 });
 

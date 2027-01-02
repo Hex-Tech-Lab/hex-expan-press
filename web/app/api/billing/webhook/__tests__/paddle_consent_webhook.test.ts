@@ -65,6 +65,8 @@ vi.mock("../../../../../../payments/src/terms.ts", async (importOriginal) => ({
   effectiveCreatorSplitPctAsync: () => Promise.resolve(50),
 }));
 
+// These cases are about something else: every book here may be sold (payments/test/sale_block.test.ts has the rule).
+vi.mock("../../../../../../payments/src/sale_block.ts", () => ({ reportSaleOfBlockedBook: async () => undefined }));
 vi.mock("../../../../../../payments/src/delivery.ts", () => ({
   deliverSaleForWebhook: async () => undefined,
   saleDeliveryConfirmed: async () => false,
