@@ -1,7 +1,7 @@
 // launch_product.ts: the only supported way to put a book on live sale.
 //   1. Runs assertLaunchConsents: consents, the approved release file, creator terms, and buyer contact capture.
-//      Then what is sold: a store id, a price, a currency we book in, and an active payment rail. It prints price and rail, and a person
-//      compares them with the provider.
+//      Then what is sold: real sales are booked (as set here; the running site has its own value), a store id, a price, a currency we
+//      book in, and an active payment rail. It prints price and rail, and a person compares them with the provider.
 //   2. Refuses an address that does not hold the file's SHA-256 (payments/src/release_key.ts): behind it the file could be replaced after the launch.
 //   3. Downloads both files a buyer can get, the R2 copy and the Supabase file served when R2 cannot, and checks that each has the
 //      approved SHA-256.
@@ -26,7 +26,7 @@ import { markForBuyer, readMarks, sha256Hex } from "../../payments/src/buyer_mar
 import { assertLaunchConsents } from "../../payments/src/launch_gate.ts";
 import { readAtMost } from "../../payments/src/release_bytes.ts";
 import { isPdfRelease, releaseKeyFingerprint } from "../../payments/src/release_key.ts";
-import { GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
+import { bookingAllowed, GLOBAL, isAllowedCurrency, isEnabledPaymentProvider } from "../../payments/src/settings_registry.ts";
 import { getSupabaseAdmin } from "../../payments/src/supabase_admin.ts";
 import { verifiedProviderNames } from "../../web/app/api/billing/webhook/verifiers.ts";
 import { resolveCheckoutRails } from "../../web/src/lib/checkout-rails.ts";
@@ -88,6 +88,10 @@ async function readProduct(sb: Admin, id: string): Promise<Product> {
  * checked here. Nothing compares the price with the provider's own: that is why the returned text is shown to the person who launches.
  */
 async function assertSellable(sb: Admin, id: string, { store_product_id, price_usd, currency }: Product): Promise<string> {
+  // The rule of the checkout page and of the webhook.
+  if (!bookingAllowed("live")) {
+    throw new Error("the booking of real sales is off in the settings used here (PAYMENTS_LIVE_BOOKING_ENABLED must be exactly true): the book page would offer the book, the checkout would refuse, and a payment made at the provider's own address would not be booked. Look at the value of the running site too: this program cannot see it");
+  }
   if (!store_product_id?.trim()) throw new Error("product has no store_product_id: a sale of it could not be booked");
   // The rule of the checkout itself.
   const price = productPriceUsd(price_usd);
