@@ -6,7 +6,7 @@ import { creatorContact } from "../../../src/lib/creator-contact";
 import { toError } from "../../../src/lib/error-reporting";
 import { naturalCode } from "../../../src/lib/natural-code";
 import { anchorPageOf } from "../../../src/lib/review-anchor";
-import { cutListFault, loadReviewAnswers } from "../../../src/lib/review-state";
+import { cutListFault, loadReviewAnswers, savedChoiceKey } from "../../../src/lib/review-state";
 import { getVerifiedPortalSession } from "../../../src/lib/supabase-server";
 import { resolveCreatorProduct } from "../../../src/lib/creator-product";
 import { releaseFileLink } from "../../../src/lib/release-file";
@@ -128,10 +128,11 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     );
   }
 
+  const optionsOf = new Map(allItems.map((it) => [it.id, Array.isArray(it.options) ? (it.options as { key: string; label: string }[]) : []]));
   // First hit per item = most recent answer (resume parity with legacy).
   const saved = new Map<string, { choice: string | null; freeText: string | null; answeredAt: string }>();
   for (const a of answersRes.rows) {
-    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: a.choice, freeText: a.free_text, answeredAt: a.answered_at });
+    if (!saved.has(a.item_id)) saved.set(a.item_id, { choice: savedChoiceKey(optionsOf.get(a.item_id) ?? [], a.choice), freeText: a.free_text, answeredAt: a.answered_at });
   }
 
   // The answers that stand under the creator's signature are not changed any more. When that cannot be read, the page offers no change
@@ -149,7 +150,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       code: it.code,
       kind: it.kind,
       question: it.question,
-      options: Array.isArray(it.options) ? (it.options as { key: string; label: string }[]) : [],
+      options: optionsOf.get(it.id) ?? [],
       anchorPage,
     };
   });

@@ -48,7 +48,7 @@ describe("BuyerEmailStep initial render (Option A single-hop POST)", () => {
       "ExpanPress will email your e-book to this address, usually within 2 minutes. If it has not arrived within 1 hour, email support@expanpress.com and we will send it by hand.";
     expect(html).toContain(`<p class="text-sm text-gray-700 leading-relaxed">${delivery}</p>`);
     const label = html.match(/<label class="flex items-start[^"]*">[\s\S]*?<\/label>/)?.[0] ?? "";
-    expect(label).toContain("We may also email you about this purchase and related updates. You can unsubscribe at any time.");
+    expect(label).toContain("We may also email you about this purchase, related updates, and similar books or material you may like. You can unsubscribe at any time.");
     expect(label).not.toContain("will email your e-book");
   });
 

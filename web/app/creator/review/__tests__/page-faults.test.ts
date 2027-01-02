@@ -69,6 +69,21 @@ describe("review page: a failed read is reported, not only shown", () => {
     expect(captureException).toHaveBeenCalledTimes(reports);
   });
 
+  it.each([
+    ["the key", "B", "B"],
+    ["the words an older page stored", "Yes, in 2019", "A"],
+    ["words that are another option's key", "A", "A"],
+    ["a choice the question no longer offers", "C", null],
+    ["no choice", null, null],
+  ])("a saved choice comes back as a key the question offers: %s", async (_case, choice, key) => {
+    const options = [{ key: "A", label: "Yes, in 2019" }, { key: "B", label: "A" }];
+    const page = await open({
+      review_items: { data: [{ ...(good.review_items.data as object[])[0], options }], error: null },
+      review_answers: { data: [{ item_id: "i1", choice, free_text: "my note", answered_at: "2026-09-26T11:00:00Z" }], error: null },
+    });
+    expect(page.props.saved).toEqual({ i1: { choice: key, freeText: "my note", answeredAt: "2026-09-26T11:00:00Z" } });
+  });
+
   it("reports nothing when every read works", async () => {
     const page = await open();
     expect(page.props.pdfUrl).toBe("https://files.example/book.pdf");
